@@ -1,0 +1,8 @@
+مراحل ۱۰۰۴۴ تا ۱۰۰۴۶ — تکمیل کدنویسی و آزمون‌های محلی
+۱۰۰۴۴: پایش عملیات Docker/Compose، HTTPS، health endpoints، دیسک و مجوز .env.
+۱۰۰۴۵: backup چرخشی SQLite، verify، مجوز 0600، atomic rename و retention محافظه‌کارانه.
+۱۰۰۴۶: دروازه شواهد staging با تازگی ۲۴ ساعته و تأیید مالک؛ فقط READY_FOR_OWNER_REVIEW.
+آزمون: ۱۱۰۱ passed و ۶ subtests passed.
+آزمون‌های جدید: ۶.
+VM/DNS/TLS/Docker/restore واقعی: انجام نشده.
+execution_enabled=false; deployment_allowed=false; orders_sent=0.

@@ -1,0 +1,6 @@
+مرحله ۱۰۰۲۵: پوسته Native آفلاین Android WebView ایجاد شد؛ پروژه Gradle، MainActivity، Manifest، assets و ابزار تولید/ممیزی Bundle اضافه شدند.
+مرحله ۱۰۰۲۶: پل اعلان محلی Android با کنترل مجوز POST_NOTIFICATIONS و دکمه آزمایش در رابط فارسی اضافه شد.
+شواهد: شش آزمون خودکار جدید؛ Web Bundle هشت‌فایلی ممیزی شد.
+محدودیت: Gradle و Android SDK در محیط حاضر نیستند؛ APK ساخته و روی گوشی نصب نشده؛ اعلان واقعی دستگاه آزمایش نشده.
+حالت محصول: فقط تحلیل و هشدار؛ معامله خودکار غیرفعال.
+execution_enabled=false; deployment_allowed=false; orders_sent=0

@@ -1,0 +1,6 @@
+{
+  "appId": "app.forex.signal.analyst",
+  "appName": "تحلیلگر هوشمند فارکس",
+  "webDir": "www",
+  "bundledWebRuntime": false
+}

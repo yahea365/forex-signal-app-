@@ -1,0 +1,9 @@
+{
+  "evidence_created_at": "REPLACE_WITH_UTC_ISO8601_TIMESTAMP",
+  "owner_approval": false,
+  "ops_monitor": {"status": "NOT_RUN"},
+  "external_preflight": {"status": "NOT_RUN"},
+  "staging_acceptance": {"secure_flow_passed": false},
+  "backup_verify": {"ok": false},
+  "restore_drill": {"ok": false}
+}

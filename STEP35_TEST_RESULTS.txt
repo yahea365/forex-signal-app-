@@ -1,0 +1,25 @@
+STEP 35 TEST RESULTS
+Date: 2026-12-05
+Baseline from Step 34: 176 passed, 6 subtests passed
+After Step 35: 189 passed, 6 subtests passed
+
+Commands:
+  pytest -q
+  python -m compileall -q .
+  node --check app/static/sw.js
+
+Results:
+  pytest: PASS (189 passed, 6 subtests passed)
+  Python compileall: PASS
+  Service worker syntax: PASS
+  HTML script tag count: PASS (1 opening / 1 closing)
+
+New files:
+  csv_quote_ingest_step35.py
+  tests/test_csv_quote_ingest_step35.py
+  STEP35_OFFLINE_CSV_QUOTE_VALIDATION_FA.md
+  STEP35_TEST_RESULTS.txt
+
+Scope boundary:
+  Offline historical CSV validation only. No live feed, no provider connection,
+  no upload API, no signal eligibility, no order execution.

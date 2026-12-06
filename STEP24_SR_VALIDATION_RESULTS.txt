@@ -1,0 +1,23 @@
+STEP 24 | CAUSAL S/R A/B | historical BID/ASK | frozen step-23 thresholds
+Costs: historical spread is embedded in executable-side fills; extra commission/slippage = 0 (unknown, not zero in reality).
+
+[EUR/USD] data={'bars': 59352, 'duplicate_timestamps': 0, 'non_15m_gaps': 106, 'gap_135m': 2, 'bad_ohlc': 0, 'spread_median': 0.40000000000040004, 'spread_p90': 4.599999999999049, 'spread_p99': 11.200000000000099, 'spread_max': 23.100000000000342}
+Raw candidate signals=2299 | after S/R=1132 | blocked={'sell_support_too_close': 567, 'buy_resistance_too_close': 496, 'buy_touch_without_reclaim': 45, 'sell_touch_without_rejection': 59}
+  validation:
+    SCALP BASE={'n': 226, 'win_pct': 38.49557522123894, 'net_pips': -116.56897092268804, 'avg_pips': -0.5157919067375577, 'pf': 0.83838595573376, 'max_dd_pips': 203.10498978434842} | SR={'n': 126, 'win_pct': 35.714285714285715, 'net_pips': -62.276571853594476, 'avg_pips': -0.49425850677455935, 'pf': 0.8495857922342943, 'max_dd_pips': 120.3408452497023}
+    SWING BASE={'n': 38, 'win_pct': 26.31578947368421, 'net_pips': -87.84789677966698, 'avg_pips': -2.3117867573596573, 'pf': 0.6807671889202324, 'max_dd_pips': 174.82388585335678} | SR={'n': 30, 'win_pct': 23.333333333333332, 'net_pips': -87.05001472449459, 'avg_pips': -2.901667157483153, 'pf': 0.6204950179696671, 'max_dd_pips': 153.27285143126755}
+  out_of_sample:
+    SCALP BASE={'n': 251, 'win_pct': 33.46613545816733, 'net_pips': -186.3040671631455, 'avg_pips': -0.7422472795344442, 'pf': 0.7249651683346808, 'max_dd_pips': 213.78667271705578} | SR={'n': 132, 'win_pct': 31.060606060606062, 'net_pips': -122.81476779893552, 'avg_pips': -0.9304149075676933, 'pf': 0.6553992423861168, 'max_dd_pips': 139.11126809248663}
+    SWING BASE={'n': 89, 'win_pct': 31.46067415730337, 'net_pips': -107.24377357393288, 'avg_pips': -1.2049862199318302, 'pf': 0.7942312957676517, 'max_dd_pips': 212.44726514195733} | SR={'n': 62, 'win_pct': 29.032258064516128, 'net_pips': -101.21414229046889, 'avg_pips': -1.6324861659753045, 'pf': 0.708931448856395, 'max_dd_pips': 169.72256154350384}
+
+[GBP/USD] data={'bars': 59352, 'duplicate_timestamps': 0, 'non_15m_gaps': 106, 'gap_135m': 2, 'bad_ohlc': 0, 'spread_median': 0.7999999999985796, 'spread_p90': 10.599999999998388, 'spread_p99': 26.699999999999502, 'spread_max': 38.200000000001566}
+Raw candidate signals=2324 | after S/R=1140 | blocked={'buy_resistance_too_close': 592, 'buy_touch_without_reclaim': 43, 'sell_support_too_close': 505, 'sell_touch_without_rejection': 44}
+  validation:
+    SCALP BASE={'n': 226, 'win_pct': 31.858407079646017, 'net_pips': -298.2030821167947, 'avg_pips': -1.3194826642336048, 'pf': 0.7046995162167585, 'max_dd_pips': 308.620038323144} | SR={'n': 119, 'win_pct': 30.252100840336134, 'net_pips': -176.44072164669123, 'avg_pips': -1.4826951398881616, 'pf': 0.688318286659409, 'max_dd_pips': 186.39284469686325}
+    SWING BASE={'n': 33, 'win_pct': 30.303030303030305, 'net_pips': -145.25289462478554, 'avg_pips': -4.401602867417743, 'pf': 0.615883770059656, 'max_dd_pips': 218.07863198491037} | SR={'n': 21, 'win_pct': 28.571428571428573, 'net_pips': -120.71486597444725, 'avg_pips': -5.748326951164155, 'pf': 0.5314925001250493, 'max_dd_pips': 173.9370296418707}
+  out_of_sample:
+    SCALP BASE={'n': 261, 'win_pct': 32.95019157088122, 'net_pips': -299.21383290561823, 'avg_pips': -1.146413152895089, 'pf': 0.670951413228467, 'max_dd_pips': 316.5079565058914} | SR={'n': 138, 'win_pct': 32.608695652173914, 'net_pips': -194.58211156811566, 'avg_pips': -1.4100153012182295, 'pf': 0.6252295616049959, 'max_dd_pips': 210.75407512466393}
+    SWING BASE={'n': 78, 'win_pct': 30.76923076923077, 'net_pips': -155.63598227632536, 'avg_pips': -1.9953331061067354, 'pf': 0.7049760448686884, 'max_dd_pips': 179.3267997344516} | SR={'n': 46, 'win_pct': 45.65217391304348, 'net_pips': 109.13356415374942, 'avg_pips': 2.3724687859510745, 'pf': 1.487539393395718, 'max_dd_pips': 55.464306550956366}
+
+Interpretation: this is a controlled research comparison, not proof of future profitability.
+The research signal generator is not identical to the full live signal_engine_v2 service.

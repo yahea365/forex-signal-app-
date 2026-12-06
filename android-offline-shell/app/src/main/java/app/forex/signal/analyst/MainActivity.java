@@ -1,0 +1,147 @@
+package app.forex.signal.analyst;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.net.Uri;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import java.util.concurrent.atomic.AtomicInteger;
+
+public final class MainActivity extends Activity {
+    private static final String CHANNEL_ID = "forex_local_preview";
+    private static final int REQUEST_NOTIFICATIONS = 7412;
+    private static final AtomicInteger NOTIFICATION_IDS = new AtomicInteger(100);
+    private WebView webView;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        createNotificationChannel();
+        webView = new WebView(this);
+        webView.setBackgroundColor(0xFF0B1220);
+        webView.getSettings().setJavaScriptEnabled(true);
+        webView.getSettings().setDomStorageEnabled(true);
+        webView.getSettings().setAllowFileAccess(true);
+        webView.getSettings().setAllowContentAccess(false);
+        webView.getSettings().setAllowFileAccessFromFileURLs(false);
+        webView.getSettings().setAllowUniversalAccessFromFileURLs(false);
+        webView.getSettings().setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        webView.getSettings().setJavaScriptCanOpenWindowsAutomatically(false);
+        webView.getSettings().setSupportMultipleWindows(false);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            webView.getSettings().setSafeBrowsingEnabled(true);
+        }
+        webView.addJavascriptInterface(new AndroidNotificationBridge(), "FXAndroidBridge");
+        webView.setWebChromeClient(new WebChromeClient());
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return !isPackagedAsset(request.getUrl());
+            }
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return !isPackagedAsset(Uri.parse(url == null ? "" : url));
+            }
+        });
+        setContentView(webView);
+        webView.loadUrl("file:///android_asset/www/index.html");
+    }
+
+
+    private static boolean isPackagedAsset(Uri uri) {
+        if (uri == null || !"file".equals(uri.getScheme()) || uri.getAuthority() != null) return false;
+        String decoded = Uri.decode(uri.getPath() == null ? "" : uri.getPath());
+        if (!decoded.startsWith("/android_asset/www/") || decoded.contains("\\")) return false;
+        for (String segment : decoded.split("/")) {
+            if ("..".equals(segment) || ".".equals(segment)) return false;
+        }
+        return true;
+    }
+
+    private void createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel channel = new NotificationChannel(
+                CHANNEL_ID, "اعلان‌های محلی برنامه", NotificationManager.IMPORTANCE_DEFAULT);
+            channel.setDescription("اعلان آزمایشی محلی؛ بدون اتصال به سرور یا سیگنال زنده");
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager != null) manager.createNotificationChannel(channel);
+        }
+    }
+
+    private boolean hasPermission() {
+        return Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private final class AndroidNotificationBridge {
+        @JavascriptInterface
+        public boolean hasNotificationPermission() {
+            return hasPermission();
+        }
+
+        @JavascriptInterface
+        public void requestNotificationPermission() {
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= 33 && !hasPermission()) {
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQUEST_NOTIFICATIONS);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public boolean showNotification(String rawTitle, String rawBody) {
+            if (!hasPermission()) return false;
+            final String title = safeText(rawTitle, "تحلیلگر هوشمند فارکس", 64);
+            final String body = safeText(rawBody, "اعلان محلی برنامه", 180);
+            runOnUiThread(() -> {
+                Notification.Builder builder = new Notification.Builder(MainActivity.this, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_stat_notification)
+                    .setContentTitle(title)
+                    .setContentText(body)
+                    .setStyle(new Notification.BigTextStyle().bigText(body))
+                    .setAutoCancel(true);
+                NotificationManager manager = getSystemService(NotificationManager.class);
+                if (manager != null) manager.notify(NOTIFICATION_IDS.incrementAndGet(), builder.build());
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public String getBuildMode() {
+            return "offline-preview";
+        }
+    }
+
+    private static String safeText(String value, String fallback, int maxLength) {
+        if (value == null) return fallback;
+        String cleaned = value.replaceAll("[\\p{Cntrl}]", " ").trim();
+        if (cleaned.isEmpty()) return fallback;
+        return cleaned.length() > maxLength ? cleaned.substring(0, maxLength) : cleaned;
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (webView != null && webView.canGoBack()) webView.goBack();
+        else super.onBackPressed();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (webView != null) {
+            webView.removeJavascriptInterface("FXAndroidBridge");
+            webView.destroy();
+            webView = null;
+        }
+        super.onDestroy();
+    }
+}

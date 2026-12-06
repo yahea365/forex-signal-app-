@@ -1,0 +1,9 @@
+Baseline: 784 passed, 6 subtests passed
+New tests: 53 passed
+Full suite: 837 passed, 6 subtests passed
+python -m compileall -q .: PASS
+node --check app/static/sw.js: PASS
+Live provider network calls: 0
+Execution enabled: false
+Deployment allowed: false
+Orders sent: 0

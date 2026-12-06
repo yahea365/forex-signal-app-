@@ -1,0 +1,34 @@
+دفتر بازه کاری ۷۰۱۱ تا ۱۰۰۱۰ — تمرکز: اصلاح بسته‌بندی Native و دروازه نصب
+
+توضیح صداقت اجرایی: درخواست کاربر برای ۳۰۰۰ مرحله دریافت شد. این بازه به‌عنوان شناسه برنامه‌ریزی ثبت شده، اما ۳۰۰۰ قابلیت مستقل ادعا نمی‌شود. تغییرات واقعی در STEP7011_10010_NATIVE_BUNDLE_REPAIR_FA.md و آزمون‌های اجرایی ثبت شده‌اند.
+
+یافته اصلی:
+- runtime-config.js قبلاً بیرون webDir تولید می‌شد و بنابراین لزوماً داخل Capacitor WebView قرار نمی‌گرفت.
+
+تغییرات واقعی:
+- تولید web bundle کامل در build/native/www.
+- قرارگیری runtime-config.js در www/static/runtime-config.js.
+- تغییر webDir تنظیمات Capacitor به www.
+- بررسی وجود index.html و منبع وب قبل از تولید خروجی.
+- بررسی وجود واقعی ابزارهای Android Build Tools.
+- تشخیص Gradle سراسری یا Wrapper.
+- بررسی نصب واقعی Capacitor core/android/cli.
+- بررسی وجود پروژه Native و web bundle.
+- حفظ fail-closed بودن دروازه ساخت/انتشار.
+
+آزمون‌ها:
+- خط مبنا: ۱۰۴۷ passed و ۶ subtests passed.
+- نتیجه: ۱۰۵۲ passed و ۶ subtests passed.
+- ۵ آزمون جدید.
+- compileall و node --check موفق.
+
+وضعیت واقعی:
+- Java 21، Node 22 و npm موجود.
+- Android SDK، ADB، Gradle، Capacitor و پروژه Native موجود نیستند.
+- APK ساخته نشده و نصب روی گوشی انجام نشده است.
+- Backend HTTPS و app ID نهایی هنوز نیازمند تعیین مالک پروژه‌اند.
+
+خط قرمزها:
+execution_enabled=false
+deployment_allowed=false
+orders_sent=0

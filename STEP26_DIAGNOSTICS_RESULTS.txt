@@ -1,0 +1,130 @@
+STEP 26 | COST SENSITIVITY + TRADE SEGMENTATION + BLOCK BOOTSTRAP
+Historical spread is included via matched BID/ASK fills. Extra-cost values below are hypothetical pips/round-turn, NOT broker estimates.
+
+[EUR/USD] matched_bars=59352 OOS_entry_start=23740 combo_candidates=296
+ SCALP: trades=111
+  COST=0.0 pip/RT: n=111 net=+83.6 mean=+0.753 median=-3.574 PF=1.241442315187797
+  COST=0.5 pip/RT: n=111 net=+28.1 mean=+0.253 median=-4.074 PF=1.074244064508285
+  COST=1.0 pip/RT: n=111 net=-27.4 mean=-0.247 median=-4.574 PF=0.9334643941755109
+  COST=1.5 pip/RT: n=111 net=-82.9 mean=-0.747 median=-5.074 PF=0.8133002647136511
+  BY_SIDE:
+    BUY: n=52 net=+47.0 mean=+0.904 median=-3.259 PF=1.3051682148991244
+    SELL: n=59 net=+36.6 mean=+0.621 median=-3.916 PF=1.190437935414565
+  BY_WEEKDAY:
+    Fri: n=22 net=+25.9 mean=+1.179 median=-3.428 PF=1.401877502180506
+    Mon: n=34 net=-26.2 mean=-0.771 median=-4.710 PF=0.798081760549882
+    Thu: n=19 net=+36.4 mean=+1.918 median=-0.800 PF=1.79909574759707
+    Tue: n=14 net=+26.7 mean=+1.907 median=-2.918 PF=1.695631863856804
+    Wed: n=22 net=+20.8 mean=+0.944 median=-2.787 PF=1.3057676155261773
+  BY_HOUR_UTC:
+    10: n=8 net=-2.2 mean=-0.274 median=-4.330 PF=0.9233353454151789
+    11: n=15 net=+34.8 mean=+2.322 median=+6.329 PF=1.7938020018491156
+    12: n=15 net=-12.2 mean=-0.811 median=-4.426 PF=0.7721897282914061
+    13: n=11 net=-12.9 mean=-1.171 median=-4.720 PF=0.708260272166261
+    14: n=13 net=+1.6 mean=+0.123 median=-5.053 PF=1.0315937410183278
+    15: n=12 net=+45.7 mean=+3.805 median=+8.320 PF=2.568965812853446
+    16: n=12 net=+29.0 mean=+2.416 median=+0.128 PF=1.9325949937561833
+    7: n=10 net=-15.4 mean=-1.540 median=-3.705 PF=0.49279247849470437
+    8: n=6 net=-2.6 mean=-0.427 median=-3.830 PF=0.8500758237400833
+    9: n=9 net=+17.8 mean=+1.973 median=+1.900 PF=1.9750380032062749
+  BY_ATR_REGIME:
+    HIGH: n=79 net=+48.0 mean=+0.607 median=-4.395 PF=1.175748243055406
+    LOW: n=3 net=-4.3 mean=-1.420 median=-2.786 PF=0.3083835562007673
+    MID: n=29 net=+39.9 mean=+1.376 median=-2.000 PF=1.5941456416720203
+  ZERO_EXTRA_COST_MEAN_CI95_BLOCK_BOOTSTRAP=(-0.7745855153821473, 2.3764959595933433) (block=10, reps=3000, seed=2605)
+  TOP5_WINNER_SHARE_OF_GROSS_WINS=0.197
+ SWING: trades=34
+  COST=0.0 pip/RT: n=34 net=+101.5 mean=+2.985 median=-6.488 PF=1.4944068725184996
+  COST=0.5 pip/RT: n=34 net=+84.5 mean=+2.485 median=-6.988 PF=1.392484319851691
+  COST=1.0 pip/RT: n=34 net=+67.5 mean=+1.985 median=-7.488 PF=1.2996094296223222
+  COST=1.5 pip/RT: n=34 net=+50.5 mean=+1.485 median=-7.988 PF=1.2146286605930992
+  BY_SIDE:
+    BUY: n=11 net=-16.1 mean=-1.464 median=-7.209 PF=0.7965681177589855
+    SELL: n=23 net=+117.6 mean=+5.113 median=-5.300 PF=1.9322614169680876
+  BY_WEEKDAY:
+    Fri: n=5 net=+15.7 mean=+3.140 median=-6.800 PF=1.4729166233114364
+    Mon: n=12 net=+38.5 mean=+3.211 median=-5.365 PF=1.5968694379130601
+    Thu: n=8 net=+51.2 mean=+6.397 median=-0.941 PF=2.1219577771084155
+    Tue: n=3 net=+22.6 mean=+7.531 median=+12.700 PF=3.6636678425101064
+    Wed: n=6 net=-26.5 mean=-4.417 median=-10.667 PF=0.5041210910138506
+  BY_HOUR_UTC:
+    10: n=4 net=+27.0 mean=+6.743 median=+2.131 PF=2.3220446986226517
+    11: n=1 net=+27.3 mean=+27.281 median=+27.281 PF=inf
+    12: n=8 net=+4.3 mean=+0.532 median=-8.243 PF=1.0797146800518862
+    13: n=4 net=-13.3 mean=-3.327 median=-9.324 PF=0.5799754982699454
+    14: n=5 net=+50.7 mean=+10.143 median=+12.700 PF=2.7824920978863736
+    15: n=3 net=+51.6 mean=+17.193 median=+27.900 PF=10.731976947611745
+    16: n=3 net=-8.1 mean=-2.705 median=-4.554 PF=0.473551077098434
+    8: n=1 net=-10.2 mean=-10.241 median=-10.241 PF=0.0
+    9: n=5 net=-27.6 mean=-5.527 median=-8.482 PF=0.316255592480322
+  BY_ATR_REGIME:
+    HIGH: n=27 net=+76.4 mean=+2.828 median=-6.800 PF=1.4462056450521072
+    MID: n=7 net=+25.1 mean=+3.592 median=-4.554 PF=1.7357220113233034
+  ZERO_EXTRA_COST_MEAN_CI95_BLOCK_BOOTSTRAP=(-1.6222455706241747, 7.039934196605816) (block=10, reps=3000, seed=2605)
+  TOP5_WINNER_SHARE_OF_GROSS_WINS=0.554
+
+[GBP/USD] matched_bars=59352 OOS_entry_start=23740 combo_candidates=304
+ SCALP: trades=117
+  COST=0.0 pip/RT: n=117 net=+58.2 mean=+0.498 median=-5.339 PF=1.1140823914182902
+  COST=0.5 pip/RT: n=117 net=-0.3 mean=-0.002 median=-5.839 PF=0.9994932169982005
+  COST=1.0 pip/RT: n=117 net=-58.8 mean=-0.502 median=-6.339 PF=0.8985511006308
+  COST=1.5 pip/RT: n=117 net=-117.3 mean=-1.002 median=-6.839 PF=0.8090484218278248
+  BY_SIDE:
+    BUY: n=60 net=+9.9 mean=+0.165 median=-5.102 PF=1.0391471814101456
+    SELL: n=57 net=+48.3 mean=+0.848 median=-5.483 PF=1.187760948396243
+  BY_WEEKDAY:
+    Fri: n=11 net=+1.1 mean=+0.101 median=-5.057 PF=1.0214537789041944
+    Mon: n=32 net=-32.0 mean=-0.999 median=-5.509 PF=0.784145859493539
+    Thu: n=26 net=-1.9 mean=-0.074 median=-5.411 PF=0.9831707913392935
+    Tue: n=21 net=+82.9 mean=+3.948 median=+8.900 PF=2.1024407103722034
+    Wed: n=27 net=+8.1 mean=+0.300 median=-5.938 PF=1.0672133244987112
+  BY_HOUR_UTC:
+    10: n=9 net=-17.2 mean=-1.908 median=-5.387 PF=0.5731588709975749
+    11: n=17 net=+1.5 mean=+0.090 median=-5.570 PF=1.021636258513903
+    12: n=21 net=+66.5 mean=+3.167 median=+6.696 PF=2.1113373209549624
+    13: n=14 net=-17.3 mean=-1.237 median=-7.309 PF=0.7971073637940332
+    14: n=13 net=-1.6 mean=-0.124 median=-7.233 PF=0.9777708246178272
+    15: n=9 net=-48.6 mean=-5.395 median=-7.667 PF=0.25236761986653283
+    16: n=13 net=+39.2 mean=+3.014 median=+1.200 PF=1.6377175623337201
+    7: n=8 net=+10.4 mean=+1.303 median=+1.252 PF=1.532213423592952
+    8: n=5 net=+1.9 mean=+0.372 median=-5.057 PF=1.1056869225105392
+    9: n=8 net=+23.4 mean=+2.922 median=+7.624 PF=2.3137143627659253
+  BY_ATR_REGIME:
+    HIGH: n=80 net=+73.1 mean=+0.914 median=-6.061 PF=1.1941406255426847
+    LOW: n=2 net=+2.1 mean=+1.044 median=+1.044 PF=1.6207067785775866
+    MID: n=35 net=-17.0 mean=-0.485 median=-4.940 PF=0.869895168539768
+  ZERO_EXTRA_COST_MEAN_CI95_BLOCK_BOOTSTRAP=(-1.1360118845229625, 2.4936464831252407) (block=10, reps=3000, seed=2605)
+  TOP5_WINNER_SHARE_OF_GROSS_WINS=0.198
+ SWING: trades=38
+  COST=0.0 pip/RT: n=38 net=+72.4 mean=+1.906 median=-8.734 PF=1.2371893965372118
+  COST=0.5 pip/RT: n=38 net=+53.4 mean=+1.406 median=-9.234 PF=1.168900764496372
+  COST=1.0 pip/RT: n=38 net=+34.4 mean=+0.906 median=-9.734 PF=1.105200336152013
+  COST=1.5 pip/RT: n=38 net=+15.4 mean=+0.406 median=-10.234 PF=1.0456407298570847
+  BY_SIDE:
+    BUY: n=13 net=-47.2 mean=-3.630 median=-9.233 PF=0.6223530852524934
+    SELL: n=25 net=+119.6 mean=+4.786 median=-1.200 PF=1.6629352011335086
+  BY_WEEKDAY:
+    Fri: n=3 net=+8.4 mean=+2.787 median=-15.859 PF=1.2379684854676254
+    Mon: n=6 net=+39.1 mean=+6.514 median=+1.575 PF=2.1870107842768793
+    Thu: n=13 net=+67.7 mean=+5.205 median=+4.600 PF=1.7168657020468356
+    Tue: n=2 net=-16.1 mean=-8.074 median=-8.074 PF=0.0
+    Wed: n=14 net=-26.5 mean=-1.894 median=-9.958 PF=0.7909300227192361
+  BY_HOUR_UTC:
+    10: n=2 net=-23.1 mean=-11.567 median=-11.567 PF=0.0
+    11: n=4 net=-41.9 mean=-10.467 median=-14.112 PF=0.18957925572530693
+    12: n=5 net=+21.0 mean=+4.194 median=+4.600 PF=1.6196599555604794
+    13: n=5 net=-23.1 mean=-4.622 median=-14.641 PF=0.624293285703131
+    14: n=7 net=+80.7 mean=+11.532 median=+12.200 PF=3.5896255429569752
+    15: n=2 net=+42.6 mean=+21.321 median=+21.321 PF=36.534628964725385
+    16: n=3 net=-13.3 mean=-4.439 median=-8.418 PF=0.4523451060099861
+    7: n=3 net=+51.3 mean=+17.090 median=+28.584 PF=7.63160141235615
+    8: n=3 net=-45.9 mean=-15.316 median=-15.333 PF=0.0
+    9: n=4 net=+24.2 mean=+6.054 median=+3.614 PF=1.9715972780216335
+  BY_ATR_REGIME:
+    HIGH: n=28 net=+131.9 mean=+4.712 median=+1.700 PF=1.6614101068186147
+    LOW: n=2 net=-19.1 mean=-9.533 median=-9.533 PF=0.0
+    MID: n=8 net=-40.4 mean=-5.052 median=-10.160 PF=0.534984909307751
+  ZERO_EXTRA_COST_MEAN_CI95_BLOCK_BOOTSTRAP=(-3.146859846219734, 5.879069245413768) (block=10, reps=3000, seed=2605)
+  TOP5_WINNER_SHARE_OF_GROSS_WINS=0.496
+
+LIMITATIONS: extra cost scenarios are hypothetical; no broker commission/swap/slippage schedule supplied. Bootstrap CI is descriptive and assumes blocks of 10 consecutive trades; it does not establish edge. UTC day/hour omit DST/broker-session mapping. Research generator differs from live engine. No strategy approved for live use.

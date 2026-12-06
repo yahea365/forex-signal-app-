@@ -1,0 +1,10 @@
+Full test suite: 548 passed, 6 subtests passed
+python -m compileall -q app tests scripts: PASS
+node --check app/static/sw.js: PASS
+Staging acceptance negative-path tests added: 3
+Real public staging acceptance: NOT RUN (FX_STAGING_URL and operator credentials absent)
+Provider live connections: NOT RUN (provider credentials absent)
+Android device / native APK / background push: NOT RUN
+Deployment allowed: FALSE
+Execution enabled: FALSE
+Orders sent: 0

@@ -1,0 +1,10 @@
+مراحل ۱۰۰۵۳ تا ۱۰۰۵۵ — 2026-12-06
+ورودی: forex_project_cloud_durability_10050-10052_2026-12-06.zip
+۱۰۰۵۳: restore واقعی SQLite در scratch مستقل + مقایسه integrity/schema fingerprint/row counts و عدم تغییر DB اصلی.
+۱۰۰۵۴: مانیفست SHA-256 اتمیک با chmod 0600؛ کشف tampering و رد symlink.
+۱۰۰۵۵: اتصال manifest به retention؛ فقط backup قدیمی دارای SQLite integrity و checksum معتبر prune می‌شود؛ legacy بدون manifest حفظ می‌شود.
+۵ آزمون جدید + اصلاح ۲ آزمون regression متناسب با رفتار fail-safe.
+نتیجه suite: 1118 passed, 6 subtests passed.
+compileall و JSON parse موفق.
+محدودیت: local restore فقط؛ off-host/cloud-host restore و RPO/RTO production هنوز تأیید نشده.
+ایمنی: execution_enabled=false; deployment_allowed=false; orders_sent=0.

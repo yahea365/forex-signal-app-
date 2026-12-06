@@ -1,0 +1,14 @@
+Forex project batch 96-110 validation
+Date: 2026-12-05
+
+Python tests: 408 passed, 6 subtests passed
+Python compileall: passed
+JavaScript syntax check (app/static/sw.js): passed
+Source archive integrity (ZIP testzip): passed
+
+Scope: offline research diagnostics and research-governance utilities only.
+Live broker connectivity: NOT verified.
+Live tick feed: NOT verified.
+Android APK build/install: NOT verified in this batch.
+Live signal eligibility: false.
+Order execution: disabled.

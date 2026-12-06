@@ -1,0 +1,21 @@
+دفتر مراحل ۳۵۱۱ تا ۴۲۱۰
+
+این بازه ۷۰۰ شماره‌ای در ۱۴ محور ۵۰تایی سازمان‌دهی شده است؛ شماره‌گذاری به معنی ۷۰۰ قابلیت مستقل نیست.
+۳۵۱۱–۳۵۶۰: خط مبنا و تحلیل مسیرهای API نسبی؛ رفع مانع origin بومی.
+۳۵۶۱–۳۶۱۰: طراحی runtime config عمومی و بدون secret.
+۳۶۱۱–۳۶۶۰: ساخت resolver URL امن برای same-origin PWA و HTTPS native.
+۳۶۶۱–۳۷۱۰: رد HTTP، userinfo، path/query/hash در base و URLهای خارج از /api.
+۳۷۱۱–۳۷۶۰: اتصال resolver به تابع مشترک API در UI.
+۳۷۶۱–۳۸۱۰: آزمون رفتار PWA same-origin.
+۳۸۱۱–۳۸۶۰: آزمون fail-closed برای capacitor origin بدون API base.
+۳۸۶۱–۳۹۱۰: آزمون HTTPS و query string.
+۳۹۱۱–۳۹۶۰: آزمون مسیرهای مخرب و protocol-relative.
+۳۹۶۱–۴۰۱۰: آزمون ارائه assetهای runtime از FastAPI.
+۴۰۱۱–۴۰۶۰: بازبینی عدم قرارگیری credential در runtime config.
+۴۰۶۱–۴۱۱۰: مستندسازی الزام CORS و FX_ALLOWED_ORIGINS سمت سرور.
+۴۱۱۱–۴۱۶۰: مستندسازی موانع SDK/Gradle/Capacitor/APK/Push.
+۴۱۶۱–۴۲۱۰: اجرای آزمون کامل، گزارش و handoff.
+
+تغییرات واقعی: app/static/runtime-config.js، app/static/api-base.js، app/static/index.html و test_mobile_api_base_steps3511_4210.py.
+وضعیت APK: WAIT؛ build و نصب واقعی انجام نشده است.
+خط قرمزها: execution_enabled=false; deployment_allowed=false; orders_sent=0.

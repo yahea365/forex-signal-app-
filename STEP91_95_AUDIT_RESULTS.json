@@ -1,0 +1,822 @@
+{
+  "scope": "offline historical research only",
+  "data_audit": {
+    "EUR/USD": {
+      "status": "PASS_DATA_INTEGRITY",
+      "bid_rows_seen": 59352,
+      "ask_rows_seen": 59352,
+      "bid_invalid_rows": 0,
+      "ask_invalid_rows": 0,
+      "bid_duplicate_timestamps": 0,
+      "ask_duplicate_timestamps": 0,
+      "bid_out_of_order_rows": 0,
+      "ask_out_of_order_rows": 0,
+      "matched_timestamps": 59352,
+      "missing_bid_timestamps": 0,
+      "missing_ask_timestamps": 0,
+      "crossed_ohlc_rows": 0,
+      "gap_counts": {
+        "over_15m": 106,
+        "at_least_60m": 106,
+        "under_36h": 106
+      },
+      "spread_open_pips": {
+        "p50": 0.40000000000040004,
+        "p90": 4.599999999999049,
+        "p95": 7.299999999998974,
+        "p99": 11.200000000000099,
+        "max": 23.100000000000342,
+        "over_2_pips_pct": 17.027227389136,
+        "over_5_pips_pct": 9.357730152311632,
+        "over_10_pips_pct": 1.3259873298288178,
+        "sample_count": 59352
+      },
+      "source_files": {
+        "bid": "eurusd-m15-bid-2024-12-01-2026-12-05T07-08.csv",
+        "ask": "eurusd-m15-ask-2y.csv"
+      },
+      "warning": "Historical M15 OHLC spread is not a substitute for live broker tick spread, commission, slippage or swap."
+    },
+    "GBP/USD": {
+      "status": "PASS_DATA_INTEGRITY",
+      "bid_rows_seen": 59352,
+      "ask_rows_seen": 59352,
+      "bid_invalid_rows": 0,
+      "ask_invalid_rows": 0,
+      "bid_duplicate_timestamps": 0,
+      "ask_duplicate_timestamps": 0,
+      "bid_out_of_order_rows": 0,
+      "ask_out_of_order_rows": 0,
+      "matched_timestamps": 59352,
+      "missing_bid_timestamps": 0,
+      "missing_ask_timestamps": 0,
+      "crossed_ohlc_rows": 0,
+      "gap_counts": {
+        "over_15m": 106,
+        "at_least_60m": 106,
+        "under_36h": 106
+      },
+      "spread_open_pips": {
+        "p50": 0.7999999999985796,
+        "p90": 10.599999999998388,
+        "p95": 14.799999999999258,
+        "p99": 26.699999999999502,
+        "max": 38.200000000001566,
+        "over_2_pips_pct": 20.255425259468932,
+        "over_5_pips_pct": 17.47708586062812,
+        "over_10_pips_pct": 10.616322954576088,
+        "sample_count": 59352
+      },
+      "source_files": {
+        "bid": "gbpusd-m15-bid-2024-12-01-2026-12-05T07-10.csv",
+        "ask": "gbpusd-m15-ask-2y.csv"
+      },
+      "warning": "Historical M15 OHLC spread is not a substitute for live broker tick spread, commission, slippage or swap."
+    }
+  },
+  "strategy_audit": {
+    "EUR/USD SCALP": {
+      "oos_base_spread_included": {
+        "trades": 251,
+        "net_pips": -186.3041,
+        "mean_pips": -0.742247,
+        "win_rate_pct": 33.47,
+        "profit_factor": 0.725,
+        "max_drawdown_pips": 213.7867
+      },
+      "extra_cost_stress": {
+        "0.0": {
+          "trades": 251,
+          "net_pips": -186.3041,
+          "mean_pips": -0.742247,
+          "win_rate_pct": 33.47,
+          "profit_factor": 0.725,
+          "max_drawdown_pips": 213.7867
+        },
+        "0.2": {
+          "trades": 251,
+          "net_pips": -236.5041,
+          "mean_pips": -0.942247,
+          "win_rate_pct": 33.47,
+          "profit_factor": 0.6673,
+          "max_drawdown_pips": 260.7867
+        },
+        "0.5": {
+          "trades": 251,
+          "net_pips": -311.8041,
+          "mean_pips": -1.242247,
+          "win_rate_pct": 33.07,
+          "profit_factor": 0.5903,
+          "max_drawdown_pips": 331.2867
+        },
+        "1.0": {
+          "trades": 251,
+          "net_pips": -437.3041,
+          "mean_pips": -1.742247,
+          "win_rate_pct": 32.67,
+          "profit_factor": 0.4827,
+          "max_drawdown_pips": 450.3706
+        }
+      },
+      "six_chronological_oos_trade_folds": [
+        {
+          "trades": 41,
+          "net_pips": -63.5796,
+          "mean_pips": -1.550723,
+          "win_rate_pct": 24.39,
+          "profit_factor": 0.4333,
+          "max_drawdown_pips": 66.2796
+        },
+        {
+          "trades": 42,
+          "net_pips": -69.2779,
+          "mean_pips": -1.649473,
+          "win_rate_pct": 21.43,
+          "profit_factor": 0.3815,
+          "max_drawdown_pips": 82.6361
+        },
+        {
+          "trades": 42,
+          "net_pips": -2.3238,
+          "mean_pips": -0.055329,
+          "win_rate_pct": 42.86,
+          "profit_factor": 0.9728,
+          "max_drawdown_pips": 40.9253
+        },
+        {
+          "trades": 42,
+          "net_pips": -30.537,
+          "mean_pips": -0.727073,
+          "win_rate_pct": 35.71,
+          "profit_factor": 0.7766,
+          "max_drawdown_pips": 49.1584
+        },
+        {
+          "trades": 42,
+          "net_pips": -13.1122,
+          "mean_pips": -0.312196,
+          "win_rate_pct": 38.1,
+          "profit_factor": 0.8882,
+          "max_drawdown_pips": 34.1461
+        },
+        {
+          "trades": 42,
+          "net_pips": -7.4735,
+          "mean_pips": -0.17794,
+          "win_rate_pct": 38.1,
+          "profit_factor": 0.9343,
+          "max_drawdown_pips": 61.6582
+        }
+      ],
+      "research_gate": {
+        "status": "RESEARCH_HOLD",
+        "reasons": [
+          "INSUFFICIENT_POSITIVE_FOLDS",
+          "BASE_PROFIT_FACTOR_BELOW_THRESHOLD",
+          "BASE_DRAWDOWN_ABOVE_THRESHOLD",
+          "COST_STRESS_NOT_PROFITABLE"
+        ],
+        "base_metrics": {
+          "n": 251,
+          "net_pips": -186.304067,
+          "mean_pips": -0.742247,
+          "median_pips": -3.102288,
+          "profit_factor": 0.7249651683346808,
+          "max_drawdown_pips": 213.786673,
+          "positive_trades": 84
+        },
+        "cost_stress_pips": 0.5,
+        "cost_stress_metrics": {
+          "n": 251,
+          "net_pips": -311.804067,
+          "mean_pips": -1.242247,
+          "median_pips": -3.602288,
+          "profit_factor": 0.5902617443525016,
+          "max_drawdown_pips": 331.286673,
+          "positive_trades": 83
+        },
+        "fold_metrics": [
+          {
+            "n": 41,
+            "net_pips": -63.579642,
+            "mean_pips": -1.550723,
+            "median_pips": -3.178299,
+            "profit_factor": 0.4333148001428198,
+            "max_drawdown_pips": 66.279642,
+            "positive_trades": 10
+          },
+          {
+            "n": 42,
+            "net_pips": -69.277877,
+            "mean_pips": -1.649473,
+            "median_pips": -2.923856,
+            "profit_factor": 0.38145188141499575,
+            "max_drawdown_pips": 82.63606,
+            "positive_trades": 9
+          },
+          {
+            "n": 42,
+            "net_pips": -2.323801,
+            "mean_pips": -0.055329,
+            "median_pips": -2.34896,
+            "profit_factor": 0.9728082957785412,
+            "max_drawdown_pips": 40.925258,
+            "positive_trades": 18
+          },
+          {
+            "n": 42,
+            "net_pips": -30.537047,
+            "mean_pips": -0.727073,
+            "median_pips": -3.406455,
+            "profit_factor": 0.7766058561466843,
+            "max_drawdown_pips": 49.158447,
+            "positive_trades": 15
+          },
+          {
+            "n": 42,
+            "net_pips": -13.112223,
+            "mean_pips": -0.312196,
+            "median_pips": -3.227907,
+            "profit_factor": 0.8881593438166945,
+            "max_drawdown_pips": 34.146089,
+            "positive_trades": 16
+          },
+          {
+            "n": 42,
+            "net_pips": -7.473477,
+            "mean_pips": -0.17794,
+            "median_pips": -3.576832,
+            "profit_factor": 0.934322830044242,
+            "max_drawdown_pips": 61.658194,
+            "positive_trades": 16
+          }
+        ],
+        "positive_folds": 0,
+        "approved_for_live": false,
+        "signal_eligible": false,
+        "execution_enabled": false,
+        "warning": "پاسخ این دروازه فقط پژوهشی است و مجوز سیگنال یا معامله زنده نیست."
+      }
+    },
+    "EUR/USD SWING": {
+      "oos_base_spread_included": {
+        "trades": 89,
+        "net_pips": -49.9438,
+        "mean_pips": -0.561166,
+        "win_rate_pct": 32.58,
+        "profit_factor": 0.8943,
+        "max_drawdown_pips": 159.7473
+      },
+      "extra_cost_stress": {
+        "0.0": {
+          "trades": 89,
+          "net_pips": -49.9438,
+          "mean_pips": -0.561166,
+          "win_rate_pct": 32.58,
+          "profit_factor": 0.8943,
+          "max_drawdown_pips": 159.7473
+        },
+        "0.2": {
+          "trades": 89,
+          "net_pips": -67.7438,
+          "mean_pips": -0.761166,
+          "win_rate_pct": 31.46,
+          "profit_factor": 0.8602,
+          "max_drawdown_pips": 170.5473
+        },
+        "0.5": {
+          "trades": 89,
+          "net_pips": -94.4438,
+          "mean_pips": -1.061166,
+          "win_rate_pct": 31.46,
+          "profit_factor": 0.8122,
+          "max_drawdown_pips": 186.7473
+        },
+        "1.0": {
+          "trades": 89,
+          "net_pips": -138.9438,
+          "mean_pips": -1.561166,
+          "win_rate_pct": 31.46,
+          "profit_factor": 0.7395,
+          "max_drawdown_pips": 213.7473
+        }
+      },
+      "six_chronological_oos_trade_folds": [
+        {
+          "trades": 14,
+          "net_pips": -39.8968,
+          "mean_pips": -2.849773,
+          "win_rate_pct": 28.57,
+          "profit_factor": 0.4349,
+          "max_drawdown_pips": 52.039
+        },
+        {
+          "trades": 15,
+          "net_pips": -30.9803,
+          "mean_pips": -2.065353,
+          "win_rate_pct": 26.67,
+          "profit_factor": 0.6273,
+          "max_drawdown_pips": 34.4754
+        },
+        {
+          "trades": 15,
+          "net_pips": 13.2669,
+          "mean_pips": 0.884463,
+          "win_rate_pct": 33.33,
+          "profit_factor": 1.1793,
+          "max_drawdown_pips": 38.8665
+        },
+        {
+          "trades": 15,
+          "net_pips": -43.8338,
+          "mean_pips": -2.922255,
+          "win_rate_pct": 26.67,
+          "profit_factor": 0.5821,
+          "max_drawdown_pips": 102.1371
+        },
+        {
+          "trades": 15,
+          "net_pips": 76.042,
+          "mean_pips": 5.069469,
+          "win_rate_pct": 53.33,
+          "profit_factor": 2.7023,
+          "max_drawdown_pips": 20.9943
+        },
+        {
+          "trades": 15,
+          "net_pips": -24.5418,
+          "mean_pips": -1.636121,
+          "win_rate_pct": 26.67,
+          "profit_factor": 0.7423,
+          "max_drawdown_pips": 48.3626
+        }
+      ],
+      "research_gate": {
+        "status": "RESEARCH_HOLD",
+        "reasons": [
+          "INSUFFICIENT_TRADE_COUNT",
+          "INSUFFICIENT_POSITIVE_FOLDS",
+          "BASE_PROFIT_FACTOR_BELOW_THRESHOLD",
+          "BASE_DRAWDOWN_ABOVE_THRESHOLD",
+          "COST_STRESS_NOT_PROFITABLE"
+        ],
+        "base_metrics": {
+          "n": 89,
+          "net_pips": -49.943774,
+          "mean_pips": -0.561166,
+          "median_pips": -6.17675,
+          "profit_factor": 0.8942957661157923,
+          "max_drawdown_pips": 159.747265,
+          "positive_trades": 29
+        },
+        "cost_stress_pips": 0.5,
+        "cost_stress_metrics": {
+          "n": 89,
+          "net_pips": -94.443774,
+          "mean_pips": -1.061166,
+          "median_pips": -6.67675,
+          "profit_factor": 0.8121964652410019,
+          "max_drawdown_pips": 186.747265,
+          "positive_trades": 28
+        },
+        "fold_metrics": [
+          {
+            "n": 14,
+            "net_pips": -39.896816,
+            "mean_pips": -2.849773,
+            "median_pips": -6.395261,
+            "profit_factor": 0.43494457356421223,
+            "max_drawdown_pips": 52.038957,
+            "positive_trades": 4
+          },
+          {
+            "n": 15,
+            "net_pips": -30.980298,
+            "mean_pips": -2.065353,
+            "median_pips": -6.479098,
+            "profit_factor": 0.6272597180278634,
+            "max_drawdown_pips": 34.475375,
+            "positive_trades": 4
+          },
+          {
+            "n": 15,
+            "net_pips": 13.266944,
+            "mean_pips": 0.884463,
+            "median_pips": -6.02994,
+            "profit_factor": 1.1793399903905482,
+            "max_drawdown_pips": 38.866533,
+            "positive_trades": 5
+          },
+          {
+            "n": 15,
+            "net_pips": -43.833822,
+            "mean_pips": -2.922255,
+            "median_pips": -6.8,
+            "profit_factor": 0.5820857292320121,
+            "max_drawdown_pips": 102.137095,
+            "positive_trades": 4
+          },
+          {
+            "n": 15,
+            "net_pips": 76.042028,
+            "mean_pips": 5.069469,
+            "median_pips": 8.0,
+            "profit_factor": 2.7023063942522154,
+            "max_drawdown_pips": 20.994333,
+            "positive_trades": 8
+          },
+          {
+            "n": 15,
+            "net_pips": -24.54181,
+            "mean_pips": -1.636121,
+            "median_pips": -6.571176,
+            "profit_factor": 0.7422905500877867,
+            "max_drawdown_pips": 48.362616,
+            "positive_trades": 4
+          }
+        ],
+        "positive_folds": 2,
+        "approved_for_live": false,
+        "signal_eligible": false,
+        "execution_enabled": false,
+        "warning": "پاسخ این دروازه فقط پژوهشی است و مجوز سیگنال یا معامله زنده نیست."
+      }
+    },
+    "GBP/USD SCALP": {
+      "oos_base_spread_included": {
+        "trades": 261,
+        "net_pips": -281.9138,
+        "mean_pips": -1.08013,
+        "win_rate_pct": 33.33,
+        "profit_factor": 0.6849,
+        "max_drawdown_pips": 299.208
+      },
+      "extra_cost_stress": {
+        "0.0": {
+          "trades": 261,
+          "net_pips": -281.9138,
+          "mean_pips": -1.08013,
+          "win_rate_pct": 33.33,
+          "profit_factor": 0.6849,
+          "max_drawdown_pips": 299.208
+        },
+        "0.2": {
+          "trades": 261,
+          "net_pips": -334.1138,
+          "mean_pips": -1.28013,
+          "win_rate_pct": 33.33,
+          "profit_factor": 0.6406,
+          "max_drawdown_pips": 350.608
+        },
+        "0.5": {
+          "trades": 261,
+          "net_pips": -412.4138,
+          "mean_pips": -1.58013,
+          "win_rate_pct": 32.95,
+          "profit_factor": 0.58,
+          "max_drawdown_pips": 427.708
+        },
+        "1.0": {
+          "trades": 261,
+          "net_pips": -542.9138,
+          "mean_pips": -2.08013,
+          "win_rate_pct": 32.57,
+          "profit_factor": 0.4925,
+          "max_drawdown_pips": 556.208
+        }
+      },
+      "six_chronological_oos_trade_folds": [
+        {
+          "trades": 43,
+          "net_pips": -98.0208,
+          "mean_pips": -2.279553,
+          "win_rate_pct": 23.26,
+          "profit_factor": 0.3846,
+          "max_drawdown_pips": 98.0208
+        },
+        {
+          "trades": 44,
+          "net_pips": -40.7335,
+          "mean_pips": -0.925761,
+          "win_rate_pct": 34.09,
+          "profit_factor": 0.703,
+          "max_drawdown_pips": 89.3184
+        },
+        {
+          "trades": 43,
+          "net_pips": -70.8742,
+          "mean_pips": -1.648237,
+          "win_rate_pct": 32.56,
+          "profit_factor": 0.5969,
+          "max_drawdown_pips": 101.895
+        },
+        {
+          "trades": 44,
+          "net_pips": -35.8141,
+          "mean_pips": -0.813957,
+          "win_rate_pct": 38.64,
+          "profit_factor": 0.7506,
+          "max_drawdown_pips": 48.0369
+        },
+        {
+          "trades": 43,
+          "net_pips": -0.5112,
+          "mean_pips": -0.011889,
+          "win_rate_pct": 39.53,
+          "profit_factor": 0.9964,
+          "max_drawdown_pips": 58.9546
+        },
+        {
+          "trades": 44,
+          "net_pips": -35.9601,
+          "mean_pips": -0.817274,
+          "win_rate_pct": 31.82,
+          "profit_factor": 0.7348,
+          "max_drawdown_pips": 94.1076
+        }
+      ],
+      "research_gate": {
+        "status": "RESEARCH_HOLD",
+        "reasons": [
+          "INSUFFICIENT_POSITIVE_FOLDS",
+          "BASE_PROFIT_FACTOR_BELOW_THRESHOLD",
+          "BASE_DRAWDOWN_ABOVE_THRESHOLD",
+          "COST_STRESS_NOT_PROFITABLE"
+        ],
+        "base_metrics": {
+          "n": 261,
+          "net_pips": -281.913833,
+          "mean_pips": -1.08013,
+          "median_pips": -3.95155,
+          "profit_factor": 0.6849175115755675,
+          "max_drawdown_pips": 299.207957,
+          "positive_trades": 87
+        },
+        "cost_stress_pips": 0.5,
+        "cost_stress_metrics": {
+          "n": 261,
+          "net_pips": -412.413833,
+          "mean_pips": -1.58013,
+          "median_pips": -4.45155,
+          "profit_factor": 0.5799540359621249,
+          "max_drawdown_pips": 427.707957,
+          "positive_trades": 86
+        },
+        "fold_metrics": [
+          {
+            "n": 43,
+            "net_pips": -98.020767,
+            "mean_pips": -2.279553,
+            "median_pips": -4.351456,
+            "profit_factor": 0.3846115373201755,
+            "max_drawdown_pips": 98.020767,
+            "positive_trades": 10
+          },
+          {
+            "n": 44,
+            "net_pips": -40.733501,
+            "mean_pips": -0.925761,
+            "median_pips": -3.483359,
+            "profit_factor": 0.7029808020833708,
+            "max_drawdown_pips": 89.318428,
+            "positive_trades": 15
+          },
+          {
+            "n": 43,
+            "net_pips": -70.874184,
+            "mean_pips": -1.648237,
+            "median_pips": -4.885658,
+            "profit_factor": 0.5969008043780857,
+            "max_drawdown_pips": 101.895043,
+            "positive_trades": 14
+          },
+          {
+            "n": 44,
+            "net_pips": -35.81411,
+            "mean_pips": -0.813957,
+            "median_pips": -3.432915,
+            "profit_factor": 0.7506469888368438,
+            "max_drawdown_pips": 48.036937,
+            "positive_trades": 17
+          },
+          {
+            "n": 43,
+            "net_pips": -0.511207,
+            "mean_pips": -0.011889,
+            "median_pips": -3.998895,
+            "profit_factor": 0.9964310617268829,
+            "max_drawdown_pips": 58.95462,
+            "positive_trades": 17
+          },
+          {
+            "n": 44,
+            "net_pips": -35.960064,
+            "mean_pips": -0.817274,
+            "median_pips": -4.001152,
+            "profit_factor": 0.7348418549430313,
+            "max_drawdown_pips": 94.107643,
+            "positive_trades": 14
+          }
+        ],
+        "positive_folds": 0,
+        "approved_for_live": false,
+        "signal_eligible": false,
+        "execution_enabled": false,
+        "warning": "پاسخ این دروازه فقط پژوهشی است و مجوز سیگنال یا معامله زنده نیست."
+      }
+    },
+    "GBP/USD SWING": {
+      "oos_base_spread_included": {
+        "trades": 78,
+        "net_pips": -138.036,
+        "mean_pips": -1.769692,
+        "win_rate_pct": 30.77,
+        "profit_factor": 0.7336,
+        "max_drawdown_pips": 161.7268
+      },
+      "extra_cost_stress": {
+        "0.0": {
+          "trades": 78,
+          "net_pips": -138.036,
+          "mean_pips": -1.769692,
+          "win_rate_pct": 30.77,
+          "profit_factor": 0.7336,
+          "max_drawdown_pips": 161.7268
+        },
+        "0.2": {
+          "trades": 78,
+          "net_pips": -153.636,
+          "mean_pips": -1.969692,
+          "win_rate_pct": 30.77,
+          "profit_factor": 0.7095,
+          "max_drawdown_pips": 176.9268
+        },
+        "0.5": {
+          "trades": 78,
+          "net_pips": -177.036,
+          "mean_pips": -2.269692,
+          "win_rate_pct": 30.77,
+          "profit_factor": 0.6752,
+          "max_drawdown_pips": 199.7268
+        },
+        "1.0": {
+          "trades": 78,
+          "net_pips": -216.036,
+          "mean_pips": -2.769692,
+          "win_rate_pct": 30.77,
+          "profit_factor": 0.6224,
+          "max_drawdown_pips": 237.7268
+        }
+      },
+      "six_chronological_oos_trade_folds": [
+        {
+          "trades": 13,
+          "net_pips": -43.7221,
+          "mean_pips": -3.363242,
+          "win_rate_pct": 30.77,
+          "profit_factor": 0.4979,
+          "max_drawdown_pips": 60.5675
+        },
+        {
+          "trades": 13,
+          "net_pips": -9.3581,
+          "mean_pips": -0.719852,
+          "win_rate_pct": 46.15,
+          "profit_factor": 0.8576,
+          "max_drawdown_pips": 45.1767
+        },
+        {
+          "trades": 13,
+          "net_pips": -30.9293,
+          "mean_pips": -2.379175,
+          "win_rate_pct": 23.08,
+          "profit_factor": 0.7311,
+          "max_drawdown_pips": 53.9232
+        },
+        {
+          "trades": 13,
+          "net_pips": -55.3697,
+          "mean_pips": -4.259209,
+          "win_rate_pct": 15.38,
+          "profit_factor": 0.4649,
+          "max_drawdown_pips": 57.1776
+        },
+        {
+          "trades": 13,
+          "net_pips": -19.9012,
+          "mean_pips": -1.53086,
+          "win_rate_pct": 30.77,
+          "profit_factor": 0.731,
+          "max_drawdown_pips": 44.2921
+        },
+        {
+          "trades": 13,
+          "net_pips": 21.2444,
+          "mean_pips": 1.634184,
+          "win_rate_pct": 38.46,
+          "profit_factor": 1.2917,
+          "max_drawdown_pips": 48.7534
+        }
+      ],
+      "research_gate": {
+        "status": "RESEARCH_HOLD",
+        "reasons": [
+          "INSUFFICIENT_TRADE_COUNT",
+          "INSUFFICIENT_POSITIVE_FOLDS",
+          "BASE_PROFIT_FACTOR_BELOW_THRESHOLD",
+          "BASE_DRAWDOWN_ABOVE_THRESHOLD",
+          "COST_STRESS_NOT_PROFITABLE"
+        ],
+        "base_metrics": {
+          "n": 78,
+          "net_pips": -138.035982,
+          "mean_pips": -1.769692,
+          "median_pips": -7.000084,
+          "profit_factor": 0.7335916071730613,
+          "max_drawdown_pips": 161.7268,
+          "positive_trades": 24
+        },
+        "cost_stress_pips": 0.5,
+        "cost_stress_metrics": {
+          "n": 78,
+          "net_pips": -177.035982,
+          "mean_pips": -2.269692,
+          "median_pips": -7.500084,
+          "profit_factor": 0.6752448297097216,
+          "max_drawdown_pips": 199.7268,
+          "positive_trades": 24
+        },
+        "fold_metrics": [
+          {
+            "n": 13,
+            "net_pips": -43.722143,
+            "mean_pips": -3.363242,
+            "median_pips": -8.975709,
+            "profit_factor": 0.4979017039622899,
+            "max_drawdown_pips": 60.567548,
+            "positive_trades": 4
+          },
+          {
+            "n": 13,
+            "net_pips": -9.358074,
+            "mean_pips": -0.719852,
+            "median_pips": -4.675955,
+            "profit_factor": 0.8576153418673567,
+            "max_drawdown_pips": 45.17674,
+            "positive_trades": 6
+          },
+          {
+            "n": 13,
+            "net_pips": -30.929269,
+            "mean_pips": -2.379175,
+            "median_pips": -10.11653,
+            "profit_factor": 0.7311428580152912,
+            "max_drawdown_pips": 53.923159,
+            "positive_trades": 3
+          },
+          {
+            "n": 13,
+            "net_pips": -55.369715,
+            "mean_pips": -4.259209,
+            "median_pips": -7.731264,
+            "profit_factor": 0.4648973731514058,
+            "max_drawdown_pips": 57.17763,
+            "positive_trades": 2
+          },
+          {
+            "n": 13,
+            "net_pips": -19.90118,
+            "mean_pips": -1.53086,
+            "median_pips": -6.459797,
+            "profit_factor": 0.7310474292310446,
+            "max_drawdown_pips": 44.292072,
+            "positive_trades": 4
+          },
+          {
+            "n": 13,
+            "net_pips": 21.244398,
+            "mean_pips": 1.634184,
+            "median_pips": -5.760166,
+            "profit_factor": 1.2917218625946298,
+            "max_drawdown_pips": 48.753417,
+            "positive_trades": 5
+          }
+        ],
+        "positive_folds": 1,
+        "approved_for_live": false,
+        "signal_eligible": false,
+        "execution_enabled": false,
+        "warning": "پاسخ این دروازه فقط پژوهشی است و مجوز سیگنال یا معامله زنده نیست."
+      }
+    }
+  },
+  "cost_scenarios_extra_round_turn_pips": [
+    0.0,
+    0.2,
+    0.5,
+    1.0
+  ],
+  "live_approval": false,
+  "signal_eligible": false,
+  "execution_enabled": false
+}

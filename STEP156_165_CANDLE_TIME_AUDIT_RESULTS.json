@@ -1,0 +1,554 @@
+{
+  "aggregation_comparisons": {
+    "EURUSD_M15_TO_H1": {
+      "aggregated_complete_buckets": 1543,
+      "exact_matching_buckets": 1243,
+      "exact_within_tolerance": false,
+      "fields_compared": 6080,
+      "higher_rows": 1788,
+      "interpretation": "A mismatch cannot identify whether provider, bar construction, session, or timestamp conventions caused it.",
+      "matched_buckets": 1520,
+      "max_abs_ohlc_difference": 0.003970000000000029,
+      "median_abs_ohlc_difference": 0.0,
+      "mismatching_buckets": 277,
+      "source_authentication": false,
+      "status": "NOT_VERIFIED_OR_MISMATCH",
+      "target_timeframe": "H1",
+      "tolerance": 1e-10,
+      "unmatched_aggregated": 23,
+      "unmatched_higher": 268
+    },
+    "EURUSD_M15_TO_H4": {
+      "aggregated_complete_buckets": 382,
+      "exact_matching_buckets": 306,
+      "exact_within_tolerance": false,
+      "fields_compared": 1500,
+      "higher_rows": 446,
+      "interpretation": "A mismatch cannot identify whether provider, bar construction, session, or timestamp conventions caused it.",
+      "matched_buckets": 375,
+      "max_abs_ohlc_difference": 0.003970000000000029,
+      "median_abs_ohlc_difference": 0.0,
+      "mismatching_buckets": 69,
+      "source_authentication": false,
+      "status": "NOT_VERIFIED_OR_MISMATCH",
+      "target_timeframe": "H4",
+      "tolerance": 1e-10,
+      "unmatched_aggregated": 7,
+      "unmatched_higher": 71
+    },
+    "GBPUSD_M15_TO_H1": {
+      "aggregated_complete_buckets": 1543,
+      "exact_matching_buckets": 1252,
+      "exact_within_tolerance": false,
+      "fields_compared": 6080,
+      "higher_rows": 1788,
+      "interpretation": "A mismatch cannot identify whether provider, bar construction, session, or timestamp conventions caused it.",
+      "matched_buckets": 1520,
+      "max_abs_ohlc_difference": 0.0019899999999999363,
+      "median_abs_ohlc_difference": 0.0,
+      "mismatching_buckets": 268,
+      "source_authentication": false,
+      "status": "NOT_VERIFIED_OR_MISMATCH",
+      "target_timeframe": "H1",
+      "tolerance": 1e-10,
+      "unmatched_aggregated": 23,
+      "unmatched_higher": 268
+    },
+    "GBPUSD_M15_TO_H4": {
+      "aggregated_complete_buckets": 382,
+      "exact_matching_buckets": 309,
+      "exact_within_tolerance": false,
+      "fields_compared": 1500,
+      "higher_rows": 446,
+      "interpretation": "A mismatch cannot identify whether provider, bar construction, session, or timestamp conventions caused it.",
+      "matched_buckets": 375,
+      "max_abs_ohlc_difference": 0.0019899999999999363,
+      "median_abs_ohlc_difference": 0.0,
+      "mismatching_buckets": 66,
+      "source_authentication": false,
+      "status": "NOT_VERIFIED_OR_MISMATCH",
+      "target_timeframe": "H4",
+      "tolerance": 1e-10,
+      "unmatched_aggregated": 7,
+      "unmatched_higher": 71
+    }
+  },
+  "datasets": {
+    "EURUSD_H1": {
+      "accepted_rows_in_audited_prefix": 1788,
+      "audited_partition": "FIRST_80_PERCENT_ONLY_TRAIN_PLUS_VALIDATION",
+      "audited_prefix_sha256": "b9714dbe6515dfac0d1194bace48651b525024ed9827b26d43a2c6f26f9ce6e9",
+      "excluded_final_20_percent_rows_not_evaluated": 447,
+      "file": "eurusd-h1-bid-2026-09-01-2026-12-04T07-18.csv",
+      "gaps": {
+        "expected_interval_ms": 3600000,
+        "gap_count": 1,
+        "gaps_preview": [
+          {
+            "classification": "WEEKEND_OVERLAP_CANDIDATE",
+            "duration_ms": 100800000,
+            "from_ms": 1793390400000,
+            "from_utc": "2026-10-30T20:00:00+00:00",
+            "missing_expected_bars": 27,
+            "to_ms": 1793491200000,
+            "to_utc": "2026-11-01T00:00:00+00:00",
+            "weekend_overlap_candidate": true
+          }
+        ],
+        "largest_gap_ms": 100800000,
+        "session_calendar": "NOT_VERIFIED_NO_PROVIDER_CALENDAR",
+        "timeframe": "H1",
+        "timezone_label": "UTC_CONVERSION_ONLY_NOT_PROVIDER_TIMEZONE",
+        "total_missing_expected_bars_estimate": 27,
+        "unclassified_gap_count": 0,
+        "weekend_overlap_candidate_count": 1
+      },
+      "time_semantics": {
+        "bar_label_convention": "NOT_VERIFIED_PROVIDER_METADATA_ABSENT",
+        "cadence_status": "PASS",
+        "epoch_boundary_aligned_fraction": 1.0,
+        "expected_interval_ms": 3600000,
+        "interval_mode_fraction": 0.9994404029099049,
+        "interval_mode_ms": 3600000,
+        "observed_median_interval_ms": 3600000,
+        "open_time_hypothesis": "CONSISTENT",
+        "strictly_increasing": true,
+        "timeframe": "H1",
+        "timestamp_unit": "UNIX_EPOCH_MILLISECONDS_CANDIDATE",
+        "timezone": "UTC_FOR_NUMERIC_CONVERSION_ONLY"
+      }
+    },
+    "EURUSD_H4": {
+      "accepted_rows_in_audited_prefix": 446,
+      "audited_partition": "FIRST_80_PERCENT_ONLY_TRAIN_PLUS_VALIDATION",
+      "audited_prefix_sha256": "d64791e8b64a990f3a959b7296fb8ea8033cae374b2a7daf016bd915eabeb0a1",
+      "excluded_final_20_percent_rows_not_evaluated": 112,
+      "file": "eurusd-h4-bid-2026-09-01-2026-12-03T21-07.csv",
+      "gaps": {
+        "expected_interval_ms": 14400000,
+        "gap_count": 1,
+        "gaps_preview": [
+          {
+            "classification": "WEEKEND_OVERLAP_CANDIDATE",
+            "duration_ms": 100800000,
+            "from_ms": 1793390400000,
+            "from_utc": "2026-10-30T20:00:00+00:00",
+            "missing_expected_bars": 6,
+            "to_ms": 1793491200000,
+            "to_utc": "2026-11-01T00:00:00+00:00",
+            "weekend_overlap_candidate": true
+          }
+        ],
+        "largest_gap_ms": 100800000,
+        "session_calendar": "NOT_VERIFIED_NO_PROVIDER_CALENDAR",
+        "timeframe": "H4",
+        "timezone_label": "UTC_CONVERSION_ONLY_NOT_PROVIDER_TIMEZONE",
+        "total_missing_expected_bars_estimate": 6,
+        "unclassified_gap_count": 0,
+        "weekend_overlap_candidate_count": 1
+      },
+      "time_semantics": {
+        "bar_label_convention": "NOT_VERIFIED_PROVIDER_METADATA_ABSENT",
+        "cadence_status": "PASS",
+        "epoch_boundary_aligned_fraction": 1.0,
+        "expected_interval_ms": 14400000,
+        "interval_mode_fraction": 0.9977528089887641,
+        "interval_mode_ms": 14400000,
+        "observed_median_interval_ms": 14400000,
+        "open_time_hypothesis": "CONSISTENT",
+        "strictly_increasing": true,
+        "timeframe": "H4",
+        "timestamp_unit": "UNIX_EPOCH_MILLISECONDS_CANDIDATE",
+        "timezone": "UTC_FOR_NUMERIC_CONVERSION_ONLY"
+      }
+    },
+    "EURUSD_M15": {
+      "accepted_rows_in_audited_prefix": 6173,
+      "audited_partition": "FIRST_80_PERCENT_ONLY_TRAIN_PLUS_VALIDATION",
+      "audited_prefix_sha256": "64e60dee0bd8b00c0b0eddd0c6b9ebe62fb5f18b57d6103366bfaabf7b94850c",
+      "excluded_final_20_percent_rows_not_evaluated": 1544,
+      "file": "eurusd-m15-bid-2026-09-01-2026-12-04T20-08.csv",
+      "gaps": {
+        "expected_interval_ms": 900000,
+        "gap_count": 11,
+        "gaps_preview": [
+          {
+            "classification": "WEEKEND_OVERLAP_CANDIDATE",
+            "duration_ms": 98100000,
+            "from_ms": 1788554700000,
+            "from_utc": "2026-09-04T20:45:00+00:00",
+            "missing_expected_bars": 108,
+            "to_ms": 1788652800000,
+            "to_utc": "2026-09-06T00:00:00+00:00",
+            "weekend_overlap_candidate": true
+          },
+          {
+            "classification": "WEEKEND_OVERLAP_CANDIDATE",
+            "duration_ms": 98100000,
+            "from_ms": 1789159500000,
+            "from_utc": "2026-09-11T20:45:00+00:00",
+            "missing_expected_bars": 108,
+            "to_ms": 1789257600000,
+            "to_utc": "2026-09-13T00:00:00+00:00",
+            "weekend_overlap_candidate": true
+          },
+          {
+            "classification": "WEEKEND_OVERLAP_CANDIDATE",
+            "duration_ms": 98100000,
+            "from_ms": 1789764300000,
+            "from_utc": "2026-09-18T20:45:00+00:00",
+            "missing_expected_bars": 108,
+            "to_ms": 1789862400000,
+            "to_utc": "2026-09-20T00:00:00+00:00",
+            "weekend_overlap_candidate": true
+          },
+          {
+            "classification": "WEEKEND_OVERLAP_CANDIDATE",
+            "duration_ms": 98100000,
+            "from_ms": 1790369100000,
+            "from_utc": "2026-09-25T20:45:00+00:00",
+            "missing_expected_bars": 108,
+            "to_ms": 1790467200000,
+            "to_utc": "2026-09-27T00:00:00+00:00",
+            "weekend_overlap_candidate": true
+          },
+          {
+            "classification": "WEEKEND_OVERLAP_CANDIDATE",
+            "duration_ms": 98100000,
+            "from_ms": 1790973900000,
+            "from_utc": "2026-10-02T20:45:00+00:00",
+            "missing_expected_bars": 108,
+            "to_ms": 1791072000000,
+            "to_utc": "2026-10-04T00:00:00+00:00",
+            "weekend_overlap_candidate": true
+          },
+          {
+            "classification": "WEEKEND_OVERLAP_CANDIDATE",
+            "duration_ms": 98100000,
+            "from_ms": 1791578700000,
+            "from_utc": "2026-10-09T20:45:00+00:00",
+            "missing_expected_bars": 108,
+            "to_ms": 1791676800000,
+            "to_utc": "2026-10-11T00:00:00+00:00",
+            "weekend_overlap_candidate": true
+          },
+          {
+            "classification": "WEEKEND_OVERLAP_CANDIDATE",
+            "duration_ms": 98100000,
+            "from_ms": 1792183500000,
+            "from_utc": "2026-10-16T20:45:00+00:00",
+            "missing_expected_bars": 108,
+            "to_ms": 1792281600000,
+            "to_utc": "2026-10-18T00:00:00+00:00",
+            "weekend_overlap_candidate": true
+          },
+          {
+            "classification": "WEEKEND_OVERLAP_CANDIDATE",
+            "duration_ms": 98100000,
+            "from_ms": 1792788300000,
+            "from_utc": "2026-10-23T20:45:00+00:00",
+            "missing_expected_bars": 108,
+            "to_ms": 1792886400000,
+            "to_utc": "2026-10-25T00:00:00+00:00",
+            "weekend_overlap_candidate": true
+          },
+          {
+            "classification": "WEEKEND_OVERLAP_CANDIDATE",
+            "duration_ms": 98100000,
+            "from_ms": 1793393100000,
+            "from_utc": "2026-10-30T20:45:00+00:00",
+            "missing_expected_bars": 108,
+            "to_ms": 1793491200000,
+            "to_utc": "2026-11-01T00:00:00+00:00",
+            "weekend_overlap_candidate": true
+          },
+          {
+            "classification": "WEEKEND_OVERLAP_CANDIDATE",
+            "duration_ms": 94500000,
+            "from_ms": 1794001500000,
+            "from_utc": "2026-11-06T21:45:00+00:00",
+            "missing_expected_bars": 104,
+            "to_ms": 1794096000000,
+            "to_utc": "2026-11-08T00:00:00+00:00",
+            "weekend_overlap_candidate": true
+          },
+          {
+            "classification": "WEEKEND_OVERLAP_CANDIDATE",
+            "duration_ms": 94500000,
+            "from_ms": 1794606300000,
+            "from_utc": "2026-11-13T21:45:00+00:00",
+            "missing_expected_bars": 104,
+            "to_ms": 1794700800000,
+            "to_utc": "2026-11-15T00:00:00+00:00",
+            "weekend_overlap_candidate": true
+          }
+        ],
+        "largest_gap_ms": 98100000,
+        "session_calendar": "NOT_VERIFIED_NO_PROVIDER_CALENDAR",
+        "timeframe": "M15",
+        "timezone_label": "UTC_CONVERSION_ONLY_NOT_PROVIDER_TIMEZONE",
+        "total_missing_expected_bars_estimate": 1180,
+        "unclassified_gap_count": 0,
+        "weekend_overlap_candidate_count": 11
+      },
+      "time_semantics": {
+        "bar_label_convention": "NOT_VERIFIED_PROVIDER_METADATA_ABSENT",
+        "cadence_status": "PASS",
+        "epoch_boundary_aligned_fraction": 1.0,
+        "expected_interval_ms": 900000,
+        "interval_mode_fraction": 0.9982177576150356,
+        "interval_mode_ms": 900000,
+        "observed_median_interval_ms": 900000,
+        "open_time_hypothesis": "CONSISTENT",
+        "strictly_increasing": true,
+        "timeframe": "M15",
+        "timestamp_unit": "UNIX_EPOCH_MILLISECONDS_CANDIDATE",
+        "timezone": "UTC_FOR_NUMERIC_CONVERSION_ONLY"
+      }
+    },
+    "GBPUSD_H1": {
+      "accepted_rows_in_audited_prefix": 1788,
+      "audited_partition": "FIRST_80_PERCENT_ONLY_TRAIN_PLUS_VALIDATION",
+      "audited_prefix_sha256": "ce57f4ce1a6711721898f75c2b0b536e3e8cbb2edede25be181f122e155a7f4c",
+      "excluded_final_20_percent_rows_not_evaluated": 448,
+      "file": "gbpusd-h1-bid-2026-09-01-2026-12-04T07-18.csv",
+      "gaps": {
+        "expected_interval_ms": 3600000,
+        "gap_count": 1,
+        "gaps_preview": [
+          {
+            "classification": "WEEKEND_OVERLAP_CANDIDATE",
+            "duration_ms": 100800000,
+            "from_ms": 1793390400000,
+            "from_utc": "2026-10-30T20:00:00+00:00",
+            "missing_expected_bars": 27,
+            "to_ms": 1793491200000,
+            "to_utc": "2026-11-01T00:00:00+00:00",
+            "weekend_overlap_candidate": true
+          }
+        ],
+        "largest_gap_ms": 100800000,
+        "session_calendar": "NOT_VERIFIED_NO_PROVIDER_CALENDAR",
+        "timeframe": "H1",
+        "timezone_label": "UTC_CONVERSION_ONLY_NOT_PROVIDER_TIMEZONE",
+        "total_missing_expected_bars_estimate": 27,
+        "unclassified_gap_count": 0,
+        "weekend_overlap_candidate_count": 1
+      },
+      "time_semantics": {
+        "bar_label_convention": "NOT_VERIFIED_PROVIDER_METADATA_ABSENT",
+        "cadence_status": "PASS",
+        "epoch_boundary_aligned_fraction": 1.0,
+        "expected_interval_ms": 3600000,
+        "interval_mode_fraction": 0.9994404029099049,
+        "interval_mode_ms": 3600000,
+        "observed_median_interval_ms": 3600000,
+        "open_time_hypothesis": "CONSISTENT",
+        "strictly_increasing": true,
+        "timeframe": "H1",
+        "timestamp_unit": "UNIX_EPOCH_MILLISECONDS_CANDIDATE",
+        "timezone": "UTC_FOR_NUMERIC_CONVERSION_ONLY"
+      }
+    },
+    "GBPUSD_H4": {
+      "accepted_rows_in_audited_prefix": 446,
+      "audited_partition": "FIRST_80_PERCENT_ONLY_TRAIN_PLUS_VALIDATION",
+      "audited_prefix_sha256": "75a227ccb373251ff3abbba003c8484dddabd01a7f02ac048d3ef5fdc248546a",
+      "excluded_final_20_percent_rows_not_evaluated": 112,
+      "file": "gbpusd-h4-bid-2026-09-01-2026-12-03T21-07.csv",
+      "gaps": {
+        "expected_interval_ms": 14400000,
+        "gap_count": 1,
+        "gaps_preview": [
+          {
+            "classification": "WEEKEND_OVERLAP_CANDIDATE",
+            "duration_ms": 100800000,
+            "from_ms": 1793390400000,
+            "from_utc": "2026-10-30T20:00:00+00:00",
+            "missing_expected_bars": 6,
+            "to_ms": 1793491200000,
+            "to_utc": "2026-11-01T00:00:00+00:00",
+            "weekend_overlap_candidate": true
+          }
+        ],
+        "largest_gap_ms": 100800000,
+        "session_calendar": "NOT_VERIFIED_NO_PROVIDER_CALENDAR",
+        "timeframe": "H4",
+        "timezone_label": "UTC_CONVERSION_ONLY_NOT_PROVIDER_TIMEZONE",
+        "total_missing_expected_bars_estimate": 6,
+        "unclassified_gap_count": 0,
+        "weekend_overlap_candidate_count": 1
+      },
+      "time_semantics": {
+        "bar_label_convention": "NOT_VERIFIED_PROVIDER_METADATA_ABSENT",
+        "cadence_status": "PASS",
+        "epoch_boundary_aligned_fraction": 1.0,
+        "expected_interval_ms": 14400000,
+        "interval_mode_fraction": 0.9977528089887641,
+        "interval_mode_ms": 14400000,
+        "observed_median_interval_ms": 14400000,
+        "open_time_hypothesis": "CONSISTENT",
+        "strictly_increasing": true,
+        "timeframe": "H4",
+        "timestamp_unit": "UNIX_EPOCH_MILLISECONDS_CANDIDATE",
+        "timezone": "UTC_FOR_NUMERIC_CONVERSION_ONLY"
+      }
+    },
+    "GBPUSD_M15": {
+      "accepted_rows_in_audited_prefix": 6173,
+      "audited_partition": "FIRST_80_PERCENT_ONLY_TRAIN_PLUS_VALIDATION",
+      "audited_prefix_sha256": "115ee609d30e26235d5f9f9dcf86a135b83e2b9fd143699832172402e07773eb",
+      "excluded_final_20_percent_rows_not_evaluated": 1544,
+      "file": "gbpusd-m15-bid-2026-09-01-2026-12-04T20-08.csv",
+      "gaps": {
+        "expected_interval_ms": 900000,
+        "gap_count": 11,
+        "gaps_preview": [
+          {
+            "classification": "WEEKEND_OVERLAP_CANDIDATE",
+            "duration_ms": 98100000,
+            "from_ms": 1788554700000,
+            "from_utc": "2026-09-04T20:45:00+00:00",
+            "missing_expected_bars": 108,
+            "to_ms": 1788652800000,
+            "to_utc": "2026-09-06T00:00:00+00:00",
+            "weekend_overlap_candidate": true
+          },
+          {
+            "classification": "WEEKEND_OVERLAP_CANDIDATE",
+            "duration_ms": 98100000,
+            "from_ms": 1789159500000,
+            "from_utc": "2026-09-11T20:45:00+00:00",
+            "missing_expected_bars": 108,
+            "to_ms": 1789257600000,
+            "to_utc": "2026-09-13T00:00:00+00:00",
+            "weekend_overlap_candidate": true
+          },
+          {
+            "classification": "WEEKEND_OVERLAP_CANDIDATE",
+            "duration_ms": 98100000,
+            "from_ms": 1789764300000,
+            "from_utc": "2026-09-18T20:45:00+00:00",
+            "missing_expected_bars": 108,
+            "to_ms": 1789862400000,
+            "to_utc": "2026-09-20T00:00:00+00:00",
+            "weekend_overlap_candidate": true
+          },
+          {
+            "classification": "WEEKEND_OVERLAP_CANDIDATE",
+            "duration_ms": 98100000,
+            "from_ms": 1790369100000,
+            "from_utc": "2026-09-25T20:45:00+00:00",
+            "missing_expected_bars": 108,
+            "to_ms": 1790467200000,
+            "to_utc": "2026-09-27T00:00:00+00:00",
+            "weekend_overlap_candidate": true
+          },
+          {
+            "classification": "WEEKEND_OVERLAP_CANDIDATE",
+            "duration_ms": 98100000,
+            "from_ms": 1790973900000,
+            "from_utc": "2026-10-02T20:45:00+00:00",
+            "missing_expected_bars": 108,
+            "to_ms": 1791072000000,
+            "to_utc": "2026-10-04T00:00:00+00:00",
+            "weekend_overlap_candidate": true
+          },
+          {
+            "classification": "WEEKEND_OVERLAP_CANDIDATE",
+            "duration_ms": 98100000,
+            "from_ms": 1791578700000,
+            "from_utc": "2026-10-09T20:45:00+00:00",
+            "missing_expected_bars": 108,
+            "to_ms": 1791676800000,
+            "to_utc": "2026-10-11T00:00:00+00:00",
+            "weekend_overlap_candidate": true
+          },
+          {
+            "classification": "WEEKEND_OVERLAP_CANDIDATE",
+            "duration_ms": 98100000,
+            "from_ms": 1792183500000,
+            "from_utc": "2026-10-16T20:45:00+00:00",
+            "missing_expected_bars": 108,
+            "to_ms": 1792281600000,
+            "to_utc": "2026-10-18T00:00:00+00:00",
+            "weekend_overlap_candidate": true
+          },
+          {
+            "classification": "WEEKEND_OVERLAP_CANDIDATE",
+            "duration_ms": 98100000,
+            "from_ms": 1792788300000,
+            "from_utc": "2026-10-23T20:45:00+00:00",
+            "missing_expected_bars": 108,
+            "to_ms": 1792886400000,
+            "to_utc": "2026-10-25T00:00:00+00:00",
+            "weekend_overlap_candidate": true
+          },
+          {
+            "classification": "WEEKEND_OVERLAP_CANDIDATE",
+            "duration_ms": 98100000,
+            "from_ms": 1793393100000,
+            "from_utc": "2026-10-30T20:45:00+00:00",
+            "missing_expected_bars": 108,
+            "to_ms": 1793491200000,
+            "to_utc": "2026-11-01T00:00:00+00:00",
+            "weekend_overlap_candidate": true
+          },
+          {
+            "classification": "WEEKEND_OVERLAP_CANDIDATE",
+            "duration_ms": 94500000,
+            "from_ms": 1794001500000,
+            "from_utc": "2026-11-06T21:45:00+00:00",
+            "missing_expected_bars": 104,
+            "to_ms": 1794096000000,
+            "to_utc": "2026-11-08T00:00:00+00:00",
+            "weekend_overlap_candidate": true
+          },
+          {
+            "classification": "WEEKEND_OVERLAP_CANDIDATE",
+            "duration_ms": 94500000,
+            "from_ms": 1794606300000,
+            "from_utc": "2026-11-13T21:45:00+00:00",
+            "missing_expected_bars": 104,
+            "to_ms": 1794700800000,
+            "to_utc": "2026-11-15T00:00:00+00:00",
+            "weekend_overlap_candidate": true
+          }
+        ],
+        "largest_gap_ms": 98100000,
+        "session_calendar": "NOT_VERIFIED_NO_PROVIDER_CALENDAR",
+        "timeframe": "M15",
+        "timezone_label": "UTC_CONVERSION_ONLY_NOT_PROVIDER_TIMEZONE",
+        "total_missing_expected_bars_estimate": 1180,
+        "unclassified_gap_count": 0,
+        "weekend_overlap_candidate_count": 11
+      },
+      "time_semantics": {
+        "bar_label_convention": "NOT_VERIFIED_PROVIDER_METADATA_ABSENT",
+        "cadence_status": "PASS",
+        "epoch_boundary_aligned_fraction": 1.0,
+        "expected_interval_ms": 900000,
+        "interval_mode_fraction": 0.9982177576150356,
+        "interval_mode_ms": 900000,
+        "observed_median_interval_ms": 900000,
+        "open_time_hypothesis": "CONSISTENT",
+        "strictly_increasing": true,
+        "timeframe": "M15",
+        "timestamp_unit": "UNIX_EPOCH_MILLISECONDS_CANDIDATE",
+        "timezone": "UTC_FOR_NUMERIC_CONVERSION_ONLY"
+      }
+    }
+  },
+  "execution_enabled": false,
+  "holdout_evaluated": false,
+  "live_feed": "NOT_VERIFIED",
+  "locked_test_accessed": false,
+  "orders_sent": 0,
+  "partition_policy": "ONLY_FIRST_80_PERCENT_OF_EACH_FILE; FINAL_20_PERCENT_NOT_EVALUATED",
+  "provider_timezone": "NOT_VERIFIED",
+  "schema": "candle-time-audit-156-165-v1",
+  "session_calendar": "NOT_VERIFIED",
+  "snapshot_contract_tests": "IMPLEMENTED_UNIT_TESTS_ONLY",
+  "status": "OFFLINE_AUDIT_ONLY",
+  "strategy_status": "RESEARCH_HOLD"
+}

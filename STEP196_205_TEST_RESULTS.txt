@@ -1,0 +1,9 @@
+STEP 196-205 verification
+==========================
+pytest -q tests/test_auth_lifecycle_steps196_205.py tests/test_secure_mobile_delivery_steps176_185.py
+24 passed
+
+pytest -q
+516 passed, 6 subtests passed
+
+Browser HTTPS staging / physical Android: NOT RUN (environment blocked local Chromium navigation; no staging endpoint/device provisioned).

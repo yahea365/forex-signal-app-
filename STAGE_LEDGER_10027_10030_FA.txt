@@ -1,0 +1,8 @@
+مراحل ۱۰۰۲۷ تا ۱۰۰۳۰ — ممیزی امنیت پوسته Android
+- ۱۰۰۲۷: ممیزی Manifest و permissionهای مجاز.
+- ۱۰۰۲۸: ممیزی تنظیمات WebView، navigation و path traversal.
+- ۱۰۰۲۹: ممیزی پل اعلان محلی و assetهای آفلاین.
+- ۱۰۰۳۰: اتصال ممیزی به preflight و افزودن تست منفی.
+نتیجه: ۱۶/۱۶ کنترل ایستا PASS؛ کل آزمون‌ها ۱۰۸۷ passed و ۶ subtests.
+محدودیت: APK به علت نبود Gradle 8.9+، SDK، Platform 35 و Build Tools ساخته نشده؛ نصب واقعی/Push/backend زنده انجام نشده.
+خط قرمز: execution_enabled=false; deployment_allowed=false; orders_sent=0.

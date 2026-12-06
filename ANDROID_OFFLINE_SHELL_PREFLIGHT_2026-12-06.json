@@ -1,0 +1,132 @@
+{
+  "status": "BLOCKED",
+  "assets": {
+    "ok": true,
+    "generated": {
+      "written": true,
+      "errors": [],
+      "path": "/mnt/data/forex_next/forex_project_step32/build/native/runtime-config.js",
+      "web_dir": "/mnt/data/forex_next/forex_project_step32/build/native/www",
+      "web_runtime_config_path": "/mnt/data/forex_next/forex_project_step32/build/native/www/static/runtime-config.js",
+      "capacitor_config_path": "/mnt/data/forex_next/forex_project_step32/build/native/capacitor.config.json",
+      "secret_values_written": false
+    },
+    "audit": {
+      "ok": true,
+      "errors": [],
+      "files": 8,
+      "assets": [
+        {
+          "path": "index.html",
+          "size": 29998,
+          "sha256": "b4237c6c1475a03282f62b658a11d4d400b025b755337bd9b50ba5591b496b66"
+        },
+        {
+          "path": "manifest.webmanifest",
+          "size": 766,
+          "sha256": "4004a955b51960f24a2ba1c028e66d08494b6a7f2b6dd9dd61236e31447bb4f8"
+        },
+        {
+          "path": "static/api-base.js",
+          "size": 2479,
+          "sha256": "0983689cc7a41d84383d4f9a730ff1fd4dd660707570d646fd002c0c529b84aa"
+        },
+        {
+          "path": "static/icon-192.png",
+          "size": 4954,
+          "sha256": "a235bb22a8bf3d4ca3ac937d3e52dd11a27713e548b457cd7c8736c107e726d7"
+        },
+        {
+          "path": "static/icon-512.png",
+          "size": 13650,
+          "sha256": "97feda4cb0c082d777bf0f504e449353fece3b0c3e850ea1b9875ed0b1c992df"
+        },
+        {
+          "path": "static/icon.svg",
+          "size": 460,
+          "sha256": "5d0a70e98f6cb3fb9cbbdec73e7630db22e476430c0361f213cfd6bd9061ae46"
+        },
+        {
+          "path": "static/runtime-config.js",
+          "size": 267,
+          "sha256": "4fb9900eb306010de10a62fbf4a6287e5174ec2495cc1a5b92adbaeee927948c"
+        },
+        {
+          "path": "sw.js",
+          "size": 1180,
+          "sha256": "9c050999b3183e8924e679cf9be67f37a2b9daf4117e6ea817a459afa69533b3"
+        }
+      ],
+      "manifest": "/mnt/data/forex_next/forex_project_step32/build/native/native-bundle.sha256.json"
+    },
+    "asset_directory": "/mnt/data/forex_next/forex_project_step32/android-offline-shell/app/src/main/assets/www",
+    "asset_files": 8,
+    "offline_mode": true,
+    "api_base_url": "",
+    "network_installers_invoked": false
+  },
+  "preflight": {
+    "status": "BLOCKED",
+    "checks": {
+      "offline_shell_security_audit": true,
+      "gradle_project_files": true,
+      "java_17_or_newer": true,
+      "gradle_8_9_or_newer": false,
+      "android_sdk_configured": false,
+      "android_platform_35": false,
+      "android_build_tools": false,
+      "offline_web_assets": true
+    },
+    "blockers": [
+      "gradle_8_9_or_newer",
+      "android_sdk_configured",
+      "android_platform_35",
+      "android_build_tools"
+    ],
+    "offline_shell_security_audit": {
+      "status": "PASS",
+      "checks": {
+        "no_internet_permission": true,
+        "only_notification_runtime_permission": true,
+        "cleartext_disabled": true,
+        "backup_disabled": true,
+        "single_exported_launcher_activity": true,
+        "external_navigation_blocked": true,
+        "path_traversal_guard": true,
+        "universal_file_access_disabled": true,
+        "file_url_js_access_disabled": true,
+        "mixed_content_disabled": true,
+        "multiple_windows_disabled": true,
+        "notification_permission_gate": true,
+        "local_notification_only": true,
+        "offline_runtime_config_present": true,
+        "no_remote_script_or_frame": true,
+        "native_notification_ui_present": true
+      },
+      "passed": 16,
+      "total": 16,
+      "errors": [],
+      "evidence": {
+        "manifest_sha256": "5a43d73167da98bdd62434d11299a24b8b1aa626a306a6fe4cdda6c6a459ff3c",
+        "java_sha256": "5d238adb1db0ab88c7805c01440536c445d9813e69542eb1ab8a6b986d42beea",
+        "index_sha256": "44363b764e2f3fed8b1f62868f81c7619a229e781517f5bf2919993ed4e67b18"
+      },
+      "scope": "static source audit only; not Android compilation, APK inspection, or device testing"
+    },
+    "gradle_path_found": false,
+    "gradle_version": null,
+    "java_major": 21,
+    "sdk_path_configured": false,
+    "apk_created": false,
+    "network_installers_invoked": false
+  },
+  "build_command_executed": false,
+  "apk": null,
+  "network_installers_invoked": false,
+  "blockers": [
+    "gradle_8_9_or_newer",
+    "android_sdk_configured",
+    "android_platform_35",
+    "android_build_tools"
+  ]
+}

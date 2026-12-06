@@ -1,0 +1,14 @@
+مراحل ۱۰۰۳۱ تا ۱۰۰۴۰ — بسته آماده‌سازی استقرار سرور ابری
+۱۰۰۳۱: Compose دو سرویس با شبکه خصوصی app و reverse proxy عمومی Caddy.
+۱۰۰۳۲: volume پایدار SQLite، backup و Caddy data/config.
+۱۰۰۳۳: سخت‌سازی runtime کانتینر و محدودیت privilege.
+۱۰۰۳۴: TLS خودکار و security headers در Caddy.
+۱۰۰۳۵: bootstrap فایل env محلی با secret و رمز تصادفی، chmod 600 و جلوگیری از overwrite.
+۱۰۰۳۶: preflight credential-safe برای Docker/Compose/HTTPS/auth/allowlist.
+۱۰۰۳۷: ابزار backup آنلاین SQLite و verify integrity.
+۱۰۰۳۸: runbook فارسی راه‌اندازی، نگهداری، backup و restore.
+۱۰۰۳۹: پنج آزمون اختصاصی deployment package.
+۱۰۰۴۰: گزارش و handoff و roadmap.
+نتیجه آزمون کل: ۱۰۹۲ passed و ۶ subtests passed؛ پنج تست جدید PASS.
+محدودیت: Docker/Compose در محیط نصب نیست؛ دامنه، حساب Cloud، DNS و IP سرور ارائه نشده؛ هیچ استقرار واقعی یا TLS عمومی انجام نشده است.
+خط قرمز: deployment_allowed=false; execution_enabled=false; orders_sent=0.

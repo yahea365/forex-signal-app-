@@ -1,0 +1,16 @@
+STEP 36 TEST RESULTS
+Date: 2026-12-05
+Baseline Step 35 report: 189 passed, 6 subtests passed
+After Step 36: 195 passed, 6 subtests passed
+
+New files:
+  quote_source_compare_step36.py
+  tests/test_quote_source_compare_step36.py
+  STEP36_OFFLINE_QUOTE_SOURCE_COMPARISON_FA.md
+  STEP36_TEST_RESULTS.txt
+
+Scope:
+  Offline historical CSV-to-CSV comparison only.
+  Exact timestamp matching by default; optional explicit tolerance <= 60 seconds.
+  No interpolation, live feed, signal eligibility, or order execution.
+  Tests use synthetic fixtures; no real broker parity is claimed.

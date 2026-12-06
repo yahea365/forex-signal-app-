@@ -1,0 +1,12 @@
+Full test suite: 377 passed, 6 subtests passed
+New Steps 71-85 tests: 31 passed
+Python compileall: PASS
+JavaScript service-worker syntax check: PASS
+Archive integrity: checked after ZIP creation
+Live provider integration: NOT VERIFIED
+Second-source identity/independence: NOT VERIFIED LIVE
+Broker cost profile: must be configured from actual account/broker; not verified by unit tests
+New combined pipeline out-of-sample profitability: NOT TESTED
+Research candidate only: signal_eligible=false; execution_enabled=false
+Android APK / background push: NOT IMPLEMENTED IN THIS BATCH
+Automated order execution: NOT IMPLEMENTED

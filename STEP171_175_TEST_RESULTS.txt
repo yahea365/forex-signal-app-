@@ -1,0 +1,24 @@
+نتایج آزمون بسته مراحل ۱۷۱ تا ۱۷۵
+تاریخ: 2026-12-05
+
+python -m pytest -q
+492 passed, 6 subtests passed
+
+python -m compileall -q .
+SUCCESS
+
+node --check app/static/sw.js
+SUCCESS
+
+node --check /tmp/fx_dashboard_inline.js
+SUCCESS
+
+ZIP integrity
+پس از ساخت ZIP نهایی با unzip -t بررسی می‌شود.
+
+محدودیت‌ها:
+- staging HTTPS واقعی راه‌اندازی نشده است.
+- احراز هویت راه‌دور و Push پیاده‌سازی نشده‌اند.
+- PWA روی گوشی واقعی نصب و آزمایش نشده است.
+- APK بومی ساخته نشده است.
+- feed واقعی provider احراز نشده است.

@@ -1,0 +1,26 @@
+آزمون کامل پروژه پس از مراحل ۱۷۶ تا ۱۸۵
+تاریخ اجرا: 2026-12-05
+
+نتیجه pytest:
+505 passed, 6 subtests passed
+
+آزمون‌های جدید امنیت/تحویل موبایل:
+- ورود تک‌مدیره و صدور Bearer token
+- بررسی امضا، دستکاری و انقضای توکن
+- حفاظت endpointهای خصوصی در production
+- Host و Origin allowlist
+- الزام HTTPS و trusted proxy policy
+- CORS preflight محدود
+- rate limit ورود و محدودیت اندازه درخواست
+- no-store و هدرهای امنیتی
+- health probe کمینه کانتینر
+- حفظ execution_enabled=false و orders_sent=0
+
+اعتبارسنجی‌های دیگر:
+- python -m compileall -q . : موفق
+- node --check برای JavaScript درون صفحه PWA: موفق
+- Docker build: انجام نشد؛ Docker CLI در محیط موجود نیست.
+- استقرار staging/TLS واقعی: انجام نشد؛ دامنه، سرور و secretهای مالک در اختیار محیط نیست.
+- نصب و آزمایش روی گوشی Android: انجام نشد.
+
+توجه: موفقیت تست‌های نرم‌افزار به معنی تأیید امنیت deployment واقعی، صحت سیگنال یا سودآوری نیست.

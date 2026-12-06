@@ -1,0 +1,14 @@
+دفتر دو مرحله اصلی بعدی — شناسه‌های کاری ۱۰۰۱۹ تا ۱۰۰۲۰
+
+۱۰۰۱۹ — تعیین شناسه موقت اپلیکیشن و تنظیمات مالک: شناسه آزمایشی app.forex.signal.analyst انتخاب و در capacitor.config.json.example ثبت شد. این شناسه پیش از انتشار عمومی باید توسط مالک تأیید شود؛ نام سرور یا دامنه ساختگی ایجاد نشد.
+
+۱۰۰۲۰ — آماده‌سازی حالت Offline Shell بدون سرور: متغیر FX_NATIVE_OFFLINE_SHELL=true به تولیدکننده تنظیمات اضافه شد. در این حالت apiBaseUrl خالی، backendStatus=not_configured و offlineMode=true است. رابط کاربری هشدار واضح نشان می‌دهد، شروع تحلیل زنده غیرفعال است و API resolver درخواست‌ها را با پیام مشخص رد می‌کند. ممیزی Bundle برای این حالت توسعه یافت.
+
+خروجی ساخته‌شده: build/native/www و build/native/capacitor.config.json با شناسه موقت و حالت آفلاین.
+ممیزی Bundle: موفق، ۸ فایل، manifest دارای SHA-256.
+آزمون کامل: ۱۰۷۵ passed و ۶ subtests passed.
+Python compile و Node syntax check: باید هنگام تحویل مجدداً تأیید شوند.
+
+محدودیت مهم: این فقط بسته وب/پیش‌نمایش آفلاین است؛ تحلیل زنده، ورود، Providerها و سیگنال آنلاین کار نمی‌کنند. APK ساخته نشده است. دروازه Android همچنان به علت نبود Android SDK، ADB، platform/build-tools، Gradle، بسته‌های Capacitor و پروژه Native مسدود است.
+
+خط قرمزها: execution_enabled=false، deployment_allowed=false، orders_sent=0.

@@ -1,0 +1,4 @@
+10041 | Ubuntu 24.04 host bootstrap script | code + static tests | runtime not executed
+10042 | DNS/TLS/HTTP external preflight | code + mocked tests | public host not tested
+10043 | end-to-end cloud operation commands/docs | code + docs | staging acceptance pending real VM/domain
+Safety invariants: deployment_allowed=false; execution_enabled=false; orders_sent=0

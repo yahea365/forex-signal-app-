@@ -1,0 +1,17 @@
+دفتر چهار مرحله اصلی تحویل اندروید — بازه کاری ۱۰۰۱۱ تا ۱۰۰۱۴
+این چهار شناسه نماینده چهار مرحله بزرگ مهندسی‌اند، نه چهار قابلیت کوچک.
+
+۱۰۰۱۱ — ممیزی Web Bundle: ارجاع‌های محلی، HTTPS، secret scan، symlink، محدودیت اندازه و manifest هش SHA-256.
+۱۰۰۱۲ — ارکستراتور Debug Build: تولید bundle، preflight، Capacitor sync، Gradle build، fail-closed و جلوگیری از دانلود ضمنی Gradle.
+۱۰۰۱۳ — ممیزی APK: ZIP/CRC، Manifest، DEX، index.html، package id، امضا و SHA-256.
+۱۰۰۱۴ — پذیرش دستگاه: تشخیص ADB، الزام دقیقاً یک دستگاه، نصب فقط با opt-in صریح و launch verification.
+
+خط مبنا: ۱۰۵۲ passed + ۶ subtests.
+نتیجه: ۱۰۶۴ passed + ۶ subtests.
+۱۲ آزمون جدید؛ compileall و node checks موفق.
+
+وضعیت واقعی: Android SDK/ADB/Gradle/Capacitor و پروژه Native موجود نیست؛ آدرس Backend و appId نهایی هم دریافت نشده است. APK ساخته نشده و نصب واقعی انجام نشده است.
+
+گام بعد: تأمین ورودی‌های مالک و toolchain، ساخت Native، اجرای Debug APK، audit امضا و نصب واقعی.
+
+خط قرمزها: execution_enabled=false، deployment_allowed=false، orders_sent=0.

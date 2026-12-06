@@ -1,0 +1,23 @@
+Step 45 validation — 2026-12-05
+
+Full suite: python -m pytest -q
+Result: 283 passed, 6 subtests passed
+
+New Step 45 coverage:
+- exact two-feed requirement and duplicate source rejection
+- swing/scalp freshness separation
+- source timestamp and receipt timestamp skew
+- mid-price mismatch and excessive spread
+- disconnected feed, future timestamps and symbol mismatch
+- configuration and clock validation
+- adapter fail-closed integration when second feed is missing
+
+Additional checks:
+- python -m compileall -q . : PASS
+- node --check app/static/sw.js : PASS
+- package.json JSON parse : PASS
+
+Limitations:
+- No real second-provider network connection was made.
+- Provider identity and source independence are not authenticated.
+- Live signal eligibility and execution remain disabled.

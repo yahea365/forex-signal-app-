@@ -1,0 +1,11 @@
+Baseline before changes: 706 passed, 6 subtests passed
+Final full pytest: 729 passed, 6 subtests passed
+New tests: 23 passed
+compileall: PASS
+Provider live authentication: NOT RUN
+End-to-end API/provider integration: NOT RUN
+TLS/staging: NOT RUN
+Android device / push / APK: NOT RUN
+Broker orders sent: 0
+Execution enabled: FALSE
+Deployment allowed: FALSE

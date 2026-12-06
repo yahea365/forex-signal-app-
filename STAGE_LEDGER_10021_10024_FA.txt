@@ -1,0 +1,30 @@
+دفتر چهار مرحله اصلی بعدی — شناسه‌های کاری ۱۰۰۲۱ تا ۱۰۰۲۴
+
+۱۰۰۲۱ — اصلاح مسیر آماده‌سازی Offline Shell: اسکریپت آماده‌سازی Native اکنون ابتدا Web Bundle را می‌سازد و ممیزی می‌کند؛ نبود Capacitor دیگر مانع تولید/بررسی بسته آفلاین نمی‌شود، اما همچنان مانع ساخت Native است.
+
+۱۰۰۲۲ — پشتیبانی Offline در Build Orchestrator: خط لوله Debug Build حالت FX_NATIVE_OFFLINE_SHELL=true را می‌پذیرد؛ API origin باید خالی بماند، applicationId و capacitor://localhost الزامی‌اند. Bundle ساخته و ممیزی می‌شود و در نبود Capacitor با وضعیت BLOCKED متوقف می‌ماند.
+
+۱۰۰۲۳ — تفکیک رفتار PWA و WebView بومی: در capacitor:// و ionic:// کنترل نصب PWA و ثبت Service Worker اجرا نمی‌شود؛ دکمه اعلان مرورگر غیرفعال می‌شود تا قبل از پیاده‌سازی اعلان بومی/Push ادعای نادرست نشود. اعلان Android/FCM هنوز ساخته نشده است.
+
+۱۰۰۲۴ — آزمون‌های رگرسیون تحویل آفلاین: آزمون تولید Bundle پیش از توقف Capacitor، رد API origin ناخواسته در Offline Shell، fail-closed بودن ساخت، و رفتار Native UI اضافه شد.
+
+خط مبنا: ۱۰۷۵ آزمون موفق + ۶ subtests موفق.
+آزمون‌های جدید: ۴ passed.
+مجموع: ۱۰۷۹ passed + ۶ subtests passed.
+
+اجرای واقعی در این نوبت:
+- prepare_android_native_project.py با تنظیمات آفلاین اجرا شد؛ Bundle هشت‌فایلی تولید و ممیزی شد.
+- run_android_debug_build.py با تنظیمات آفلاین اجرا شد؛ Bundle تولید و ممیزی شد، سپس به‌دلیل نصب‌نبودن Capacitor CLI با BLOCKED متوقف شد.
+- Android SDK، Gradle، Capacitor محلی و پروژه Native همچنان در محیط موجود نیستند؛ APK تولید نشده است.
+- هیچ نصب‌کننده شبکه‌ای یا دانلود ضمنی اجرا نشد.
+
+موانع اصلی باقی‌مانده:
+۱) نصب/فراهم‌کردن Capacitor core/android/cli با نسخه‌های سازگار و ثبت lockfile.
+۲) فراهم‌کردن Android SDK، platform-tools/ADB، Android Platform، Build Tools و Gradle.
+۳) ایجاد پروژه Native و ساخت APK آفلاین آزمایشی.
+۴) برای تحلیل زنده: راه‌اندازی Backend میزبانی‌شده با HTTPS و اتصال Providerها؛ کاربر سرور شخصی ندارد.
+۵) برای اعلان Push: Backend و FCM و مجوزهای Android و آزمایش واقعی دستگاه.
+
+شناسه appId فعلی app.forex.signal.analyst صرفاً آزمایشی است و پیش از انتشار باید تأیید/تغییر کند.
+خط قرمزها: execution_enabled=false، deployment_allowed=false، orders_sent=0.
+محصول فقط تحلیل و هشدار ارائه می‌دهد و هیچ سفارش معاملاتی ارسال نمی‌کند.

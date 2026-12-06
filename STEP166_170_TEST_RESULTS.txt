@@ -1,0 +1,22 @@
+نتایج آزمون بسته مراحل ۱۶۶ تا ۱۷۰
+تاریخ: 2026-12-05
+
+python -m pytest -q
+486 passed, 6 subtests passed
+
+python -m compileall -q .
+SUCCESS
+
+node --check app/static/sw.js
+SUCCESS
+
+node --check /tmp/fx_dashboard_inline.js
+SUCCESS
+
+ZIP integrity: after archive creation run unzip -t and record its result.
+
+حدود آزمون:
+- تست‌های UI قرارداد DOM و رشته‌های مورد انتظار را بررسی می‌کنند؛ تست بصری روی گوشی نیستند.
+- service worker از نظر syntax و مسیر واقعی manifest بررسی شده؛ نصب واقعی PWA روی Android انجام نشده.
+- APK بومی ساخته یا نصب نشده.
+- feed واقعی provider آزمایش نشده.

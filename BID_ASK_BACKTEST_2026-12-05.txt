@@ -1,0 +1,26 @@
+BID/ASK matched M15 execution simulation | spread included | no order execution
+Extra commission/slippage deduction: 0.00 pip round turn
+
+=== EUR/USD: matched bars=59352 ===
+validation
+SCALP | N=226 | win=38.5% | net=-116.6 pip | avg=-0.52 | PF=0.84 | DD=203.1 pip
+exits: GAP_SL=8, GAP_TP=1, SL=116, SL_BOTH=2, TIME=32, TP=67
+SWING | N=38 | win=26.3% | net=-87.8 pip | avg=-2.31 | PF=0.68 | DD=174.8 pip
+exits: GAP_SL=1, SL=25, TIME=8, TP=4
+out_of_sample
+SCALP | N=251 | win=33.5% | net=-186.3 pip | avg=-0.74 | PF=0.72 | DD=213.8 pip
+exits: GAP_SL=6, SL=149, SL_BOTH=2, TIME=26, TP=68
+SWING | N=89 | win=31.5% | net=-107.2 pip | avg=-1.20 | PF=0.79 | DD=212.4 pip
+exits: GAP_SL=2, SL=57, TIME=9, TP=21
+
+=== GBP/USD: matched bars=59352 ===
+validation
+SCALP | N=226 | win=31.9% | net=-298.2 pip | avg=-1.32 | PF=0.70 | DD=308.6 pip
+exits: GAP_SL=7, SL=141, SL_BOTH=2, TIME=12, TP=64
+SWING | N=33 | win=30.3% | net=-145.3 pip | avg=-4.40 | PF=0.62 | DD=218.1 pip
+exits: GAP_SL=2, SL=20, TIME=5, TP=6
+out_of_sample
+SCALP | N=261 | win=33.0% | net=-299.2 pip | avg=-1.15 | PF=0.67 | DD=316.5 pip
+exits: GAP_SL=10, SL=155, TIME=27, TP=69
+SWING | N=78 | win=30.8% | net=-155.6 pip | avg=-2.00 | PF=0.70 | DD=179.3 pip
+exits: GAP_SL=2, SL=50, TIME=14, TP=12

@@ -1,0 +1,245 @@
+{
+  "execution_enabled": false,
+  "locked_test_evaluated": false,
+  "orders_sent": 0,
+  "research_status": "NOT_A_STRATEGY_VALIDATION",
+  "results": [
+    {
+      "accepted_rows": 59352,
+      "chronological_ranges": {
+        "holdout_evaluated": false,
+        "holdout_start_inclusive": 47481,
+        "train_end_exclusive": 35611,
+        "validation_end_exclusive": 47481
+      },
+      "execution_enabled": false,
+      "file": "eurusd-m15-bid-2024-12-01-2026-12-05T07-08.csv",
+      "input_integrity": "PASS",
+      "locked_test_accessed": false,
+      "metrics": {
+        "train": {
+          "atr_available": 2049,
+          "forward_contact_rate": 0.6440851937387734,
+          "forward_zone_contacts": 2510,
+          "forward_zone_observations": 3897,
+          "nearest_zone_distance_atr_mean": 1.3568585769288517,
+          "resistance_availability_rate": 0.8119983100971694,
+          "resistance_available": 1922,
+          "snapshots": 2367,
+          "support_availability_rate": 0.8343895226024504,
+          "support_available": 1975
+        },
+        "validation": {
+          "atr_available": 694,
+          "forward_contact_rate": 0.6441578148710166,
+          "forward_zone_contacts": 849,
+          "forward_zone_observations": 1318,
+          "nearest_zone_distance_atr_mean": 1.3887605470561366,
+          "resistance_availability_rate": 0.8470290771175727,
+          "resistance_available": 670,
+          "snapshots": 791,
+          "support_availability_rate": 0.8192161820480405,
+          "support_available": 648
+        }
+      },
+      "orders_sent": 0,
+      "rejected_rows": {
+        "duplicate_timestamp": 0,
+        "invalid_ohlc": 0,
+        "invalid_ohlc_bounds": 0,
+        "invalid_timestamp": 0,
+        "non_monotonic_timestamp": 0
+      },
+      "rows": 59352,
+      "settings": {
+        "cluster_atr_fraction": 0.25,
+        "forward_horizon_bars": 12,
+        "lookback": 120,
+        "pivot_left": 3,
+        "pivot_right": 3,
+        "stride": 15
+      },
+      "sha256": "9df92fc887d2e9930e44d752ece5c9f64cb71eb60f6e78de2a226f460e40ed34",
+      "snapshots_evaluated": 3158,
+      "status": "OFFLINE_RESEARCH_ONLY"
+    },
+    {
+      "accepted_rows": 59352,
+      "chronological_ranges": {
+        "holdout_evaluated": false,
+        "holdout_start_inclusive": 47481,
+        "train_end_exclusive": 35611,
+        "validation_end_exclusive": 47481
+      },
+      "execution_enabled": false,
+      "file": "gbpusd-m15-bid-2024-12-01-2026-12-05T07-10.csv",
+      "input_integrity": "PASS",
+      "locked_test_accessed": false,
+      "metrics": {
+        "train": {
+          "atr_available": 2049,
+          "forward_contact_rate": 0.6529245039938161,
+          "forward_zone_contacts": 2534,
+          "forward_zone_observations": 3881,
+          "nearest_zone_distance_atr_mean": 1.3617528119299982,
+          "resistance_availability_rate": 0.810730882974229,
+          "resistance_available": 1919,
+          "snapshots": 2367,
+          "support_availability_rate": 0.8288973384030418,
+          "support_available": 1962
+        },
+        "validation": {
+          "atr_available": 694,
+          "forward_contact_rate": 0.6520090978013646,
+          "forward_zone_contacts": 860,
+          "forward_zone_observations": 1319,
+          "nearest_zone_distance_atr_mean": 1.3954963577009356,
+          "resistance_availability_rate": 0.8343868520859671,
+          "resistance_available": 660,
+          "snapshots": 791,
+          "support_availability_rate": 0.8331226295828066,
+          "support_available": 659
+        }
+      },
+      "orders_sent": 0,
+      "rejected_rows": {
+        "duplicate_timestamp": 0,
+        "invalid_ohlc": 0,
+        "invalid_ohlc_bounds": 0,
+        "invalid_timestamp": 0,
+        "non_monotonic_timestamp": 0
+      },
+      "rows": 59352,
+      "settings": {
+        "cluster_atr_fraction": 0.25,
+        "forward_horizon_bars": 12,
+        "lookback": 120,
+        "pivot_left": 3,
+        "pivot_right": 3,
+        "stride": 15
+      },
+      "sha256": "f098b6be036c81294c668e4461bb752d0b90137fe38010a328d540646eb3cbf5",
+      "snapshots_evaluated": 3158,
+      "status": "OFFLINE_RESEARCH_ONLY"
+    },
+    {
+      "accepted_rows": 2235,
+      "chronological_ranges": {
+        "holdout_evaluated": false,
+        "holdout_start_inclusive": 1788,
+        "train_end_exclusive": 1341,
+        "validation_end_exclusive": 1788
+      },
+      "execution_enabled": false,
+      "file": "eurusd-h1-bid-2026-09-01-2026-12-04T07-18.csv",
+      "input_integrity": "PASS",
+      "locked_test_accessed": false,
+      "metrics": {
+        "train": {
+          "atr_available": 316,
+          "forward_contact_rate": 0.6029654036243822,
+          "forward_zone_contacts": 366,
+          "forward_zone_observations": 607,
+          "nearest_zone_distance_atr_mean": 1.4883117626069575,
+          "resistance_availability_rate": 0.7671568627450981,
+          "resistance_available": 313,
+          "snapshots": 408,
+          "support_availability_rate": 0.7254901960784313,
+          "support_available": 296
+        },
+        "validation": {
+          "atr_available": 124,
+          "forward_contact_rate": 0.5446808510638298,
+          "forward_zone_contacts": 128,
+          "forward_zone_observations": 235,
+          "nearest_zone_distance_atr_mean": 2.6712246363385157,
+          "resistance_availability_rate": 0.8120805369127517,
+          "resistance_available": 121,
+          "snapshots": 149,
+          "support_availability_rate": 0.7651006711409396,
+          "support_available": 114
+        }
+      },
+      "orders_sent": 0,
+      "rejected_rows": {
+        "duplicate_timestamp": 0,
+        "invalid_ohlc": 0,
+        "invalid_ohlc_bounds": 0,
+        "invalid_timestamp": 0,
+        "non_monotonic_timestamp": 0
+      },
+      "rows": 2235,
+      "settings": {
+        "cluster_atr_fraction": 0.25,
+        "forward_horizon_bars": 12,
+        "lookback": 120,
+        "pivot_left": 3,
+        "pivot_right": 3,
+        "stride": 3
+      },
+      "sha256": "1879a1d01857b96218f54e48f0bf5e1d6190c33ceae6c35f6a30f783c070324e",
+      "snapshots_evaluated": 557,
+      "status": "OFFLINE_RESEARCH_ONLY"
+    },
+    {
+      "accepted_rows": 2236,
+      "chronological_ranges": {
+        "holdout_evaluated": false,
+        "holdout_start_inclusive": 1788,
+        "train_end_exclusive": 1341,
+        "validation_end_exclusive": 1788
+      },
+      "execution_enabled": false,
+      "file": "gbpusd-h1-bid-2026-09-01-2026-12-04T07-18.csv",
+      "input_integrity": "PASS",
+      "locked_test_accessed": false,
+      "metrics": {
+        "train": {
+          "atr_available": 316,
+          "forward_contact_rate": 0.6110183639398998,
+          "forward_zone_contacts": 366,
+          "forward_zone_observations": 599,
+          "nearest_zone_distance_atr_mean": 1.5193466364115304,
+          "resistance_availability_rate": 0.7401960784313726,
+          "resistance_available": 302,
+          "snapshots": 408,
+          "support_availability_rate": 0.7328431372549019,
+          "support_available": 299
+        },
+        "validation": {
+          "atr_available": 124,
+          "forward_contact_rate": 0.4801762114537445,
+          "forward_zone_contacts": 109,
+          "forward_zone_observations": 227,
+          "nearest_zone_distance_atr_mean": 2.185792770560642,
+          "resistance_availability_rate": 0.7718120805369127,
+          "resistance_available": 115,
+          "snapshots": 149,
+          "support_availability_rate": 0.7516778523489933,
+          "support_available": 112
+        }
+      },
+      "orders_sent": 0,
+      "rejected_rows": {
+        "duplicate_timestamp": 0,
+        "invalid_ohlc": 0,
+        "invalid_ohlc_bounds": 0,
+        "invalid_timestamp": 0,
+        "non_monotonic_timestamp": 0
+      },
+      "rows": 2236,
+      "settings": {
+        "cluster_atr_fraction": 0.25,
+        "forward_horizon_bars": 12,
+        "lookback": 120,
+        "pivot_left": 3,
+        "pivot_right": 3,
+        "stride": 3
+      },
+      "sha256": "582696489fceff77303a9d40dd4d48783eedf8ca9dfbe1d1b5d49474709b2e71",
+      "snapshots_evaluated": 557,
+      "status": "OFFLINE_RESEARCH_ONLY"
+    }
+  ],
+  "schema": "support-resistance-audit-146-155-v1"
+}

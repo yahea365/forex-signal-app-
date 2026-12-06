@@ -1,0 +1,12 @@
+{
+  "quotes": {
+    "EURUSD": {"bid": null, "ask": null, "ts": null, "source": ""},
+    "GBPUSD": {"bid": null, "ask": null, "ts": null, "source": ""}
+  },
+  "dxy": {"trend": "unknown", "ts": null, "source": ""},
+  "news": {"status": "unknown", "checked_at": null, "source": ""},
+  "bars": {
+    "EURUSD": {"M5": [], "M15": [], "H1": [], "H4": [], "D1": []},
+    "GBPUSD": {"M5": [], "M15": [], "H1": [], "H4": [], "D1": []}
+  }
+}

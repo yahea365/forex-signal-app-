@@ -1,0 +1,11 @@
+ادامه پروژه Forex از نسخه مراحل ۱۰۰۵۶ تا ۱۰۰۶۰ به‌علاوه گردش‌کار ساخت APK ابری.
+۱) ZIP را استخراج کن و ابتدا PROJECT_HANDOFF_FA.md و بخش آخر PROJECT_ROADMAP_FA.md را بخوان.
+۲) آخرین اجرای کامل: pytest -q => 1126 passed, 6 subtests passed؛ ممیزی Android آفلاین 16/16 PASS.
+۳) آخرین بسته پنج مرحله‌ای: off-host backup با rclone، restore قرنطینه‌شده، systemd timer، رسید/بسته شواهد و final fail-closed gate.
+۴) هیچ remote، VM، domain یا حساب provider واقعی در محیط ساخت حاضر نبود؛ ادعای آپلود، restore بیرونی یا staging واقعی نکن.
+۵) از این نسخه ادامه بده؛ کل suite را پیش و پس از تغییر اجرا کن؛ اسناد فارسی و handoff را در ZIP به‌روز کن.
+۶) محصول فقط تحلیل و هشدار است: execution_enabled=false, deployment_allowed=false, orders_sent=0. داده ناقص/کهنه/نامعتبر => WAIT.
+۷) APK، اتصال واقعی Provider/DXY/news/BidAsk، push، Android device test و staging ابری مستقل هنوز نیازمند منابع و شواهد واقعی‌اند.
+
+۸) برای ساخت APK، workflow در `.github/workflows/android-debug-apk.yml` به GitHub Actions اضافه شده؛ هنوز اجرا نشده. پس از push در GitHub، Actions را اجرا و Artifact `forex-offline-debug-apk` را دریافت کن.
+۹) خروجی APK فعلی فقط پوسته آفلاین است؛ فاقد اینترنت، backend و قیمت/سیگنال زنده است. APK در محیط فعلی ساخته یا روی گوشی نصب نشده.

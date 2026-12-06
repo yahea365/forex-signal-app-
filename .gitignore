@@ -1,0 +1,10 @@
+__pycache__/
+.pytest_cache/
+*.py[cod]
+data/
+.env
+*.offsite-backup.json
+*.offsite-restore.json
+offsite-dr-evidence*.json
+rclone.conf
+*.sqlite3

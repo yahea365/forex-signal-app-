@@ -1,0 +1,17 @@
+Step 43 validation — 2026-12-05
+
+Command: python -m pytest -q
+Result: 261 passed, 6 subtests passed
+
+New Step 43 coverage:
+- explicit transport-open callback reaches runtime coordinator
+- quote callback reaches coordinator only after connection callback
+- WebSocket protocol connection does not fabricate provider heartbeat
+- provider heartbeat API remains explicit and transport-gated
+- Tiingo cannot be relabeled as an independent second source
+- mismatched symbol and unsupported symbols are rejected
+- adapter output remains WAIT / signal_eligible=false / execution_enabled=false
+
+Additional checks:
+python -m compileall -q .: PASS
+node --check app/static/sw.js: PASS

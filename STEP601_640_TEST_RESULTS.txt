@@ -1,0 +1,11 @@
+Baseline: 729 passed, 6 subtests passed
+Final full pytest: 754 passed, 6 subtests passed
+New tests: 25 passed
+python -m compileall -q .: PASS
+node --check app/static/sw.js: PASS
+Provider live authentication: NOT RUN
+External network / TLS / staging: NOT RUN
+Android device / push / APK: NOT RUN
+Broker orders sent: 0
+Execution enabled: FALSE
+Deployment allowed: FALSE

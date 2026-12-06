@@ -1,0 +1,1 @@
+Baseline before changes: 599 passed, 6 subtests passed\nFinal full pytest: 606 passed, 6 subtests passed\nNew tests: 7 passed\ncompileall app tests scripts: PASS\nVerified independent historical Bid/Ask data: NOT AVAILABLE\nVerified live broker cost model: NOT AVAILABLE\nLive forward-paper feed: NOT RUN\nBroker orders sent: 0\nExecution enabled: FALSE\nDeployment allowed: FALSE\n

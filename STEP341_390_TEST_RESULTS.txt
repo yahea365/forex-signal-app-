@@ -1,0 +1,13 @@
+Baseline before changes: 606 passed, 6 subtests passed
+Final full pytest: 645 passed, 6 subtests passed
+New tests in this batch: 39 passed
+compileall app tests scripts project: PASS
+Provider live authentication: NOT RUN
+Independent market-data provenance: NOT VERIFIED
+Independent M5 Bid/Ask evidence: NOT VERIFIED
+Broker cost model: NOT VERIFIED
+Walk-forward on verified independent data: NOT RUN
+Live forward-paper feed: NOT RUN
+Broker orders sent: 0
+Execution enabled: FALSE
+Deployment allowed: FALSE

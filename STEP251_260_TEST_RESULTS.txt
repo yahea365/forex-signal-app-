@@ -1,0 +1,11 @@
+Full test suite: 542 passed, 6 subtests passed
+python -m compileall -q app tests: PASS
+node --check (inline PWA JavaScript): PASS
+node --check app/static/sw.js: PASS
+Release readiness endpoint: PASS (read-only, no-store, fail-closed)
+Secrets exposure test: PASS (no secret values or key material returned)
+Staging/device/provider live acceptance: NOT RUN (requires real secrets, staging host, and device)
+Native APK/background push: NOT BUILT / NOT AVAILABLE
+Deployment allowed: FALSE
+Execution enabled: FALSE
+Orders sent: 0

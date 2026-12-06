@@ -1,0 +1,34 @@
+دفتر مراحل ۵۵۱۱ تا ۷۰۱۰ — دروازه ساخت Native Android
+
+این بسته ۱۵۰۰ شماره را در ۳۰ محور ۵۰تایی ثبت می‌کند؛ شماره‌گذاری معادل ۱۵۰۰ قابلیت مستقل نیست.
+
+۵۵۱۱–۵۵۶۰: ممیزی خط مبنای پروژه و پیش‌نیازهای Android.
+۵۵۶۱–۵۶۱۰: تشخیص نسخه Java و Node با اجرای امن و timeout محدود.
+۵۶۱۱–۵۶۶۰: تشخیص npm و Gradle و عدم اجرای نصب‌کننده خودکار.
+۵۶۶۱–۵۷۱۰: تشخیص مسیر Android SDK از ANDROID_SDK_ROOT و ANDROID_HOME.
+۵۷۱۱–۵۷۶۰: کنترل وجود adb در platform-tools.
+۵۷۶۱–۵۸۱۰: کنترل نصب platform و android.jar.
+۵۸۱۱–۵۸۶۰: کنترل build-tools و جداسازی لایونِس ابزار از آمادگی build.
+۵۸۶۱–۵۹۱۰: بررسی اعلام وابستگی Capacitor core.
+۵۹۱۱–۵۹۶۰: بررسی اعلام وابستگی Capacitor Android.
+۵۹۶۱–۶۰۱۰: بررسی اعلام وابستگی Capacitor CLI.
+۶۰۱۱–۶۰۶۰: اعتبارسنجی capacitor.config.json واقعی و رد شناسه نمونه.
+۶۰۶۱–۶۱۱۰: ساخت گزارش preflight فاقد secret.
+۶۱۱۱–۶۱۶۰: افزودن دروازه fail-closed ساخت Android.
+۶۱۶۱–۶۲۱۰: افزودن فرمان CLI برای گزارش آمادگی.
+۶۲۱۱–۶۲۶۰: تعریف قرارداد ورودی امن API origin برای Native.
+۶۲۶۱–۶۳۱۰: الزام HTTPS bare origin و رد userinfo.
+۶۳۱۱–۶۳۶۰: رد path، query، fragment و پورت malformed.
+۶۳۶۱–۶۴۱۰: الزام allowlist دقیق capacitor://localhost.
+۶۴۱۱–۶۴۶۰: اعتبارسنجی شناسه واقعی Android application ID.
+۶۴۶۱–۶۵۱۰: کنترل نام برنامه و نویسه‌های کنترلی.
+۶۵۱۱–۶۵۶۰: تولید runtime-config.js فقط در build workspace.
+۶۵۶۱–۶۶۱۰: تولید capacitor.config.json با appId و appName.
+۶۶۱۱–۶۶۶۰: نوشتن اتمیک فایل‌های تنظیمات.
+۶۶۶۱–۶۷۱۰: جلوگیری از ورود credential و secret به خروجی عمومی.
+۶۷۱۱–۶۷۶۰: آزمون منفی تنظیمات ناامن و شناسه placeholder.
+۶۷۶۱–۶۸۱۰: آزمون Node برای اتصال runtime config به API resolver.
+۶۸۱۱–۶۸۶۰: افزودن فرمان‌های npm برای preflight و config generation.
+۶۸۶۱–۶۹۱۰: اجرای کل مجموعه آزمون و بررسی regression.
+۶۹۱۱–۶۹۶۰: ثبت محدودیت‌های SDK، Gradle، Capacitor و Backend.
+۶۹۶۱–۷۰۱۰: به‌روزرسانی گزارش، دفتر مراحل و دستور ادامه.

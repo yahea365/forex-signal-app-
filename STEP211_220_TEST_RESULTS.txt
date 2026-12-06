@@ -1,0 +1,15 @@
+pytest -q
+524 passed, 6 subtests passed
+
+Focused tests:
+pytest -q tests/test_quote_to_provider_status_steps211_220.py
+5 passed
+
+python -m compileall -q .
+SUCCESS
+
+Extract inline JavaScript from app/static/index.html and run:
+node --check /tmp/fxapp_inline_211.js
+SUCCESS
+
+No live provider keys were provisioned; no live provider connectivity is claimed.

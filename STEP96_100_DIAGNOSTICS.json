@@ -1,0 +1,1760 @@
+{
+  "scope": "offline descriptive OOS diagnostics only",
+  "method": "existing frozen signal logic; existing chronological final 20% OOS split",
+  "extra_cost_stress_round_turn_pips": 0.5,
+  "strategies": {
+    "EUR/USD SCALP": {
+      "base_spread_included": {
+        "overall": {
+          "trades": 251,
+          "net_pips": -186.3041,
+          "mean_net_pips": -0.7422,
+          "win_rate_pct": 33.47,
+          "average_winner_pips": 5.8462,
+          "average_loser_pips": 4.0562,
+          "average_win_loss_ratio": 1.4413,
+          "profit_factor": 0.725,
+          "max_drawdown_pips": 213.7867
+        },
+        "by_side": {
+          "BUY": {
+            "trades": 88,
+            "net_pips": -59.2131,
+            "mean_net_pips": -0.6729,
+            "win_rate_pct": 36.36,
+            "average_winner_pips": 5.9585,
+            "average_loser_pips": 4.4622,
+            "average_win_loss_ratio": 1.3353,
+            "profit_factor": 0.763,
+            "max_drawdown_pips": 72.4374
+          },
+          "SELL": {
+            "trades": 163,
+            "net_pips": -127.091,
+            "mean_net_pips": -0.7797,
+            "win_rate_pct": 31.9,
+            "average_winner_pips": 5.7771,
+            "average_loser_pips": 3.8513,
+            "average_win_loss_ratio": 1.5,
+            "profit_factor": 0.7027,
+            "max_drawdown_pips": 154.5736
+          }
+        },
+        "by_exit_reason": {
+          "GAP_SL": {
+            "trades": 6,
+            "net_pips": -30.0,
+            "mean_net_pips": -5.0,
+            "win_rate_pct": 0.0,
+            "average_winner_pips": null,
+            "average_loser_pips": 5.0,
+            "average_win_loss_ratio": null,
+            "profit_factor": 0.0,
+            "max_drawdown_pips": 30.0
+          },
+          "SL": {
+            "trades": 149,
+            "net_pips": -623.766,
+            "mean_net_pips": -4.1863,
+            "win_rate_pct": 0.0,
+            "average_winner_pips": null,
+            "average_loser_pips": 4.1863,
+            "average_win_loss_ratio": null,
+            "profit_factor": 0.0,
+            "max_drawdown_pips": 623.766
+          },
+          "SL_BOTH": {
+            "trades": 2,
+            "net_pips": -6.1175,
+            "mean_net_pips": -3.0587,
+            "win_rate_pct": 0.0,
+            "average_winner_pips": null,
+            "average_loser_pips": 3.0587,
+            "average_win_loss_ratio": null,
+            "profit_factor": 0.0,
+            "max_drawdown_pips": 6.1175
+          },
+          "TIME": {
+            "trades": 26,
+            "net_pips": 43.9,
+            "mean_net_pips": 1.6885,
+            "win_rate_pct": 61.54,
+            "average_winner_pips": 3.8375,
+            "average_loser_pips": 1.75,
+            "average_win_loss_ratio": 2.1929,
+            "profit_factor": 3.5086,
+            "max_drawdown_pips": 4.6
+          },
+          "TP": {
+            "trades": 68,
+            "net_pips": 429.6795,
+            "mean_net_pips": 6.3188,
+            "win_rate_pct": 100.0,
+            "average_winner_pips": 6.3188,
+            "average_loser_pips": null,
+            "average_win_loss_ratio": null,
+            "profit_factor": "INF",
+            "max_drawdown_pips": 0.0
+          }
+        },
+        "by_month_utc": {
+          "2026-07": {
+            "trades": 36,
+            "net_pips": -52.5555,
+            "mean_net_pips": -1.4599,
+            "win_rate_pct": 25.0,
+            "average_winner_pips": 5.1018,
+            "average_loser_pips": 3.6471,
+            "average_win_loss_ratio": 1.3989,
+            "profit_factor": 0.4663,
+            "max_drawdown_pips": 52.5555
+          },
+          "2026-08": {
+            "trades": 50,
+            "net_pips": -73.7638,
+            "mean_net_pips": -1.4753,
+            "win_rate_pct": 24.0,
+            "average_winner_pips": 4.4051,
+            "average_loser_pips": 3.3322,
+            "average_win_loss_ratio": 1.322,
+            "profit_factor": 0.4175,
+            "max_drawdown_pips": 84.5263
+          },
+          "2026-09": {
+            "trades": 51,
+            "net_pips": -12.0209,
+            "mean_net_pips": -0.2357,
+            "win_rate_pct": 41.18,
+            "average_winner_pips": 4.7503,
+            "average_loser_pips": 3.7259,
+            "average_win_loss_ratio": 1.2749,
+            "profit_factor": 0.8925,
+            "max_drawdown_pips": 47.9009
+          },
+          "2026-10": {
+            "trades": 53,
+            "net_pips": -32.8272,
+            "mean_net_pips": -0.6194,
+            "win_rate_pct": 37.74,
+            "average_winner_pips": 6.9678,
+            "average_loser_pips": 5.2177,
+            "average_win_loss_ratio": 1.3354,
+            "profit_factor": 0.8093,
+            "max_drawdown_pips": 52.6958
+          },
+          "2026-11": {
+            "trades": 49,
+            "net_pips": -33.2215,
+            "mean_net_pips": -0.678,
+            "win_rate_pct": 32.65,
+            "average_winner_pips": 7.0328,
+            "average_loser_pips": 4.4165,
+            "average_win_loss_ratio": 1.5924,
+            "profit_factor": 0.7721,
+            "max_drawdown_pips": 69.1022
+          },
+          "2026-12": {
+            "trades": 12,
+            "net_pips": 18.0847,
+            "mean_net_pips": 1.5071,
+            "win_rate_pct": 50.0,
+            "average_winner_pips": 6.7779,
+            "average_loser_pips": 3.7637,
+            "average_win_loss_ratio": 1.8008,
+            "profit_factor": 1.8008,
+            "max_drawdown_pips": 5.2957
+          }
+        },
+        "by_session_utc": {
+          "ASIA_00_07_UTC": {
+            "trades": 74,
+            "net_pips": -53.8762,
+            "mean_net_pips": -0.7281,
+            "win_rate_pct": 33.78,
+            "average_winner_pips": 4.5882,
+            "average_loser_pips": 3.4404,
+            "average_win_loss_ratio": 1.3336,
+            "profit_factor": 0.6804,
+            "max_drawdown_pips": 71.6758
+          },
+          "LONDON_07_13_UTC": {
+            "trades": 53,
+            "net_pips": -18.6077,
+            "mean_net_pips": -0.3511,
+            "win_rate_pct": 35.85,
+            "average_winner_pips": 6.9777,
+            "average_loser_pips": 4.4466,
+            "average_win_loss_ratio": 1.5692,
+            "profit_factor": 0.8769,
+            "max_drawdown_pips": 32.6015
+          },
+          "NEW_YORK_13_21_UTC": {
+            "trades": 76,
+            "net_pips": -39.9081,
+            "mean_net_pips": -0.5251,
+            "win_rate_pct": 35.53,
+            "average_winner_pips": 7.2869,
+            "average_loser_pips": 4.8297,
+            "average_win_loss_ratio": 1.5088,
+            "profit_factor": 0.8314,
+            "max_drawdown_pips": 72.4311
+          },
+          "ROLLOVER_21_24_UTC": {
+            "trades": 48,
+            "net_pips": -73.9121,
+            "mean_net_pips": -1.5398,
+            "win_rate_pct": 27.08,
+            "average_winner_pips": 3.6192,
+            "average_loser_pips": 3.456,
+            "average_win_loss_ratio": 1.0472,
+            "profit_factor": 0.389,
+            "max_drawdown_pips": 84.7891
+          }
+        },
+        "holding_bars_m15": {
+          "min": 1,
+          "median": 3,
+          "max": 8
+        },
+        "entry_spread_pips": {
+          "median": 0.3,
+          "max": 5.1
+        },
+        "interpretation_warning": "Descriptive OOS attribution only. Do not select profitable months/sessions/sides; that would introduce selection bias. No strategy is approved for live signals.",
+        "signal_eligible": false,
+        "execution_enabled": false
+      },
+      "additional_0_5_pip_stress": {
+        "overall": {
+          "trades": 251,
+          "net_pips": -311.8041,
+          "mean_net_pips": -1.2422,
+          "win_rate_pct": 33.07,
+          "average_winner_pips": 5.4118,
+          "average_loser_pips": 4.5297,
+          "average_win_loss_ratio": 1.1947,
+          "profit_factor": 0.5903,
+          "max_drawdown_pips": 331.2867
+        },
+        "by_side": {
+          "BUY": {
+            "trades": 88,
+            "net_pips": -103.2131,
+            "mean_net_pips": -1.1729,
+            "win_rate_pct": 35.23,
+            "average_winner_pips": 5.6378,
+            "average_loser_pips": 4.8769,
+            "average_win_loss_ratio": 1.156,
+            "profit_factor": 0.6287,
+            "max_drawdown_pips": 109.4374
+          },
+          "SELL": {
+            "trades": 163,
+            "net_pips": -208.591,
+            "mean_net_pips": -1.2797,
+            "win_rate_pct": 31.9,
+            "average_winner_pips": 5.2771,
+            "average_loser_pips": 4.3513,
+            "average_win_loss_ratio": 1.2127,
+            "profit_factor": 0.5681,
+            "max_drawdown_pips": 228.0736
+          }
+        },
+        "by_exit_reason": {
+          "GAP_SL": {
+            "trades": 6,
+            "net_pips": -33.0,
+            "mean_net_pips": -5.5,
+            "win_rate_pct": 0.0,
+            "average_winner_pips": null,
+            "average_loser_pips": 5.5,
+            "average_win_loss_ratio": null,
+            "profit_factor": 0.0,
+            "max_drawdown_pips": 33.0
+          },
+          "SL": {
+            "trades": 149,
+            "net_pips": -698.266,
+            "mean_net_pips": -4.6863,
+            "win_rate_pct": 0.0,
+            "average_winner_pips": null,
+            "average_loser_pips": 4.6863,
+            "average_win_loss_ratio": null,
+            "profit_factor": 0.0,
+            "max_drawdown_pips": 698.266
+          },
+          "SL_BOTH": {
+            "trades": 2,
+            "net_pips": -7.1175,
+            "mean_net_pips": -3.5587,
+            "win_rate_pct": 0.0,
+            "average_winner_pips": null,
+            "average_loser_pips": 3.5587,
+            "average_win_loss_ratio": null,
+            "profit_factor": 0.0,
+            "max_drawdown_pips": 7.1175
+          },
+          "TIME": {
+            "trades": 26,
+            "net_pips": 30.9,
+            "mean_net_pips": 1.1885,
+            "win_rate_pct": 57.69,
+            "average_winner_pips": 3.5667,
+            "average_loser_pips": 2.0545,
+            "average_win_loss_ratio": 1.736,
+            "profit_factor": 2.3673,
+            "max_drawdown_pips": 6.5
+          },
+          "TP": {
+            "trades": 68,
+            "net_pips": 395.6795,
+            "mean_net_pips": 5.8188,
+            "win_rate_pct": 100.0,
+            "average_winner_pips": 5.8188,
+            "average_loser_pips": null,
+            "average_win_loss_ratio": null,
+            "profit_factor": "INF",
+            "max_drawdown_pips": 0.0
+          }
+        },
+        "by_month_utc": {
+          "2026-07": {
+            "trades": 36,
+            "net_pips": -70.5555,
+            "mean_net_pips": -1.9599,
+            "win_rate_pct": 25.0,
+            "average_winner_pips": 4.6018,
+            "average_loser_pips": 4.1471,
+            "average_win_loss_ratio": 1.1096,
+            "profit_factor": 0.3699,
+            "max_drawdown_pips": 70.5555
+          },
+          "2026-08": {
+            "trades": 50,
+            "net_pips": -98.7638,
+            "mean_net_pips": -1.9753,
+            "win_rate_pct": 22.0,
+            "average_winner_pips": 4.2692,
+            "average_loser_pips": 3.7365,
+            "average_win_loss_ratio": 1.1426,
+            "profit_factor": 0.3223,
+            "max_drawdown_pips": 107.5263
+          },
+          "2026-09": {
+            "trades": 51,
+            "net_pips": -37.5209,
+            "mean_net_pips": -0.7357,
+            "win_rate_pct": 41.18,
+            "average_winner_pips": 4.2503,
+            "average_loser_pips": 4.2259,
+            "average_win_loss_ratio": 1.0058,
+            "profit_factor": 0.704,
+            "max_drawdown_pips": 58.9009
+          },
+          "2026-10": {
+            "trades": 53,
+            "net_pips": -59.3272,
+            "mean_net_pips": -1.1194,
+            "win_rate_pct": 37.74,
+            "average_winner_pips": 6.4678,
+            "average_loser_pips": 5.7177,
+            "average_win_loss_ratio": 1.1312,
+            "profit_factor": 0.6856,
+            "max_drawdown_pips": 71.1245
+          },
+          "2026-11": {
+            "trades": 49,
+            "net_pips": -57.7215,
+            "mean_net_pips": -1.178,
+            "win_rate_pct": 32.65,
+            "average_winner_pips": 6.5328,
+            "average_loser_pips": 4.9165,
+            "average_win_loss_ratio": 1.3287,
+            "profit_factor": 0.6442,
+            "max_drawdown_pips": 89.1022
+          },
+          "2026-12": {
+            "trades": 12,
+            "net_pips": 12.0847,
+            "mean_net_pips": 1.0071,
+            "win_rate_pct": 50.0,
+            "average_winner_pips": 6.2779,
+            "average_loser_pips": 4.2637,
+            "average_win_loss_ratio": 1.4724,
+            "profit_factor": 1.4724,
+            "max_drawdown_pips": 5.7957
+          }
+        },
+        "by_session_utc": {
+          "ASIA_00_07_UTC": {
+            "trades": 74,
+            "net_pips": -90.8762,
+            "mean_net_pips": -1.2281,
+            "win_rate_pct": 33.78,
+            "average_winner_pips": 4.0882,
+            "average_loser_pips": 3.9404,
+            "average_win_loss_ratio": 1.0375,
+            "profit_factor": 0.5293,
+            "max_drawdown_pips": 102.6758
+          },
+          "LONDON_07_13_UTC": {
+            "trades": 53,
+            "net_pips": -45.1077,
+            "mean_net_pips": -0.8511,
+            "win_rate_pct": 35.85,
+            "average_winner_pips": 6.4777,
+            "average_loser_pips": 4.9466,
+            "average_win_loss_ratio": 1.3095,
+            "profit_factor": 0.7318,
+            "max_drawdown_pips": 50.9547
+          },
+          "NEW_YORK_13_21_UTC": {
+            "trades": 76,
+            "net_pips": -77.9081,
+            "mean_net_pips": -1.0251,
+            "win_rate_pct": 34.21,
+            "average_winner_pips": 7.0518,
+            "average_loser_pips": 5.2251,
+            "average_win_loss_ratio": 1.3496,
+            "profit_factor": 0.7018,
+            "max_drawdown_pips": 103.0311
+          },
+          "ROLLOVER_21_24_UTC": {
+            "trades": 48,
+            "net_pips": -97.9121,
+            "mean_net_pips": -2.0398,
+            "win_rate_pct": 27.08,
+            "average_winner_pips": 3.1192,
+            "average_loser_pips": 3.956,
+            "average_win_loss_ratio": 0.7885,
+            "profit_factor": 0.2929,
+            "max_drawdown_pips": 107.643
+          }
+        },
+        "holding_bars_m15": {
+          "min": 1,
+          "median": 3,
+          "max": 8
+        },
+        "entry_spread_pips": {
+          "median": 0.3,
+          "max": 5.1
+        },
+        "interpretation_warning": "Descriptive OOS attribution only. Do not select profitable months/sessions/sides; that would introduce selection bias. No strategy is approved for live signals.",
+        "signal_eligible": false,
+        "execution_enabled": false
+      },
+      "trade_count_preserved_under_stress": true
+    },
+    "EUR/USD SWING": {
+      "base_spread_included": {
+        "overall": {
+          "trades": 89,
+          "net_pips": -49.9438,
+          "mean_net_pips": -0.5612,
+          "win_rate_pct": 32.58,
+          "average_winner_pips": 14.5704,
+          "average_loser_pips": 7.8748,
+          "average_win_loss_ratio": 1.8503,
+          "profit_factor": 0.8943,
+          "max_drawdown_pips": 159.7473
+        },
+        "by_side": {
+          "BUY": {
+            "trades": 18,
+            "net_pips": -50.3959,
+            "mean_net_pips": -2.7998,
+            "win_rate_pct": 22.22,
+            "average_winner_pips": 13.0337,
+            "average_loser_pips": 7.3236,
+            "average_win_loss_ratio": 1.7797,
+            "profit_factor": 0.5085,
+            "max_drawdown_pips": 50.3959
+          },
+          "SELL": {
+            "trades": 71,
+            "net_pips": 0.4521,
+            "mean_net_pips": 0.0064,
+            "win_rate_pct": 35.21,
+            "average_winner_pips": 14.8163,
+            "average_loser_pips": 8.0425,
+            "average_win_loss_ratio": 1.8422,
+            "profit_factor": 1.0012,
+            "max_drawdown_pips": 109.3514
+          }
+        },
+        "by_exit_reason": {
+          "DATA_GAP": {
+            "trades": 3,
+            "net_pips": -0.5,
+            "mean_net_pips": -0.1667,
+            "win_rate_pct": 33.33,
+            "average_winner_pips": 8.6,
+            "average_loser_pips": 4.55,
+            "average_win_loss_ratio": 1.8901,
+            "profit_factor": 0.9451,
+            "max_drawdown_pips": 9.1
+          },
+          "SL": {
+            "trades": 57,
+            "net_pips": -462.086,
+            "mean_net_pips": -8.1068,
+            "win_rate_pct": 0.0,
+            "average_winner_pips": null,
+            "average_loser_pips": 8.1068,
+            "average_win_loss_ratio": null,
+            "profit_factor": 0.0,
+            "max_drawdown_pips": 462.086
+          },
+          "TIME": {
+            "trades": 8,
+            "net_pips": 68.8,
+            "mean_net_pips": 8.6,
+            "win_rate_pct": 87.5,
+            "average_winner_pips": 10.0143,
+            "average_loser_pips": 1.3,
+            "average_win_loss_ratio": 7.7033,
+            "profit_factor": 53.9231,
+            "max_drawdown_pips": 1.3
+          },
+          "TP": {
+            "trades": 21,
+            "net_pips": 343.8423,
+            "mean_net_pips": 16.3734,
+            "win_rate_pct": 100.0,
+            "average_winner_pips": 16.3734,
+            "average_loser_pips": null,
+            "average_win_loss_ratio": null,
+            "profit_factor": "INF",
+            "max_drawdown_pips": 0.0
+          }
+        },
+        "by_month_utc": {
+          "2026-07": {
+            "trades": 12,
+            "net_pips": -26.5112,
+            "mean_net_pips": -2.2093,
+            "win_rate_pct": 33.33,
+            "average_winner_pips": 7.6775,
+            "average_loser_pips": 7.1527,
+            "average_win_loss_ratio": 1.0734,
+            "profit_factor": 0.5367,
+            "max_drawdown_pips": 52.039
+          },
+          "2026-08": {
+            "trades": 12,
+            "net_pips": -44.9086,
+            "mean_net_pips": -3.7424,
+            "win_rate_pct": 16.67,
+            "average_winner_pips": 18.4245,
+            "average_loser_pips": 8.1758,
+            "average_win_loss_ratio": 2.2536,
+            "profit_factor": 0.4507,
+            "max_drawdown_pips": 44.9086
+          },
+          "2026-09": {
+            "trades": 18,
+            "net_pips": -21.2632,
+            "mean_net_pips": -1.1813,
+            "win_rate_pct": 33.33,
+            "average_winner_pips": 8.8059,
+            "average_loser_pips": 6.1749,
+            "average_win_loss_ratio": 1.4261,
+            "profit_factor": 0.713,
+            "max_drawdown_pips": 40.0686
+          },
+          "2026-10": {
+            "trades": 20,
+            "net_pips": 17.7527,
+            "mean_net_pips": 0.8876,
+            "win_rate_pct": 35.0,
+            "average_winner_pips": 20.6398,
+            "average_loser_pips": 9.7481,
+            "average_win_loss_ratio": 2.1173,
+            "profit_factor": 1.1401,
+            "max_drawdown_pips": 102.1371
+          },
+          "2026-11": {
+            "trades": 21,
+            "net_pips": 22.5817,
+            "mean_net_pips": 1.0753,
+            "win_rate_pct": 38.1,
+            "average_winner_pips": 14.4517,
+            "average_loser_pips": 7.1563,
+            "average_win_loss_ratio": 2.0194,
+            "profit_factor": 1.2427,
+            "max_drawdown_pips": 48.3626
+          },
+          "2026-12": {
+            "trades": 6,
+            "net_pips": 2.4046,
+            "mean_net_pips": 0.4008,
+            "win_rate_pct": 33.33,
+            "average_winner_pips": 21.0275,
+            "average_loser_pips": 9.9126,
+            "average_win_loss_ratio": 2.1213,
+            "profit_factor": 1.0606,
+            "max_drawdown_pips": 17.7402
+          }
+        },
+        "by_session_utc": {
+          "ASIA_00_07_UTC": {
+            "trades": 29,
+            "net_pips": -55.1374,
+            "mean_net_pips": -1.9013,
+            "win_rate_pct": 27.59,
+            "average_winner_pips": 12.5963,
+            "average_loser_pips": 7.4242,
+            "average_win_loss_ratio": 1.6967,
+            "profit_factor": 0.6463,
+            "max_drawdown_pips": 79.0997
+          },
+          "LONDON_07_13_UTC": {
+            "trades": 20,
+            "net_pips": 50.369,
+            "mean_net_pips": 2.5185,
+            "win_rate_pct": 45.0,
+            "average_winner_pips": 18.9232,
+            "average_loser_pips": 10.9036,
+            "average_win_loss_ratio": 1.7355,
+            "profit_factor": 1.42,
+            "max_drawdown_pips": 26.7717
+          },
+          "NEW_YORK_13_21_UTC": {
+            "trades": 26,
+            "net_pips": 25.4129,
+            "mean_net_pips": 0.9774,
+            "win_rate_pct": 42.31,
+            "average_winner_pips": 13.0706,
+            "average_loser_pips": 7.8909,
+            "average_win_loss_ratio": 1.6564,
+            "profit_factor": 1.2147,
+            "max_drawdown_pips": 75.2502
+          },
+          "ROLLOVER_21_24_UTC": {
+            "trades": 14,
+            "net_pips": -70.5883,
+            "mean_net_pips": -5.042,
+            "win_rate_pct": 7.14,
+            "average_winner_pips": 7.6857,
+            "average_loser_pips": 6.0211,
+            "average_win_loss_ratio": 1.2765,
+            "profit_factor": 0.0982,
+            "max_drawdown_pips": 70.5883
+          }
+        },
+        "holding_bars_m15": {
+          "min": 1,
+          "median": 8,
+          "max": 48
+        },
+        "entry_spread_pips": {
+          "median": 0.3,
+          "max": 3.8
+        },
+        "interpretation_warning": "Descriptive OOS attribution only. Do not select profitable months/sessions/sides; that would introduce selection bias. No strategy is approved for live signals.",
+        "signal_eligible": false,
+        "execution_enabled": false
+      },
+      "additional_0_5_pip_stress": {
+        "overall": {
+          "trades": 89,
+          "net_pips": -94.4438,
+          "mean_net_pips": -1.0612,
+          "win_rate_pct": 31.46,
+          "average_winner_pips": 14.5872,
+          "average_loser_pips": 8.244,
+          "average_win_loss_ratio": 1.7694,
+          "profit_factor": 0.8122,
+          "max_drawdown_pips": 186.7473
+        },
+        "by_side": {
+          "BUY": {
+            "trades": 18,
+            "net_pips": -59.3959,
+            "mean_net_pips": -3.2998,
+            "win_rate_pct": 22.22,
+            "average_winner_pips": 12.5337,
+            "average_loser_pips": 7.8236,
+            "average_win_loss_ratio": 1.602,
+            "profit_factor": 0.4577,
+            "max_drawdown_pips": 59.3959
+          },
+          "SELL": {
+            "trades": 71,
+            "net_pips": -35.0479,
+            "mean_net_pips": -0.4936,
+            "win_rate_pct": 33.8,
+            "average_winner_pips": 14.9295,
+            "average_loser_pips": 8.3693,
+            "average_win_loss_ratio": 1.7838,
+            "profit_factor": 0.9109,
+            "max_drawdown_pips": 127.3514
+          }
+        },
+        "by_exit_reason": {
+          "DATA_GAP": {
+            "trades": 3,
+            "net_pips": -2.0,
+            "mean_net_pips": -0.6667,
+            "win_rate_pct": 33.33,
+            "average_winner_pips": 8.1,
+            "average_loser_pips": 5.05,
+            "average_win_loss_ratio": 1.604,
+            "profit_factor": 0.802,
+            "max_drawdown_pips": 10.1
+          },
+          "SL": {
+            "trades": 57,
+            "net_pips": -490.586,
+            "mean_net_pips": -8.6068,
+            "win_rate_pct": 0.0,
+            "average_winner_pips": null,
+            "average_loser_pips": 8.6068,
+            "average_win_loss_ratio": null,
+            "profit_factor": 0.0,
+            "max_drawdown_pips": 490.586
+          },
+          "TIME": {
+            "trades": 8,
+            "net_pips": 64.8,
+            "mean_net_pips": 8.1,
+            "win_rate_pct": 75.0,
+            "average_winner_pips": 11.1667,
+            "average_loser_pips": 1.1,
+            "average_win_loss_ratio": 10.1515,
+            "profit_factor": 30.4545,
+            "max_drawdown_pips": 1.8
+          },
+          "TP": {
+            "trades": 21,
+            "net_pips": 333.3423,
+            "mean_net_pips": 15.8734,
+            "win_rate_pct": 100.0,
+            "average_winner_pips": 15.8734,
+            "average_loser_pips": null,
+            "average_win_loss_ratio": null,
+            "profit_factor": "INF",
+            "max_drawdown_pips": 0.0
+          }
+        },
+        "by_month_utc": {
+          "2026-07": {
+            "trades": 12,
+            "net_pips": -32.5112,
+            "mean_net_pips": -2.7093,
+            "win_rate_pct": 25.0,
+            "average_winner_pips": 9.7034,
+            "average_loser_pips": 6.8468,
+            "average_win_loss_ratio": 1.4172,
+            "profit_factor": 0.4724,
+            "max_drawdown_pips": 56.039
+          },
+          "2026-08": {
+            "trades": 12,
+            "net_pips": -50.9086,
+            "mean_net_pips": -4.2424,
+            "win_rate_pct": 16.67,
+            "average_winner_pips": 17.9245,
+            "average_loser_pips": 8.6758,
+            "average_win_loss_ratio": 2.066,
+            "profit_factor": 0.4132,
+            "max_drawdown_pips": 50.9086
+          },
+          "2026-09": {
+            "trades": 18,
+            "net_pips": -30.2632,
+            "mean_net_pips": -1.6813,
+            "win_rate_pct": 33.33,
+            "average_winner_pips": 8.3059,
+            "average_loser_pips": 6.6749,
+            "average_win_loss_ratio": 1.2444,
+            "profit_factor": 0.6222,
+            "max_drawdown_pips": 44.0686
+          },
+          "2026-10": {
+            "trades": 20,
+            "net_pips": 7.7527,
+            "mean_net_pips": 0.3876,
+            "win_rate_pct": 35.0,
+            "average_winner_pips": 20.1398,
+            "average_loser_pips": 10.2481,
+            "average_win_loss_ratio": 1.9652,
+            "profit_factor": 1.0582,
+            "max_drawdown_pips": 107.1371
+          },
+          "2026-11": {
+            "trades": 21,
+            "net_pips": 12.0817,
+            "mean_net_pips": 0.5753,
+            "win_rate_pct": 38.1,
+            "average_winner_pips": 13.9517,
+            "average_loser_pips": 7.6563,
+            "average_win_loss_ratio": 1.8223,
+            "profit_factor": 1.1214,
+            "max_drawdown_pips": 53.8061
+          },
+          "2026-12": {
+            "trades": 6,
+            "net_pips": -0.5954,
+            "mean_net_pips": -0.0992,
+            "win_rate_pct": 33.33,
+            "average_winner_pips": 20.5275,
+            "average_loser_pips": 10.4126,
+            "average_win_loss_ratio": 1.9714,
+            "profit_factor": 0.9857,
+            "max_drawdown_pips": 18.7402
+          }
+        },
+        "by_session_utc": {
+          "ASIA_00_07_UTC": {
+            "trades": 29,
+            "net_pips": -69.6374,
+            "mean_net_pips": -2.4013,
+            "win_rate_pct": 27.59,
+            "average_winner_pips": 12.0963,
+            "average_loser_pips": 7.9242,
+            "average_win_loss_ratio": 1.5265,
+            "profit_factor": 0.5815,
+            "max_drawdown_pips": 88.5997
+          },
+          "LONDON_07_13_UTC": {
+            "trades": 20,
+            "net_pips": 40.369,
+            "mean_net_pips": 2.0185,
+            "win_rate_pct": 45.0,
+            "average_winner_pips": 18.4232,
+            "average_loser_pips": 11.4036,
+            "average_win_loss_ratio": 1.6156,
+            "profit_factor": 1.3218,
+            "max_drawdown_pips": 27.7717
+          },
+          "NEW_YORK_13_21_UTC": {
+            "trades": 26,
+            "net_pips": 12.4129,
+            "mean_net_pips": 0.4774,
+            "win_rate_pct": 38.46,
+            "average_winner_pips": 13.8677,
+            "average_loser_pips": 7.8915,
+            "average_win_loss_ratio": 1.7573,
+            "profit_factor": 1.0983,
+            "max_drawdown_pips": 81.2502
+          },
+          "ROLLOVER_21_24_UTC": {
+            "trades": 14,
+            "net_pips": -77.5883,
+            "mean_net_pips": -5.542,
+            "win_rate_pct": 7.14,
+            "average_winner_pips": 7.1857,
+            "average_loser_pips": 6.5211,
+            "average_win_loss_ratio": 1.1019,
+            "profit_factor": 0.0848,
+            "max_drawdown_pips": 77.5883
+          }
+        },
+        "holding_bars_m15": {
+          "min": 1,
+          "median": 8,
+          "max": 48
+        },
+        "entry_spread_pips": {
+          "median": 0.3,
+          "max": 3.8
+        },
+        "interpretation_warning": "Descriptive OOS attribution only. Do not select profitable months/sessions/sides; that would introduce selection bias. No strategy is approved for live signals.",
+        "signal_eligible": false,
+        "execution_enabled": false
+      },
+      "trade_count_preserved_under_stress": true
+    },
+    "GBP/USD SCALP": {
+      "base_spread_included": {
+        "overall": {
+          "trades": 261,
+          "net_pips": -281.9138,
+          "mean_net_pips": -1.0801,
+          "win_rate_pct": 33.33,
+          "average_winner_pips": 7.0439,
+          "average_loser_pips": 5.1421,
+          "average_win_loss_ratio": 1.3698,
+          "profit_factor": 0.6849,
+          "max_drawdown_pips": 299.208
+        },
+        "by_side": {
+          "BUY": {
+            "trades": 113,
+            "net_pips": -120.5526,
+            "mean_net_pips": -1.0668,
+            "win_rate_pct": 32.74,
+            "average_winner_pips": 7.3347,
+            "average_loser_pips": 5.1571,
+            "average_win_loss_ratio": 1.4223,
+            "profit_factor": 0.6924,
+            "max_drawdown_pips": 133.4807
+          },
+          "SELL": {
+            "trades": 148,
+            "net_pips": -161.3612,
+            "mean_net_pips": -1.0903,
+            "win_rate_pct": 33.78,
+            "average_winner_pips": 6.8286,
+            "average_loser_pips": 5.1305,
+            "average_win_loss_ratio": 1.331,
+            "profit_factor": 0.6791,
+            "max_drawdown_pips": 178.6553
+          }
+        },
+        "by_exit_reason": {
+          "DATA_GAP": {
+            "trades": 2,
+            "net_pips": -1.2,
+            "mean_net_pips": -0.6,
+            "win_rate_pct": 50.0,
+            "average_winner_pips": 2.7,
+            "average_loser_pips": 3.9,
+            "average_win_loss_ratio": 0.6923,
+            "profit_factor": 0.6923,
+            "max_drawdown_pips": 3.9
+          },
+          "GAP_SL": {
+            "trades": 9,
+            "net_pips": -68.5,
+            "mean_net_pips": -7.6111,
+            "win_rate_pct": 0.0,
+            "average_winner_pips": null,
+            "average_loser_pips": 7.6111,
+            "average_win_loss_ratio": null,
+            "profit_factor": 0.0,
+            "max_drawdown_pips": 68.5
+          },
+          "SL": {
+            "trades": 155,
+            "net_pips": -811.3302,
+            "mean_net_pips": -5.2344,
+            "win_rate_pct": 0.0,
+            "average_winner_pips": null,
+            "average_loser_pips": 5.2344,
+            "average_win_loss_ratio": null,
+            "profit_factor": 0.0,
+            "max_drawdown_pips": 811.3302
+          },
+          "TIME": {
+            "trades": 26,
+            "net_pips": 63.1,
+            "mean_net_pips": 2.4269,
+            "win_rate_pct": 65.38,
+            "average_winner_pips": 4.3588,
+            "average_loser_pips": 1.2222,
+            "average_win_loss_ratio": 3.5663,
+            "profit_factor": 6.7364,
+            "max_drawdown_pips": 8.1
+          },
+          "TP": {
+            "trades": 69,
+            "net_pips": 536.0164,
+            "mean_net_pips": 7.7684,
+            "win_rate_pct": 100.0,
+            "average_winner_pips": 7.7684,
+            "average_loser_pips": null,
+            "average_win_loss_ratio": null,
+            "profit_factor": "INF",
+            "max_drawdown_pips": 0.0
+          }
+        },
+        "by_month_utc": {
+          "2026-07": {
+            "trades": 33,
+            "net_pips": -74.7054,
+            "mean_net_pips": -2.2638,
+            "win_rate_pct": 24.24,
+            "average_winner_pips": 6.1727,
+            "average_loser_pips": 4.9635,
+            "average_win_loss_ratio": 1.2436,
+            "profit_factor": 0.398,
+            "max_drawdown_pips": 74.7054
+          },
+          "2026-08": {
+            "trades": 49,
+            "net_pips": -99.6836,
+            "mean_net_pips": -2.0344,
+            "win_rate_pct": 24.49,
+            "average_winner_pips": 6.0544,
+            "average_loser_pips": 4.6577,
+            "average_win_loss_ratio": 1.2999,
+            "profit_factor": 0.4216,
+            "max_drawdown_pips": 110.6909
+          },
+          "2026-09": {
+            "trades": 42,
+            "net_pips": -2.433,
+            "mean_net_pips": -0.0579,
+            "win_rate_pct": 42.86,
+            "average_winner_pips": 7.3665,
+            "average_loser_pips": 5.6263,
+            "average_win_loss_ratio": 1.3093,
+            "profit_factor": 0.982,
+            "max_drawdown_pips": 75.2939
+          },
+          "2026-10": {
+            "trades": 61,
+            "net_pips": -29.0293,
+            "mean_net_pips": -0.4759,
+            "win_rate_pct": 42.62,
+            "average_winner_pips": 6.5815,
+            "average_loser_pips": 5.7186,
+            "average_win_loss_ratio": 1.1509,
+            "profit_factor": 0.855,
+            "max_drawdown_pips": 80.8434
+          },
+          "2026-11": {
+            "trades": 60,
+            "net_pips": -58.8598,
+            "mean_net_pips": -0.981,
+            "win_rate_pct": 30.0,
+            "average_winner_pips": 8.8788,
+            "average_loser_pips": 5.2066,
+            "average_win_loss_ratio": 1.7053,
+            "profit_factor": 0.7308,
+            "max_drawdown_pips": 93.4071
+          },
+          "2026-12": {
+            "trades": 16,
+            "net_pips": -17.2028,
+            "mean_net_pips": -1.0752,
+            "win_rate_pct": 31.25,
+            "average_winner_pips": 5.4493,
+            "average_loser_pips": 4.0408,
+            "average_win_loss_ratio": 1.3486,
+            "profit_factor": 0.613,
+            "max_drawdown_pips": 34.497
+          }
+        },
+        "by_session_utc": {
+          "ASIA_00_07_UTC": {
+            "trades": 76,
+            "net_pips": -5.4808,
+            "mean_net_pips": -0.0721,
+            "win_rate_pct": 38.16,
+            "average_winner_pips": 5.9074,
+            "average_loser_pips": 3.7616,
+            "average_win_loss_ratio": 1.5704,
+            "profit_factor": 0.969,
+            "max_drawdown_pips": 44.3146
+          },
+          "LONDON_07_13_UTC": {
+            "trades": 55,
+            "net_pips": 9.6412,
+            "mean_net_pips": 0.1753,
+            "win_rate_pct": 41.82,
+            "average_winner_pips": 8.2111,
+            "average_loser_pips": 5.6004,
+            "average_win_loss_ratio": 1.4662,
+            "profit_factor": 1.0538,
+            "max_drawdown_pips": 52.8053
+          },
+          "NEW_YORK_13_21_UTC": {
+            "trades": 79,
+            "net_pips": -98.8113,
+            "mean_net_pips": -1.2508,
+            "win_rate_pct": 32.91,
+            "average_winner_pips": 8.2288,
+            "average_loser_pips": 5.9011,
+            "average_win_loss_ratio": 1.3944,
+            "profit_factor": 0.6841,
+            "max_drawdown_pips": 105.5955
+          },
+          "ROLLOVER_21_24_UTC": {
+            "trades": 51,
+            "net_pips": -187.2629,
+            "mean_net_pips": -3.6718,
+            "win_rate_pct": 17.65,
+            "average_winner_pips": 4.2999,
+            "average_loser_pips": 5.38,
+            "average_win_loss_ratio": 0.7992,
+            "profit_factor": 0.1713,
+            "max_drawdown_pips": 197.7075
+          }
+        },
+        "holding_bars_m15": {
+          "min": 1,
+          "median": 3,
+          "max": 8
+        },
+        "entry_spread_pips": {
+          "median": 0.6,
+          "max": 13.3
+        },
+        "interpretation_warning": "Descriptive OOS attribution only. Do not select profitable months/sessions/sides; that would introduce selection bias. No strategy is approved for live signals.",
+        "signal_eligible": false,
+        "execution_enabled": false
+      },
+      "additional_0_5_pip_stress": {
+        "overall": {
+          "trades": 261,
+          "net_pips": -412.4138,
+          "mean_net_pips": -1.5801,
+          "win_rate_pct": 32.95,
+          "average_winner_pips": 6.6211,
+          "average_loser_pips": 5.6105,
+          "average_win_loss_ratio": 1.1801,
+          "profit_factor": 0.58,
+          "max_drawdown_pips": 427.708
+        },
+        "by_side": {
+          "BUY": {
+            "trades": 113,
+            "net_pips": -177.0526,
+            "mean_net_pips": -1.5668,
+            "win_rate_pct": 31.86,
+            "average_winner_pips": 7.0273,
+            "average_loser_pips": 5.5849,
+            "average_win_loss_ratio": 1.2583,
+            "profit_factor": 0.5883,
+            "max_drawdown_pips": 187.4807
+          },
+          "SELL": {
+            "trades": 148,
+            "net_pips": -235.3612,
+            "mean_net_pips": -1.5903,
+            "win_rate_pct": 33.78,
+            "average_winner_pips": 6.3286,
+            "average_loser_pips": 5.6305,
+            "average_win_loss_ratio": 1.124,
+            "profit_factor": 0.5735,
+            "max_drawdown_pips": 250.6553
+          }
+        },
+        "by_exit_reason": {
+          "DATA_GAP": {
+            "trades": 2,
+            "net_pips": -2.2,
+            "mean_net_pips": -1.1,
+            "win_rate_pct": 50.0,
+            "average_winner_pips": 2.2,
+            "average_loser_pips": 4.4,
+            "average_win_loss_ratio": 0.5,
+            "profit_factor": 0.5,
+            "max_drawdown_pips": 4.4
+          },
+          "GAP_SL": {
+            "trades": 9,
+            "net_pips": -73.0,
+            "mean_net_pips": -8.1111,
+            "win_rate_pct": 0.0,
+            "average_winner_pips": null,
+            "average_loser_pips": 8.1111,
+            "average_win_loss_ratio": null,
+            "profit_factor": 0.0,
+            "max_drawdown_pips": 73.0
+          },
+          "SL": {
+            "trades": 155,
+            "net_pips": -888.8302,
+            "mean_net_pips": -5.7344,
+            "win_rate_pct": 0.0,
+            "average_winner_pips": null,
+            "average_loser_pips": 5.7344,
+            "average_win_loss_ratio": null,
+            "profit_factor": 0.0,
+            "max_drawdown_pips": 888.8302
+          },
+          "TIME": {
+            "trades": 26,
+            "net_pips": 50.1,
+            "mean_net_pips": 1.9269,
+            "win_rate_pct": 61.54,
+            "average_winner_pips": 4.1063,
+            "average_loser_pips": 1.56,
+            "average_win_loss_ratio": 2.6322,
+            "profit_factor": 4.2115,
+            "max_drawdown_pips": 9.1
+          },
+          "TP": {
+            "trades": 69,
+            "net_pips": 501.5164,
+            "mean_net_pips": 7.2684,
+            "win_rate_pct": 100.0,
+            "average_winner_pips": 7.2684,
+            "average_loser_pips": null,
+            "average_win_loss_ratio": null,
+            "profit_factor": "INF",
+            "max_drawdown_pips": 0.0
+          }
+        },
+        "by_month_utc": {
+          "2026-07": {
+            "trades": 33,
+            "net_pips": -91.2054,
+            "mean_net_pips": -2.7638,
+            "win_rate_pct": 24.24,
+            "average_winner_pips": 5.6727,
+            "average_loser_pips": 5.4635,
+            "average_win_loss_ratio": 1.0383,
+            "profit_factor": 0.3323,
+            "max_drawdown_pips": 91.2054
+          },
+          "2026-08": {
+            "trades": 49,
+            "net_pips": -124.1836,
+            "mean_net_pips": -2.5344,
+            "win_rate_pct": 22.45,
+            "average_winner_pips": 6.0684,
+            "average_loser_pips": 5.0246,
+            "average_win_loss_ratio": 1.2077,
+            "profit_factor": 0.3496,
+            "max_drawdown_pips": 129.1909
+          },
+          "2026-09": {
+            "trades": 42,
+            "net_pips": -23.433,
+            "mean_net_pips": -0.5579,
+            "win_rate_pct": 42.86,
+            "average_winner_pips": 6.8665,
+            "average_loser_pips": 6.1263,
+            "average_win_loss_ratio": 1.1208,
+            "profit_factor": 0.8406,
+            "max_drawdown_pips": 85.7939
+          },
+          "2026-10": {
+            "trades": 61,
+            "net_pips": -59.5293,
+            "mean_net_pips": -0.9759,
+            "win_rate_pct": 42.62,
+            "average_winner_pips": 6.0815,
+            "average_loser_pips": 6.2186,
+            "average_win_loss_ratio": 0.978,
+            "profit_factor": 0.7265,
+            "max_drawdown_pips": 104.8434
+          },
+          "2026-11": {
+            "trades": 60,
+            "net_pips": -88.8598,
+            "mean_net_pips": -1.481,
+            "win_rate_pct": 30.0,
+            "average_winner_pips": 8.3788,
+            "average_loser_pips": 5.7066,
+            "average_win_loss_ratio": 1.4683,
+            "profit_factor": 0.6293,
+            "max_drawdown_pips": 114.9071
+          },
+          "2026-12": {
+            "trades": 16,
+            "net_pips": -25.2028,
+            "mean_net_pips": -1.5752,
+            "win_rate_pct": 31.25,
+            "average_winner_pips": 4.9493,
+            "average_loser_pips": 4.5408,
+            "average_win_loss_ratio": 1.0899,
+            "profit_factor": 0.4954,
+            "max_drawdown_pips": 40.497
+          }
+        },
+        "by_session_utc": {
+          "ASIA_00_07_UTC": {
+            "trades": 76,
+            "net_pips": -43.4808,
+            "mean_net_pips": -0.5721,
+            "win_rate_pct": 38.16,
+            "average_winner_pips": 5.4074,
+            "average_loser_pips": 4.2616,
+            "average_win_loss_ratio": 1.2689,
+            "profit_factor": 0.7829,
+            "max_drawdown_pips": 57.8146
+          },
+          "LONDON_07_13_UTC": {
+            "trades": 55,
+            "net_pips": -17.8588,
+            "mean_net_pips": -0.3247,
+            "win_rate_pct": 41.82,
+            "average_winner_pips": 7.7111,
+            "average_loser_pips": 6.1004,
+            "average_win_loss_ratio": 1.264,
+            "profit_factor": 0.9085,
+            "max_drawdown_pips": 58.3053
+          },
+          "NEW_YORK_13_21_UTC": {
+            "trades": 79,
+            "net_pips": -138.3113,
+            "mean_net_pips": -1.7508,
+            "win_rate_pct": 32.91,
+            "average_winner_pips": 7.7288,
+            "average_loser_pips": 6.4011,
+            "average_win_loss_ratio": 1.2074,
+            "profit_factor": 0.5923,
+            "max_drawdown_pips": 141.8113
+          },
+          "ROLLOVER_21_24_UTC": {
+            "trades": 51,
+            "net_pips": -212.7629,
+            "mean_net_pips": -4.1718,
+            "win_rate_pct": 15.69,
+            "average_winner_pips": 4.2873,
+            "average_loser_pips": 5.7456,
+            "average_win_loss_ratio": 0.7462,
+            "profit_factor": 0.1388,
+            "max_drawdown_pips": 221.7075
+          }
+        },
+        "holding_bars_m15": {
+          "min": 1,
+          "median": 3,
+          "max": 8
+        },
+        "entry_spread_pips": {
+          "median": 0.6,
+          "max": 13.3
+        },
+        "interpretation_warning": "Descriptive OOS attribution only. Do not select profitable months/sessions/sides; that would introduce selection bias. No strategy is approved for live signals.",
+        "signal_eligible": false,
+        "execution_enabled": false
+      },
+      "trade_count_preserved_under_stress": true
+    },
+    "GBP/USD SWING": {
+      "base_spread_included": {
+        "overall": {
+          "trades": 78,
+          "net_pips": -138.036,
+          "mean_net_pips": -1.7697,
+          "win_rate_pct": 30.77,
+          "average_winner_pips": 15.8375,
+          "average_loser_pips": 9.5951,
+          "average_win_loss_ratio": 1.6506,
+          "profit_factor": 0.7336,
+          "max_drawdown_pips": 161.7268
+        },
+        "by_side": {
+          "BUY": {
+            "trades": 21,
+            "net_pips": -39.2722,
+            "mean_net_pips": -1.8701,
+            "win_rate_pct": 38.1,
+            "average_winner_pips": 9.8169,
+            "average_loser_pips": 9.0621,
+            "average_win_loss_ratio": 1.0833,
+            "profit_factor": 0.6666,
+            "max_drawdown_pips": 57.1835
+          },
+          "SELL": {
+            "trades": 57,
+            "net_pips": -98.7638,
+            "mean_net_pips": -1.7327,
+            "win_rate_pct": 28.07,
+            "average_winner_pips": 18.8478,
+            "average_loser_pips": 9.7641,
+            "average_win_loss_ratio": 1.9303,
+            "profit_factor": 0.7533,
+            "max_drawdown_pips": 123.9092
+          }
+        },
+        "by_exit_reason": {
+          "DATA_GAP": {
+            "trades": 2,
+            "net_pips": 3.5,
+            "mean_net_pips": 1.75,
+            "win_rate_pct": 50.0,
+            "average_winner_pips": 9.7,
+            "average_loser_pips": 6.2,
+            "average_win_loss_ratio": 1.5645,
+            "profit_factor": 1.5645,
+            "max_drawdown_pips": 6.2
+          },
+          "GAP_SL": {
+            "trades": 1,
+            "net_pips": -7.0,
+            "mean_net_pips": -7.0,
+            "win_rate_pct": 0.0,
+            "average_winner_pips": null,
+            "average_loser_pips": 7.0,
+            "average_win_loss_ratio": null,
+            "profit_factor": 0.0,
+            "max_drawdown_pips": 7.0
+          },
+          "SL": {
+            "trades": 50,
+            "net_pips": -495.7368,
+            "mean_net_pips": -9.9147,
+            "win_rate_pct": 0.0,
+            "average_winner_pips": null,
+            "average_loser_pips": 9.9147,
+            "average_win_loss_ratio": null,
+            "profit_factor": 0.0,
+            "max_drawdown_pips": 495.7368
+          },
+          "TIME": {
+            "trades": 13,
+            "net_pips": 123.3,
+            "mean_net_pips": 9.4846,
+            "win_rate_pct": 84.62,
+            "average_winner_pips": 12.0455,
+            "average_loser_pips": 4.6,
+            "average_win_loss_ratio": 2.6186,
+            "profit_factor": 14.4022,
+            "max_drawdown_pips": 8.0
+          },
+          "TP": {
+            "trades": 12,
+            "net_pips": 237.9008,
+            "mean_net_pips": 19.8251,
+            "win_rate_pct": 100.0,
+            "average_winner_pips": 19.8251,
+            "average_loser_pips": null,
+            "average_win_loss_ratio": null,
+            "profit_factor": "INF",
+            "max_drawdown_pips": 0.0
+          }
+        },
+        "by_month_utc": {
+          "2026-07": {
+            "trades": 5,
+            "net_pips": -34.1263,
+            "mean_net_pips": -6.8253,
+            "win_rate_pct": 20.0,
+            "average_winner_pips": 8.6,
+            "average_loser_pips": 10.6816,
+            "average_win_loss_ratio": 0.8051,
+            "profit_factor": 0.2013,
+            "max_drawdown_pips": 34.1263
+          },
+          "2026-08": {
+            "trades": 16,
+            "net_pips": -2.8877,
+            "mean_net_pips": -0.1805,
+            "win_rate_pct": 43.75,
+            "average_winner_pips": 11.0479,
+            "average_loser_pips": 8.9137,
+            "average_win_loss_ratio": 1.2394,
+            "profit_factor": 0.964,
+            "max_drawdown_pips": 44.3525
+          },
+          "2026-09": {
+            "trades": 12,
+            "net_pips": -22.6631,
+            "mean_net_pips": -1.8886,
+            "win_rate_pct": 33.33,
+            "average_winner_pips": 14.8744,
+            "average_loser_pips": 10.2701,
+            "average_win_loss_ratio": 1.4483,
+            "profit_factor": 0.7242,
+            "max_drawdown_pips": 29.5908
+          },
+          "2026-10": {
+            "trades": 10,
+            "net_pips": -62.8984,
+            "mean_net_pips": -6.2898,
+            "win_rate_pct": 10.0,
+            "average_winner_pips": 38.4,
+            "average_loser_pips": 11.2554,
+            "average_win_loss_ratio": 3.4117,
+            "profit_factor": 0.3791,
+            "max_drawdown_pips": 84.759
+          },
+          "2026-11": {
+            "trades": 25,
+            "net_pips": 1.517,
+            "mean_net_pips": 0.0607,
+            "win_rate_pct": 32.0,
+            "average_winner_pips": 18.5633,
+            "average_loser_pips": 8.6464,
+            "average_win_loss_ratio": 2.1469,
+            "profit_factor": 1.0103,
+            "max_drawdown_pips": 77.1807
+          },
+          "2026-12": {
+            "trades": 10,
+            "net_pips": -16.9775,
+            "mean_net_pips": -1.6977,
+            "win_rate_pct": 30.0,
+            "average_winner_pips": 15.9205,
+            "average_loser_pips": 9.2484,
+            "average_win_loss_ratio": 1.7214,
+            "profit_factor": 0.7378,
+            "max_drawdown_pips": 40.6683
+          }
+        },
+        "by_session_utc": {
+          "ASIA_00_07_UTC": {
+            "trades": 21,
+            "net_pips": -47.3049,
+            "mean_net_pips": -2.2526,
+            "win_rate_pct": 23.81,
+            "average_winner_pips": 15.2702,
+            "average_loser_pips": 7.7285,
+            "average_win_loss_ratio": 1.9758,
+            "profit_factor": 0.6174,
+            "max_drawdown_pips": 65.4229
+          },
+          "LONDON_07_13_UTC": {
+            "trades": 23,
+            "net_pips": -45.4937,
+            "mean_net_pips": -1.978,
+            "win_rate_pct": 30.43,
+            "average_winner_pips": 20.8812,
+            "average_loser_pips": 11.9789,
+            "average_win_loss_ratio": 1.7432,
+            "profit_factor": 0.7626,
+            "max_drawdown_pips": 61.1236
+          },
+          "NEW_YORK_13_21_UTC": {
+            "trades": 21,
+            "net_pips": 43.704,
+            "mean_net_pips": 2.0811,
+            "win_rate_pct": 52.38,
+            "average_winner_pips": 14.1438,
+            "average_loser_pips": 11.1877,
+            "average_win_loss_ratio": 1.2642,
+            "profit_factor": 1.3906,
+            "max_drawdown_pips": 42.1125
+          },
+          "ROLLOVER_21_24_UTC": {
+            "trades": 13,
+            "net_pips": -88.9413,
+            "mean_net_pips": -6.8416,
+            "win_rate_pct": 7.69,
+            "average_winner_pips": 2.0,
+            "average_loser_pips": 7.5784,
+            "average_win_loss_ratio": 0.2639,
+            "profit_factor": 0.022,
+            "max_drawdown_pips": 88.9413
+          }
+        },
+        "holding_bars_m15": {
+          "min": 1,
+          "median": 10,
+          "max": 48
+        },
+        "entry_spread_pips": {
+          "median": 0.6,
+          "max": 8.6
+        },
+        "interpretation_warning": "Descriptive OOS attribution only. Do not select profitable months/sessions/sides; that would introduce selection bias. No strategy is approved for live signals.",
+        "signal_eligible": false,
+        "execution_enabled": false
+      },
+      "additional_0_5_pip_stress": {
+        "overall": {
+          "trades": 78,
+          "net_pips": -177.036,
+          "mean_net_pips": -2.2697,
+          "win_rate_pct": 30.77,
+          "average_winner_pips": 15.3375,
+          "average_loser_pips": 10.0951,
+          "average_win_loss_ratio": 1.5193,
+          "profit_factor": 0.6752,
+          "max_drawdown_pips": 199.7268
+        },
+        "by_side": {
+          "BUY": {
+            "trades": 21,
+            "net_pips": -49.7722,
+            "mean_net_pips": -2.3701,
+            "win_rate_pct": 38.1,
+            "average_winner_pips": 9.3169,
+            "average_loser_pips": 9.5621,
+            "average_win_loss_ratio": 0.9744,
+            "profit_factor": 0.5996,
+            "max_drawdown_pips": 67.1835
+          },
+          "SELL": {
+            "trades": 57,
+            "net_pips": -127.2638,
+            "mean_net_pips": -2.2327,
+            "win_rate_pct": 28.07,
+            "average_winner_pips": 18.3478,
+            "average_loser_pips": 10.2641,
+            "average_win_loss_ratio": 1.7876,
+            "profit_factor": 0.6976,
+            "max_drawdown_pips": 149.9546
+          }
+        },
+        "by_exit_reason": {
+          "DATA_GAP": {
+            "trades": 2,
+            "net_pips": 2.5,
+            "mean_net_pips": 1.25,
+            "win_rate_pct": 50.0,
+            "average_winner_pips": 9.2,
+            "average_loser_pips": 6.7,
+            "average_win_loss_ratio": 1.3731,
+            "profit_factor": 1.3731,
+            "max_drawdown_pips": 6.7
+          },
+          "GAP_SL": {
+            "trades": 1,
+            "net_pips": -7.5,
+            "mean_net_pips": -7.5,
+            "win_rate_pct": 0.0,
+            "average_winner_pips": null,
+            "average_loser_pips": 7.5,
+            "average_win_loss_ratio": null,
+            "profit_factor": 0.0,
+            "max_drawdown_pips": 7.5
+          },
+          "SL": {
+            "trades": 50,
+            "net_pips": -520.7368,
+            "mean_net_pips": -10.4147,
+            "win_rate_pct": 0.0,
+            "average_winner_pips": null,
+            "average_loser_pips": 10.4147,
+            "average_win_loss_ratio": null,
+            "profit_factor": 0.0,
+            "max_drawdown_pips": 520.7368
+          },
+          "TIME": {
+            "trades": 13,
+            "net_pips": 116.8,
+            "mean_net_pips": 8.9846,
+            "win_rate_pct": 84.62,
+            "average_winner_pips": 11.5455,
+            "average_loser_pips": 5.1,
+            "average_win_loss_ratio": 2.2638,
+            "profit_factor": 12.451,
+            "max_drawdown_pips": 8.5
+          },
+          "TP": {
+            "trades": 12,
+            "net_pips": 231.9008,
+            "mean_net_pips": 19.3251,
+            "win_rate_pct": 100.0,
+            "average_winner_pips": 19.3251,
+            "average_loser_pips": null,
+            "average_win_loss_ratio": null,
+            "profit_factor": "INF",
+            "max_drawdown_pips": 0.0
+          }
+        },
+        "by_month_utc": {
+          "2026-07": {
+            "trades": 5,
+            "net_pips": -36.6263,
+            "mean_net_pips": -7.3253,
+            "win_rate_pct": 20.0,
+            "average_winner_pips": 8.1,
+            "average_loser_pips": 11.1816,
+            "average_win_loss_ratio": 0.7244,
+            "profit_factor": 0.1811,
+            "max_drawdown_pips": 36.6263
+          },
+          "2026-08": {
+            "trades": 16,
+            "net_pips": -10.8877,
+            "mean_net_pips": -0.6805,
+            "win_rate_pct": 43.75,
+            "average_winner_pips": 10.5479,
+            "average_loser_pips": 9.4137,
+            "average_win_loss_ratio": 1.1205,
+            "profit_factor": 0.8715,
+            "max_drawdown_pips": 46.8525
+          },
+          "2026-09": {
+            "trades": 12,
+            "net_pips": -28.6631,
+            "mean_net_pips": -2.3886,
+            "win_rate_pct": 33.33,
+            "average_winner_pips": 14.3744,
+            "average_loser_pips": 10.7701,
+            "average_win_loss_ratio": 1.3347,
+            "profit_factor": 0.6673,
+            "max_drawdown_pips": 31.0908
+          },
+          "2026-10": {
+            "trades": 10,
+            "net_pips": -67.8984,
+            "mean_net_pips": -6.7898,
+            "win_rate_pct": 10.0,
+            "average_winner_pips": 37.9,
+            "average_loser_pips": 11.7554,
+            "average_win_loss_ratio": 3.2241,
+            "profit_factor": 0.3582,
+            "max_drawdown_pips": 88.759
+          },
+          "2026-11": {
+            "trades": 25,
+            "net_pips": -10.983,
+            "mean_net_pips": -0.4393,
+            "win_rate_pct": 32.0,
+            "average_winner_pips": 18.0633,
+            "average_loser_pips": 9.1464,
+            "average_win_loss_ratio": 1.9749,
+            "profit_factor": 0.9294,
+            "max_drawdown_pips": 86.5788
+          },
+          "2026-12": {
+            "trades": 10,
+            "net_pips": -21.9775,
+            "mean_net_pips": -2.1977,
+            "win_rate_pct": 30.0,
+            "average_winner_pips": 15.4205,
+            "average_loser_pips": 9.7484,
+            "average_win_loss_ratio": 1.5818,
+            "profit_factor": 0.6779,
+            "max_drawdown_pips": 44.6683
+          }
+        },
+        "by_session_utc": {
+          "ASIA_00_07_UTC": {
+            "trades": 21,
+            "net_pips": -57.8049,
+            "mean_net_pips": -2.7526,
+            "win_rate_pct": 23.81,
+            "average_winner_pips": 14.7702,
+            "average_loser_pips": 8.2285,
+            "average_win_loss_ratio": 1.795,
+            "profit_factor": 0.5609,
+            "max_drawdown_pips": 74.0957
+          },
+          "LONDON_07_13_UTC": {
+            "trades": 23,
+            "net_pips": -56.9937,
+            "mean_net_pips": -2.478,
+            "win_rate_pct": 30.43,
+            "average_winner_pips": 20.3812,
+            "average_loser_pips": 12.4789,
+            "average_win_loss_ratio": 1.6333,
+            "profit_factor": 0.7145,
+            "max_drawdown_pips": 69.6236
+          },
+          "NEW_YORK_13_21_UTC": {
+            "trades": 21,
+            "net_pips": 33.204,
+            "mean_net_pips": 1.5811,
+            "win_rate_pct": 52.38,
+            "average_winner_pips": 13.6438,
+            "average_loser_pips": 11.6877,
+            "average_win_loss_ratio": 1.1674,
+            "profit_factor": 1.2841,
+            "max_drawdown_pips": 43.6125
+          },
+          "ROLLOVER_21_24_UTC": {
+            "trades": 13,
+            "net_pips": -95.4413,
+            "mean_net_pips": -7.3416,
+            "win_rate_pct": 7.69,
+            "average_winner_pips": 1.5,
+            "average_loser_pips": 8.0784,
+            "average_win_loss_ratio": 0.1857,
+            "profit_factor": 0.0155,
+            "max_drawdown_pips": 95.4413
+          }
+        },
+        "holding_bars_m15": {
+          "min": 1,
+          "median": 10,
+          "max": 48
+        },
+        "entry_spread_pips": {
+          "median": 0.6,
+          "max": 8.6
+        },
+        "interpretation_warning": "Descriptive OOS attribution only. Do not select profitable months/sessions/sides; that would introduce selection bias. No strategy is approved for live signals.",
+        "signal_eligible": false,
+        "execution_enabled": false
+      },
+      "trade_count_preserved_under_stress": true
+    }
+  },
+  "signal_eligible": false,
+  "execution_enabled": false,
+  "optimization_performed": false
+}

@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "algorithm": "sha256",
+  "assets": [
+    {
+      "path": "index.html",
+      "size": 29998,
+      "sha256": "b4237c6c1475a03282f62b658a11d4d400b025b755337bd9b50ba5591b496b66"
+    },
+    {
+      "path": "manifest.webmanifest",
+      "size": 766,
+      "sha256": "4004a955b51960f24a2ba1c028e66d08494b6a7f2b6dd9dd61236e31447bb4f8"
+    },
+    {
+      "path": "static/api-base.js",
+      "size": 2479,
+      "sha256": "0983689cc7a41d84383d4f9a730ff1fd4dd660707570d646fd002c0c529b84aa"
+    },
+    {
+      "path": "static/icon-192.png",
+      "size": 4954,
+      "sha256": "a235bb22a8bf3d4ca3ac937d3e52dd11a27713e548b457cd7c8736c107e726d7"
+    },
+    {
+      "path": "static/icon-512.png",
+      "size": 13650,
+      "sha256": "97feda4cb0c082d777bf0f504e449353fece3b0c3e850ea1b9875ed0b1c992df"
+    },
+    {
+      "path": "static/icon.svg",
+      "size": 460,
+      "sha256": "5d0a70e98f6cb3fb9cbbdec73e7630db22e476430c0361f213cfd6bd9061ae46"
+    },
+    {
+      "path": "static/runtime-config.js",
+      "size": 267,
+      "sha256": "4fb9900eb306010de10a62fbf4a6287e5174ec2495cc1a5b92adbaeee927948c"
+    },
+    {
+      "path": "sw.js",
+      "size": 1180,
+      "sha256": "9c050999b3183e8924e679cf9be67f37a2b9daf4117e6ea817a459afa69533b3"
+    }
+  ]
+}

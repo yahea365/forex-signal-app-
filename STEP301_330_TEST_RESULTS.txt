@@ -1,0 +1,9 @@
+Baseline pytest before changes: 568 passed, 6 subtests passed
+Final full pytest: 599 passed, 6 subtests passed
+New tests: quote validation, OHLC closed-bar integrity, DXY/calendar fail-closed context, scalp readiness
+External live-provider authentication: NOT RUN
+Real provider credentials/network validation: NOT RUN
+Independent M5 Bid/Ask history: NOT AVAILABLE/NOT VERIFIED
+Deployment allowed: FALSE
+Execution enabled: FALSE
+Orders sent: 0

@@ -1,0 +1,14 @@
+pytest -q
+519 passed, 6 subtests passed
+
+python -m compileall -q .
+SUCCESS
+
+Extract inline JavaScript from app/static/index.html and run:
+node --check /tmp/fxapp_inline.js
+SUCCESS
+
+Provider status focused tests:
+3 passed
+
+No live provider keys were provisioned; no live provider connectivity is claimed.

@@ -1,0 +1,32 @@
+{
+  "dependencies": {
+    "dukascopy-node": "^1.52.0"
+  },
+  "scripts": {
+    "test": "pytest -q",
+    "android:preflight": "python scripts/run_android_build_preflight.py",
+    "android:runtime-config": "python scripts/generate_native_runtime_config.py",
+    "android:bundle-audit": "python scripts/audit_native_bundle.py",
+    "android:debug-build": "python scripts/run_android_debug_build.py",
+    "android:apk-audit": "python scripts/audit_android_apk.py",
+    "android:prepare-native": "python scripts/prepare_android_native_project.py",
+    "android:delivery": "python scripts/android_delivery_pipeline.py",
+    "android:offline-shell": "python scripts/build_android_offline_shell.py",
+    "android:offline-preflight": "python scripts/build_android_offline_shell.py --preflight-only",
+    "android:offline-security-audit": "python scripts/audit_android_offline_shell.py",
+    "cloud:host-prep": "bash scripts/provision_ubuntu_cloud_host.sh",
+    "cloud:preflight": "python scripts/cloud_preflight.py",
+    "cloud:external-preflight": "python scripts/cloud_external_preflight.py",
+    "cloud:staging-acceptance": "python scripts/staging_acceptance.py",
+    "cloud:ops-monitor": "python scripts/cloud_ops_monitor.py",
+    "cloud:backup-rotate": "python scripts/cloud_backup_retention.py",
+    "cloud:release-evidence": "python scripts/cloud_release_evidence_gate.py",
+    "cloud:restore-drill": "python scripts/cloud_restore_drill.py",
+    "cloud:backup-manifest": "python scripts/cloud_backup_manifest.py",
+    "cloud:backup-manifest-verify": "python scripts/cloud_backup_manifest.py --verify",
+    "cloud:offsite-backup": "bash scripts/run_cloud_offsite_backup.sh",
+    "cloud:offsite-restore": "bash scripts/restore_cloud_offsite_backup.sh",
+    "cloud:offsite-evidence": "python scripts/cloud_offsite_evidence.py",
+    "cloud:final-gate": "python scripts/cloud_final_acceptance_gate.py"
+  }
+}

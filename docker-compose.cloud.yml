@@ -1,0 +1,125 @@
+name: fx-market-analyst
+services:
+  fx-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: fx-market-analyst:cloud
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      FX_APP_DB_PATH: /var/lib/fxapp/fx_app_history.sqlite3
+      FX_THROTTLE_DB_PATH: /var/lib/fxapp/rate_limits.sqlite3
+      FX_DEPLOYMENT_MODE: production
+      FX_TRUST_PROXY_TLS: "true"
+    expose:
+      - "8765"
+    volumes:
+      - fx_app_data:/var/lib/fxapp
+      - fx_backup_data:/var/lib/fxapp-backups
+    networks:
+      - app_private
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/readyz', timeout=3).read()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 25s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  backup-runner:
+    image: rclone/rclone:1.69.1
+    profiles: ["backup"]
+    entrypoint: ["rclone"]
+    user: "10001:10001"
+    environment:
+      RCLONE_CONFIG: /config/rclone/rclone.conf
+    volumes:
+      - fx_backup_data:/backups:ro
+      - /etc/fx-market-analyst/rclone/rclone.conf:/config/rclone/rclone.conf:ro
+    networks:
+      - edge
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  restore-runner:
+    image: rclone/rclone:1.69.1
+    profiles: ["restore"]
+    entrypoint: ["rclone"]
+    user: "10001:10001"
+    environment:
+      RCLONE_CONFIG: /config/rclone/rclone.conf
+    volumes:
+      - fx_backup_data:/backups
+      - /etc/fx-market-analyst/rclone/rclone.conf:/config/rclone/rclone.conf:ro
+    networks:
+      - edge
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    environment:
+      FX_DOMAIN: ${FX_DOMAIN:?Run scripts/bootstrap_cloud_env.py first}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/cloud/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - app_private
+      - edge
+    depends_on:
+      fx-app:
+        condition: service_healthy
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+networks:
+  app_private:
+    internal: true
+  edge:
+    driver: bridge
+
+volumes:
+  fx_app_data:
+  fx_backup_data:
+  caddy_data:
+  caddy_config:

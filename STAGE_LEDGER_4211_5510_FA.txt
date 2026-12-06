@@ -1,0 +1,48 @@
+دفتر مراحل ۴۲۱۱ تا ۵۵۱۰ — سخت‌سازی مرز API موبایل و CSP
+
+این بسته ۱۳۰۰ شماره مرحله‌ای را در ۲۶ محور ۵۰تایی برای مدیریت کار ثبت می‌کند؛ شماره‌گذاری به معنی ۱۳۰۰ قابلیت مستقل یا ۱۳۰۰ تغییر کد نیست.
+
+۴۲۱۱–۴۲۶۰: بازبینی زنجیره درخواست API و سیاست CSP موجود.
+۴۲۶۱–۴۳۱۰: شناسایی ناسازگاری connect-src با API origin مستقل.
+۴۳۱۱–۴۳۶۰: طراحی allowlist امن برای CSP connect-src.
+۴۳۶۱–۴۴۱۰: اعتبارسنجی originهای HTTPS بدون path/query/credential.
+۴۴۱۱–۴۴۶۰: نرمال‌سازی hostname و پورت و حذف ورودی‌های نامعتبر.
+۴۴۶۱–۴۵۱۰: جلوگیری از تزریق مقدار دلخواه به header سیاست امنیت محتوا.
+۴۵۱۱–۴۵۶۰: اتصال CSP به FX_ALLOWED_ORIGINS سمت سرور.
+۴۵۶۱–۴۶۱۰: حفظ self و محدودیت object-src/base-uri/frame-ancestors.
+۴۶۱۱–۴۶۶۰: آزمون origin مجاز و غیرمجاز.
+۴۶۶۱–۴۷۱۰: آزمون چند origin و حذف تکرار.
+۴۷۱۱–۴۷۶۰: آزمون ورودی دارای userinfo و path مخرب.
+۴۷۶۱–۴۸۱۰: آزمون پورت malformed و authority نامعتبر.
+۴۸۱۱–۴۸۶۰: بررسی سیاست CSP در پاسخ FastAPI.
+۴۸۶۱–۴۹۱۰: بازبینی CORS و origin اپلیکیشن بومی.
+۴۹۱۱–۴۹۶۰: شناسایی رد اشتباه capacitor://localhost در preflight.
+۴۹۶۱–۵۰۱۰: طراحی اعتبارسنجی origin مخصوص WebView بومی.
+۵۰۱۱–۵۰۶۰: پذیرش دقیق capacitor://localhost.
+۵۰۶۱–۵۱۱۰: حفظ الزام HTTPS برای originهای وب.
+۵۱۱۱–۵۱۶۰: رد HTTP، path، credential و پورت نامعتبر.
+۵۱۶۱–۵۲۱۰: آزمون ترکیب origin وب و Capacitor.
+۵۲۱۱–۵۲۶۰: آزمون regression برای ورودی‌های نامعتبر.
+۵۲۶۱–۵۳۱۰: بازبینی fail-closed بودن preflight.
+۵۳۱۱–۵۳۶۰: اجرای کل مجموعه آزمون.
+۵۳۶۱–۵۴۱۰: اجرای compileall و بررسی syntax جاوااسکریپت.
+۵۴۱۱–۵۴۶۰: مستندسازی محدودیت‌ها و پیکربندی staging.
+۵۴۶۱–۵۵۱۰: به‌روزرسانی roadmap و handoff.
+
+تغییرات واقعی:
+- app/api_server.py: افزودن _csp_connect_sources و افزودن originهای HTTPS معتبرِ FX_ALLOWED_ORIGINS به connect-src.
+- app/deployment_readiness.py: پذیرش دقیق capacitor://localhost به‌عنوان origin اپ بومی، در کنار originهای HTTPS معتبر.
+- test_native_csp_api_origin_steps4211_5510.py: پنج آزمون جدید.
+- test_native_deployment_origin_steps4211_5510.py: چهار آزمون جدید (نام فایل بازه داخلی تست است؛ شماره‌بندی بسته همچنان ۴۲۱۱–۵۵۱۰ است).
+
+نتیجه آزمون‌ها: ۱۰۳۹ passed و ۶ subtests passed.
+compileall، node --check برای service worker و api-base.js و بررسی syntax اسکریپت‌های inline موفق.
+
+محدودیت‌ها:
+- این تغییرات مسیر نصب Android را تکمیل نمی‌کند.
+- Android SDK، Gradle، Capacitor فعال، پروژه Native، APK، نصب روی گوشی و Push واقعی همچنان تأیید نشده‌اند.
+- CSP سرور فقط روی پاسخ‌هایی اعمال می‌شود که از سرور ارائه می‌شوند؛ برای بسته Native باید سیاست WebView/build نیز جداگانه بررسی شود.
+- مقصد HTTPS واقعی backend و origin نهایی هنوز باید از مالک پروژه تعیین شوند.
+- در production باید FX_ALLOWED_ORIGINS دقیقاً شامل originهای لازم باشد؛ capacitor://localhost فقط در صورت استفاده از Capacitor مجاز شود.
+
+خط قرمزها: execution_enabled=false; deployment_allowed=false; orders_sent=0.

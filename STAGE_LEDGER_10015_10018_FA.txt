@@ -1,0 +1,16 @@
+دفتر چهار مرحله بزرگ بعدی — شناسه‌های کاری ۱۰۰۱۵ تا ۱۰۰۱۸
+
+۱۰۰۱۵ — ممیزی Toolchain اندروید: شناسایی Java/Node/npm و Android SDK/ADB/Platform/Build Tools/Gradle؛ نتیجه محیط فعلی: Java 21 و Node 22 حاضر، SDK و ابزارهای Android غایب.
+۱۰۰۱۶ — آماده‌سازی پیکربندی مالک و Web Bundle: اعتبارسنجی HTTPS API origin و applicationId واقعی، تولید www، و ممیزی فایل‌ها و SHA-256؛ اجرای واقعی نیازمند دو ورودی مالک است.
+۱۰۰۱۷ — آماده‌سازی پروژه Native: اسکریپت جدید scripts/prepare_android_native_project.py؛ فقط از Capacitor محلی استفاده می‌کند و ساخت android/ فقط با --add-android انجام می‌شود؛ بدون دانلود خودکار.
+۱۰۰۱۸ — خط لوله تحویل: اسکریپت جدید scripts/android_delivery_pipeline.py برای build، audit و نصب اختیاری ADB؛ نصب فقط با --install و دقیقاً یک دستگاه آماده.
+
+خط مبنا: ۱۰۶۴ آزمون موفق + ۶ subtests.
+آزمون‌های جدید: ۶ passed.
+مجموع: ۱۰۷۰ passed + ۶ subtests.
+compileall و Node syntax checks: موفق.
+
+موانع واقعی باقیمانده: Android SDK/platform-tools/platform/build-tools/Gradle، بسته‌های Capacitor نصب‌شده، Backend HTTPS واقعی، applicationId نهایی، پروژه Native، APK و دستگاه ADB.
+در این محیط SDK/Gradle/Capacitor نصب نشدند؛ هیچ دانلود یا نصب‌کننده شبکه‌ای اجرا نشد.
+
+خط قرمزها: execution_enabled=false، deployment_allowed=false، orders_sent=0.

@@ -1,0 +1,81 @@
+name: Build offline Android debug APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'android-offline-shell/**'
+      - 'app/static/**'
+      - 'scripts/build_android_offline_shell.py'
+      - 'scripts/audit_android_offline_shell.py'
+      - 'scripts/audit_android_apk.py'
+      - '.github/workflows/android-debug-apk.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-debug-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK components
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Prepare and audit offline web assets
+        run: |
+          python - <<'PY'
+          import json, sys
+          sys.path.insert(0, 'scripts')
+          from build_android_offline_shell import prepare_assets
+          result = prepare_assets()
+          print(json.dumps(result, ensure_ascii=False, indent=2))
+          if not result.get('ok'):
+              raise SystemExit(1)
+          PY
+          python scripts/audit_android_offline_shell.py
+
+      - name: Build debug APK
+        working-directory: android-offline-shell
+        run: gradle --no-daemon assembleDebug
+
+      - name: Audit APK and write checksum
+        run: |
+          python scripts/audit_android_apk.py \
+            android-offline-shell/app/build/outputs/apk/debug/app-debug.apk \
+            --app-id app.forex.signal.analyst.debug \
+            --sdk "$ANDROID_SDK_ROOT"
+          sha256sum android-offline-shell/app/build/outputs/apk/debug/app-debug.apk \
+            > android-offline-shell/app/build/outputs/apk/debug/app-debug.apk.sha256
+
+      - name: Upload installable debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: forex-offline-debug-apk
+          path: |
+            android-offline-shell/app/build/outputs/apk/debug/app-debug.apk
+            android-offline-shell/app/build/outputs/apk/debug/app-debug.apk.sha256
+          if-no-files-found: error
+          retention-days: 14

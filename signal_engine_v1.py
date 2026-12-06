@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""Conservative, closed-candle FX signal evaluator. No order execution.
+Input is normalized JSON; unavailable/stale/unsafe data always yields WAIT.
+"""
+from __future__ import annotations
+from dataclasses import dataclass
+from typing import Any
+import math
+
+TF_MS = {"M5": 300_000, "M15": 900_000, "H1": 3_600_000,
+         "H4": 14_400_000, "D1": 86_400_000}
+PIP = {"EURUSD": 0.0001, "GBPUSD": 0.0001}
+SPREAD_CAP_PIPS = {"EURUSD": 0.8, "GBPUSD": 1.2}
+MIN_BARS = 60
+
+class DataError(ValueError):
+    pass
+
+def _finite(x: Any) -> bool:
+    try: return math.isfinite(float(x))
+    except (TypeError, ValueError): return False
+
+def validate_bars(rows: list[dict], tf: str, now_ms: int) -> list[dict]:
+    if tf not in TF_MS or not isinstance(rows, list) or len(rows) < MIN_BARS:
+        raise DataError(f"{tf}: insufficient bars")
+    out=[]; seen=set(); prev=None
+    for raw in rows:
+        try:
+            ts=int(raw["ts"]); o,h,l,c=(float(raw[k]) for k in ("open","high","low","close"))
+        except (KeyError, TypeError, ValueError):
+            raise DataError(f"{tf}: malformed candle")
+        if ts in seen or (prev is not None and ts <= prev): raise DataError(f"{tf}: duplicate or unordered timestamps")
+        if not all(map(_finite,(o,h,l,c))) or h < max(o,c,l) or l > min(o,c,h): raise DataError(f"{tf}: invalid OHLC")
+        # Input timestamps identify candle OPEN. Only explicitly completed bars are eligible.
+        if raw.get("complete") is not True: continue
+        if ts + TF_MS[tf] > now_ms: continue
+        seen.add(ts); prev=ts
+        out.append({"ts":ts,"open":o,"high":h,"low":l,"close":c})
+    if len(out) < MIN_BARS: raise DataError(f"{tf}: fewer than {MIN_BARS} closed bars")
+    # Reject recent discontinuities; historical weekend gaps are expected, but last 20 bars must be contiguous.
+    tail=out[-20:]
+    for a,b in zip(tail,tail[1:]):
+        if b["ts"]-a["ts"] != TF_MS[tf]: raise DataError(f"{tf}: gap in latest 20 bars")
+    age=now_ms-(out[-1]["ts"]+TF_MS[tf])
+    if age > 2*TF_MS[tf]: raise DataError(f"{tf}: stale candles")
+    return out
+
+def ema(values, period):
+    if len(values)<period: return [None]*len(values)
+    out=[None]*len(values); v=sum(values[:period])/period; out[period-1]=v
+    alpha=2/(period+1)
+    for i in range(period,len(values)):
+        v=alpha*values[i]+(1-alpha)*v; out[i]=v
+    return out
+
+def rsi(values, period=14):
+    out=[None]*len(values)
+    if len(values)<=period: return out
+    gains=[max(values[i]-values[i-1],0) for i in range(1,period+1)]
+    losses=[max(values[i-1]-values[i],0) for i in range(1,period+1)]
+    ag=sum(gains)/period; al=sum(losses)/period
+    def val(g,l): return 100.0 if l==0 and g>0 else (50.0 if l==0 else 100-100/(1+g/l))
+    out[period]=val(ag,al)
+    for i in range(period+1,len(values)):
+        d=values[i]-values[i-1]; ag=(ag*(period-1)+max(d,0))/period; al=(al*(period-1)+max(-d,0))/period
+        out[i]=val(ag,al)
+    return out
+
+def atr_adx(rows, period=14):
+    n=len(rows); tr=[0.0]*n; plus=[0.0]*n; minus=[0.0]*n
+    for i in range(1,n):
+        cur,pr=rows[i],rows[i-1]
+        tr[i]=max(cur['high']-cur['low'],abs(cur['high']-pr['close']),abs(cur['low']-pr['close']))
+        up=cur['high']-pr['high']; dn=pr['low']-cur['low']
+        plus[i]=up if up>dn and up>0 else 0.0
+        minus[i]=dn if dn>up and dn>0 else 0.0
+    atr=[None]*n; adx=[None]*n
+    if n <= period*2: return atr,adx
+    a=sum(tr[1:period+1])/period; p=sum(plus[1:period+1])/period; m=sum(minus[1:period+1])/period
+    dxs=[]
+    for i in range(period,n):
+        if i>period:
+            a=(a*(period-1)+tr[i])/period; p=(p*(period-1)+plus[i])/period; m=(m*(period-1)+minus[i])/period
+        atr[i]=a
+        pdi=100*p/a if a else 0; mdi=100*m/a if a else 0
+        dx=100*abs(pdi-mdi)/(pdi+mdi) if pdi+mdi else 0
+        dxs.append(dx)
+        if len(dxs)==period: adx[i]=sum(dxs)/period
+        elif len(dxs)>period and adx[i-1] is not None: adx[i]=(adx[i-1]*(period-1)+dx)/period
+    return atr,adx
+
+def indicators(rows):
+    closes=[x['close'] for x in rows]
+    e20,e50,rv=ema(closes,20),ema(closes,50),rsi(closes)
+    av,dx=atr_adx(rows)
+    return {"ema20":e20[-1],"ema50":e50[-1],"rsi":rv[-1],"atr":av[-1],"adx":dx[-1],"close":closes[-1],"prev_close":closes[-2]}
+
+def trend(rows):
+    x=indicators(rows)
+    if None in (x['ema20'],x['ema50']): return "UNKNOWN"
+    if x['ema20']>x['ema50'] and x['close']>x['ema20']: return "BUY"
+    if x['ema20']<x['ema50'] and x['close']<x['ema20']: return "SELL"
+    return "NEUTRAL"
+
+def analyze(payload: dict) -> dict:
+    symbol=str(payload.get('symbol','')).upper().replace('/','')
+    if symbol not in PIP: return _wait("نماد پشتیبانی نمی‌شود")
+    now=payload.get('now_ms'); quote=payload.get('quote',{})
+    if not isinstance(now,int): return _wait("زمان مرجع معتبر نیست")
+    try:
+        bid=float(quote['bid']); ask=float(quote['ask']); qts=int(quote['ts'])
+        if not all(map(_finite,(bid,ask))) or ask<bid or bid<=0: raise ValueError()
+        if now-qts>30_000 or qts>now: return _wait("قیمت زنده کهنه یا زمان آن نامعتبر است")
+    except (KeyError,TypeError,ValueError): return _wait("قیمت Bid/Ask معتبر دریافت نشده است")
+    spread=(ask-bid)/PIP[symbol]
+    if spread>SPREAD_CAP_PIPS[symbol]: return _wait(f"اسپرد {spread:.2f} پیپ؛ بالاتر از سقف محافظه‌کارانه")
+    # External risk context is mandatory for a trade recommendation in this first safe engine.
+    news=payload.get('news_status','unknown')
+    dxy=payload.get('dxy_trend','unknown')
+    if news!='clear': return _wait("وضعیت اخبار مهم تأیید نشده یا در محدوده ممنوعیت خبری است")
+    if dxy not in ('BUY','SELL','NEUTRAL'): return _wait("تأیید جهت DXY در دسترس نیست")
+    bars=payload.get('bars',{})
+    mode=payload.get('mode','SCALP').upper()
+    if mode not in ('SCALP','SWING'): return _wait("حالت تحلیل نامعتبر است")
+    base_tf='M15' if mode=='SCALP' else 'H1'
+    required=['M15','H1','H4'] if mode=='SCALP' else ['H1','H4','D1']
+    try:
+        checked={tf:validate_bars(bars.get(tf),tf,now) for tf in required}
+        # M5 is mandatory for scalp confirmation; never fabricate it from M15.
+        if mode=='SCALP':
+            checked['M5']=validate_bars(bars.get('M5'),'M5',now)
+    except (DataError,TypeError) as e: return _wait(f"کیفیت/تازگی داده کافی نیست: {e}")
+    x=indicators(checked[base_tf]); atr=x['atr']
+    if None in (x['ema20'],x['ema50'],x['rsi'],atr,x['adx']) or atr<=0: return _wait("اندیکاتورهای کافی محاسبه نشدند")
+    trends={tf:trend(checked[tf]) for tf in required if tf!=base_tf}
+    aligned=[v for v in trends.values() if v in ('BUY','SELL')]
+    side=trends.get('H4') if mode=='SWING' else trends.get('H1')
+    if side not in ('BUY','SELL') or any(v!=side for v in trends.values()): return _wait("تایم‌فریم‌های تأییدی هم‌جهت نیستند")
+    if mode=='SCALP' and 'M5' in checked:
+        m5_direction=trend(checked['M5'])
+        if m5_direction != side: return _wait("تأیید ورود M5 با جهت روند H1/H4 هم‌سو نیست")
+        trends['M5']=m5_direction
+    # DXY usually moves inversely to major USD pairs; neutral is allowed but gives no bonus.
+    if dxy in ('BUY','SELL') and dxy==side: return _wait("جهت DXY با سیگنال جفت‌ارز دلاری تعارض دارد")
+    base=checked[base_tf]; last=base[-1]; recent=base[-5:-1]
+    touched_buy=min(b['low'] for b in recent)<=x['ema20']+0.25*atr
+    touched_sell=max(b['high'] for b in recent)>=x['ema20']-0.25*atr
+    bullish_reclaim=last['close']>last['open'] and last['close']>base[-2]['high']
+    bearish_reclaim=last['close']<last['open'] and last['close']<base[-2]['low']
+    extension=abs(x['close']-x['ema20'])/atr
+    if extension>1.0: return _wait("ورود دیرهنگام: قیمت بیش از 1 ATR از EMA20 فاصله دارد")
+    if x['adx']<18: return _wait("قدرت روند ناکافی (ADX کمتر از 18)")
+    if side=='BUY':
+        if not (x['ema20']>x['ema50'] and touched_buy and bullish_reclaim and 45<=x['rsi']<=68): return _wait("الگوی خرید کامل نیست: روند/پولبک/بازپس‌گیری/RSI")
+    else:
+        if not (x['ema20']<x['ema50'] and touched_sell and bearish_reclaim and 32<=x['rsi']<=55): return _wait("الگوی فروش کامل نیست: روند/پولبک/بازپس‌گیری/RSI")
+    # Conservative entry at executable side of quote; stop and targets are ATR-based.
+    entry=ask if side=='BUY' else bid
+    sl_dist=1.5*atr
+    sl=entry-sl_dist if side=='BUY' else entry+sl_dist
+    targets=[entry+(side_sign*sl_dist*r) for r in (1,2,3) for side_sign in ([1] if side=='BUY' else [-1])]
+    score=70 + (8 if x['adx']>=25 else 0) + (5 if abs(x['rsi']-50)>=5 else 0) + (5 if dxy in ('BUY','SELL') else 0)
+    score=min(score,88)
+    if score<80: return _wait("امتیاز اعتبار به حداقل 80 از 100 نرسید")
+    return {"status":"SIGNAL","symbol":symbol,"mode":mode,"side":side,"entry":round(entry,5),"stop_loss":round(sl,5),
+            "take_profits":[round(v,5) for v in targets],"score":score,"spread_pips":round(spread,2),
+            "reasons":["تأیید روند تایم‌فریم‌های بالاتر","پولبک و بازپس‌گیری سطح EMA20","عدم ورود با فاصله بیش از 1 ATR","تأیید اخبار و DXY"],
+            "warnings":["فقط کندل بسته‌شده استفاده شده است","این موتور هنوز باید با داده زنده و هزینه واقعی بروکر اعتبارسنجی شود"],
+            "trends":trends,"indicators":{"RSI":round(x['rsi'],2),"ADX":round(x['adx'],2),"ATR":round(atr,6)}}
+
+def _wait(reason):
+    return {"status":"WAIT","message":"فعلاً وارد معامله نشو","reason":reason}
+
+if __name__=='__main__':
+    import json,sys
+    payload=json.load(sys.stdin)
+    print(json.dumps(analyze(payload),ensure_ascii=False,indent=2))

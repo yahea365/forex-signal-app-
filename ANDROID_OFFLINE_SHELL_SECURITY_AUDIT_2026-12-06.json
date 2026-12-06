@@ -1,0 +1,30 @@
+{
+  "status": "PASS",
+  "checks": {
+    "no_internet_permission": true,
+    "only_notification_runtime_permission": true,
+    "cleartext_disabled": true,
+    "backup_disabled": true,
+    "single_exported_launcher_activity": true,
+    "external_navigation_blocked": true,
+    "path_traversal_guard": true,
+    "universal_file_access_disabled": true,
+    "file_url_js_access_disabled": true,
+    "mixed_content_disabled": true,
+    "multiple_windows_disabled": true,
+    "notification_permission_gate": true,
+    "local_notification_only": true,
+    "offline_runtime_config_present": true,
+    "no_remote_script_or_frame": true,
+    "native_notification_ui_present": true
+  },
+  "passed": 16,
+  "total": 16,
+  "errors": [],
+  "evidence": {
+    "manifest_sha256": "5a43d73167da98bdd62434d11299a24b8b1aa626a306a6fe4cdda6c6a459ff3c",
+    "java_sha256": "5d238adb1db0ab88c7805c01440536c445d9813e69542eb1ab8a6b986d42beea",
+    "index_sha256": "44363b764e2f3fed8b1f62868f81c7619a229e781517f5bf2919993ed4e67b18"
+  },
+  "scope": "static source audit only; not Android compilation, APK inspection, or device testing"
+}

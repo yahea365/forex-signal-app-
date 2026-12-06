@@ -1,0 +1,22 @@
+Step 44 validation — 2026-12-05
+
+Full suite: python -m pytest -q
+Result: 273 passed, 6 subtests passed
+
+New Step 44 coverage: 12 tests
+- strict independent-source quote ingress validation
+- Tiingo alias rejection (multiple alias forms)
+- symbol, bid/ask, timestamp, connection-flag validation
+- monotonic source and receipt timestamps
+- bounded source registry and source removal
+- adapter integration remains signal-disabled
+
+Additional checks:
+- python -m compileall -q . : PASS
+- node --check app/static/sw.js : PASS
+- ZIP integrity : checked after packaging
+
+Limitations:
+- No real second-provider network connection was made.
+- Provider identity and source independence are not authenticated.
+- Live signal eligibility and execution remain disabled.

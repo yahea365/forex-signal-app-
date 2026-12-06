@@ -1,0 +1,1027 @@
+#!/usr/bin/env python3
+"""Local API for the user-controlled FX analysis app. No order execution."""
+from __future__ import annotations
+from datetime import datetime, timezone
+from pathlib import Path
+from threading import RLock, Thread, Event
+from typing import Any
+import json
+import sys
+import time
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict, Field
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+APP_DIR = Path(__file__).resolve().parent
+if str(APP_DIR) not in sys.path:
+    sys.path.insert(0, str(APP_DIR))
+from signal_service_v1 import scan as run_scan  # noqa: E402
+from signal_engine_v1 import validate_bars, DataError  # noqa: E402
+from audit_store import record_scan, get_signal_history, get_scan_history  # noqa: E402
+from tiingo_fx_stream import TiingoFxStream  # noqa: E402
+from tiingo_fx_adapter import TiingoError  # noqa: E402
+from tiingo_candle_manager import TiingoCandleManager  # noqa: E402
+from market_context_gate_v1 import validate_dxy_context, evaluate_news_context  # noqa: E402
+from finance_calendar_client import FinanceCalendarClient  # noqa: E402
+from realmarketapi_dxy_client import RealMarketDxyClient  # noqa: E402
+from product_contract import get_app_contract  # noqa: E402
+from deployment_readiness import deployment_preflight  # noqa: E402
+from release_readiness import build_release_readiness, pwa_assets_exist  # noqa: E402
+from operational_storage import storage_status  # noqa: E402
+from auth_security import authenticate_password, issue_token, verify_token, revoke_token, auth_configured  # noqa: E402
+from integration_runtime_steps601_640 import IntegrationRuntime  # noqa: E402
+from candle_scan_gate_steps681_720 import evaluate_scan_candle_gate  # noqa: E402
+from candle_integrity_bridge_steps641_680 import audit_snapshot_candles  # noqa: E402
+from provider_control_plane_steps1111_1260 import ProviderControlPlane  # noqa: E402
+from request_throttle import SlidingWindowLimiter  # noqa: E402
+from durable_request_throttle import SQLiteSlidingWindowLimiter  # noqa: E402
+
+app = FastAPI(title="FX Market Analyst API", version="0.1.0", docs_url="/api/docs")
+_integration_runtime = IntegrationRuntime()
+_provider_control_plane = ProviderControlPlane(env=__import__("os").environ)
+
+# Snapshot ingestion is a local development boundary, not a general file upload.
+# Keep requests bounded until an authenticated provider/file-ingestion design exists.
+MAX_MARKET_SNAPSHOT_BYTES = 2 * 1024 * 1024
+
+# Local mode is loopback-only. Production mode permits remote access only after
+# explicit host/origin/TLS/auth configuration and bearer-token validation.
+_LOCAL_HOSTNAMES = {"localhost", "127.0.0.1", "::1", "testserver", "testclient"}
+_PUBLIC_API_PATHS = {"/api/app-contract", "/api/deployment/preflight", "/api/auth/login"}
+_login_attempts: dict[str, list[float]] = {}
+_login_attempts_lock = RLock()
+_throttle_db = __import__("os").environ.get("FX_THROTTLE_DB_PATH", "").strip()
+_action_limiter = (SQLiteSlidingWindowLimiter(_throttle_db) if _throttle_db else SlidingWindowLimiter(max_keys=4096))
+_ACTION_LIMITS = {"/api/scan/now": (30, 60), "/api/scan/start": (6, 60), "/api/market-snapshot": (60, 60)}
+
+def _api_reject(status: int, detail: str, headers: dict[str, str] | None = None):
+    response = JSONResponse(status_code=status, content={"detail": detail}, headers=headers or {})
+    response.headers["Cache-Control"] = "no-store, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    return response
+
+def _csp_connect_sources(env: dict[str, str] | None = None) -> str:
+    """Return a safely validated CSP connect-src suffix for explicitly allowed HTTPS origins.
+
+    FX_ALLOWED_ORIGINS is shared with the production API/CORS allowlist. Invalid entries
+    are ignored here and independently cause deployment preflight to remain blocked.
+    """
+    from urllib.parse import urlsplit
+    source_env = __import__("os").environ if env is None else env
+    approved: set[str] = set()
+    for raw in source_env.get("FX_ALLOWED_ORIGINS", "").split(","):
+        candidate = raw.strip().rstrip("/")
+        if not candidate:
+            continue
+        try:
+            parsed = urlsplit(candidate)
+            # CSP source expressions are emitted only for a bare HTTPS origin.
+            if (parsed.scheme.lower() == "https" and parsed.hostname and
+                    parsed.username is None and parsed.password is None and
+                    parsed.path in ("", "/") and not parsed.query and not parsed.fragment):
+                host = parsed.hostname.encode("idna").decode("ascii").lower()
+                port = f":{parsed.port}" if parsed.port else ""
+                approved.add(f"https://{host}{port}")
+        except (ValueError, UnicodeError):
+            continue
+    return " ".join(sorted(approved))
+
+@app.middleware("http")
+async def secure_api_boundary(request: Request, call_next):
+    path = request.url.path
+    is_api = path.startswith("/api/")
+    mode = __import__("os").environ.get("FX_DEPLOYMENT_MODE", "local").strip().lower() or "local"
+    if is_api and path == "/api/auth/login" and request.method == "POST":
+        raw_login_length = request.headers.get("content-length")
+        if raw_login_length and raw_login_length.isdigit() and int(raw_login_length) > 8192:
+            return _api_reject(413, "درخواست ورود بیش از اندازه بزرگ است.")
+    if is_api and path == "/api/market-snapshot" and request.method == "POST":
+        raw_length = request.headers.get("content-length")
+        if raw_length is None:
+            return _api_reject(411, "برای دریافت snapshot باید Content-Length مشخص باشد.")
+        try:
+            content_length = int(raw_length)
+        except (TypeError, ValueError):
+            return _api_reject(400, "Content-Length نامعتبر است.")
+        if content_length < 0:
+            return _api_reject(400, "Content-Length نامعتبر است.")
+        if content_length > MAX_MARKET_SNAPSHOT_BYTES:
+            return _api_reject(413, "حجم snapshot از سقف مجاز ۲ مگابایت بیشتر است.")
+
+    if is_api and path in _ACTION_LIMITS and request.method == "POST":
+        # Uvicorn trusts forwarded headers only from the local Caddy proxy in the
+        # cloud compose deployment; request.client.host is therefore the resolved
+        # peer address without parsing caller-controlled X-Forwarded-For ourselves.
+        peer = request.client.host if request.client else "unknown"
+        limit, window = _ACTION_LIMITS[path]
+        admitted, retry_after = _action_limiter.check((peer, path), limit=limit, window_seconds=window)
+        if not admitted:
+            return _api_reject(429, "تعداد درخواست‌های این عملیات زیاد است؛ کمی بعد دوباره تلاش کنید.",
+                               {"Retry-After": str(retry_after)})
+
+    if is_api:
+        import ipaddress, os
+        client_host = request.client.host if request.client else ""
+        try:
+            loopback = ipaddress.ip_address(client_host).is_loopback
+        except ValueError:
+            loopback = client_host == "testclient"
+        hostname = (request.url.hostname or "").lower().strip("[]")
+        origin = request.headers.get("origin", "").rstrip("/")
+
+        if mode == "local":
+            if not loopback:
+                return _api_reject(403, "این API فقط از همان دستگاه (localhost) قابل دسترسی است.")
+            if hostname not in _LOCAL_HOSTNAMES:
+                return _api_reject(400, "نام میزبان مجاز نیست؛ از localhost یا 127.0.0.1 استفاده کنید.")
+        elif mode == "production":
+            allowed_hosts = {x.strip().lower() for x in os.environ.get("FX_ALLOWED_HOSTS", "").split(",") if x.strip()}
+            allowed_origins = {x.strip().rstrip("/") for x in os.environ.get("FX_ALLOWED_ORIGINS", "").split(",") if x.strip()}
+            if not allowed_hosts or hostname not in allowed_hosts:
+                return _api_reject(400, "میزبان درخواست در فهرست مجاز نیست.")
+            if origin and origin not in allowed_origins:
+                return _api_reject(403, "مبدأ درخواست مجاز نیست.")
+            forwarded_proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+            tls_ok = request.url.scheme == "https" or (os.environ.get("FX_TRUST_PROXY_TLS", "").lower() == "true" and forwarded_proto == "https")
+            if not tls_ok:
+                return _api_reject(400, "اتصال امن HTTPS الزامی است.")
+            if request.method == "OPTIONS":
+                response = JSONResponse(status_code=204, content=None)
+                response.headers["Cache-Control"] = "no-store, max-age=0"
+                response.headers["Pragma"] = "no-cache"
+                if origin:
+                    response.headers["Access-Control-Allow-Origin"] = origin
+                    response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+                    response.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
+                    response.headers["Access-Control-Max-Age"] = "600"
+                    response.headers["Vary"] = "Origin"
+                return response
+            if path not in _PUBLIC_API_PATHS:
+                auth_header = request.headers.get("authorization", "")
+                scheme, _, token = auth_header.partition(" ")
+                claims = verify_token(token) if scheme.lower() == "bearer" and token else None
+                if not claims:
+                    return _api_reject(401, "ورود معتبر لازم است یا نشست منقضی شده است.", {"WWW-Authenticate": "Bearer"})
+                request.state.auth_user = claims.get("sub")
+        else:
+            return _api_reject(503, "حالت استقرار نامعتبر است؛ API مسدود شد.")
+
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    connect_sources = _csp_connect_sources()
+    connect_src = "'self'" + (f" {connect_sources}" if connect_sources else "")
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+        f"connect-src {connect_src}; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+    )
+    if is_api:
+        response.headers["Cache-Control"] = "no-store, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        if mode == "production" and origin and origin in {x.strip().rstrip("/") for x in __import__("os").environ.get("FX_ALLOWED_ORIGINS", "").split(",") if x.strip()}:
+            response.headers["Access-Control-Allow-Origin"] = origin
+            response.headers["Vary"] = "Origin"
+    return response
+app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
+_lock = RLock()
+SCAN_INTERVAL_SECONDS = 60
+_worker_guard = RLock()
+_worker_stop = Event()
+_worker_thread: Thread | None = None
+_tiingo_stream: TiingoFxStream | None = None
+_tiingo_candles: TiingoCandleManager | None = None
+_tiingo_guard = RLock()
+_finance_calendar_guard = RLock()
+_finance_calendar_client: FinanceCalendarClient | None = None
+_news_refresh_thread: Thread | None = None
+_last_news_refresh_started_ms = 0
+NEWS_REVALIDATION_INTERVAL_MS = 4 * 60_000
+_dxy_guard = RLock()
+_dxy_client: RealMarketDxyClient | None = None
+_dxy_refresh_thread: Thread | None = None
+_last_dxy_refresh_started_ms = 0
+DXY_REVALIDATION_INTERVAL_MS = 5 * 60_000
+
+_state: dict[str, Any] = {
+    "active": False,
+    "snapshot": None,
+    "last_scan": None,
+    "history": [],
+    "updated_at": None,
+    "last_scan_error": None,
+    "last_scan_error_at": None,
+    "last_scan_error_count": 0,
+}
+
+class SnapshotBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    quotes: dict[str, Any]
+    dxy: dict[str, Any]
+    news: dict[str, Any]
+    bars: dict[str, Any]
+
+@app.get("/api/candles/integrity")
+def candle_integrity_status():
+    """Read-only fail-closed audit of the currently supplied candle snapshot."""
+    with _lock:
+        snapshot = _state.get("snapshot")
+    result = evaluate_scan_candle_gate(snapshot, now_ms=int(time.time() * 1000))
+    return result
+
+
+@app.get("/api/provider/control-plane/status")
+def provider_control_plane_status():
+    """Credential-free local lifecycle governance; does not contact providers."""
+    return _provider_control_plane.status()
+
+
+@app.get("/api/integration/status")
+def integration_status():
+    """Read-only integration evidence; never reports live readiness without verified inputs."""
+    return _integration_runtime.status()
+
+
+@app.get("/api/operations/rate-limit-metrics")
+def rate_limit_metrics():
+    """Operational counters only; no client IPs or secret values are exposed."""
+    metrics = getattr(_action_limiter, "metrics", None)
+    if metrics is None:
+        return {"backend": "process_memory", "metrics_available": False}
+    return {"backend": "sqlite_single_replica", "metrics_available": True, **metrics()}
+
+
+@app.get("/healthz")
+def container_health():
+    """Liveness only: process is responding; dependencies are intentionally not checked."""
+    return {"ok": True}
+
+
+@app.get("/readyz")
+def container_readiness():
+    """Readiness probe: fail closed when durable storage is unavailable."""
+    storage = storage_status()
+    return JSONResponse(
+        status_code=200 if storage["ok"] else 503,
+        content={"ok": bool(storage["ok"]), "probe": "readiness"},
+    )
+
+
+@app.get("/")
+def home():
+    return FileResponse(Path(__file__).parent / "static" / "index.html")
+
+@app.get("/manifest.webmanifest")
+def manifest():
+    return FileResponse(Path(__file__).parent / "static" / "manifest.webmanifest", media_type="application/manifest+json")
+
+@app.get("/sw.js")
+def service_worker():
+    # Root scope is required for an installable app shell.
+    return FileResponse(Path(__file__).parent / "static" / "sw.js", media_type="application/javascript",
+                        headers={"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"})
+
+
+
+def _get_finance_calendar_client() -> FinanceCalendarClient | None:
+    """Create the news client only when the user has configured a server-side key."""
+    global _finance_calendar_client
+    if not __import__("os").environ.get("FC_API_KEY", "").strip():
+        return None
+    with _finance_calendar_guard:
+        if _finance_calendar_client is None:
+            _finance_calendar_client = FinanceCalendarClient()
+        return _finance_calendar_client
+
+
+def _get_dxy_client() -> RealMarketDxyClient | None:
+    """Create the DXY client only when a server-side provider key exists."""
+    global _dxy_client
+    if not __import__("os").environ.get("REALMARKETAPI_KEY", "").strip():
+        return None
+    with _dxy_guard:
+        if _dxy_client is None:
+            _dxy_client = RealMarketDxyClient()
+        return _dxy_client
+
+
+def _refresh_dxy() -> None:
+    """Fetch and merge a sourced H1 DXY context; invalid data replaces old context."""
+    client = _get_dxy_client()
+    now_ms = int(time.time() * 1000)
+    if client is None:
+        return
+    try:
+        result = client.fetch(now_ms=now_ms)
+    except Exception:
+        # Any unexpected provider/client error invalidates prior context.
+        result = {"status": "unknown", "trend": "UNKNOWN", "value": None,
+                  "timeframe": "H1", "method": "EMA9/EMA21 on closed H1 bars",
+                  "ts": None, "source": "RealMarketAPI:DXY",
+                  "reason": "خطای داخلی در دریافت DXY؛ تأیید شاخص دلار متوقف شد"}
+    with _lock:
+        snapshot = _state.get("snapshot")
+        if not isinstance(snapshot, dict):
+            snapshot = {"quotes": {}, "news": {"status": "unknown", "checked_at": None, "source": None}, "bars": {}}
+        snapshot["dxy"] = result
+        snapshot["provider_status"] = {
+            **(snapshot.get("provider_status") or {}),
+            "dxy": "received" if result.get("status") == "valid" else "unverified",
+            "dxy_source": result.get("source"),
+            "dxy_checked_at": now_ms,
+            "complete_for_signals": False,
+        }
+        _state["snapshot"] = snapshot
+
+
+def _start_dxy_refresh() -> str:
+    """Refresh DXY at most every five minutes; missing keys remain fail-closed."""
+    global _dxy_refresh_thread, _last_dxy_refresh_started_ms
+    if _get_dxy_client() is None:
+        return "کلید RealMarketAPI تنظیم نشده؛ تأیید DXY نامشخص باقی می‌ماند."
+    now_ms = int(time.time() * 1000)
+    with _dxy_guard:
+        if _dxy_refresh_thread is not None and _dxy_refresh_thread.is_alive():
+            return "به‌روزرسانی DXY در حال انجام است."
+        if now_ms - _last_dxy_refresh_started_ms < DXY_REVALIDATION_INTERVAL_MS:
+            return "اعتبارسنجی DXY هنوز تازه است؛ درخواست جدید ارسال نشد."
+        _last_dxy_refresh_started_ms = now_ms
+        _dxy_refresh_thread = Thread(target=_refresh_dxy, name="fx-dxy-refresh", daemon=True)
+        _dxy_refresh_thread.start()
+    return "درخواست دریافت تاریخچه H1 شاخص دلار آغاز شد؛ تا اعتبارسنجی کامل، WAIT حفظ می‌شود."
+
+
+def _refresh_finance_calendar() -> None:
+    """Fetch one cached provider response and merge pair-specific normalized events."""
+    client = _get_finance_calendar_client()
+    if client is None:
+        return
+    now_ms = int(time.time() * 1000)
+    eur = client.fetch("EURUSD", now_ms=now_ms)
+    gbp = client.fetch("GBPUSD", now_ms=now_ms)
+    events_by_key: dict[tuple[Any, ...], dict[str, Any]] = {}
+    for event in (eur.get("events", []) if isinstance(eur, dict) else []) + (gbp.get("events", []) if isinstance(gbp, dict) else []):
+        if not isinstance(event, dict):
+            continue
+        key = (event.get("currency"), event.get("provider_event_id"), event.get("event_at_ms"), event.get("name"))
+        events_by_key[key] = event
+    both_clear = eur.get("status") == "clear" and gbp.get("status") == "clear"
+    news = dict(eur)
+    news.update({
+        "status": "clear" if both_clear else "unknown",
+        "checked_at": now_ms,
+        "coverage_complete": bool(eur.get("coverage_complete") and gbp.get("coverage_complete")),
+        "truncated": bool(eur.get("truncated", True) or gbp.get("truncated", True)),
+        "events": list(events_by_key.values()),
+        "reason": "تقویم EUR/USD و GBP/USD بررسی شد" if both_clear else "تقویم برای هر دو جفت‌ارز کامل و معتبر نیست؛ خبرها تأیید نمی‌شوند",
+        "pair_status": {"EURUSD": eur.get("status"), "GBPUSD": gbp.get("status")},
+    })
+    with _lock:
+        snapshot = _state.get("snapshot")
+        if not isinstance(snapshot, dict):
+            snapshot = {"quotes": {}, "dxy": {"trend": "UNKNOWN", "ts": None, "source": None}, "bars": {}}
+        snapshot["news"] = news
+        snapshot["provider_status"] = {
+            **(snapshot.get("provider_status") or {}),
+            "news": "received" if both_clear else "unverified",
+            "news_source": "Finance Calendar",
+            "news_checked_at": now_ms,
+            "complete_for_signals": False,
+        }
+        _state["snapshot"] = snapshot
+
+
+def _start_finance_calendar_refresh() -> str:
+    """Start a background news revalidation at most every four minutes."""
+    global _news_refresh_thread, _last_news_refresh_started_ms
+    if _get_finance_calendar_client() is None:
+        return "کلید Finance Calendar تنظیم نشده؛ فیلتر اخبار در وضعیت نامشخص باقی می‌ماند."
+    now_ms = int(time.time() * 1000)
+    with _finance_calendar_guard:
+        if _news_refresh_thread is not None and _news_refresh_thread.is_alive():
+            return "به‌روزرسانی تقویم اقتصادی در حال انجام است."
+        if now_ms - _last_news_refresh_started_ms < NEWS_REVALIDATION_INTERVAL_MS:
+            return "اعتبارسنجی محلی تقویم هنوز تازه است؛ درخواست جدید ارسال نشد."
+        _last_news_refresh_started_ms = now_ms
+        _news_refresh_thread = Thread(target=_refresh_finance_calendar, name="fx-news-refresh", daemon=True)
+        _news_refresh_thread.start()
+    return "درخواست بررسی تقویم اقتصادی در پس‌زمینه آغاز شد؛ تا تأیید کامل داده‌ها، فیلتر خبر مسدود می‌ماند."
+
+
+def _accept_tiingo_quote(symbol: str, quote: dict[str, Any]) -> None:
+    """Merge a fresh stream quote into the latest snapshot without inventing context."""
+    with _lock:
+        snapshot = _state.get("snapshot")
+        if not isinstance(snapshot, dict):
+            snapshot = {"quotes": {}, "dxy": {"trend": "UNKNOWN", "ts": None, "source": None},
+                        "news": {"status": "unknown", "checked_at": None, "source": None}, "bars": {}}
+        snapshot.setdefault("quotes", {})[symbol] = dict(quote)
+        _state["snapshot"] = snapshot
+
+
+def _accept_tiingo_candles(candles: dict[str, dict[str, list[dict[str, Any]]]]) -> None:
+    """Merge a successful historical candle refresh without inventing DXY/news."""
+    with _lock:
+        snapshot = _state.get("snapshot")
+        if not isinstance(snapshot, dict):
+            snapshot = {"quotes": {},
+                        "dxy": {"trend": "UNKNOWN", "ts": None, "source": None},
+                        "news": {"status": "unknown", "checked_at": None, "source": None},
+                        "bars": {}}
+        snapshot["bars"] = candles
+        snapshot["provider_status"] = {
+            **(snapshot.get("provider_status") or {}),
+            "candles": "received",
+            "dxy": (snapshot.get("provider_status") or {}).get("dxy", "not_connected"),
+            "news": (snapshot.get("provider_status") or {}).get("news", "not_connected"),
+            "complete_for_signals": False,
+            "note": "Tiingo FX candles only; DXY/news status is maintained by independent providers.",
+        }
+        _state["snapshot"] = snapshot
+
+
+def _start_tiingo_stream() -> str:
+    global _tiingo_stream, _tiingo_candles
+    if not __import__("os").environ.get("TIINGO_API_TOKEN", "").strip():
+        return "کلید Tiingo تنظیم نشده؛ دریافت قیمت زنده شروع نشد."
+    with _tiingo_guard:
+        if _tiingo_stream is None:
+            _tiingo_stream = TiingoFxStream(on_quote=_accept_tiingo_quote)
+        try:
+            _tiingo_stream.start()
+        except TiingoError as exc:
+            return f"اتصال قیمت شروع نشد: {exc}"
+        if _tiingo_candles is None:
+            _tiingo_candles = TiingoCandleManager(on_candles=_accept_tiingo_candles)
+        try:
+            _tiingo_candles.start()
+        except TiingoError as exc:
+            return f"جریان قیمت درخواست شد؛ دریافت کندل شروع نشد: {exc}"
+    return "درخواست WebSocket قیمت و دریافت دوره‌ای کندل‌ها ارسال شد؛ تا تأیید همه ورودی‌ها وضعیت WAIT حفظ می‌شود."
+
+
+def _stop_tiingo_stream() -> None:
+    with _tiingo_guard:
+        stream = _tiingo_stream
+        candles = _tiingo_candles
+    if stream is not None:
+        stream.stop()
+    if candles is not None:
+        candles.stop()
+
+
+@app.get("/api/provider/tiingo/status")
+def tiingo_status():
+    with _tiingo_guard:
+        stream = _tiingo_stream
+        candles = _tiingo_candles
+    configured = bool(__import__("os").environ.get("TIINGO_API_TOKEN", "").strip())
+    quote_status = stream.status() if stream is not None else {"connected": False, "started": False}
+    candle_status = candles.status() if candles is not None else {"started": False, "refresh_count": 0}
+    return {
+        "configured": configured,
+        "started": bool(quote_status.get("connected") or candle_status.get("started")),
+        "connected": bool(quote_status.get("connected")),
+        "quotes": quote_status,
+        "candles": candle_status,
+        "message": "وضعیت قیمت و کندل مستقل گزارش شده است؛ وضعیت DXY و اخبار جداگانه بررسی می‌شود.",
+    }
+
+
+@app.get("/api/provider/dxy/status")
+def realmarketapi_dxy_status():
+    client = _get_dxy_client()
+    if client is None:
+        return {"provider": "RealMarketAPI:DXY", "configured": False, "status": "missing_api_key",
+                "cache_fresh": False, "api_key_exposed": False,
+                "message": "کلید DXY تنظیم نشده است؛ تأیید شاخص دلار در وضعیت نامشخص باقی می‌ماند."}
+    result = client.status()
+    with _lock:
+        snapshot = _state.get("snapshot")
+        dxy = snapshot.get("dxy", {}) if isinstance(snapshot, dict) else {}
+    result.update({"last_dxy_status": dxy.get("status"), "last_dxy_trend": dxy.get("trend"),
+                   "last_dxy_ts": dxy.get("ts"), "api_key_exposed": False})
+    return result
+
+
+@app.get("/api/provider/news/status")
+def finance_calendar_status():
+    client = _get_finance_calendar_client()
+    if client is None:
+        return {"provider": "Finance Calendar", "configured": False, "status": "missing_api_key",
+                "cache_fresh": False, "api_key_exposed": False,
+                "message": "کلید سرویس اخبار تنظیم نشده است؛ تقویم زنده در دسترس نیست."}
+    result = client.status()
+    result["message"] = "وضعیت اتصال و حافظه موقت تقویم؛ اعتبار نهایی با فیلتر اخبار بررسی می‌شود."
+    return result
+
+
+class LoginBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    username: str = Field(min_length=3, max_length=80)
+    password: str = Field(min_length=1, max_length=256)
+
+
+@app.post("/api/auth/login")
+def login(body: LoginBody, request: Request):
+    """Single-owner login; no public registration or password reset endpoint."""
+    import time
+    peer = request.client.host if request.client else "unknown"
+    now = time.time()
+    with _login_attempts_lock:
+        recent = [t for t in _login_attempts.get(peer, []) if now - t < 300]
+        if len(recent) >= 8:
+            _login_attempts[peer] = recent
+            raise HTTPException(status_code=429, detail="تعداد تلاش ورود زیاد است؛ پنج دقیقه بعد دوباره تلاش کنید.")
+        recent.append(now)
+        _login_attempts[peer] = recent
+    if not auth_configured() or not authenticate_password(body.username, body.password):
+        raise HTTPException(status_code=401, detail="نام کاربری یا گذرواژه نادرست است.")
+    with _login_attempts_lock:
+        _login_attempts.pop(peer, None)
+    try:
+        return issue_token(body.username)
+    except (OSError, __import__("sqlite3").Error):
+        raise HTTPException(status_code=503, detail="ذخیره نشست امن در دسترس نیست؛ ورود موقتاً مسدود شد.")
+
+
+@app.post("/api/auth/logout")
+def logout(request: Request):
+    """Revoke the current bearer session server-side."""
+    auth_header = request.headers.get("authorization", "")
+    scheme, _, token = auth_header.partition(" ")
+    if scheme.lower() != "bearer" or not token or not revoke_token(token):
+        raise HTTPException(status_code=401, detail="نشست معتبر برای خروج پیدا نشد.")
+    return {"authenticated": False, "revoked": True, "message": "نشست در سرور باطل شد."}
+
+
+@app.get("/api/auth/me")
+def auth_me(request: Request):
+    return {"authenticated": True, "username": getattr(request.state, "auth_user", None)}
+
+
+@app.get("/api/app-contract")
+def app_contract():
+    """Stable read-only contract consumed by mobile clients."""
+    return get_app_contract()
+
+
+@app.get("/api/deployment/preflight")
+def deployment_preflight_status():
+    """Local diagnostic only; this endpoint never enables remote deployment."""
+    return deployment_preflight()
+
+
+@app.get("/api/release/readiness")
+def release_readiness_status():
+    """Conservative product release checklist; never grants deployment permission."""
+    from auth_security import auth_configured as _auth_configured
+    return build_release_readiness(
+        providers=providers_status(),
+        market=readiness(),
+        deployment=deployment_preflight(),
+        auth_configured=_auth_configured(),
+        pwa_assets_present=pwa_assets_exist(ROOT),
+        staging_verified=False,
+        device_verified=False,
+    )
+
+
+@app.get("/api/health")
+def health():
+    with _lock:
+        active = _state["active"]
+        has_snapshot = _state["snapshot"] is not None
+        last_scan_at = _state["updated_at"]
+    with _worker_guard:
+        worker_alive = bool(_worker_thread and _worker_thread.is_alive())
+    return {
+        "ok": True,
+        "service": "fx-market-analyst",
+        "scan_active": active,
+        "worker_alive": worker_alive,
+        "has_market_snapshot": has_snapshot,
+        "last_scan_at": last_scan_at,
+        "last_scan_error": _state.get("last_scan_error"),
+        "last_scan_error_at": _state.get("last_scan_error_at"),
+        "last_scan_error_count": int(_state.get("last_scan_error_count", 0)),
+        "scan_interval_seconds": SCAN_INTERVAL_SECONDS,
+        "execution_enabled": False,
+    }
+
+@app.get("/api/scan/status")
+def scan_status():
+    """Detailed read-only lifecycle status for the PWA scan controls."""
+    with _lock:
+        active = bool(_state["active"])
+        has_snapshot = _state["snapshot"] is not None
+        last_scan_at = _state["updated_at"]
+        last_error = _state.get("last_scan_error")
+        last_error_at = _state.get("last_scan_error_at")
+        error_count = int(_state.get("last_scan_error_count", 0))
+    with _worker_guard:
+        worker_alive = bool(_worker_thread and _worker_thread.is_alive())
+    return {
+        "active": active,
+        "worker_alive": worker_alive,
+        "interval_seconds": SCAN_INTERVAL_SECONDS,
+        "has_market_snapshot": has_snapshot,
+        "last_scan_at": last_scan_at,
+        "last_error": last_error,
+        "last_error_at": last_error_at,
+        "error_count": error_count,
+        "execution_enabled": False,
+        "message": "اسکن فعال است." if active else "اسکن متوقف است.",
+    }
+
+@app.get("/api/market-status")
+def market_status():
+    """Expose data freshness/provenance without leaking raw candle payloads."""
+    with _lock:
+        snapshot = _state["snapshot"]
+    if not isinstance(snapshot, dict):
+        return {"connected": False, "message": "هیچ منبع بازار متصل نیست؛ قیمت زنده، M5، DXY و اخبار در دسترس نیستند."}
+    now_ms = int(time.time() * 1000)
+    quotes = snapshot.get("quotes") if isinstance(snapshot.get("quotes"), dict) else {}
+    bars_root = snapshot.get("bars") if isinstance(snapshot.get("bars"), dict) else {}
+    quote_status = {}
+    for symbol in ("EURUSD", "GBPUSD"):
+        q = quotes.get(symbol) if isinstance(quotes.get(symbol), dict) else {}
+        try:
+            age = now_ms - int(q.get("ts"))
+            bid, ask = float(q.get("bid")), float(q.get("ask"))
+            valid = bid > 0 and ask >= bid and age >= 0
+            spread = round((ask - bid) / 0.0001, 2) if valid else None
+        except (TypeError, ValueError):
+            age, spread, valid = None, None, False
+        symbol_bars = bars_root.get(symbol) if isinstance(bars_root.get(symbol), dict) else {}
+        timeframes = {}
+        for tf in ("M5", "M15", "H1", "H4", "D1"):
+            rows = symbol_bars.get(tf)
+            timeframes[tf] = len(rows) if isinstance(rows, list) else 0
+        quote_status[symbol] = {"valid": valid, "age_ms": age, "spread_pips": spread,
+                                "source": q.get("source"), "timeframes": timeframes}
+    dxy = snapshot.get("dxy") if isinstance(snapshot.get("dxy"), dict) else {}
+    news = snapshot.get("news") if isinstance(snapshot.get("news"), dict) else {}
+    with _tiingo_guard:
+        stream = _tiingo_stream
+    provider = stream.status() if stream is not None else {"connected": False, "started": False}
+    dxy_client = _get_dxy_client()
+    dxy_provider_status = dxy_client.status() if dxy_client is not None else {"configured": False, "status": "missing_api_key"}
+    return {"connected": True, "quotes": quote_status,
+            "provider": provider,
+            "dxy": {"status": dxy.get("status"), "trend": dxy.get("trend"), "value": dxy.get("value"),
+                    "source": dxy.get("source"), "ts": dxy.get("ts"), "timeframe": dxy.get("timeframe"),
+                    "method": dxy.get("method"), "reason": dxy.get("reason"),
+                    "age_ms": (now_ms - dxy.get("ts")) if isinstance(dxy.get("ts"), int) else None,
+                    "provider_status": dxy_provider_status},
+            "news": {"status": news.get("status"), "source": news.get("source"), "checked_at": news.get("checked_at")}}
+
+@app.get("/api/providers/status")
+def providers_status():
+    """Return a credential-free provider overview; key presence is not key validity."""
+    import os
+
+    with _tiingo_guard:
+        stream, candles = _tiingo_stream, _tiingo_candles
+    tiingo_configured = bool(os.environ.get("TIINGO_API_TOKEN", "").strip())
+    stream_status = stream.status() if stream is not None else {"connected": False, "started": False}
+    candle_status = candles.status() if candles is not None else {"started": False, "refresh_count": 0}
+    tiingo_connected = bool(stream_status.get("connected"))
+    tiingo = {
+        "provider": "Tiingo FX",
+        "configured": tiingo_configured,
+        "state": "connected" if tiingo_connected else ("configured_not_connected" if tiingo_configured else "missing_configuration"),
+        "stream_connected": tiingo_connected,
+        "stream_started": bool(stream_status.get("started")),
+        "last_message_at": stream_status.get("last_message_at"),
+        "reconnect_count": stream_status.get("reconnect_count", 0),
+        "candles_started": bool(candle_status.get("started")),
+        "candle_refresh_count": candle_status.get("refresh_count", 0),
+        "api_key_exposed": False,
+    }
+
+    dxy_client = _get_dxy_client()
+    dxy_raw = dxy_client.status() if dxy_client is not None else {"configured": False, "status": "missing_api_key", "cache_fresh": False}
+    dxy = {
+        "provider": "RealMarketAPI DXY",
+        "configured": bool(dxy_raw.get("configured")),
+        "state": "data_cached" if dxy_raw.get("cache_fresh") else ("configured_not_verified" if dxy_raw.get("configured") else "missing_configuration"),
+        "last_status": dxy_raw.get("status"),
+        "cache_fresh": bool(dxy_raw.get("cache_fresh")),
+        "last_success_ms": dxy_raw.get("last_success_ms"),
+        "api_key_exposed": False,
+    }
+
+    news_client = _get_finance_calendar_client()
+    news_raw = news_client.status() if news_client is not None else {"configured": False, "status": "missing_api_key", "cache_fresh": False}
+    news = {
+        "provider": "Finance Calendar",
+        "configured": bool(news_raw.get("configured")),
+        "state": "data_cached" if news_raw.get("cache_fresh") else ("configured_not_verified" if news_raw.get("configured") else "missing_configuration"),
+        "last_status": news_raw.get("status"),
+        "cache_fresh": bool(news_raw.get("cache_fresh")),
+        "last_success_ms": news_raw.get("last_success_ms"),
+        "api_key_exposed": False,
+    }
+    # Provider transport state and usable market-quote state are deliberately
+    # separate: a connected socket does not prove that both supported pairs
+    # have a fresh, attributable and economically plausible quote.
+    with _lock:
+        snapshot = _state.get("snapshot")
+    quotes = snapshot.get("quotes", {}) if isinstance(snapshot, dict) else {}
+    now_ms = int(time.time() * 1000)
+    quote_checks = {}
+    for symbol, spread_cap in (("EURUSD", 0.8), ("GBPUSD", 1.2)):
+        quote = quotes.get(symbol) if isinstance(quotes, dict) else None
+        quote = quote if isinstance(quote, dict) else {}
+        try:
+            bid, ask = float(quote["bid"]), float(quote["ask"])
+            ts = quote["ts"]
+            if isinstance(ts, bool) or not isinstance(ts, int):
+                raise ValueError("timestamp")
+            age_ms = now_ms - ts
+            spread_pips = round((ask - bid) / 0.0001, 2)
+            valid = (bid > 0 and ask >= bid and age_ms >= 0 and age_ms <= 30_000
+                     and isinstance(quote.get("source"), str) and bool(quote["source"].strip())
+                     and spread_pips <= spread_cap)
+        except (KeyError, TypeError, ValueError, OverflowError):
+            age_ms, spread_pips, valid = None, None, False
+        quote_checks[symbol] = {
+            "fresh_and_valid": valid,
+            "age_ms": age_ms,
+            "spread_pips": spread_pips,
+            "source": quote.get("source") if isinstance(quote.get("source"), str) else None,
+        }
+    fresh_symbols = [symbol for symbol, item in quote_checks.items() if item["fresh_and_valid"]]
+    quote_data_state = ("both_pairs_fresh" if len(fresh_symbols) == 2 else
+                        "one_pair_fresh" if len(fresh_symbols) == 1 else "no_fresh_quotes")
+    providers = {"prices": tiingo, "dxy": dxy, "news": news}
+    configured_count = sum(bool(x["configured"]) for x in providers.values())
+    connected_count = int(tiingo_connected) + int(bool(dxy["cache_fresh"])) + int(bool(news["cache_fresh"]))
+    return {
+        "providers": providers,
+        "quote_data": {"state": quote_data_state, "fresh_symbols": fresh_symbols,
+                       "symbols": quote_checks, "max_age_ms": 30_000},
+        "configured_count": configured_count,
+        "verified_or_cached_count": connected_count,
+        "provider_count": 3,
+        "all_credentials_configured": configured_count == 3,
+        "all_sources_verified": connected_count == 3,
+        "credentials_exposed": False,
+        "message": "اتصال منبع با کیفیت قیمت قابل استفاده یکسان نیست؛ هر نماد باید قیمت تازه، دارای منبع و با اسپرد مجاز داشته باشد.",
+    }
+
+
+@app.get("/api/readiness")
+def readiness():
+    """Explain exactly which live inputs are ready before the user scans.
+
+    This is diagnostic only: it never turns missing data into a signal.
+    Candle validation uses the same closed-bar, continuity and freshness
+    validator as the strategy engine.
+    """
+    with _lock:
+        snapshot = _state["snapshot"]
+    now_ms = int(time.time() * 1000)
+    if not isinstance(snapshot, dict):
+        return {
+            "ready": False,
+            "message": "هیچ snapshot بازاری دریافت نشده است.",
+            "symbols": {},
+            "context": {"dxy": False, "news": False},
+        }
+
+    quotes = snapshot.get("quotes") if isinstance(snapshot.get("quotes"), dict) else {}
+    bars_root = snapshot.get("bars") if isinstance(snapshot.get("bars"), dict) else {}
+    dxy = snapshot.get("dxy") if isinstance(snapshot.get("dxy"), dict) else {}
+    news = snapshot.get("news") if isinstance(snapshot.get("news"), dict) else {}
+    dxy_ok, dxy_reason = validate_dxy_context(dxy, now_ms)
+    news_checks = {
+        symbol: evaluate_news_context(news, symbol, now_ms)
+        for symbol in ("EURUSD", "GBPUSD")
+    }
+    news_ok = all(check[0] for check in news_checks.values())
+
+    out = {}
+    for symbol in ("EURUSD", "GBPUSD"):
+        quote = quotes.get(symbol) if isinstance(quotes.get(symbol), dict) else {}
+        quote_blockers = []
+        try:
+            bid, ask, ts = float(quote["bid"]), float(quote["ask"]), int(quote["ts"])
+            if not (bid > 0 and ask >= bid):
+                quote_blockers.append("مقادیر Bid/Ask نامعتبر هستند")
+            age_ms = now_ms - ts
+            if age_ms < 0:
+                quote_blockers.append("زمان قیمت در آینده قرار دارد")
+            elif age_ms > 30_000:
+                quote_blockers.append("قیمت بیش از ۳۰ ثانیه قدیمی است")
+            if not isinstance(quote.get("source"), str) or not quote["source"].strip():
+                quote_blockers.append("منبع قیمت مشخص نیست")
+            spread = round((ask-bid)/0.0001, 2) if bid > 0 and ask >= bid else None
+            spread_cap = {"EURUSD": 0.8, "GBPUSD": 1.2}[symbol]
+            if spread is not None and spread > spread_cap:
+                quote_blockers.append(f"اسپرد {spread:.2f} پیپ از سقف {spread_cap:.1f} بیشتر است")
+            quote_ok = not quote_blockers
+        except (KeyError, TypeError, ValueError, OverflowError):
+            quote_ok, spread = False, None
+            quote_blockers.append("قیمت Bid/Ask یا زمان آن موجود/قابل‌خواندن نیست")
+        sym_bars = bars_root.get(symbol) if isinstance(bars_root.get(symbol), dict) else {}
+        timeframe_results = {}
+        for tf in ("M5", "M15", "H1", "H4", "D1"):
+            rows = sym_bars.get(tf)
+            try:
+                checked = validate_bars(rows, tf, now_ms)
+                timeframe_results[tf] = {"ready": True, "raw": len(rows), "closed_valid": len(checked), "reason": ""}
+            except (DataError, TypeError, ValueError) as exc:
+                timeframe_results[tf] = {"ready": False, "raw": len(rows) if isinstance(rows, list) else 0,
+                                          "closed_valid": 0, "reason": str(exc)}
+        pair_news_ok, pair_news_reason, pair_news_state = news_checks[symbol]
+        scalp_tfs = ("M5", "M15", "H1", "H4")
+        swing_tfs = ("H1", "H4", "D1")
+        common_blockers = list(quote_blockers)
+        if not dxy_ok:
+            common_blockers.append(dxy_reason or "زمینه DXY معتبر نیست")
+        if not pair_news_ok:
+            common_blockers.append(pair_news_reason or "وضعیت اخبار معتبر نیست")
+        scalp_blockers = common_blockers + [
+            f"{tf}: {timeframe_results[tf]['reason'] or 'کندل معتبر کافی نیست'}"
+            for tf in scalp_tfs if not timeframe_results[tf]["ready"]
+        ]
+        swing_blockers = common_blockers + [
+            f"{tf}: {timeframe_results[tf]['reason'] or 'کندل معتبر کافی نیست'}"
+            for tf in swing_tfs if not timeframe_results[tf]["ready"]
+        ]
+        out[symbol] = {
+            "quote_ready": quote_ok, "spread_pips": spread,
+            "quote_blockers": quote_blockers,
+            "dxy_ready": dxy_ok, "dxy_reason": dxy_reason,
+            "news_ready": pair_news_ok, "news_reason": pair_news_reason,
+            "news_state": pair_news_state,
+            "timeframes": timeframe_results,
+            "scalp_ready": not scalp_blockers, "swing_ready": not swing_blockers,
+            "scalp_blockers": scalp_blockers, "swing_blockers": swing_blockers,
+        }
+    ready = dxy_ok and news_ok and all(v["scalp_ready"] and v["swing_ready"] for v in out.values())
+    return {"ready": ready, "symbols": out,
+            "context": {"dxy": dxy_ok, "news": news_ok},
+            "message": "همه ورودی‌های لازم آماده‌اند." if ready else "یک یا چند ورودی لازم ناقص، قدیمی یا نامعتبر است؛ سیگنال مسدود می‌ماند."}
+
+
+def _run_gated_scan(snapshot: dict[str, Any] | None) -> dict[str, Any]:
+    """Run strategy analysis only after the complete candle-integrity gate passes."""
+    now_ms = int(time.time() * 1000)
+    gate = evaluate_scan_candle_gate(snapshot, now_ms=now_ms)
+    if not gate["analysis_permitted"]:
+        result = {
+            "generated_at_ms": now_ms,
+            "execution_enabled": False,
+            "symbols": {symbol: {mode: {
+                "status": "WAIT",
+                "message": "فعلاً وارد معامله نشو",
+                "reason": "ممیزی یکپارچگی کندل‌ها کامل یا معتبر نیست.",
+            } for mode in ("SCALP", "SWING")} for symbol in ("EURUSD", "GBPUSD")},
+            "summary": {"signals": 0, "waiting": 4},
+            "candle_integrity": gate,
+        }
+        return result
+    result = run_scan(snapshot)
+    result["candle_integrity"] = gate
+    result["execution_enabled"] = False
+    return result
+
+
+def _scan_and_store(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Run one gated analysis pass and persist its audit record; never executes orders."""
+    result = _run_gated_scan(snapshot)
+    recorded_at = datetime.now(timezone.utc).isoformat()
+    saved = record_scan(result, recorded_at)
+    result["audit"] = {**saved, "strategy_version": "signal-engine-v2"}
+    with _lock:
+        _state["last_scan"] = result
+        _state["updated_at"] = recorded_at
+        _state["last_scan_error"] = None
+        _state["last_scan_error_at"] = None
+    return result
+
+
+def _periodic_scan_worker(stop_event: Event) -> None:
+    """Rescan the latest snapshot while user activation remains on.
+
+    This loop does not fetch external data. It re-evaluates only snapshots
+    delivered by a separately configured provider; stale snapshots fail closed
+    inside the signal service. It exits promptly after Stop is pressed.
+    """
+    while not stop_event.wait(SCAN_INTERVAL_SECONDS):
+        with _lock:
+            if not _state["active"]:
+                return
+            snapshot = _state["snapshot"]
+        # Revalidate cached news often enough for the five-minute local gate.
+        # The provider client itself caches for three hours, protecting the small quota.
+        try:
+            _start_finance_calendar_refresh()
+            _start_dxy_refresh()
+        except Exception:
+            pass  # Missing/failed context always remains unknown and blocks signals.
+        if isinstance(snapshot, dict):
+            try:
+                _scan_and_store(snapshot)
+            except Exception as exc:
+                # A failed cycle must not terminate the worker or create a signal.
+                # Keep a bounded, non-sensitive diagnostic for the operator UI.
+                with _lock:
+                    _state["last_scan_error"] = f"خطای چرخه تحلیل ({type(exc).__name__})"
+                    _state["last_scan_error_at"] = datetime.now(timezone.utc).isoformat()
+                    _state["last_scan_error_count"] = int(_state.get("last_scan_error_count", 0)) + 1
+                continue
+
+
+@app.post("/api/scan/start")
+def start_scan():
+    global _worker_thread
+    with _lock:
+        _state["active"] = True
+    with _worker_guard:
+        if _worker_thread is not None and _worker_thread.is_alive() and _worker_stop.is_set():
+            _worker_thread.join(timeout=1.0)
+        if _worker_thread is None or not _worker_thread.is_alive():
+            _worker_stop.clear()
+            _worker_thread = Thread(target=_periodic_scan_worker, args=(_worker_stop,),
+                                    name="fx-periodic-scan", daemon=True)
+            _worker_thread.start()
+    provider_message = _start_tiingo_stream()
+    news_message = _start_finance_calendar_refresh()
+    dxy_message = _start_dxy_refresh()
+    return {"active": True, "interval_seconds": SCAN_INTERVAL_SECONDS,
+            "provider": provider_message, "news_provider": news_message, "dxy_provider": dxy_message,
+            "message": "اسکن فعال شد؛ آخرین داده هر ۶۰ ثانیه دوباره تحلیل می‌شود. " + provider_message + " " + news_message + " " + dxy_message}
+
+@app.post("/api/scan/stop")
+def stop_scan():
+    global _worker_thread
+    with _lock:
+        _state["active"] = False
+    _worker_stop.set()
+    _stop_tiingo_stream()
+    with _worker_guard:
+        worker = _worker_thread
+    if worker and worker.is_alive() and worker is not __import__('threading').current_thread():
+        worker.join(timeout=1.0)
+    return {"active": False, "message": "اسکن متوقف شد. تاریخچه حفظ شده است."}
+
+@app.post("/api/market-snapshot")
+def update_snapshot(body: SnapshotBody):
+    """Feed adapter posts a complete, source-attributed snapshot here.
+
+    This endpoint is intended for localhost development only until auth/TLS
+    and provider-side validation are added for remote deployment.
+    """
+    payload = body.model_dump()
+    integration_result = _integration_runtime.ingest_snapshot(payload)
+    with _lock:
+        _state["snapshot"] = payload
+        return {"accepted": True, "integration": integration_result,
+                "received_at": datetime.now(timezone.utc).isoformat(),
+                "note": "داده دریافت شد؛ اعتبار کامل و تازگی آن هنگام تحلیل نیز بررسی می‌شود."}
+
+@app.post("/api/scan/now")
+def scan_now():
+    with _lock:
+        if not _state["active"]:
+            raise HTTPException(status_code=409, detail="ابتدا اسکن را فعال کنید.")
+        snapshot = _state["snapshot"]
+    result = _run_gated_scan(snapshot)
+    recorded_at = datetime.now(timezone.utc).isoformat()
+    saved = record_scan(result, recorded_at)
+    result["audit"] = {**saved, "strategy_version": "signal-engine-v2"}
+    with _lock:
+        _state["last_scan"] = result
+        _state["updated_at"] = recorded_at
+        _state["last_scan_error"] = None
+        _state["last_scan_error_at"] = None
+    return result
+
+@app.get("/api/results/latest")
+def latest():
+    with _lock:
+        return _state["last_scan"] or {"status": "NO_SCAN", "message": "هنوز تحلیلی انجام نشده است."}
+
+@app.get("/api/history")
+def history(limit: int = 200):
+    return get_signal_history(limit)
+
+@app.get("/api/scans")
+def scans(limit: int = 100):
+    """Durable audit trail of every scan, including WAIT-only scans."""
+    return get_scan_history(limit)
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("api_server:app", host="127.0.0.1", port=8765, reload=False)

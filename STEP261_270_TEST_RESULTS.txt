@@ -1,0 +1,13 @@
+Full test suite: 545 passed, 6 subtests passed
+python -m compileall -q app tests scripts: PASS
+node --check app/static/sw.js: PASS
+node --check inline PWA JavaScript: PASS (1 inline block)
+Staging acceptance harness unit tests: PASS (3 tests)
+Production-mode HTTPS ASGI flow: PASS (anonymous 401, login, protected provider/release status, logout revocation)
+Real public staging acceptance: NOT RUN (FX_STAGING_URL and operator credentials absent)
+Provider live connections: NOT RUN (TIINGO_API_TOKEN, REALMARKETAPI_KEY, FC_API_KEY absent)
+Docker build: NOT RUN (Docker CLI unavailable in environment)
+Android device / native APK / background push: NOT RUN
+Deployment allowed: FALSE
+Execution enabled: FALSE
+Orders sent: 0
