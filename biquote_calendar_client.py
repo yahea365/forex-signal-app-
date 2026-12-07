@@ -26,13 +26,14 @@ class BiQuoteCalendarClient:
 
     def fetch(self,now_ms:int|None=None)->dict[str,Any]:
         now_ms=int(time.time()*1000) if now_ms is None else int(now_ms)
+        today=datetime.fromtimestamp(now_ms/1000,timezone.utc).date()
+        start=(today-timedelta(days=1)).isoformat()
+        end=(today+timedelta(days=7)).isoformat()
         if self.cache is not None and self.cached_at is not None and 0<=now_ms-self.cached_at<5*60_000:
             body=self.cache; fetched=self.cached_at
         else:
-            start=datetime.fromtimestamp(now_ms/1000,timezone.utc).date().isoformat()
-            end=(datetime.fromtimestamp(now_ms/1000,timezone.utc).date()+timedelta(days=7)).isoformat()
             try:
-                r=self.http.get(URL,params={"countries":"US,EU,GB","importance":"low","limit":500},
+                r=self.http.get(URL,params={"countries":"US,EU,GB","importance":"low","from":start,"to":end,"limit":500},
                                 headers={"Accept":"application/json"},timeout=self.timeout)
                 if r.status_code!=200:
                     self.status_value=f"http_{r.status_code}"
