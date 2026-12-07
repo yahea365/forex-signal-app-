@@ -151,6 +151,7 @@ def normalize_dxy_history(payload: Any, *, now_ms: int) -> dict[str, Any]:
         "timeframe": TIMEFRAME,
         "method": "EMA9/EMA21 + EMA21 slope over 3 closed H1 observations",
         "ts": latest_close_ts, "source": SOURCE,
+        "candles": [{"ts": row[0] + 60 * 60_000, "open": row[1], "high": row[2], "low": row[3], "close": row[4]} for row in rows[-72:]],
         "provider_open_time": datetime.fromtimestamp(latest_open / 1000, tz=timezone.utc).isoformat(),
         "checked_at": now_ms, "age_ms": age, "closed_bars": len(rows),
         "reason": "تاریخچه بسته H1 شاخص دلار معتبر است",
