@@ -71,3 +71,13 @@ def test_contract_exposes_release_readiness_as_diagnostic_only():
     assert contract["read_endpoints"]["release_readiness"] == "GET /api/release/readiness"
     assert contract["release_gate"]["diagnostic_only"] is True
     assert contract["release_gate"]["deployment_permission_granted"] is False
+
+
+
+def test_release_gate_blocks_when_railway_account_storage_is_ephemeral():
+    args = _inputs()
+    args["storage_persistent"] = False
+    report = build_release_readiness(**args)
+    storage = next(x for x in report["checks"] if x["id"] == "storage")
+    assert storage["state"] == "BLOCKED"
+    assert "Volume" in storage["detail"]
