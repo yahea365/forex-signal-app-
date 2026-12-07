@@ -277,7 +277,7 @@ async function refreshHistory(force=false){
  const signalKey=x=>[x.symbol,x.mode,x.side,x.entry,x.recorded_at].join('|');
  let scans=readCache('elia_scan_history_cache_v1'),signals=readCache('elia_signal_history_cache_v1'),serverOk=false;
  try{
-  const [scanResponse,signalResponse]=await Promise.all([api('/api/scans?limit=20'),api('/api/history?limit=200')]);
+  const [scanResponse,signalResponse]=await Promise.all([api('/api/scans?limit=20'),api('/api/history?limit=20')]);
   scans=merge(scanResponse.items||[],scans,scanKey);signals=merge(signalResponse.items||[],signals,signalKey);serverOk=true;historyLoadedAt=Date.now();
   localStorage.setItem('elia_scan_history_cache_v1',JSON.stringify(scans));localStorage.setItem('elia_signal_history_cache_v1',JSON.stringify(signals));
  }catch(e){if(!scans.length&&!signals.length){$('scanHistory').innerHTML='<div class="empty">تاریخچه از سرور دریافت نشد: '+esc(e.message)+'</div>';$('signalHistory').innerHTML='<div class="empty">تاریخچه از سرور دریافت نشد: '+esc(e.message)+'</div>';return}}
