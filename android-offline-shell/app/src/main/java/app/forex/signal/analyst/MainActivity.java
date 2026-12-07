@@ -1,7 +1,7 @@
 package app.forex.signal.analyst;
 
 import android.Manifest;
-import android.app.Activity;
+import android.app.Activity;\nimport android.app.AlarmManager;\nimport android.app.PendingIntent;\nimport android.content.Intent;\nimport android.provider.Settings;\nimport android.media.AudioAttributes;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -18,7 +18,7 @@ import android.webkit.WebViewClient;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class MainActivity extends Activity {
-    private static final String CHANNEL_ID = "elia_trade_alerts";
+    private static final String CHANNEL_ID = "elia_trade_news_alerts_v2";
     private static final int REQUEST_NOTIFICATIONS = 7412;
     private static final AtomicInteger NOTIFICATION_IDS = new AtomicInteger(100);
     private WebView webView;
@@ -82,8 +82,8 @@ public final class MainActivity extends Activity {
 
     private void createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "اعلان‌های Elia Trade", NotificationManager.IMPORTANCE_DEFAULT);
-            channel.setDescription("هشدارهای برنامه Elia Trade");
+            NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "اعلان‌های Elia Trade", NotificationManager.IMPORTANCE_HIGH);
+            channel.setDescription("هشدارهای صوتی اخبار مهم و سیگنال‌های Elia Trade");\n            channel.enableVibration(true);\n            channel.setSound(Settings.System.DEFAULT_NOTIFICATION_URI, new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
             NotificationManager manager = getSystemService(NotificationManager.class);
             if (manager != null) manager.createNotificationChannel(channel);
         }
@@ -113,6 +113,30 @@ public final class MainActivity extends Activity {
                 NotificationManager manager = getSystemService(NotificationManager.class);
                 if (manager != null) manager.notify(NOTIFICATION_IDS.incrementAndGet(), builder.build());
             });
+            return true;
+        }
+        @JavascriptInterface public boolean scheduleNotification(long atMillis, String rawTitle, String rawBody, String stableKey) {
+            if (!hasPermission() || atMillis <= System.currentTimeMillis() + 1000L) return false;
+            String key = safeText(stableKey, "news-alert", 180);
+            String title = safeText(rawTitle, "Elia Trade", 64);
+            String body = safeText(rawBody, "هشدار خبر مهم", 180);
+            int requestCode = (key.hashCode() & 0x7fffffff);
+            Intent intent = new Intent(MainActivity.this, NewsAlertReceiver.class);
+            intent.setAction("app.forex.signal.analyst.NEWS_ALERT." + key);
+            intent.putExtra("title", title);
+            intent.putExtra("body", body);
+            intent.putExtra("notification_id", requestCode);
+            PendingIntent pending = PendingIntent.getBroadcast(MainActivity.this, requestCode, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            AlarmManager alarms = (AlarmManager) getSystemService(ALARM_SERVICE);
+            if (alarms == null) return false;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && alarms.canScheduleExactAlarms()) {
+                alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending);
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending);
+            } else {
+                alarms.set(AlarmManager.RTC_WAKEUP, atMillis, pending);
+            }
             return true;
         }
         @JavascriptInterface public String getBuildMode() { return onlineBuild ? "online" : "offline-preview"; }
