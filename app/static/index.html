@@ -27,7 +27,7 @@
   <div class="chart-legend"><span>■ صعودی</span><span>■ نزولی</span><span>فقط کندل‌های بسته و تأییدشده نمایش داده می‌شوند.</span></div>
 </section>
 <h2 class="section">حمایت و مقاومت هوشمند</h2><section class="panel" id="structurePanel"><div class="chart-meta" id="structureMeta">در انتظار کندل معتبر…</div><div class="grid" id="structureValues"></div></section>
-<h2 class="section">تقویم اخبار اقتصادی آمریکا</h2><section class="panel" id="macroNewsPanel"><div class="chart-meta" id="macroNewsMeta">در انتظار تقویم اقتصادی…</div><div id="macroNewsList" class="history-meta"></div><div class="footer">منبع: XOOMAR و برنامه‌های رسمی نهادهای آمریکا؛ این تقویم جایگزین پوشش کامل اخبار EUR و GBP نیست.</div></section>
+<h2 class="section">شاخص دلار DXY و تقویم اخبار</h2><section class="panel" id="macroNewsPanel"><div class="chart-meta" id="dxyStatus">DXY در انتظار داده معتبر…</div><div class="chart-meta" id="macroNewsMeta">در انتظار تقویم اقتصادی…</div><div id="macroNewsList" class="history-meta"></div><div class="footer">منبع: XOOMAR و برنامه‌های رسمی نهادهای آمریکا؛ این تقویم جایگزین پوشش کامل اخبار EUR و GBP نیست.</div></section>
 <h2 class="section">وضعیت اتصال تأمین‌کنندگان داده</h2><div class="info" id="providerInfo">در حال بررسی تنظیمات و اتصال منابع…</div><h2 class="section">سلامت داده و آمادگی بازار</h2><div class="info" id="dataInfo">در حال دریافت وضعیت منابع…</div><h2 class="section">چک‌لیست آمادگی تحویل</h2><div class="info" id="releaseInfo" aria-live="polite">در حال بررسی موانع انتشار…</div>
 <h2 class="section">تنظیمات اعلان</h2><section class="panel"><div class="settings-grid">
 <div class="setting"><label><input id="alertsEnabled" type="checkbox"> اعلان سیگنال فعال باشد</label></div>
@@ -143,8 +143,8 @@ async function loadMacroNews(){
  $('macroNewsMeta').textContent='در حال دریافت رویدادهای رسمی آمریکا…';
  try{
   const d=await api('/api/market-context');
-  const n=d.news||{}, events=Array.isArray(n.events)?n.events:[];
-  $('macroNewsMeta').textContent=(n.status==='available'?'تقویم تازه دریافت شد':'تقویم هنوز تأیید نشده')+' · '+esc(n.reason||'')+' · منبع '+esc(n.source||'');
+  const n=d.news||{}, cal=d.forex_calendar||{}, events=Array.isArray(cal.events)?cal.events:[];\n  const dx=d.dxy||{};\n  $('dxyStatus').textContent='DXY: '+(dx.status==='valid'?'معتبر':'تأییدنشده')+' · '+(dx.value==null?'—':Number(dx.value).toFixed(3))+' · جهت '+(dx.trend||'UNKNOWN')+' · '+esc(dx.source||'')+' · '+esc(dx.reason||'');
+  $('macroNewsMeta').textContent=(n.status==='available'?'رویدادها دریافت شد':'تقویم هنوز تأیید نشده')+' · '+events.length+' رویداد · '+esc(cal.reason||'')+' · منبع '+esc(cal.source||'');
   $('macroNewsList').innerHTML=events.length?events.slice(0,30).map(e=>{
    const when=e.event_at_ms?new Date(e.event_at_ms).toLocaleString('fa-IR'):'زمان نامشخص';
    return '<div class="user-row"><span><strong>'+esc(e.name)+'</strong><br>'+esc(when)+' · '+esc(e.impact)+' · USD</span><span>'+esc(e.actual??'—')+' / '+esc(e.previous??'—')+'</span></div>';
