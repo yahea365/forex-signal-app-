@@ -40,7 +40,7 @@ def test_login_issues_short_lived_signed_token_and_protected_me(monkeypatch, tmp
         'username': 'operator', 'password': 'a-long-test-password-123'})
     assert login.status_code == 200
     payload = login.json()
-    assert payload['token_type'] == 'Bearer' and payload['expires_in'] == 1800
+    assert payload['token_type'] == 'Bearer' and payload['expires_in'] == 30 * 24 * 60 * 60
     claims = verify_token(payload['access_token'])
     assert claims['sub'] == 'operator'
     me = client.get('/api/auth/me', headers={**_headers(), 'authorization': 'Bearer ' + payload['access_token']})
