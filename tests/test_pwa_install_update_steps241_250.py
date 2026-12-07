@@ -42,7 +42,7 @@ def test_contract_describes_pwa_install_and_update_capabilities():
     sys.path.insert(0, str(ROOT / 'app'))
     from product_contract import get_app_contract
     contract = get_app_contract()
-    assert contract['contract_version'] == '1.7.0'
+    assert contract['contract_version'] == '1.8.0'
     mobile = contract['mobile_delivery']
     assert mobile['install_prompt_supported'] is True
     assert mobile['user_confirmed_update_available'] is True
