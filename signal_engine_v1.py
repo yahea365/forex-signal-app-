@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from typing import Any
 import math
 
-TF_MS = {"M5": 300_000, "M15": 900_000, "H1": 3_600_000,
+TF_MS = {"M5": 300_000, "M15": 900_000, "M30": 1_800_000, "H1": 3_600_000,
          "H4": 14_400_000, "D1": 86_400_000}
 PIP = {"EURUSD": 0.0001, "GBPUSD": 0.0001}
 SPREAD_CAP_PIPS = {"EURUSD": 0.8, "GBPUSD": 1.2}
@@ -137,33 +137,37 @@ def analyze(payload: dict) -> dict:
     mode=payload.get('mode','SCALP').upper()
     if mode not in ('SCALP','SWING'): return _wait("حالت تحلیل نامعتبر است")
     base_tf='M15' if mode=='SCALP' else 'H1'
+    # Strategy direction is decided by its execution timeframe, never vetoed by
+    # a higher timeframe. SCALP may trade countertrend; SWING follows H1 structure.
     required=['M15','H1','H4'] if mode=='SCALP' else ['H1','H4','D1']
     try:
         checked={tf:validate_bars(bars.get(tf),tf,now) for tf in required}
-        # M5 is mandatory for scalp confirmation; never fabricate it from M15.
         if mode=='SCALP':
             checked['M5']=validate_bars(bars.get('M5'),'M5',now)
     except (DataError,TypeError) as e: return _wait(f"کیفیت/تازگی داده کافی نیست: {e}")
     x=indicators(checked[base_tf]); atr=x['atr']
     if None in (x['ema20'],x['ema50'],x['rsi'],atr,x['adx']) or atr<=0: return _wait("اندیکاتورهای کافی محاسبه نشدند")
     trends={tf:trend(checked[tf]) for tf in required if tf!=base_tf}
-    aligned=[v for v in trends.values() if v in ('BUY','SELL')]
-    side=trends.get('H4') if mode=='SWING' else trends.get('H1')
-    if side not in ('BUY','SELL') or any(v!=side for v in trends.values()): return _wait("تایم‌فریم‌های تأییدی هم‌جهت نیستند")
-    if mode=='SCALP' and 'M5' in checked:
+    side=trend(checked[base_tf])
+    if side not in ('BUY','SELL'): return _wait("جهت تایم‌فریم اجرایی هنوز مشخص نیست")
+    if mode=='SCALP':
         m5_direction=trend(checked['M5'])
-        if m5_direction not in (side, 'NEUTRAL'): return _wait("تأیید ورود M5 خلاف جهت روند تایم‌فریم بالاتر است")
         trends['M5']=m5_direction
-    # DXY usually moves inversely to major USD pairs; neutral is allowed but gives no bonus.
-    if dxy in ('BUY','SELL') and dxy==side: return _wait("جهت DXY با سیگنال جفت‌ارز دلاری تعارض دارد")
+        # A conflicting M5 is a timing warning, not a higher-timeframe veto.
+        if m5_direction not in (side,'NEUTRAL'):
+            return _wait("برای ورود اسکالپ، M5 هنوز برگشت/هم‌جهتی کوتاه‌مدت را تأیید نکرده است")
+    # DXY is retained as a risk/context input. Its inverse relation to EURUSD/GBPUSD
+    # is descriptive, not a universal direction veto for short-lived countertrend setups.
+    dxy_conflict = dxy in ('BUY','SELL') and dxy==side
+    trends['DXY_CONFLICT'] = 'YES' if dxy_conflict else 'NO'
     base=checked[base_tf]; last=base[-1]; recent=base[-5:-1]
     touched_buy=min(b['low'] for b in recent)<=x['ema20']+0.25*atr
     touched_sell=max(b['high'] for b in recent)>=x['ema20']-0.25*atr
     bullish_reclaim=last['close']>last['open'] and last['close']>base[-2]['high']
     bearish_reclaim=last['close']<last['open'] and last['close']<base[-2]['low']
     extension=abs(x['close']-x['ema20'])/atr
-    if extension>1.35: return _wait("ورود دیرهنگام: قیمت بیش از 1.35 ATR از EMA20 فاصله دارد")
-    if x['adx']<14: return _wait("قدرت روند بسیار ضعیف (ADX کمتر از 14)")
+    if extension>1.65: return _wait("ورود دیرهنگام: قیمت بیش از 1.65 ATR از EMA20 فاصله دارد")
+    if x['adx']<10: return _wait("بازار فاقد حداقل حرکت جهت‌دار است (ADX کمتر از 10)")
     if side=='BUY':
         if not (x['ema20']>x['ema50'] and touched_buy and bullish_reclaim and 40<=x['rsi']<=72): return _wait("الگوی خرید کامل نیست: روند/پولبک/بازپس‌گیری/RSI")
     else:
@@ -178,9 +182,9 @@ def analyze(payload: dict) -> dict:
     if score<70: return _wait("امتیاز فنی به حداقل پایه 70 نرسید")
     return {"status":"SIGNAL","symbol":symbol,"mode":mode,"side":side,"entry":round(entry,5),"stop_loss":round(sl,5),
             "take_profits":[round(v,5) for v in targets],"score":score,"spread_pips":round(spread,2),
-            "reasons":["تأیید روند تایم‌فریم‌های بالاتر","پولبک و بازپس‌گیری سطح EMA20","عدم ورود با فاصله بیش از 1 ATR","تأیید اخبار و DXY"],
+            "reasons":["جهت از تایم‌فریم اجرایی استخراج شد؛ تایم‌فریم بالاتر فقط زمینه روند است","پولبک و بازپس‌گیری سطح EMA20","عدم ورود با فاصله بیش از 1.65 ATR","اخبار و DXY به‌عنوان زمینه ریسک بررسی شدند"],
             "warnings":["فقط کندل بسته‌شده استفاده شده است","این موتور هنوز باید با داده زنده و هزینه واقعی بروکر اعتبارسنجی شود"],
-            "trends":trends,"indicators":{"RSI":round(x['rsi'],2),"ADX":round(x['adx'],2),"ATR":round(atr,6)}}
+            "trends":trends,"context":{"higher_timeframe_countertrend": any(v in ("BUY","SELL") and v!=side for v in trends.values() if v not in ("DXY_CONFLICT",)), "dxy_conflict": dxy_conflict, "session": "EUROPE" if 6 <= datetime.fromtimestamp(now/1000,tz=timezone.utc).hour < 16 else "OTHER"},"indicators":{"RSI":round(x['rsi'],2),"ADX":round(x['adx'],2),"ATR":round(atr,6)}}
 
 def _wait(reason):
     return {"status":"WAIT","message":"فعلاً وارد معامله نشو","reason":reason}
