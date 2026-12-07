@@ -1,7 +1,15 @@
-name: Build offline Android debug APK
+name: Build Android offline preview APK
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'android-offline-shell/**'
+      - 'app/static/**'
+      - 'scripts/build_android_offline_shell.py'
+      - 'scripts/audit_android_offline_shell.py'
+      - 'scripts/audit_android_apk.py'
+      - '.github/workflows/android-debug-apk.yml'
   push:
     paths:
       - 'android-offline-shell/**'
@@ -61,23 +69,27 @@ jobs:
 
       - name: Build debug APK
         working-directory: android-offline-shell
-        run: gradle --no-daemon assembleDebug
+        run: gradle --no-daemon assembleOfflineDebug
+
+      - name: Compile online flavor with CI-only test origin
+        working-directory: android-offline-shell
+        run: gradle --no-daemon assembleOnlineDebug -PfxApiBaseUrl=https://example.invalid
 
       - name: Audit APK and write checksum
         run: |
           python scripts/audit_android_apk.py \
-            android-offline-shell/app/build/outputs/apk/debug/app-debug.apk \
+            android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk \
             --app-id app.forex.signal.analyst.debug \
             --sdk "$ANDROID_SDK_ROOT"
-          sha256sum android-offline-shell/app/build/outputs/apk/debug/app-debug.apk \
-            > android-offline-shell/app/build/outputs/apk/debug/app-debug.apk.sha256
+          sha256sum android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk \
+            > android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk.sha256
 
       - name: Upload installable debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: forex-offline-debug-apk
+          name: elia-trade-offline-preview-apk
           path: |
-            android-offline-shell/app/build/outputs/apk/debug/app-debug.apk
-            android-offline-shell/app/build/outputs/apk/debug/app-debug.apk.sha256
+            android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk
+            android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk.sha256
           if-no-files-found: error
           retention-days: 14
