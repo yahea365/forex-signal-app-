@@ -1,16 +1,22 @@
-name: Build Android offline preview APK
+name: Build Elia Trade Android APKs
 
 on:
-  # Offline preview builds are manual-only; production work uses the online APK pipeline.
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'android-offline-shell/**'
+      - 'app/static/**'
+      - 'scripts/build_android_offline_shell.py'
+      - '.github/workflows/android-debug-apk.yml'
 
 permissions:
   contents: read
 
 jobs:
-  build-debug-apk:
+  build-debug-apks:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -39,7 +45,7 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Prepare and audit offline web assets
+      - name: Prepare and audit packaged web assets
         run: |
           python - <<'PY'
           import json, sys
@@ -52,29 +58,52 @@ jobs:
           PY
           python scripts/audit_android_offline_shell.py
 
-      - name: Build debug APK
+      - name: Build offline preview APK
         working-directory: android-offline-shell
         run: gradle --no-daemon assembleOfflineDebug
 
-      - name: Compile online flavor with CI-only test origin
-        working-directory: android-offline-shell
-        run: gradle --no-daemon assembleOnlineDebug -PfxApiBaseUrl=https://example.invalid
-
-      - name: Audit APK and write checksum
+      - name: Audit offline APK and write checksum
         run: |
           python scripts/audit_android_apk.py \
             android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk \
-            --app-id app.forex.signal.analyst.debug \
-            --sdk "$ANDROID_SDK_ROOT"
+            --app-id app.forex.signal.analyst.debug --sdk "$ANDROID_SDK_ROOT"
           sha256sum android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk \
             > android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk.sha256
 
-      - name: Upload installable debug APK
+      - name: Upload offline preview APK
         uses: actions/upload-artifact@v4
         with:
           name: elia-trade-offline-preview-apk
           path: |
             android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk
             android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Build online APK when a real HTTPS backend URL is configured
+        if: ${{ secrets.FX_ANDROID_API_BASE_URL != '' }}
+        working-directory: android-offline-shell
+        env:
+          FX_ANDROID_API_BASE_URL: ${{ secrets.FX_ANDROID_API_BASE_URL }}
+        run: |
+          gradle --no-daemon assembleOnlineDebug -PfxApiBaseUrl="$FX_ANDROID_API_BASE_URL"
+
+      - name: Audit online APK and write checksum
+        if: ${{ secrets.FX_ANDROID_API_BASE_URL != '' }}
+        run: |
+          python scripts/audit_android_apk.py \
+            android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk \
+            --app-id app.forex.signal.analyst.debug --sdk "$ANDROID_SDK_ROOT"
+          sha256sum android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk \
+            > android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk.sha256
+
+      - name: Upload online APK
+        if: ${{ secrets.FX_ANDROID_API_BASE_URL != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: elia-trade-online-debug-apk
+          path: |
+            android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk
+            android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk.sha256
           if-no-files-found: error
           retention-days: 14
