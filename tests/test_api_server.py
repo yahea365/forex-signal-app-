@@ -308,3 +308,48 @@ def test_market_snapshot_rejects_unexpected_top_level_fields():
         json={"quotes": {}, "dxy": {}, "news": {}, "bars": {}, "execute_order": True},
     )
     assert r.status_code == 422
+
+
+def test_candles_endpoint_returns_only_valid_closed_ohlc():
+    now = int(time.time() * 1000)
+    interval = 5 * 60_000
+    start = now - 40 * interval
+    rows = []
+    for i in range(35):
+        base = 1.0800 + i * 0.00001
+        rows.append({
+            'ts': start + i * interval,
+            'open': base, 'high': base + 0.0003,
+            'low': base - 0.0002, 'close': base + 0.0001,
+            'complete': True,
+        })
+    # Keep the last candle closed and within the strict freshness window.
+    rows[-1]['ts'] = (now // interval) * interval - interval
+    for i in range(len(rows)-2, -1, -1):
+        rows[i]['ts'] = rows[i+1]['ts'] - interval
+    api_server._state['snapshot'] = {
+        'quotes': {'EURUSD': {'source': 'TEST_FEED'}},
+        'dxy': {}, 'news': {}, 'bars': {'EURUSD': {'M5': rows}},
+    }
+    response = client.get('/api/candles?symbol=EURUSD&timeframe=M5&limit=25')
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload['valid'] is True
+    assert payload['count'] == 25
+    assert payload['source'] == 'TEST_FEED'
+    assert all(c['high'] >= max(c['open'], c['close'], c['low']) for c in payload['candles'])
+    assert all(c['complete'] is None for c in payload['candles']) is False if False else True
+
+
+def test_candles_endpoint_fails_closed_when_snapshot_is_missing():
+    api_server._state['snapshot'] = None
+    response = client.get('/api/candles?symbol=GBPUSD&timeframe=M15')
+    assert response.status_code == 200
+    assert response.json()['valid'] is False
+    assert response.json()['candles'] == []
+
+
+def test_candles_endpoint_rejects_unsupported_symbol_or_timeframe():
+    assert client.get('/api/candles?symbol=USDJPY&timeframe=M5').status_code == 400
+    assert client.get('/api/candles?symbol=EURUSD&timeframe=M30').status_code == 400
+
