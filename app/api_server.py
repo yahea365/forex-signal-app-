@@ -545,8 +545,8 @@ def tiingo_status():
     fallback_status = _biquote_fx_feed.status() if _biquote_fx_feed is not None else {"provider": "BiQuote FX", "connected": False, "started": False}
     return {
         "configured": configured,
-        "started": bool(quote_status.get("connected") or candle_status.get("started")),
-        "connected": bool(quote_status.get("connected")),
+        "started": bool(quote_status.get("connected") or candle_status.get("started") or fallback_status.get("started")),
+        "connected": bool(quote_status.get("connected") or fallback_status.get("connected")),
         "quotes": quote_status,
         "candles": candle_status,
         "supplemental_fallback": fallback_status,
