@@ -34,6 +34,7 @@ from deployment_readiness import deployment_preflight  # noqa: E402
 from release_readiness import build_release_readiness, pwa_assets_exist  # noqa: E402
 from operational_storage import storage_status  # noqa: E402
 from auth_security import authenticate_password, issue_token, verify_token, revoke_token, auth_configured  # noqa: E402
+from account_store import create_user, change_password, list_users, set_user_enabled, delete_user, revoke_user_sessions  # noqa: E402
 from integration_runtime_steps601_640 import IntegrationRuntime  # noqa: E402
 from candle_scan_gate_steps681_720 import evaluate_scan_candle_gate  # noqa: E402
 from candle_integrity_bridge_steps641_680 import audit_snapshot_candles  # noqa: E402
@@ -52,7 +53,7 @@ MAX_MARKET_SNAPSHOT_BYTES = 2 * 1024 * 1024
 # Local mode is loopback-only. Production mode permits remote access only after
 # explicit host/origin/TLS/auth configuration and bearer-token validation.
 _LOCAL_HOSTNAMES = {"localhost", "127.0.0.1", "::1", "testserver", "testclient"}
-_PUBLIC_API_PATHS = {"/api/app-contract", "/api/deployment/preflight", "/api/auth/login"}
+_PUBLIC_API_PATHS = {"/api/app-contract", "/api/deployment/preflight", "/api/auth/login", "/api/auth/register"}
 _login_attempts: dict[str, list[float]] = {}
 _login_attempts_lock = RLock()
 _throttle_db = __import__("os").environ.get("FX_THROTTLE_DB_PATH", "").strip()
@@ -129,10 +130,10 @@ async def secure_api_boundary(request: Request, call_next):
     path = request.url.path
     is_api = path.startswith("/api/")
     mode = __import__("os").environ.get("FX_DEPLOYMENT_MODE", "local").strip().lower() or "local"
-    if is_api and path == "/api/auth/login" and request.method == "POST":
+    if is_api and path in {"/api/auth/login", "/api/auth/register", "/api/auth/change-password"} and request.method == "POST":
         raw_login_length = request.headers.get("content-length")
         if raw_login_length and raw_login_length.isdigit() and int(raw_login_length) > 8192:
-            return _api_reject(413, "درخواست ورود بیش از اندازه بزرگ است.")
+            return _api_reject(413, "درخواست احراز هویت بیش از اندازه بزرگ است.")
     if is_api and path == "/api/market-snapshot" and request.method == "POST":
         raw_length = request.headers.get("content-length")
         if raw_length is None:
@@ -202,6 +203,7 @@ async def secure_api_boundary(request: Request, call_next):
                 if not claims:
                     return _api_reject(401, "ورود معتبر لازم است یا نشست منقضی شده است.", {"WWW-Authenticate": "Bearer"})
                 request.state.auth_user = claims.get("sub")
+                request.state.auth_role = claims.get("role", "user")
         else:
             return _api_reject(503, "حالت استقرار نامعتبر است؛ API مسدود شد.")
 
@@ -563,27 +565,109 @@ class LoginBody(BaseModel):
     password: str = Field(min_length=1, max_length=256)
 
 
-@app.post("/api/auth/login")
-def login(body: LoginBody, request: Request):
-    """Single-owner login; no public registration or password reset endpoint."""
-    import time
+class RegisterBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    username: str = Field(min_length=3, max_length=32)
+    password: str = Field(min_length=12, max_length=128)
+
+
+class ChangePasswordBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=12, max_length=128)
+
+
+class UserEnabledBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool
+
+
+def _auth_rate_limit(request: Request, key: str, limit: int, window: int) -> None:
     peer = request.client.host if request.client else "unknown"
     now = time.time()
+    bucket = f"{key}:{peer}"
     with _login_attempts_lock:
-        recent = [t for t in _login_attempts.get(peer, []) if now - t < 300]
-        if len(recent) >= 8:
-            _login_attempts[peer] = recent
-            raise HTTPException(status_code=429, detail="تعداد تلاش ورود زیاد است؛ پنج دقیقه بعد دوباره تلاش کنید.")
+        recent = [t for t in _login_attempts.get(bucket, []) if now - t < window]
+        if len(recent) >= limit:
+            _login_attempts[bucket] = recent
+            raise HTTPException(status_code=429, detail="تعداد درخواست‌ها زیاد است؛ کمی بعد دوباره تلاش کنید.")
         recent.append(now)
-        _login_attempts[peer] = recent
+        _login_attempts[bucket] = recent
+
+
+def _require_admin(request: Request) -> str:
+    if getattr(request.state, "auth_role", "user") != "admin":
+        raise HTTPException(status_code=403, detail="این بخش فقط برای مدیر سامانه است.")
+    return str(getattr(request.state, "auth_user", ""))
+
+
+@app.post("/api/auth/register")
+def register(body: RegisterBody, request: Request):
+    """Public user registration; newly created accounts never receive admin privileges."""
+    _auth_rate_limit(request, "register", 5, 3600)
+    try:
+        user = create_user(body.username, body.password, role="user")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except __import__("sqlite3").IntegrityError:
+        raise HTTPException(status_code=409, detail="این نام کاربری قبلاً ثبت شده است.")
+    except OSError:
+        raise HTTPException(status_code=503, detail="ذخیره حساب در سرور در دسترس نیست.")
+    return {"created": True, "username": user["username"], "role": user["role"],
+            "message": "حساب ساخته شد؛ اکنون می‌توانید وارد شوید."}
+
+
+@app.post("/api/auth/login")
+def login(body: LoginBody, request: Request):
+    """Authenticate a persistent account and issue a revocable role-bound token."""
+    _auth_rate_limit(request, "login", 8, 300)
     if not auth_configured() or not authenticate_password(body.username, body.password):
         raise HTTPException(status_code=401, detail="نام کاربری یا گذرواژه نادرست است.")
-    with _login_attempts_lock:
-        _login_attempts.pop(peer, None)
     try:
-        return issue_token(body.username)
-    except (OSError, __import__("sqlite3").Error):
+        result = issue_token(body.username)
+        with _login_attempts_lock:
+            _login_attempts.pop(f"login:{request.client.host if request.client else 'unknown'}", None)
+        return result
+    except (OSError, __import__("sqlite3").Error, ValueError):
         raise HTTPException(status_code=503, detail="ذخیره نشست امن در دسترس نیست؛ ورود موقتاً مسدود شد.")
+
+
+@app.post("/api/auth/change-password")
+def auth_change_password(body: ChangePasswordBody, request: Request):
+    username = str(getattr(request.state, "auth_user", ""))
+    try:
+        changed = change_password(username, body.current_password, body.new_password)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if not changed:
+        raise HTTPException(status_code=400, detail="گذرواژه فعلی درست نیست.")
+    revoke_user_sessions(username)
+    return {"changed": True, "sessions_revoked": True,
+            "message": "گذرواژه تغییر کرد؛ برای ادامه دوباره وارد شوید."}
+
+
+@app.get("/api/admin/users")
+def admin_list_users(request: Request):
+    _require_admin(request)
+    return {"users": list_users()}
+
+
+@app.patch("/api/admin/users/{username}/enabled")
+def admin_set_user_enabled(username: str, body: UserEnabledBody, request: Request):
+    _require_admin(request)
+    if not set_user_enabled(username, body.enabled):
+        raise HTTPException(status_code=404, detail="حساب کاربری پیدا نشد.")
+    if not body.enabled:
+        revoke_user_sessions(username)
+    return {"updated": True, "username": username, "enabled": body.enabled}
+
+
+@app.delete("/api/admin/users/{username}")
+def admin_delete_user(username: str, request: Request):
+    actor = _require_admin(request)
+    if not delete_user(username, actor):
+        raise HTTPException(status_code=400, detail="حذف این حساب مجاز نیست یا حساب پیدا نشد.")
+    return {"deleted": True, "username": username}
 
 
 @app.post("/api/auth/logout")
