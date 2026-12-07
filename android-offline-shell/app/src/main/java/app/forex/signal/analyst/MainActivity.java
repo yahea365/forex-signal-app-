@@ -75,7 +75,7 @@ public final class MainActivity extends Activity {
         }
         if (uri == null || !"file".equals(uri.getScheme()) || uri.getAuthority() != null) return false;
         String decoded = Uri.decode(uri.getPath() == null ? "" : uri.getPath());
-        if (!decoded.startsWith("/android_asset/www/") || decoded.contains("\\\\")) return false;
+        if (!decoded.startsWith("/android_asset/www/") || decoded.contains("\\")) return false;
         for (String segment : decoded.split("/")) if ("..".equals(segment) || ".".equals(segment)) return false;
         return true;
     }
