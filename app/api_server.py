@@ -546,10 +546,12 @@ def _start_tiingo_stream() -> str:
 
 
 def _stop_tiingo_stream() -> None:
+    global _biquote_fx_feed
     with _tiingo_guard:
         stream = _tiingo_stream
         candles = _tiingo_candles
         fallback = _biquote_fx_feed
+        _biquote_fx_feed = None
     if stream is not None:
         stream.stop()
     if candles is not None:
