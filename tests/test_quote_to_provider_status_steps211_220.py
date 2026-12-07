@@ -86,7 +86,7 @@ def test_quote_quality_status_does_not_expose_provider_credentials(monkeypatch):
 
 def test_contract_documents_quote_freshness_and_spread_policy():
     body = client.get('/api/app-contract').json()
-    assert body['contract_version'] == '1.7.0'
+    assert body['contract_version'] == '1.8.0'
     assert body['market_data_quality'] == {
         'quote_freshness_max_age_ms': 30000,
         'spread_caps_pips': {'EURUSD': 0.8, 'GBPUSD': 1.2},
