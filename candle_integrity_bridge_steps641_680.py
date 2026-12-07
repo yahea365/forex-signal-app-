@@ -5,10 +5,20 @@ forward-fills, or creates market data and never places orders.
 """
 from __future__ import annotations
 from typing import Any
+from datetime import datetime, timezone
 import math
 
 SUPPORTED_SYMBOLS = {"EURUSD", "GBPUSD"}
 SUPPORTED_TIMEFRAMES = {"M5": 300_000, "M15": 900_000, "H1": 3_600_000, "H4": 14_400_000, "D1": 86_400_000}
+
+def _weekend_gap_allowed(previous_ts: int, current_ts: int, timeframe: str) -> bool:
+    gap = current_ts - previous_ts
+    if gap <= SUPPORTED_TIMEFRAMES[timeframe] or gap > 72 * 60 * 60_000:
+        return False
+    previous = datetime.fromtimestamp(previous_ts / 1000, tz=timezone.utc)
+    current = datetime.fromtimestamp(current_ts / 1000, tz=timezone.utc)
+    return previous.weekday() == 4 and current.weekday() in (6, 0)
+
 
 def audit_candle_series(rows: Any, timeframe: str, *, now_ms: int,
                         max_age_bars: int = 3) -> dict[str, Any]:
@@ -38,7 +48,7 @@ def audit_candle_series(rows: Any, timeframe: str, *, now_ms: int,
         seen.add(ts)
         if previous_ts is not None:
             if ts <= previous_ts: errors.append(f"row_{index}_out_of_order")
-            elif ts - previous_ts != interval: errors.append(f"row_{index}_time_gap")
+            elif ts - previous_ts != interval and not _weekend_gap_allowed(previous_ts, ts, timeframe): errors.append(f"row_{index}_time_gap")
         previous_ts = ts
         if not all(math.isfinite(x) and x > 0 for x in (o,h,l,c)):
             errors.append(f"row_{index}_invalid_ohlc"); continue
@@ -53,7 +63,7 @@ def audit_candle_series(rows: Any, timeframe: str, *, now_ms: int,
         last_ts = raw_last_ts
         age = now_ms - last_ts
         if age < 0: errors.append("latest_timestamp_in_future")
-        elif age > interval * max_age_bars: errors.append("latest_candle_stale")
+        elif age > interval * (4 if timeframe == "D1" else max_age_bars): errors.append("latest_candle_stale")
     except (TypeError, ValueError, AttributeError):
         age = None
     return {"status": "PASS" if not errors else "WAIT",
