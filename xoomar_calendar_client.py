@@ -54,7 +54,7 @@ class XoomarCalendarClient:
                     "source":str(item.get("source") or "")[:24],
                     "impact":str(item.get("importance") or "unknown").lower(),
                     "event_at_ms":ts,"currency":"USD",
-                    "previous":item.get("previous"),"actual":item.get("actual"),
+                    "previous":item.get("previous"),"forecast":item.get("forecast"),"actual":item.get("actual"),
                     "unit":item.get("unit"),"period":item.get("periodLabel")})
             updated=_parse_ts(body.get("updatedAt"))
             age=now_ms-(self.cache_at or now_ms)
