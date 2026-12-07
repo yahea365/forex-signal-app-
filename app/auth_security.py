@@ -9,7 +9,7 @@ from typing import Any
 from auth_session_store import create_session, session_is_active, revoke_session
 from account_store import ensure_bootstrap_admin, verify_user_password, get_user, revoke_user_sessions, has_active_admin
 
-TOKEN_TTL_SECONDS = 30 * 60
+TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60
 
 
 def _b64(data: bytes) -> str:
