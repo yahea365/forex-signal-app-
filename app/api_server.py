@@ -1059,6 +1059,31 @@ def market_context_data():
     return result
 
 
+@app.get("/api/market-candles")
+def market_candles_data(symbol: str = "EURUSD", timeframe: str = "M15"):
+    """Return validated closed candles for one independently selected chart."""
+    symbol = symbol.upper().replace("/", "")
+    timeframe = timeframe.upper()
+    if symbol not in ("EURUSD", "GBPUSD"):
+        raise HTTPException(status_code=400, detail="نماد پشتیبانی نمی‌شود.")
+    if timeframe not in ("M5", "M15", "H1", "H4", "D1"):
+        raise HTTPException(status_code=400, detail="بازه زمانی پشتیبانی نمی‌شود.")
+    with _lock:
+        snapshot = _state.get("snapshot")
+    bars = (((snapshot or {}).get("bars") or {}).get(symbol) or {}).get(timeframe) if isinstance(snapshot, dict) else None
+    try:
+        validated = validate_bars(bars, timeframe, int(time.time() * 1000))
+        if len(validated) < 2:
+            return {"valid": False, "symbol": symbol, "timeframe": timeframe,
+                    "candles": [], "message": "کندل بسته و معتبر کافی دریافت نشده است."}
+        return {"valid": True, "symbol": symbol, "timeframe": timeframe,
+                "candles": validated[-120:], "count": min(120, len(validated)),
+                "source": (((snapshot or {}).get("quotes") or {}).get(symbol) or {}).get("source")}
+    except (DataError, TypeError, ValueError, KeyError) as exc:
+        return {"valid": False, "symbol": symbol, "timeframe": timeframe,
+                "candles": [], "message": f"داده نمودار معتبر نیست: {str(exc)[:120]}"}
+
+
 @app.get("/api/market-structure")
 def market_structure_data(symbol: str = "EURUSD", timeframe: str = "H1"):
     """Read-only pivot/ATR support and resistance from audited closed candles."""
