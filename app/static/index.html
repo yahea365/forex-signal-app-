@@ -28,6 +28,10 @@
 </section>
 <section class="panel" id="gbpChartPanel">
   <h3>نمودار زنده پوند انگلیس · GBP/USD</h3>
+  <div class="chart-toolbar">
+    <label>بازه پوند <select id="gbpChartTimeframe"><option>M5</option><option>M15</option><option>H1</option><option selected>H4</option><option>D1</option></select></label>
+    <button class="btn secondary" id="refreshGbpChart" type="button">به‌روزرسانی نمودار پوند</button>
+  </div>
   <div class="chart-meta" id="gbpChartMeta">در انتظار کندل معتبر از سرور…</div>
   <div class="chart-scroll"><svg id="gbpCandleChart" viewBox="0 0 900 340" role="img" aria-label="نمودار کندل‌های GBP/USD" preserveAspectRatio="none"></svg></div>
   <div class="chart-legend"><span>■ صعودی</span><span>■ نزولی</span><span>کندل‌های بسته و تأییدشده</span></div>
@@ -103,6 +107,40 @@ $('saveSettings').onclick=saveSettings;
 $('notify').onclick=async()=>{if(!('Notification'in window)){alert('مرورگر این دستگاه اعلان وب را پشتیبانی نمی‌کند.');return}notifyPermission=await Notification.requestPermission();$('notify').textContent=notifyPermission==='granted'?'اجازه اعلان فعال شد':'اجازه اعلان داده نشد';if(notifyPermission==='granted')new Notification('تحلیلگر فارکس',{body:'اعلان مرورگر فعال شد؛ برای دریافت اعلان در این نسخه صفحه باید باز و متصل بماند.'})};
 $('testNativeNotification').onclick=()=>{const bridge=window.FXAndroidBridge;if(!bridge){$('settingsStatus').textContent='پل ارتباطی اندروید در دسترس نیست.';return}if(!bridge.hasNotificationPermission()){bridge.requestNotificationPermission();$('settingsStatus').textContent='درخواست مجوز اعلان گوشی ارسال شد؛ پس از تأیید، دوباره آزمایش را بزنید.';return}const ok=bridge.showNotification('تحلیلگر هوشمند فارکس','اعلان محلی آزمایشی با موفقیت از برنامه اندروید ارسال شد. این اعلان سیگنال معاملاتی نیست.');$('settingsStatus').textContent=ok?'اعلان محلی آزمایشی ارسال شد. اعلان Push و تحلیل زنده همچنان غیرفعال‌اند.':'ارسال اعلان انجام نشد؛ مجوز و تنظیمات اعلان گوشی را بررسی کنید.'};
 loadSettings();if(sessionStorage.getItem('fx_access_token'))loadAccountPanel().catch(e=>{sessionStorage.removeItem('fx_access_token');$('loginPanel').style.display='block';$('loginStatus').textContent=e.message});refresh();
+function drawCandlestickChart(svgId, metaId, payload){
+ const svg=$(svgId), meta=$(metaId);
+ if(!payload||!payload.valid||!Array.isArray(payload.candles)||payload.candles.length<2){
+  svg.innerHTML='';meta.textContent=payload?.message||'کندل معتبر برای نمایش موجود نیست.';return;
+ }
+ const rows=payload.candles.slice(-80),W=900,H=340,L=62,R=18,T=18,B=34;
+ const highs=rows.map(x=>Number(x.high)),lows=rows.map(x=>Number(x.low));
+ const max=Math.max(...highs),min=Math.min(...lows),span=max-min||0.0001;
+ const y=v=>T+(max-v)/span*(H-T-B),step=(W-L-R)/rows.length,cw=Math.max(3,Math.min(9,step*.62));
+ let out='';
+ for(let k=0;k<=4;k++){const v=max-span*k/4,yy=y(v);out+='<line x1="'+L+'" y1="'+yy+'" x2="'+(W-R)+'" y2="'+yy+'" stroke="currentColor" opacity=".14"/><text x="'+(L-8)+'" y="'+(yy+4)+'" text-anchor="end" font-size="11" fill="currentColor">'+v.toFixed(payload.symbol==='EURUSD'?5:5)+'</text>'}
+ rows.forEach((c,i)=>{const x=L+i*step+step/2,o=Number(c.open),cl=Number(c.close),up=cl>=o,col=up?'#16a36a':'#d94b55',top=y(Math.max(o,cl)),bot=y(Math.min(o,cl)),body=Math.max(1,bot-top);out+='<line x1="'+x+'" y1="'+y(c.high)+'" x2="'+x+'" y2="'+y(c.low)+'" stroke="'+col+'" stroke-width="1.5"/><rect x="'+(x-cw/2)+'" y="'+top+'" width="'+cw+'" height="'+body+'" fill="'+col+'" rx="1"/>'});
+ const first=new Date(rows[0].ts),last=new Date(rows[rows.length-1].ts);
+ out+='<text x="'+L+'" y="'+(H-8)+'" font-size="11" fill="currentColor">'+first.toLocaleString('fa-IR')+'</text><text x="'+(W-R)+'" y="'+(H-8)+'" text-anchor="end" font-size="11" fill="currentColor">'+last.toLocaleString('fa-IR')+'</text>';
+ svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.innerHTML=out;
+ meta.textContent=(payload.symbol==='EURUSD'?'EUR/USD':'GBP/USD')+' · '+payload.timeframe+' · '+rows.length+' کندل بسته · '+(payload.source||'منبع زنده');
+}
+async function loadOneChart(symbol, timeframe, svgId, metaId){
+ const meta=$(metaId);meta.textContent='در حال دریافت کندل‌های '+symbol+' · '+timeframe+'…';
+ try{const d=await api('/api/market-candles?symbol='+encodeURIComponent(symbol)+'&timeframe='+encodeURIComponent(timeframe));drawCandlestickChart(svgId,metaId,{...d,symbol,timeframe})}
+ catch(e){meta.textContent='خطای دریافت نمودار: '+e.message;$(svgId).innerHTML=''}
+}
+async function loadBothCharts(){
+ if(!sessionStorage.getItem('fx_access_token'))return;
+ await Promise.all([
+  loadOneChart('EURUSD',$('chartTimeframe').value,'candleChart','chartMeta'),
+  loadOneChart('GBPUSD',$('gbpChartTimeframe').value,'gbpCandleChart','gbpChartMeta')
+ ]);
+}
+$('chartTimeframe').addEventListener('change',()=>loadOneChart('EURUSD',$('chartTimeframe').value,'candleChart','chartMeta'));
+$('gbpChartTimeframe').addEventListener('change',()=>loadOneChart('GBPUSD',$('gbpChartTimeframe').value,'gbpCandleChart','gbpChartMeta'));
+$('refreshChart').addEventListener('click',()=>loadOneChart('EURUSD',$('chartTimeframe').value,'candleChart','chartMeta'));
+$('refreshGbpChart').addEventListener('click',()=>loadOneChart('GBPUSD',$('gbpChartTimeframe').value,'gbpCandleChart','gbpChartMeta'));
+
 async function loadMarketStructure(){
  const symbol=$('chartSymbol')?.value||'EURUSD',tf=$('chartTimeframe')?.value||'H1';
  $('structureMeta').textContent='در حال محاسبه از کندل‌های بسته و معتبر…';
