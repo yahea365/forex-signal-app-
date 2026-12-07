@@ -44,7 +44,7 @@ class SignalEngineV2GateTests(unittest.TestCase):
         self.assertIn('ساختار', r['reason'])
 
     def test_opposing_macd_is_context_not_veto_when_structure_is_countertrend(self):
-        r = self.run_gated(macd='SELL')
+        r = self.run_gated(macd='SELL', structure='BEARISH')
         self.assertEqual(r['status'], 'WAIT')
         self.assertIn('MACD', r['reason'])
 
