@@ -77,6 +77,18 @@ body[data-screen-theme="account"] .login-panel{border-color:rgba(242,141,187,.3)
 .stop-level i{background:#ff5268;color:#ff5268;box-shadow:0 0 11px #ff526888}.target-level i{background:#39df91;color:#39df91;box-shadow:0 0 11px #39df9188}.entry-level i{background:#66baff;color:#66baff;box-shadow:0 0 11px #66baff88}
 @media(max-width:700px){.home-dashboard{padding:13px;border-radius:20px}.dashboard-heading h2{font-size:18px}.dashboard-columns{grid-template-columns:1fr}.dashboard-chart .chart-scroll svg{min-width:460px;min-height:160px}.dashboard-market-strip{gap:6px}.market-chip{padding:9px 7px}.market-chip b{font-size:11px}.market-chip small{font-size:9px}.dashboard-shortcuts button{font-size:9px;padding:10px 4px}.risk-item{padding:6px 7px}}
 @media(prefers-reduced-motion:reduce){body{transition:none}}
+
+/* Compact live market-structure badge on each price chart */
+.market-structure-badge{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0 8px;padding:10px 13px;border:1px solid var(--line);border-right:4px solid var(--amber);border-radius:12px;background:rgba(244,189,85,.09)}
+.market-structure-badge .ms-kicker{font-size:10px;color:var(--muted);font-weight:700}
+.market-structure-badge strong{font-size:13px;color:var(--amber)}
+.market-structure-badge small{font-size:10px;color:var(--muted)}
+.market-structure-badge.bullish{border-right-color:#42e0a1;background:rgba(66,224,161,.09)}
+.market-structure-badge.bullish strong{color:#42e0a1}
+.market-structure-badge.bearish{border-right-color:#ff7187;background:rgba(255,113,135,.09)}
+.market-structure-badge.bearish strong{color:#ff7187}
+.market-structure-badge.range,.market-structure-badge.unknown{border-right-color:#ffd078;background:rgba(255,208,120,.09)}
+.market-structure-badge.range strong,.market-structure-badge.unknown strong{color:#ffd078}
 </style></head>
 <body><main class="wrap">
 <header class="top"><div><div class="brand">Elia Trade</div><div class="sub">نسخه آزمایشی · فقط تحلیل و هشدار · بدون معامله خودکار</div></div><div class="pill" id="connection">API: بررسی نشده</div></header>
@@ -96,6 +108,7 @@ body[data-screen-theme="account"] .login-panel{border-color:rgba(242,141,187,.3)
     <button class="btn secondary" id="refreshChart" type="button">به‌روزرسانی نمودار</button>
     <label class="chart-signal-toggle"><input id="chartSignalsToggle" type="checkbox"> <span>نمایش سیگنال‌ها روی نمودار</span></label>
   </div>
+  <div class="market-structure-badge unknown" id="eurMarketStructure" role="status" aria-live="polite"><span class="ms-kicker">ساختار بازار · MARKET STRUCTURE</span><strong>نامعلوم · UNKNOWN</strong><small>در انتظار کندل بسته و معتبر</small></div>
   <div class="chart-meta" id="chartMeta">در انتظار کندل معتبر از سرور…</div>
   <div class="chart-zoom"><button type="button" data-chart-zoom="out" data-chart-id="candleChart" aria-label="کوچک‌نمایی">−</button><button type="button" data-chart-zoom="reset" data-chart-id="candleChart">بازنشانی زوم</button><button type="button" data-chart-zoom="in" data-chart-id="candleChart" aria-label="بزرگ‌نمایی">+</button><span>برای زوم، از دو انگشت یا چرخ ماوس استفاده کنید.</span></div><div class="chart-scroll"><svg id="candleChart" viewBox="0 0 900 340" role="img" aria-label="نمودار کندل‌های قیمت" preserveAspectRatio="none"></svg></div>
   <div class="chart-legend"><span>■ صعودی</span><span>■ نزولی</span><span>فقط کندل‌های بسته و تأییدشده نمایش داده می‌شوند.</span></div>
@@ -106,6 +119,7 @@ body[data-screen-theme="account"] .login-panel{border-color:rgba(242,141,187,.3)
     <label>بازه پوند <select id="gbpChartTimeframe"><option>M5</option><option>M15</option><option>H1</option><option selected>H4</option><option>D1</option></select></label>
     <button class="btn secondary" id="refreshGbpChart" type="button">به‌روزرسانی نمودار پوند</button><label class="chart-signal-toggle"><input id="gbpChartSignalsToggle" type="checkbox"> <span>نمایش سیگنال‌های پوند</span></label>
   </div>
+  <div class="market-structure-badge unknown" id="gbpMarketStructure" role="status" aria-live="polite"><span class="ms-kicker">ساختار بازار · MARKET STRUCTURE</span><strong>نامعلوم · UNKNOWN</strong><small>در انتظار کندل بسته و معتبر</small></div>
   <div class="chart-meta" id="gbpChartMeta">در انتظار کندل معتبر از سرور…</div>
   <div class="chart-zoom"><button type="button" data-chart-zoom="out" data-chart-id="gbpCandleChart" aria-label="کوچک‌نمایی">−</button><button type="button" data-chart-zoom="reset" data-chart-id="gbpCandleChart">بازنشانی زوم</button><button type="button" data-chart-zoom="in" data-chart-id="gbpCandleChart" aria-label="بزرگ‌نمایی">+</button><span>زوم لمسی و حرکتی فعال است.</span></div><div class="chart-scroll"><svg id="gbpCandleChart" viewBox="0 0 900 340" role="img" aria-label="نمودار کندل‌های GBP/USD" preserveAspectRatio="none"></svg></div>
   <div class="chart-legend"><span>■ صعودی</span><span>■ نزولی</span><span>کندل‌های بسته و تأییدشده</span></div>
@@ -367,10 +381,34 @@ function changeChartZoom(svgId,factor){const z=chartZoomStates.get(svgId)||{scal
 function resetChartZoom(svgId){chartZoomStates.set(svgId,{scale:1,cx:450,cy:170});applyChartZoom(svgId)}
 document.querySelectorAll('[data-chart-zoom]').forEach(b=>b.addEventListener('click',()=>{const id=b.dataset.chartId,act=b.dataset.chartZoom;if(act==='in')changeChartZoom(id,1.35);else if(act==='out')changeChartZoom(id,1/1.35);else resetChartZoom(id)}));
 ['candleChart','gbpCandleChart','dxyCurrentChart','dxyForecastChart'].forEach(id=>{const svg=$(id);if(!svg)return;svg.addEventListener('wheel',e=>{e.preventDefault();changeChartZoom(id,e.deltaY<0?1.18:1/1.18)},{passive:false});svg.addEventListener('pointerdown',e=>{svg.setPointerCapture(e.pointerId);chartPointers.set(e.pointerId,{x:e.clientX,y:e.clientY});if(chartPointers.size===1)svg.dataset.dragStart=String(e.clientX)});svg.addEventListener('pointermove',e=>{if(!chartPointers.has(e.pointerId))return;const old=chartPointers.get(e.pointerId),now={x:e.clientX,y:e.clientY};chartPointers.set(e.pointerId,now);const z=chartZoomStates.get(id)||{scale:1,cx:450,cy:170};if(chartPointers.size===1&&z.scale>1){const box=svg.getBoundingClientRect();z.cx-=(now.x-old.x)/box.width*900/z.scale;z.cy+=(now.y-old.y)/box.height*340/z.scale;chartZoomStates.set(id,z);applyChartZoom(id)}else if(chartPointers.size===2){const pts=[...chartPointers.values()],dist=Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y);if(svg.dataset.pinchDist){const prev=Number(svg.dataset.pinchDist);if(prev>0)changeChartZoom(id,dist/prev)}svg.dataset.pinchDist=String(dist)}});const end=e=>{chartPointers.delete(e.pointerId);if(chartPointers.size<2)delete svg.dataset.pinchDist};svg.addEventListener('pointerup',end);svg.addEventListener('pointercancel',end)});
+function renderMarketStructureBadge(elementId,data){
+ const el=$(elementId);if(!el)return;
+ const state=String(data?.state||'UNKNOWN').toUpperCase();
+ const map={
+  BULLISH:{cls:'bullish',fa:'صعودی · تمایل خرید',en:'BULLISH'},
+  BEARISH:{cls:'bearish',fa:'نزولی · تمایل فروش',en:'BEARISH'},
+  RANGE:{cls:'range',fa:'رنج · بدون جهت مشخص',en:'RANGE'},
+  UNKNOWN:{cls:'unknown',fa:'نامعلوم · داده ناکافی',en:'UNKNOWN'},
+  NEUTRAL:{cls:'range',fa:'رنج · خنثی',en:'NEUTRAL'}
+ };
+ const item=map[state]||map.UNKNOWN;
+ el.className='market-structure-badge '+item.cls;
+ el.innerHTML='<span class="ms-kicker">ساختار بازار · MARKET STRUCTURE</span><strong>'+item.fa+' / '+item.en+'</strong><small>'+esc(data?.timeframe||'')+' · فقط بر اساس کندل بسته و تأییدشده</small>';
+}
+async function loadChartMarketStructure(symbol,timeframe,badgeId){
+ try{
+  const data=await api('/api/market-structure?symbol='+encodeURIComponent(symbol)+'&timeframe='+encodeURIComponent(timeframe));
+  renderMarketStructureBadge(badgeId,data?.valid?data:{state:'UNKNOWN',timeframe});
+ }catch(e){renderMarketStructureBadge(badgeId,{state:'UNKNOWN',timeframe})}
+}
 async function loadOneChart(symbol, timeframe, svgId, metaId){
  const meta=$(metaId);meta.textContent='در حال دریافت کندل‌های '+symbol+' · '+timeframe+'…';
- try{const d=await api('/api/market-candles?symbol='+encodeURIComponent(symbol)+'&timeframe='+encodeURIComponent(timeframe));drawCandlestickChart(svgId,metaId,{...d,symbol,timeframe})}
- catch(e){meta.textContent='خطای دریافت نمودار: '+e.message;$(svgId).innerHTML=''}
+ const badgeId=symbol==='EURUSD'?'eurMarketStructure':'gbpMarketStructure';
+ try{
+  const d=await api('/api/market-candles?symbol='+encodeURIComponent(symbol)+'&timeframe='+encodeURIComponent(timeframe));
+  drawCandlestickChart(svgId,metaId,{...d,symbol,timeframe});
+  await loadChartMarketStructure(symbol,timeframe,badgeId);
+ }catch(e){meta.textContent='خطای دریافت نمودار: '+e.message;$(svgId).innerHTML='';renderMarketStructureBadge(badgeId,{state:'UNKNOWN',timeframe})}
 }
 async function loadBothCharts(){
  if(!localStorage.getItem('fx_access_token'))return;
@@ -397,7 +435,7 @@ async function loadMarketStructure(){
   host.innerHTML=results.map(({tf,data,error})=>{
    if(error||!data||!data.valid)return '<section class="sr-timeframe"><h4>'+tf+'</h4><div class="info">'+esc((data&&data.message)||error||'داده معتبر موجود نیست')+'</div></section>';
    valid++;
-   return '<section class="sr-timeframe"><h4>'+tf+' · '+esc(data.source||'منبع زنده')+'</h4><div class="chart-meta">قیمت بسته‌شدن: '+fmt(data.last_close)+' · ATR: '+fmt(data.atr)+'</div><div class="grid"><div class="card"><strong>حمایت نزدیک</strong><div>'+fmt(data.support)+'</div>'+zones(data.support_zones)+'</div><div class="card"><strong>مقاومت نزدیک</strong><div>'+fmt(data.resistance)+'</div>'+zones(data.resistance_zones)+'</div><div class="card"><strong>ساختار بازار</strong><div>'+esc(data.state||'نامشخص')+'</div></div></div></section>';
+   return '<section class="sr-timeframe"><h4>'+tf+' · '+esc(data.source||'منبع زنده')+'</h4><div class="chart-meta">قیمت بسته‌شدن: '+fmt(data.last_close)+' · ATR: '+fmt(data.atr)+'</div><div class="grid"><div class="card"><strong>حمایت نزدیک</strong><div>'+fmt(data.support)+'</div>'+zones(data.support_zones)+'</div><div class="card"><strong>مقاومت نزدیک</strong><div>'+fmt(data.resistance)+'</div>'+zones(data.resistance_zones)+'</div></div></section>';
   }).join('');
   $(metaId).textContent=symbol+' · '+valid+' از '+tfs.length+' تایم‌فریم دارای داده معتبر';
  }
