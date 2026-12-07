@@ -1,5 +1,7 @@
 import unittest
 from signal_engine_v2 import analyze, swing_risk_monitor
+from signal_engine_v1 import ema
+from market_context_v1 import _pivots
 
 
 def make_bars(tf_ms, n=150, start=1_700_000_000_000):
@@ -32,6 +34,25 @@ class SignalEngineV2Tests(unittest.TestCase):
         self.assertEqual(result['message'],'فعلاً وارد معامله نشو')
 
 
+
+
+    def test_ema50_series_is_available_for_pullback_checks(self):
+        values = [1.0 + i * 0.001 for i in range(80)]
+        result = ema(values, 50)
+        self.assertEqual(len(result), 80)
+        self.assertIsNone(result[48])
+        self.assertIsNotNone(result[49])
+        self.assertGreater(result[-1], result[-2])
+
+    def test_pivot_points_require_right_side_confirmation(self):
+        rows = []
+        prices = [1, 2, 3, 5, 3, 2, 1, 2, 3, 2, 1, 2, 3, 4, 3, 2, 1]
+        for i, value in enumerate(prices):
+            rows.append({"open": value, "high": value + 0.1,
+                         "low": value - 0.1, "close": value})
+        highs, lows = _pivots(rows, left=2, right=2)
+        self.assertTrue(any(price == 5.1 for _, price in highs))
+        self.assertTrue(all(index < len(rows) - 2 for index, _ in highs + lows))
 
     def test_swing_monitor_fails_closed_without_valid_closed_candles(self):
         now = 1_700_000_000_000
