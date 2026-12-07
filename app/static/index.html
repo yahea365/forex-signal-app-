@@ -36,7 +36,7 @@
   <div class="chart-scroll"><svg id="gbpCandleChart" viewBox="0 0 900 340" role="img" aria-label="نمودار کندل‌های GBP/USD" preserveAspectRatio="none"></svg></div>
   <div class="chart-legend"><span>■ صعودی</span><span>■ نزولی</span><span>کندل‌های بسته و تأییدشده</span></div>
 </section>
-<h2 class="section">حمایت و مقاومت هوشمند</h2><section class="panel" id="structurePanel"><div class="chart-meta" id="structureMeta">در انتظار کندل معتبر…</div><div class="grid" id="structureValues"></div></section>
+<h2 class="section">حمایت و مقاومت هوشمند</h2><section class="panel" id="structurePanel"><h3>EUR/USD</h3><div class="chart-meta" id="structureMeta">در انتظار کندل معتبر…</div><div class="grid" id="structureValues"></div><hr><h3>GBP/USD</h3><div class="chart-meta" id="gbpStructureMeta">در انتظار کندل معتبر…</div><div class="grid" id="gbpStructureValues"></div></section>
 <h2 class="section">شاخص دلار DXY و تقویم اخبار</h2><section class="panel" id="macroNewsPanel"><div class="chart-meta" id="dxyStatus">DXY در انتظار داده معتبر…</div><div class="chart-meta" id="macroNewsMeta">در انتظار تقویم اقتصادی…</div><div id="macroNewsList" class="history-meta"></div><div class="footer">منبع: XOOMAR و برنامه‌های رسمی نهادهای آمریکا؛ این تقویم جایگزین پوشش کامل اخبار EUR و GBP نیست.</div></section>
 <h2 class="section">وضعیت اتصال تأمین‌کنندگان داده</h2><div class="info" id="providerInfo">در حال بررسی تنظیمات و اتصال منابع…</div><h2 class="section">سلامت داده و آمادگی بازار</h2><div class="info" id="dataInfo">در حال دریافت وضعیت منابع…</div><h2 class="section">چک‌لیست آمادگی تحویل</h2><div class="info" id="releaseInfo" aria-live="polite">در حال بررسی موانع انتشار…</div>
 <h2 class="section">تنظیمات اعلان</h2><section class="panel"><div class="settings-grid">
@@ -136,22 +136,27 @@ async function loadBothCharts(){
   loadOneChart('GBPUSD',$('gbpChartTimeframe').value,'gbpCandleChart','gbpChartMeta')
  ]);
 }
-$('chartTimeframe').addEventListener('change',()=>loadOneChart('EURUSD',$('chartTimeframe').value,'candleChart','chartMeta'));
-$('gbpChartTimeframe').addEventListener('change',()=>loadOneChart('GBPUSD',$('gbpChartTimeframe').value,'gbpCandleChart','gbpChartMeta'));
+$('chartTimeframe').addEventListener('change',()=>{loadOneChart('EURUSD',$('chartTimeframe').value,'candleChart','chartMeta');loadMarketStructure()});
+$('gbpChartTimeframe').addEventListener('change',()=>{loadOneChart('GBPUSD',$('gbpChartTimeframe').value,'gbpCandleChart','gbpChartMeta');loadMarketStructure()});
 $('refreshChart').addEventListener('click',()=>loadOneChart('EURUSD',$('chartTimeframe').value,'candleChart','chartMeta'));
 $('refreshGbpChart').addEventListener('click',()=>loadOneChart('GBPUSD',$('gbpChartTimeframe').value,'gbpCandleChart','gbpChartMeta'));
 
 async function loadMarketStructure(){
- const symbol=$('chartSymbol')?.value||'EURUSD',tf=$('chartTimeframe')?.value||'H1';
- $('structureMeta').textContent='در حال محاسبه از کندل‌های بسته و معتبر…';
- try{
-  const d=await api('/api/market-structure?symbol='+encodeURIComponent(symbol)+'&timeframe='+encodeURIComponent(tf));
-  if(!d.valid){$('structureMeta').textContent=d.message||'داده معتبر موجود نیست';$('structureValues').innerHTML='';return;}
-  const fmt=v=>v==null?'—':Number(v).toFixed(5);
-  const zones=(items)=>Array.isArray(items)&&items.length?items.map(z=>'<div class="card"><strong>'+fmt(z.lower)+' – '+fmt(z.upper)+'</strong><div>قدرت: '+esc(z.strength)+' · برخورد: '+Number(z.touches||0)+' · فاصله: '+esc(z.distance_atr)+' ATR</div></div>').join(''):'<div class="empty">ناحیه تأییدشده‌ای یافت نشد</div>';
-  $('structureValues').innerHTML='<div class="card"><strong>حمایت نزدیک</strong><div>'+fmt(d.support)+'</div>'+zones(d.support_zones)+'</div><div class="card"><strong>مقاومت نزدیک</strong><div>'+fmt(d.resistance)+'</div>'+zones(d.resistance_zones)+'</div><div class="card"><strong>ساختار بازار</strong><div>'+esc(d.state)+'</div><div>ATR: '+fmt(d.atr)+'</div></div>';
-  $('structureMeta').textContent=(symbol==='EURUSD'?'EUR/USD':'GBP/USD')+' · '+tf+' · قیمت بسته‌شدن '+fmt(d.last_close)+' · منبع '+esc(d.source||'نامشخص');
- }catch(e){$('structureMeta').textContent=e.message}
+ const fmt=v=>v==null?'—':Number(v).toFixed(5);
+ const zones=items=>Array.isArray(items)&&items.length?items.map(z=>'<div class="card"><strong>'+fmt(z.lower)+' – '+fmt(z.upper)+'</strong><div>قدرت: '+esc(z.strength)+' · برخورد: '+Number(z.touches||0)+' · فاصله: '+esc(z.distance_atr)+' ATR</div></div>').join(''):'<div class="empty">ناحیه تأییدشده‌ای یافت نشد</div>';
+ async function one(symbol,tf,metaId,valuesId){
+  $(metaId).textContent='در حال محاسبه '+symbol+' · '+tf+'…';
+  try{
+   const d=await api('/api/market-structure?symbol='+symbol+'&timeframe='+tf);
+   if(!d.valid){$(metaId).textContent=d.message||'داده معتبر موجود نیست';$(valuesId).innerHTML='';return;}
+   $(valuesId).innerHTML='<div class="card"><strong>حمایت نزدیک</strong><div>'+fmt(d.support)+'</div>'+zones(d.support_zones)+'</div><div class="card"><strong>مقاومت نزدیک</strong><div>'+fmt(d.resistance)+'</div>'+zones(d.resistance_zones)+'</div><div class="card"><strong>ساختار بازار</strong><div>'+esc(d.state)+'</div><div>ATR: '+fmt(d.atr)+'</div></div>';
+   $(metaId).textContent=symbol+' · '+tf+' · قیمت بسته‌شدن '+fmt(d.last_close)+' · منبع '+esc(d.source||'نامشخص');
+  }catch(e){$(metaId).textContent=e.message;$(valuesId).innerHTML=''}
+ }
+ await Promise.all([
+  one('EURUSD',$('chartTimeframe').value,'structureMeta','structureValues'),
+  one('GBPUSD',$('gbpChartTimeframe').value,'gbpStructureMeta','gbpStructureValues')
+ ]);
 }
 async function loadMacroNews(){
  $('macroNewsMeta').textContent='در حال دریافت رویدادهای رسمی آمریکا…';
