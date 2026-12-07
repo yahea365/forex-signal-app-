@@ -34,7 +34,7 @@ from deployment_readiness import deployment_preflight  # noqa: E402
 from release_readiness import build_release_readiness, pwa_assets_exist  # noqa: E402
 from operational_storage import storage_status  # noqa: E402
 from auth_security import authenticate_password, issue_token, verify_token, revoke_token, auth_configured  # noqa: E402
-from account_store import create_user, change_password, change_username, list_users, set_user_enabled, delete_user, revoke_user_sessions  # noqa: E402
+from account_store import create_user, change_password, change_username, admin_reset_password, list_users, set_user_enabled, delete_user, revoke_user_sessions  # noqa: E402
 from integration_runtime_steps601_640 import IntegrationRuntime  # noqa: E402
 from candle_scan_gate_steps681_720 import evaluate_scan_candle_gate  # noqa: E402
 from candle_integrity_bridge_steps641_680 import audit_snapshot_candles  # noqa: E402
@@ -583,6 +583,11 @@ class ChangeUsernameBody(BaseModel):
     new_username: str = Field(min_length=3, max_length=32)
 
 
+class AdminPasswordBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    new_password: str = Field(min_length=12, max_length=128)
+
+
 class UserEnabledBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: bool
@@ -676,6 +681,18 @@ def auth_change_username(body: ChangeUsernameBody, request: Request):
 def admin_list_users(request: Request):
     _require_admin(request)
     return {"users": list_users()}
+
+
+@app.put("/api/admin/users/{username}/password")
+def admin_reset_user_password(username: str, body: AdminPasswordBody, request: Request):
+    _require_admin(request)
+    try:
+        changed = admin_reset_password(username, body.new_password)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if not changed:
+        raise HTTPException(status_code=404, detail="حساب کاربری پیدا نشد.")
+    return {"updated": True, "username": username, "sessions_revoked": True}
 
 
 @app.patch("/api/admin/users/{username}/enabled")
