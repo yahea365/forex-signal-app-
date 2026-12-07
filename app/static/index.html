@@ -240,7 +240,7 @@ function checkHighImpactAlerts(events,nativeScheduled=new Set()){
  for(const event of events){
   if(String(event.impact||'').toLowerCase()!=='high'||!Number.isFinite(Number(event.event_at_ms))||event.status==='cancelled')continue;
   const left=Number(event.event_at_ms)-now;if(left<=0||left>8*60*60_000)continue;
-  let stage=null;if(left<=30*60_000)stage=windows[2];else if(left<=60*60_000)stage=windows[1];else stage=windows[0];
+  let stage=null;if(left<=5*60_000)stage=windows[3];else if(left<=30*60_000&&left>30*60_000-6*60_000)stage=windows[2];else if(left<=60*60_000&&left>60*60_000-6*60_000)stage=windows[1];else if(left<=8*60*60_000&&left>8*60*60_000-6*60_000)stage=windows[0];
   const key=String(event._alertKey||[event.currency,event.name,event.event_at_ms].join('|'))+'|'+stage.label;
   if(seen.has(key)||nativeScheduled.has(key)||scheduled.has(key))continue;
   sendHighImpactAlert(event,stage.label);seen.add(key);
