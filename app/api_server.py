@@ -987,6 +987,46 @@ def stop_scan():
         worker.join(timeout=1.0)
     return {"active": False, "message": "اسکن متوقف شد. تاریخچه حفظ شده است."}
 
+@app.get("/api/candles")
+def market_candles(symbol: str = "EURUSD", timeframe: str = "M15", limit: int = 100):
+    """Return only validated, closed OHLC candles from the current market snapshot.
+
+    This endpoint is read-only. It never fabricates candles or substitutes
+    another symbol/timeframe when data is missing or fails integrity checks.
+    """
+    symbol = symbol.upper().replace("/", "")
+    timeframe = timeframe.upper()
+    if symbol not in ("EURUSD", "GBPUSD"):
+        raise HTTPException(status_code=400, detail="نماد پشتیبانی نمی‌شود.")
+    if timeframe not in ("M5", "M15", "H1", "H4", "D1"):
+        raise HTTPException(status_code=400, detail="بازه زمانی پشتیبانی نمی‌شود.")
+    try:
+        limit = max(20, min(int(limit), 300))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="تعداد کندل نامعتبر است.")
+    with _lock:
+        snapshot = _state.get("snapshot")
+    if not isinstance(snapshot, dict):
+        return {"symbol": symbol, "timeframe": timeframe, "candles": [],
+                "source": None, "count": 0, "valid": False,
+                "message": "هنوز داده بازار دریافت نشده است."}
+    bars_root = snapshot.get("bars") if isinstance(snapshot.get("bars"), dict) else {}
+    symbol_bars = bars_root.get(symbol) if isinstance(bars_root.get(symbol), dict) else {}
+    raw = symbol_bars.get(timeframe)
+    try:
+        validated = validate_bars(raw, timeframe, int(time.time() * 1000))
+    except (DataError, TypeError, ValueError) as exc:
+        return {"symbol": symbol, "timeframe": timeframe, "candles": [],
+                "source": None, "count": 0, "valid": False,
+                "message": f"کندل‌ها از ممیزی سلامت عبور نکردند: {str(exc)[:180]}"}
+    quote = (snapshot.get("quotes") or {}).get(symbol, {})
+    source = quote.get("source") if isinstance(quote, dict) else None
+    return {"symbol": symbol, "timeframe": timeframe, "candles": validated[-limit:],
+            "source": source, "count": min(len(validated), limit), "valid": True,
+            "last_candle_at": validated[-1]["ts"],
+            "message": "فقط کندل‌های بسته و معتبر نمایش داده می‌شوند."}
+
+
 @app.post("/api/market-snapshot")
 def update_snapshot(body: SnapshotBody):
     """Feed adapter posts a complete, source-attributed snapshot here.
