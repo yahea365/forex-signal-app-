@@ -1,4 +1,4 @@
-name: Build offline Android debug APK
+name: Build Android offline preview APK
 
 on:
   workflow_dispatch:
@@ -61,12 +61,12 @@ jobs:
 
       - name: Build debug APK
         working-directory: android-offline-shell
-        run: gradle --no-daemon assembleDebug
+        run: gradle --no-daemon assembleOfflineDebug
 
       - name: Audit APK and write checksum
         run: |
           python scripts/audit_android_apk.py \
-            android-offline-shell/app/build/outputs/apk/debug/app-debug.apk \
+            android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk \
             --app-id app.forex.signal.analyst.debug \
             --sdk "$ANDROID_SDK_ROOT"
           sha256sum android-offline-shell/app/build/outputs/apk/debug/app-debug.apk \
@@ -75,7 +75,7 @@ jobs:
       - name: Upload installable debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: forex-offline-debug-apk
+          name: elia-trade-offline-preview-apk
           path: |
             android-offline-shell/app/build/outputs/apk/debug/app-debug.apk
             android-offline-shell/app/build/outputs/apk/debug/app-debug.apk.sha256
