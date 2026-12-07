@@ -542,12 +542,14 @@ def tiingo_status():
     configured = bool(__import__("os").environ.get("TIINGO_API_TOKEN", "").strip())
     quote_status = stream.status() if stream is not None else {"connected": False, "started": False}
     candle_status = candles.status() if candles is not None else {"started": False, "refresh_count": 0}
+    fallback_status = _biquote_fx_feed.status() if _biquote_fx_feed is not None else {"provider": "BiQuote FX", "connected": False, "started": False}
     return {
         "configured": configured,
         "started": bool(quote_status.get("connected") or candle_status.get("started")),
         "connected": bool(quote_status.get("connected")),
         "quotes": quote_status,
         "candles": candle_status,
+        "supplemental_fallback": fallback_status,
         "message": "وضعیت قیمت و کندل مستقل گزارش شده است؛ وضعیت DXY و اخبار جداگانه بررسی می‌شود.",
     }
 
@@ -886,6 +888,7 @@ def providers_status():
     tiingo_configured = bool(os.environ.get("TIINGO_API_TOKEN", "").strip())
     stream_status = stream.status() if stream is not None else {"connected": False, "started": False}
     candle_status = candles.status() if candles is not None else {"started": False, "refresh_count": 0}
+    fallback_status = _biquote_fx_feed.status() if _biquote_fx_feed is not None else {"provider": "BiQuote FX", "connected": False, "started": False}
     tiingo_connected = bool(stream_status.get("connected"))
     tiingo = {
         "provider": "Tiingo FX",
@@ -897,6 +900,7 @@ def providers_status():
         "reconnect_count": stream_status.get("reconnect_count", 0),
         "candles_started": bool(candle_status.get("started")),
         "candle_refresh_count": candle_status.get("refresh_count", 0),
+        "supplemental_fallback": fallback_status,
         "api_key_exposed": False,
     }
 
