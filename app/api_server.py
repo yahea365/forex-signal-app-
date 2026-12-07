@@ -31,6 +31,7 @@ from finance_calendar_client import FinanceCalendarClient  # noqa: E402
 from realmarketapi_dxy_client import RealMarketDxyClient  # noqa: E402
 from biquote_dxy_client import BiQuoteDxyClient  # noqa: E402
 from xoomar_calendar_client import XoomarCalendarClient  # noqa: E402
+from biquote_calendar_client import BiQuoteCalendarClient  # noqa: E402
 from market_context_v1 import market_structure  # noqa: E402
 from product_contract import get_app_contract  # noqa: E402
 from deployment_readiness import deployment_preflight  # noqa: E402
@@ -247,6 +248,7 @@ _dxy_guard = RLock()
 _dxy_client: RealMarketDxyClient | None = None
 _biquote_dxy_client: BiQuoteDxyClient | None = None
 _xoomar_calendar_client: XoomarCalendarClient | None = None
+_biquote_calendar_client: BiQuoteCalendarClient | None = None
 _market_context_cache: dict[str, Any] = {"dxy": None, "news": None, "fetched_at": 0}
 _market_context_lock = RLock()
 _dxy_refresh_thread: Thread | None = None
@@ -967,6 +969,14 @@ def _get_biquote_dxy_client() -> BiQuoteDxyClient:
         return _biquote_dxy_client
 
 
+def _get_biquote_calendar_client() -> BiQuoteCalendarClient:
+    global _biquote_calendar_client
+    with _finance_calendar_guard:
+        if _biquote_calendar_client is None:
+            _biquote_calendar_client = BiQuoteCalendarClient()
+        return _biquote_calendar_client
+
+
 def _get_xoomar_calendar_client() -> XoomarCalendarClient:
     global _xoomar_calendar_client
     with _finance_calendar_guard:
@@ -985,7 +995,8 @@ def market_context_data():
             return {**_market_context_cache, "cached": True}
     dxy = _get_biquote_dxy_client().fetch(now_ms=now_ms)
     news = _get_xoomar_calendar_client().fetch(now_ms=now_ms)
-    result = {"dxy": dxy, "news": news, "fetched_at": now_ms, "cached": False,
+    forex_calendar = _get_biquote_calendar_client().fetch(now_ms=now_ms)
+    result = {"dxy": dxy, "news": news, "forex_calendar": forex_calendar, "fetched_at": now_ms, "cached": False,
               "full_pair_news_gate": "unchanged; Finance Calendar full EUR/GBP coverage remains required"}
     with _market_context_lock:
         _market_context_cache.update(result)
