@@ -32,7 +32,7 @@ class BiQuoteCalendarClient:
             start=datetime.fromtimestamp(now_ms/1000,timezone.utc).date().isoformat()
             end=(datetime.fromtimestamp(now_ms/1000,timezone.utc).date()+timedelta(days=7)).isoformat()
             try:
-                r=self.http.get(URL,params={"countries":"US,EU,GB","importance":"medium","limit":200},
+                r=self.http.get(URL,params={"countries":"US,EU,GB","importance":"low","limit":500},
                                 headers={"Accept":"application/json"},timeout=self.timeout)
                 if r.status_code!=200:
                     self.status_value=f"http_{r.status_code}"
@@ -45,29 +45,41 @@ class BiQuoteCalendarClient:
             except (httpx.HTTPError,ValueError,TypeError):
                 self.status_value="network_or_payload_error"
                 return self._unknown("خطا در دریافت تقویم اقتصادی")
-        events=[]
+        events=[]; invalid_rows=0
+        country_currency={"US":"USD","EU":"EUR","GB":"GBP","DE":"EUR","FR":"EUR","IT":"EUR","ES":"EUR"}
         for row in body:
-            if not isinstance(row,dict): continue
-            ts=_ms(row.get("time"))
-            if ts is None: continue
+            if not isinstance(row,dict):
+                invalid_rows+=1; continue
             currency=str(row.get("currency") or "").upper()
             country=str(row.get("countryCode") or "").upper()
-            if currency not in {"USD","EUR","GBP"} and country not in {"US","EU","GB"}: continue
+            currency=currency if currency in {"USD","EUR","GBP"} else country_currency.get(country)
+            impact=str(row.get("importance") or "").lower()
+            time_mode=str(row.get("timeMode") or "unknown").lower()
+            raw_time=row.get("time")
+            ts=_ms(raw_time) if time_mode=="exact" else None
+            if currency not in {"USD","EUR","GBP"} or impact not in {"high","medium","low"}:
+                invalid_rows+=1; continue
+            date_utc=str(raw_time)[:10] if isinstance(raw_time,str) and len(raw_time)>=10 else None
+            if ts is None and time_mode=="exact":
+                invalid_rows+=1; continue
             events.append({"name":str(row.get("name") or "Economic release")[:180],
-                "currency":currency if currency in {"USD","EUR","GBP"} else {"US":"USD","EU":"EUR","GB":"GBP"}.get(country),
-                "impact":str(row.get("importance") or "unknown").lower(),
-                "event_at_ms":ts,"time_mode":str(row.get("timeMode") or "unknown"),
+                "currency":currency,"impact":impact,"event_at_ms":ts,"time_mode":time_mode,
+                "date_utc":date_utc,"all_day":time_mode=="date",
                 "actual":row.get("actual"),"forecast":row.get("forecast"),"previous":row.get("previous"),
                 "source":"BiQuote calendar","source_url":row.get("sourceUrl")})
+        truncated=len(body)>=500 or invalid_rows>0
+        start_ms=int(datetime.fromisoformat(start).replace(tzinfo=timezone.utc).timestamp()*1000)
+        end_ms=int((datetime.fromisoformat(end)+timedelta(days=1)).replace(tzinfo=timezone.utc).timestamp()*1000)
+        complete=bool(events) and not truncated
         self.status_value="received" if events else "empty"
-        return {"status":"available" if events else "unknown","source":"BiQuote Economic Calendar",
+        return {"status":"available" if complete else "unknown","source":"BiQuote Economic Calendar",
                 "checked_at":now_ms,"provider_fetched_at":fetched,"events":events,
-                "coverage_start":start if 'start' in locals() else None,
-                "coverage_end":end if 'end' in locals() else None,
-                "coverage_scope":"USD/EUR/GBP releases; supplemental feed only",
-                "coverage_complete":False,"truncated":len(body)>=200,
+                "coverage_start_ms":start_ms,"coverage_end_ms":end_ms,
+                "coverage_start":start,"coverage_end":end,
+                "coverage_scope":"USD/EUR/GBP releases from documented multi-feed calendar",
+                "coverage_complete":complete,"truncated":truncated,
                 "full_pair_gate_clear":False,
-                "reason":"رویدادهای اقتصادی مرتبط دریافت شدند؛ پوشش کامل تقویم همچنان جداگانه اعتبارسنجی می‌شود"}
+                "reason":"تقویم چندمنبعی EUR/USD/GBP دریافت و اعتبارسنجی شد" if complete else "تقویم ناقص یا فاقد رویداد معتبر است؛ سیگنال مسدود می‌ماند"}
 
     def _unknown(self,reason:str)->dict[str,Any]:
         return {"status":"unknown","source":"BiQuote Economic Calendar","checked_at":None,
