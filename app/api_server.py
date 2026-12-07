@@ -34,7 +34,7 @@ from deployment_readiness import deployment_preflight  # noqa: E402
 from release_readiness import build_release_readiness, pwa_assets_exist  # noqa: E402
 from operational_storage import storage_status  # noqa: E402
 from auth_security import authenticate_password, issue_token, verify_token, revoke_token, auth_configured  # noqa: E402
-from account_store import create_user, change_password, list_users, set_user_enabled, delete_user, revoke_user_sessions  # noqa: E402
+from account_store import create_user, change_password, change_username, list_users, set_user_enabled, delete_user, revoke_user_sessions  # noqa: E402
 from integration_runtime_steps601_640 import IntegrationRuntime  # noqa: E402
 from candle_scan_gate_steps681_720 import evaluate_scan_candle_gate  # noqa: E402
 from candle_integrity_bridge_steps641_680 import audit_snapshot_candles  # noqa: E402
@@ -577,6 +577,12 @@ class ChangePasswordBody(BaseModel):
     new_password: str = Field(min_length=12, max_length=128)
 
 
+class ChangeUsernameBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    current_password: str = Field(min_length=1, max_length=128)
+    new_username: str = Field(min_length=3, max_length=32)
+
+
 class UserEnabledBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: bool
@@ -646,6 +652,21 @@ def auth_change_password(body: ChangePasswordBody, request: Request):
     revoke_user_sessions(username)
     return {"changed": True, "sessions_revoked": True,
             "message": "گذرواژه تغییر کرد؛ برای ادامه دوباره وارد شوید."}
+
+
+@app.post("/api/auth/change-username")
+def auth_change_username(body: ChangeUsernameBody, request: Request):
+    username = str(getattr(request.state, "auth_user", ""))
+    try:
+        changed_username = change_username(username, body.current_password, body.new_username)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except __import__("sqlite3").IntegrityError:
+        raise HTTPException(status_code=409, detail="این نام کاربری قبلاً استفاده شده است.")
+    if not changed_username:
+        raise HTTPException(status_code=400, detail="گذرواژه فعلی درست نیست یا حساب فعال نیست.")
+    return {"changed": True, "username": changed_username, "sessions_revoked": True,
+            "message": "نام کاربری تغییر کرد؛ با نام جدید دوباره وارد شوید."}
 
 
 @app.get("/api/admin/users")
