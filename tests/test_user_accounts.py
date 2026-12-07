@@ -129,3 +129,22 @@ def test_last_active_admin_cannot_be_disabled(monkeypatch, tmp_path):
     response = client.patch("/api/admin/users/owner/enabled", headers=h(token), json={"enabled": False})
     assert response.status_code == 404
     assert client.get("/api/admin/users", headers=h(token)).status_code == 200
+
+
+
+def test_user_can_change_username_after_password_confirmation(monkeypatch, tmp_path):
+    client = setup_env(monkeypatch, tmp_path)
+    client.post("/api/auth/register", headers=h(), json={
+        "username": "rename_me", "password": "rename-secure-password-456"})
+    login = client.post("/api/auth/login", headers=h(), json={
+        "username": "rename_me", "password": "rename-secure-password-456"})
+    token = login.json()["access_token"]
+    changed = client.post("/api/auth/change-username", headers=h(token), json={
+        "current_password": "rename-secure-password-456", "new_username": "renamed_user"})
+    assert changed.status_code == 200
+    assert changed.json()["username"] == "renamed_user"
+    assert client.get("/api/auth/me", headers=h(token)).status_code == 401
+    assert client.post("/api/auth/login", headers=h(), json={
+        "username": "rename_me", "password": "rename-secure-password-456"}).status_code == 401
+    assert client.post("/api/auth/login", headers=h(), json={
+        "username": "renamed_user", "password": "rename-secure-password-456"}).status_code == 200
