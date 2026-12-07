@@ -17,7 +17,7 @@ permissions:
 # Serialize APK builds: rapid source commits must queue instead of cancelling
 # the build that produces the installable online/offline artifacts.
 concurrency:
-  group: elia-trade-android-apk-${{ github.ref }}
+  group: elia-trade-android-apk-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
