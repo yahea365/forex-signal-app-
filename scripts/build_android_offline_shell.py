@@ -65,8 +65,8 @@ def preflight(android_dir: Path = ANDROID, env: dict[str, str] | None = None) ->
     source = dict(os.environ if env is None else env)
     sdk_raw = source.get("ANDROID_SDK_ROOT") or source.get("ANDROID_HOME") or ""
     sdk = Path(sdk_raw).expanduser() if sdk_raw else None
-    gradle = shutil.which("gradle")
-    java = shutil.which("java")
+    gradle = shutil.which("gradle", path=source.get("PATH", ""))
+    java = shutil.which("java", path=source.get("PATH", ""))
     gradle_version = None
     java_major = None
     if gradle:
@@ -125,7 +125,11 @@ def build(root: Path = ROOT, env: dict[str, str] | None = None, execute: bool = 
         report["status"] = "PREFLIGHT_OK_NOT_BUILT"
         report["blockers"] = []
         return report
-    gradle = shutil.which("gradle")
+    source = os.environ if env is None else env
+    gradle = shutil.which("gradle", path=source.get("PATH", ""))
+    if not gradle:
+        report["blockers"] = ["Gradle در PATH محیط ساخت پیدا نشد."]
+        return report
     command = [gradle, "--no-daemon", "--offline", "assembleDebug"]
     try:
         proc = subprocess.run(command, cwd=ANDROID, capture_output=True, text=True, timeout=1800)
