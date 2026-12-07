@@ -144,10 +144,15 @@ def analyze(payload: dict) -> dict:
         checked={tf:validate_bars(bars.get(tf),tf,now) for tf in required}
         if mode=='SCALP':
             checked['M5']=validate_bars(bars.get('M5'),'M5',now)
+            # M30 is an optional context layer; it never vetoes a valid M15 scalp.
+            if bars.get('M30') is not None:
+                checked['M30']=validate_bars(bars.get('M30'),'M30',now)
     except (DataError,TypeError) as e: return _wait(f"کیفیت/تازگی داده کافی نیست: {e}")
     x=indicators(checked[base_tf]); atr=x['atr']
     if None in (x['ema20'],x['ema50'],x['rsi'],atr,x['adx']) or atr<=0: return _wait("اندیکاتورهای کافی محاسبه نشدند")
     trends={tf:trend(checked[tf]) for tf in required if tf!=base_tf}
+    if mode=='SCALP' and 'M30' in checked:
+        trends['M30']=trend(checked['M30'])
     side=trend(checked[base_tf])
     if side not in ('BUY','SELL'): return _wait("جهت تایم‌فریم اجرایی هنوز مشخص نیست")
     if mode=='SCALP':
