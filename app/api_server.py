@@ -21,6 +21,7 @@ APP_DIR = Path(__file__).resolve().parent
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 from signal_service_v1 import scan as run_scan  # noqa: E402
+from signal_engine_v2 import swing_risk_monitor  # noqa: E402
 from signal_engine_v1 import validate_bars, DataError  # noqa: E402
 from audit_store import record_scan, get_signal_history, get_scan_history, get_daily_signal_audit  # noqa: E402
 from tiingo_fx_stream import TiingoFxStream  # noqa: E402
@@ -1222,6 +1223,7 @@ def _run_gated_scan(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         }
         return result
     result = run_scan(snapshot)
+    result["swing_alerts"] = swing_risk_monitor(snapshot, result, now_ms=now_ms)
     result["candle_integrity"] = gate
     result["execution_enabled"] = False
     return result
