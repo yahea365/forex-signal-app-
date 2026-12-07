@@ -28,7 +28,7 @@ def test_out_of_order_rejected():
     assert any("out_of_order" in e for e in m.audit_candle_series(rows,"M5",now_ms=now)["errors"])
 
 def test_gap_rejected():
-    now=2_000_000_000_000; rows=bars(now); rows[2]["ts"]+=900_000
+    now=2_000_000_000_000; rows=bars(now); rows[2]["ts"]+=900_000; rows[3]["ts"]+=900_000
     assert any("time_gap" in e for e in m.audit_candle_series(rows,"M5",now_ms=now)["errors"])
 
 def test_bad_ohlc_rejected():
