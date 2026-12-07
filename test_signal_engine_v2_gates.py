@@ -33,17 +33,17 @@ class SignalEngineV2GateTests(unittest.TestCase):
             return engine.analyze({'mode': 'SCALP', 'now_ms': 9_999_999,
                                    'bars': {'M15': ROWS}})
 
-    def test_bearish_structure_blocks_buy(self):
+    def test_bearish_structure_does_not_veto_countertrend_scalp_buy(self):
         r = self.run_gated(structure='BEARISH')
         self.assertEqual(r['status'], 'WAIT')
         self.assertIn('ساختار', r['reason'])
 
-    def test_bullish_structure_blocks_sell(self):
+    def test_bullish_structure_does_not_veto_countertrend_scalp_sell(self):
         r = self.run_gated(side='SELL', structure='BULLISH')
         self.assertEqual(r['status'], 'WAIT')
         self.assertIn('ساختار', r['reason'])
 
-    def test_opposing_macd_blocks_signal(self):
+    def test_opposing_macd_is_context_not_veto_when_structure_is_countertrend(self):
         r = self.run_gated(macd='SELL')
         self.assertEqual(r['status'], 'WAIT')
         self.assertIn('MACD', r['reason'])
