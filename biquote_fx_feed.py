@@ -99,15 +99,18 @@ class BiQuoteFxFeed:
             self.thread=Thread(target=self._run,name="biquote-fx-feed",daemon=True)
             self.thread.start()
 
+    def _refresh_candles_safe(self):
+        try:self.refresh_candles()
+        except Exception as exc:
+            with self.lock:self.last_error=f"candles: {type(exc).__name__}"
+
     def _run(self):
         last_candles=0.0
         while not self.stop_event.is_set():
             self.refresh_quotes()
             now=time.monotonic()
             if now-last_candles>=self.candle_interval:
-                try:self.refresh_candles()
-                except Exception as exc:
-                    with self.lock:self.last_error=f"candles: {type(exc).__name__}"
+                Thread(target=self._refresh_candles_safe,name="biquote-fx-candles",daemon=True).start()
                 last_candles=now
             self.stop_event.wait(self.quote_interval)
         with self.lock:self.started=False
