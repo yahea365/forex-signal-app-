@@ -4,7 +4,7 @@ No broker connection and no order execution. Wraps the v1 safety gates.
 """
 from __future__ import annotations
 from typing import Any
-from signal_engine_v1 import analyze as analyze_v1, validate_bars, _wait
+from signal_engine_v1 import analyze as analyze_v1, validate_bars, _wait, indicators, trend, atr_adx
 from market_context_v1 import macd_state, market_structure, false_breakout
 
 
@@ -111,3 +111,121 @@ def analyze(payload: dict[str, Any]) -> dict[str, Any]:
 if __name__ == '__main__':
     import json, sys
     print(json.dumps(analyze(json.load(sys.stdin)), ensure_ascii=False, indent=2))
+
+
+def swing_risk_monitor(snapshot: dict[str, Any] | None,
+                       scan_result: dict[str, Any],
+                       now_ms: int | None = None) -> list[dict[str, Any]]:
+    """Produce advisory-only swing reversal/strong-trend alerts from closed H1/H4/D1 candles."""
+    import time
+    from signal_engine_v1 import DataError
+    now_ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
+    if not isinstance(snapshot, dict) or not isinstance(snapshot.get("bars"), dict):
+        return []
+    symbols = scan_result.get("symbols") if isinstance(scan_result, dict) else None
+    if not isinstance(symbols, dict):
+        return []
+    alerts: list[dict[str, Any]] = []
+    for symbol in ("EURUSD", "GBPUSD"):
+        symbol_bars = snapshot["bars"].get(symbol)
+        if not isinstance(symbol_bars, dict):
+            continue
+        try:
+            checked = {tf: validate_bars(symbol_bars.get(tf), tf, now_ms)
+                       for tf in ("H1", "H4", "D1")}
+            stats = {}
+            for tf, rows in checked.items():
+                ind = indicators(rows)
+                atrs, adxs = atr_adx(rows)
+                adx_now = adxs[-1] if adxs else None
+                adx_old = adxs[-6] if len(adxs) >= 6 else None
+                macd = macd_state(rows)
+                stats[tf] = {
+                    "ind": ind, "trend": trend(rows), "macd": macd.get("state"),
+                    "adx_rising": adx_now is not None and adx_old is not None and adx_now > adx_old,
+                    "adx": adx_now,
+                    "extension": (abs(ind["close"] - ind["ema20"]) / ind["atr"]
+                                  if ind.get("atr") and ind.get("ema20") is not None else None),
+                    "last": rows[-1], "previous": rows[-2],
+                }
+        except (DataError, TypeError, ValueError, KeyError):
+            # Missing/stale candles must never create a reversal or add-size alert.
+            continue
+
+        swing = ((symbols.get(symbol) or {}).get("SWING") or {})
+        side = swing.get("side") if swing.get("status") == "SIGNAL" else None
+        if side not in ("BUY", "SELL"):
+            h4, d1 = stats["H4"]["trend"], stats["D1"]["trend"]
+            side = h4 if h4 in ("BUY", "SELL") and h4 == d1 else None
+        if side not in ("BUY", "SELL"):
+            continue
+
+        opposite = "SELL" if side == "BUY" else "BUY"
+        saturation_levels = [stats[tf]["ind"].get("rsi") for tf in ("H4", "D1")]
+        saturated = any(
+            value is not None and (value >= 72 if side == "BUY" else value <= 28)
+            for value in saturation_levels
+        )
+        reversal_tfs = []
+        for tf, item in stats.items():
+            ind, last, prev = item["ind"], item["last"], item["previous"]
+            opposite_close = (ind.get("close", 0) < ind.get("ema20", float("inf"))
+                              if side == "BUY" else
+                              ind.get("close", 0) > ind.get("ema20", float("-inf")))
+            macd_reversal = item["macd"] == opposite and opposite_close
+            candle_reversal = (
+                last["close"] < last["open"] and last["close"] < prev["low"]
+                if side == "BUY" else
+                last["close"] > last["open"] and last["close"] > prev["high"]
+            )
+            if item["trend"] == opposite or macd_reversal or candle_reversal:
+                reversal_tfs.append(tf)
+
+        higher_tf_confirmation = any(tf in reversal_tfs for tf in ("H4", "D1"))
+        if saturated and len(reversal_tfs) >= 2 and higher_tf_confirmation:
+            alerts.append({
+                "id": f"{symbol}:SWING:REVERSAL:{side}:{','.join(sorted(reversal_tfs))}",
+                "type": "REVERSAL_STOP",
+                "symbol": symbol, "mode": "SWING", "side": side,
+                "title": "هشدار برگشت روند سوئینگ",
+                "message": f"اشباع و نشانه‌های برگشت در {', '.join(reversal_tfs)} دیده شد؛ معاملات سوئینگ جدید در جهت {side} متوقف شود.",
+                "message_en": "Swing trend reversal risk detected. Stop opening new trades in the current direction.",
+                "action": "STOP_NEW_SWING_TRADES",
+                "timeframes": reversal_tfs,
+                "rsi_h4": stats["H4"]["ind"].get("rsi"),
+                "rsi_d1": stats["D1"]["ind"].get("rsi"),
+                "execution_enabled": False,
+            })
+            continue
+
+        # A scale-up suggestion is deliberately much stricter than a normal signal.
+        aligned = all(stats[tf]["trend"] == side for tf in ("H1", "H4", "D1"))
+        higher_strength = all(
+            stats[tf]["adx"] is not None and stats[tf]["adx"] >= 22
+            and stats[tf]["adx_rising"] for tf in ("H4", "D1")
+        )
+        not_extended = all(
+            stats[tf]["extension"] is not None and stats[tf]["extension"] <= 1.5
+            for tf in ("H4", "D1")
+        )
+        rsi_ok = all(
+            stats[tf]["ind"].get("rsi") is not None and
+            (45 <= stats[tf]["ind"]["rsi"] <= 68 if side == "BUY"
+             else 32 <= stats[tf]["ind"]["rsi"] <= 55)
+            for tf in ("H4", "D1")
+        )
+        if swing.get("status") == "SIGNAL" and aligned and higher_strength and not_extended and rsi_ok:
+            alerts.append({
+                "id": f"{symbol}:SWING:ADD_SIZE:{side}",
+                "type": "STRONG_TREND_SIZE_REVIEW",
+                "symbol": symbol, "mode": "SWING", "side": side,
+                "title": "روند قدرتمند سوئینگ",
+                "message": "روند در H1 و H4 و D1 هم‌جهت و قدرت آن در حال افزایش است؛ افزایش محدود و مرحله‌ای حجم را فقط با حفظ سقف ریسک کل و محاسبه دوباره حجم بر اساس حد ضرر بررسی کنید.",
+                "message_en": "Strong multi-timeframe swing trend. Consider only a gradual size review while keeping total account risk capped.",
+                "action": "REVIEW_POSITION_SIZE",
+                "timeframes": ["H1", "H4", "D1"],
+                "adx_h4": round(float(stats["H4"]["adx"]), 2),
+                "adx_d1": round(float(stats["D1"]["adx"]), 2),
+                "execution_enabled": False,
+            })
+    return alerts
