@@ -152,9 +152,17 @@ def list_users() -> list[dict[str, Any]]:
 def set_user_enabled(username: str, enabled: bool) -> bool:
     with _connect() as con:
         _initialize(con)
-        cur = con.execute("UPDATE app_users SET enabled=?,updated_at=unixepoch() WHERE username=? COLLATE NOCASE",
-                          (1 if enabled else 0, username))
-        return cur.rowcount == 1
+        con.execute("BEGIN IMMEDIATE")
+        row = con.execute("SELECT username,role,enabled FROM app_users WHERE username=? COLLATE NOCASE", (username,)).fetchone()
+        if not row:
+            return False
+        if not enabled and row["role"] == "admin" and row["enabled"]:
+            admins = con.execute("SELECT COUNT(*) FROM app_users WHERE role='admin' AND enabled=1").fetchone()[0]
+            if admins <= 1:
+                return False
+        con.execute("UPDATE app_users SET enabled=?,updated_at=unixepoch() WHERE username=? COLLATE NOCASE",
+                    (1 if enabled else 0, row["username"]))
+    return True
 
 
 def delete_user(username: str, actor: str) -> bool:
