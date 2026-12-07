@@ -657,6 +657,9 @@ def auth_change_password(body: ChangePasswordBody, request: Request):
 @app.post("/api/auth/change-username")
 def auth_change_username(body: ChangeUsernameBody, request: Request):
     username = str(getattr(request.state, "auth_user", ""))
+    if (getattr(request.state, "auth_role", "user") != "admin"
+            and body.new_username.strip().casefold() == __import__("os").environ.get("FX_ADMIN_USERNAME", "").strip().casefold()):
+        raise HTTPException(status_code=409, detail="این نام کاربری برای حساب مدیر رزرو شده است.")
     try:
         changed_username = change_username(username, body.current_password, body.new_username)
     except ValueError as exc:
