@@ -26,6 +26,8 @@
   <div class="chart-scroll"><svg id="candleChart" viewBox="0 0 900 340" role="img" aria-label="نمودار کندل‌های قیمت" preserveAspectRatio="none"></svg></div>
   <div class="chart-legend"><span>■ صعودی</span><span>■ نزولی</span><span>فقط کندل‌های بسته و تأییدشده نمایش داده می‌شوند.</span></div>
 </section>
+<h2 class="section">حمایت و مقاومت هوشمند</h2><section class="panel" id="structurePanel"><div class="chart-meta" id="structureMeta">در انتظار کندل معتبر…</div><div class="grid" id="structureValues"></div></section>
+<h2 class="section">تقویم اخبار اقتصادی آمریکا</h2><section class="panel" id="macroNewsPanel"><div class="chart-meta" id="macroNewsMeta">در انتظار تقویم اقتصادی…</div><div id="macroNewsList" class="history-meta"></div><div class="footer">منبع: XOOMAR و برنامه‌های رسمی نهادهای آمریکا؛ این تقویم جایگزین پوشش کامل اخبار EUR و GBP نیست.</div></section>
 <h2 class="section">وضعیت اتصال تأمین‌کنندگان داده</h2><div class="info" id="providerInfo">در حال بررسی تنظیمات و اتصال منابع…</div><h2 class="section">سلامت داده و آمادگی بازار</h2><div class="info" id="dataInfo">در حال دریافت وضعیت منابع…</div><h2 class="section">چک‌لیست آمادگی تحویل</h2><div class="info" id="releaseInfo" aria-live="polite">در حال بررسی موانع انتشار…</div>
 <h2 class="section">تنظیمات اعلان</h2><section class="panel"><div class="settings-grid">
 <div class="setting"><label><input id="alertsEnabled" type="checkbox"> اعلان سیگنال فعال باشد</label></div>
@@ -124,7 +126,36 @@ $('stop').onclick=()=>runScanAction('stop');
 $('saveSettings').onclick=saveSettings;
 $('notify').onclick=async()=>{if(!('Notification'in window)){alert('مرورگر این دستگاه اعلان وب را پشتیبانی نمی‌کند.');return}notifyPermission=await Notification.requestPermission();$('notify').textContent=notifyPermission==='granted'?'اجازه اعلان فعال شد':'اجازه اعلان داده نشد';if(notifyPermission==='granted')new Notification('تحلیلگر فارکس',{body:'اعلان مرورگر فعال شد؛ برای دریافت اعلان در این نسخه صفحه باید باز و متصل بماند.'})};
 $('testNativeNotification').onclick=()=>{const bridge=window.FXAndroidBridge;if(!bridge){$('settingsStatus').textContent='پل ارتباطی اندروید در دسترس نیست.';return}if(!bridge.hasNotificationPermission()){bridge.requestNotificationPermission();$('settingsStatus').textContent='درخواست مجوز اعلان گوشی ارسال شد؛ پس از تأیید، دوباره آزمایش را بزنید.';return}const ok=bridge.showNotification('تحلیلگر هوشمند فارکس','اعلان محلی آزمایشی با موفقیت از برنامه اندروید ارسال شد. این اعلان سیگنال معاملاتی نیست.');$('settingsStatus').textContent=ok?'اعلان محلی آزمایشی ارسال شد. اعلان Push و تحلیل زنده همچنان غیرفعال‌اند.':'ارسال اعلان انجام نشد؛ مجوز و تنظیمات اعلان گوشی را بررسی کنید.'};
-loadSettings();if(sessionStorage.getItem('fx_access_token'))loadAccountPanel().catch(e=>{sessionStorage.removeItem('fx_access_token');$('loginPanel').style.display='block';$('loginStatus').textContent=e.message});refresh();loadChart();setInterval(()=>{if(!document.hidden)refresh()},5000);setInterval(()=>{if(!document.hidden)loadChart()},30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){historyLoadedAt=0;refresh();loadChart()}});
+loadSettings();if(sessionStorage.getItem('fx_access_token'))loadAccountPanel().catch(e=>{sessionStorage.removeItem('fx_access_token');$('loginPanel').style.display='block';$('loginStatus').textContent=e.message});refresh();
+async function loadMarketStructure(){
+ const symbol=$('chartSymbol')?.value||'EURUSD',tf=$('chartTimeframe')?.value||'H1';
+ $('structureMeta').textContent='در حال محاسبه از کندل‌های بسته و معتبر…';
+ try{
+  const d=await api('/api/market-structure?symbol='+encodeURIComponent(symbol)+'&timeframe='+encodeURIComponent(tf));
+  if(!d.valid){$('structureMeta').textContent=d.message||'داده معتبر موجود نیست';$('structureValues').innerHTML='';return;}
+  const fmt=v=>v==null?'—':Number(v).toFixed(5);
+  const zones=(items)=>Array.isArray(items)&&items.length?items.map(z=>'<div class="card"><strong>'+fmt(z.lower)+' – '+fmt(z.upper)+'</strong><div>قدرت: '+esc(z.strength)+' · برخورد: '+Number(z.touches||0)+' · فاصله: '+esc(z.distance_atr)+' ATR</div></div>').join(''):'<div class="empty">ناحیه تأییدشده‌ای یافت نشد</div>';
+  $('structureValues').innerHTML='<div class="card"><strong>حمایت نزدیک</strong><div>'+fmt(d.support)+'</div>'+zones(d.support_zones)+'</div><div class="card"><strong>مقاومت نزدیک</strong><div>'+fmt(d.resistance)+'</div>'+zones(d.resistance_zones)+'</div><div class="card"><strong>ساختار بازار</strong><div>'+esc(d.state)+'</div><div>ATR: '+fmt(d.atr)+'</div></div>';
+  $('structureMeta').textContent=(symbol==='EURUSD'?'EUR/USD':'GBP/USD')+' · '+tf+' · قیمت بسته‌شدن '+fmt(d.last_close)+' · منبع '+esc(d.source||'نامشخص');
+ }catch(e){$('structureMeta').textContent=e.message}
+}
+async function loadMacroNews(){
+ $('macroNewsMeta').textContent='در حال دریافت رویدادهای رسمی آمریکا…';
+ try{
+  const d=await api('/api/market-context');
+  const n=d.news||{}, events=Array.isArray(n.events)?n.events:[];
+  $('macroNewsMeta').textContent=(n.status==='available'?'تقویم تازه دریافت شد':'تقویم هنوز تأیید نشده')+' · '+esc(n.reason||'')+' · منبع '+esc(n.source||'');
+  $('macroNewsList').innerHTML=events.length?events.slice(0,30).map(e=>{
+   const when=e.event_at_ms?new Date(e.event_at_ms).toLocaleString('fa-IR'):'زمان نامشخص';
+   return '<div class="user-row"><span><strong>'+esc(e.name)+'</strong><br>'+esc(when)+' · '+esc(e.impact)+' · USD</span><span>'+esc(e.actual??'—')+' / '+esc(e.previous??'—')+'</span></div>';
+  }).join(''):'<div class="empty">رویداد قابل نمایش دریافت نشد.</div>';
+  const x=d.dxy||{};
+  $('providerInfo').dataset.dxyStatus=x.status||'unknown';
+ }catch(e){$('macroNewsMeta').textContent=e.message}
+}
+window.loadMarketStructure=loadMarketStructure;
+window.loadMacroNews=loadMacroNews;
+\nloadChart();loadMarketStructure();loadMacroNews();setInterval(()=>{if(!document.hidden)refresh()},5000);setInterval(()=>{if(!document.hidden){loadChart();loadMarketStructure()}},30000);setInterval(()=>{if(!document.hidden)loadMacroNews()},300000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){historyLoadedAt=0;refresh();loadChart()}});
 window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();deferredInstallPrompt=event;$('installApp').hidden=false;$('pwaStatus').textContent='این برنامه آماده نصب روی گوشی است.'});
 $('installApp').onclick=async()=>{if(!deferredInstallPrompt){$('pwaStatus').textContent='از منوی مرورگر گزینه Add to Home Screen یا Install app را انتخاب کنید.';return}deferredInstallPrompt.prompt();const choice=await deferredInstallPrompt.userChoice;deferredInstallPrompt=null;$('installApp').hidden=true;$('pwaStatus').textContent=choice?.outcome==='accepted'?'درخواست نصب پذیرفته شد.':'نصب فعلاً انجام نشد؛ هر زمان خواستید از منوی مرورگر اقدام کنید.'};
 window.addEventListener('appinstalled',()=>{$('installApp').hidden=true;$('pwaStatus').textContent='برنامه روی این دستگاه نصب شد.'});
