@@ -122,7 +122,7 @@ def test_scan_start_now_stop_lifecycle_persists_wait_cycle(monkeypatch, tmp_path
 def test_contract_and_pwa_document_scan_lifecycle_reliability(monkeypatch):
     monkeypatch.setenv('FX_DEPLOYMENT_MODE', 'local')
     contract = client.get('/api/app-contract').json()
-    assert contract['contract_version'] == '1.7.0'
+    assert contract['contract_version'] == '1.8.0'
     assert contract['read_endpoints']['scan_status'] == 'GET /api/scan/status'
     assert contract['scan_lifecycle']['failed_cycle_creates_no_signal'] is True
     html = (ROOT / 'app' / 'static' / 'index.html').read_text(encoding='utf-8')
