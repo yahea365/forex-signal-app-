@@ -121,7 +121,7 @@ $('shareDailyAudit').onclick=async()=>{
  if(!latestDailyAudit){await refreshDailyAudit(true)}
  if(!latestDailyAudit){$('dailyAuditStatus').textContent='گزارش آماده اشتراک نیست.';return}
  const r=latestDailyAudit;
- const textReport=['ELIA TRADE · DAILY SIGNAL QA', 'UTC: '+r.audit_date_utc,'Reviewed: '+r.reviewed_signals,'Findings: '+r.finding_count,...(r.findings||[]).map(x=>[x.symbol,x.mode,x.side,x.problem].join(' | ')),r.limitation].join('\\n');
+ const textReport=['ELIA TRADE · DAILY SIGNAL QA', 'UTC: '+r.audit_date_utc,'Reviewed: '+r.reviewed_signals,'Findings: '+r.finding_count,...(r.findings||[]).map(x=>[x.symbol,x.mode,x.side,x.problem].join(' | ')),r.limitation].join('\n');
  try{if(navigator.share){await navigator.share({title:'Elia Trade Daily Signal Audit',text:textReport})}else if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(textReport);$('dailyAuditStatus').textContent='گزارش کپی شد؛ آن را در گفت‌وگو با دستیار ارسال کنید.'}else{$('dailyAuditStatus').textContent=textReport}}catch(e){if(e.name!=='AbortError')$('dailyAuditStatus').textContent='اشتراک انجام نشد: '+e.message}
 };
 async function refreshHistory(force=false){const now=Date.now();if(!force&&now-historyLoadedAt<25000)return;try{const [scans,signals]=await Promise.all([api('/api/scans?limit=20'),api('/api/history?limit=20')]);historyLoadedAt=Date.now();$('scanHistory').innerHTML=scans.items?.length?scans.items.map(x=>`<div class="history-item"><div class="history-head"><span>اسکن #${esc(x.id)}</span><span>${Number(x.signals)} سیگنال · ${Number(x.waiting)} انتظار</span></div><div class="history-meta">${fmtTime(x.recorded_at)} · نسخه ${esc(x.strategy_version||'—')}</div></div>`).join(''):'<div class="empty">هنوز اسکن ثبت نشده است.</div>';$('signalHistory').innerHTML=signals.items?.length?signals.items.map(x=>`<div class="history-item"><div class="history-head"><span>${x.symbol==='EURUSD'?'EUR/USD':'GBP/USD'} · ${x.mode==='SCALP'?'اسکالپ':'سوئینگ'} · ${x.side==='BUY'?'خرید':'فروش'}</span><span>امتیاز ${esc(x.score??'—')}</span></div><div>ورود ${esc(x.entry??'—')} · حدضرر ${esc(x.stop_loss??'—')}</div><div class="history-meta">${fmtTime(x.recorded_at)} · این رکورد سیگنال است، نه نتیجه معامله واقعی.</div></div>`).join(''):'<div class="empty">هنوز سیگنالی ثبت نشده است.</div>'}catch(e){$('scanHistory').innerHTML=`<div class="empty">خطا در خواندن تاریخچه: ${esc(e.message)}</div>`}}
@@ -241,6 +241,7 @@ function checkHighImpactAlerts(events,nativeScheduled=new Set()){
   if(String(event.impact||'').toLowerCase()!=='high'||!Number.isFinite(Number(event.event_at_ms))||event.status==='cancelled')continue;
   const left=Number(event.event_at_ms)-now;if(left<=0||left>8*60*60_000)continue;
   let stage=null;if(left<=5*60_000)stage=windows[3];else if(left<=30*60_000&&left>30*60_000-6*60_000)stage=windows[2];else if(left<=60*60_000&&left>60*60_000-6*60_000)stage=windows[1];else if(left<=8*60*60_000&&left>8*60*60_000-6*60_000)stage=windows[0];
+  if(!stage)continue;
   const key=String(event._alertKey||[event.currency,event.name,event.event_at_ms].join('|'))+'|'+stage.label;
   if(seen.has(key)||nativeScheduled.has(key)||scheduled.has(key))continue;
   sendHighImpactAlert(event,stage.label);seen.add(key);
