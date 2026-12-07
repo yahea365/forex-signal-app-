@@ -74,7 +74,7 @@ jobs:
                       self.inline = False
           parser = Scripts()
           parser.feed(Path("app/static/index.html").read_text(encoding="utf-8"))
-          Path("/tmp/elia-inline.js").write_text("\\n".join(parser.parts), encoding="utf-8")
+          Path("/tmp/elia-inline.js").write_text("\n".join(parser.parts), encoding="utf-8")
           if not parser.parts:
               raise SystemExit("No inline application script found")
           PY
