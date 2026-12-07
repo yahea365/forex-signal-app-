@@ -140,8 +140,15 @@ async def secure_api_boundary(request: Request, call_next):
             if hostname not in _LOCAL_HOSTNAMES:
                 return _api_reject(400, "نام میزبان مجاز نیست؛ از localhost یا 127.0.0.1 استفاده کنید.")
         elif mode == "production":
+            # Render assigns the public hostname at service creation time.
+            # Add only that exact HTTPS host/origin automatically; explicit
+            # operator allowlists remain supported for custom domains.
+            render_host = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "").strip().lower()
             allowed_hosts = {x.strip().lower() for x in os.environ.get("FX_ALLOWED_HOSTS", "").split(",") if x.strip()}
             allowed_origins = {x.strip().rstrip("/") for x in os.environ.get("FX_ALLOWED_ORIGINS", "").split(",") if x.strip()}
+            if render_host:
+                allowed_hosts.add(render_host)
+                allowed_origins.add(f"https://{render_host}")
             if not allowed_hosts or hostname not in allowed_hosts:
                 return _api_reject(400, "میزبان درخواست در فهرست مجاز نیست.")
             if origin and origin not in allowed_origins:
@@ -185,7 +192,11 @@ async def secure_api_boundary(request: Request, call_next):
     if is_api:
         response.headers["Cache-Control"] = "no-store, max-age=0"
         response.headers["Pragma"] = "no-cache"
-        if mode == "production" and origin and origin in {x.strip().rstrip("/") for x in __import__("os").environ.get("FX_ALLOWED_ORIGINS", "").split(",") if x.strip()}:
+        _cors_origins = {x.strip().rstrip("/") for x in __import__("os").environ.get("FX_ALLOWED_ORIGINS", "").split(",") if x.strip()}
+        _render_host = __import__("os").environ.get("RENDER_EXTERNAL_HOSTNAME", "").strip().lower()
+        if _render_host:
+            _cors_origins.add(f"https://{_render_host}")
+        if mode == "production" and origin and origin in _cors_origins:
             response.headers["Access-Control-Allow-Origin"] = origin
             response.headers["Vary"] = "Origin"
     return response
