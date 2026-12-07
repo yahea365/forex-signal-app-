@@ -44,7 +44,7 @@ def test_login_issues_short_lived_signed_token_and_protected_me(monkeypatch, tmp
     claims = verify_token(payload['access_token'])
     assert claims['sub'] == 'operator'
     me = client.get('/api/auth/me', headers={**_headers(), 'authorization': 'Bearer ' + payload['access_token']})
-    assert me.status_code == 200 and me.json() == {'authenticated': True, 'username': 'operator'}
+    assert me.status_code == 200 and me.json() == {'authenticated': True, 'username': 'operator', 'role': 'admin'}
 
 
 def test_invalid_password_and_malformed_token_are_rejected(monkeypatch, tmp_path):
