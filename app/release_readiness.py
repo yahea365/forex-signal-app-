@@ -11,7 +11,7 @@ from typing import Any
 
 def build_release_readiness(*, providers: dict[str, Any], market: dict[str, Any],
                             deployment: dict[str, Any], auth_configured: bool,
-                            pwa_assets_present: bool, staging_verified: bool = False,
+                            pwa_assets_present: bool, storage_persistent: bool = True, staging_verified: bool = False,
                             device_verified: bool = False) -> dict[str, Any]:
     quote_state = (providers.get("quote_data") or {}).get("state")
     provider_ok = bool(providers.get("all_sources_verified")) and quote_state == "both_pairs_fresh"
@@ -25,7 +25,7 @@ def build_release_readiness(*, providers: dict[str, Any], market: dict[str, Any]
          "detail": "هر سه منبع داده تأیید شده و هر دو جفت قیمت تازه دارند." if provider_ok else "وجود کلید کافی نیست؛ اتصال واقعی منابع و quote تازه هر دو نماد باید تأیید شوند."},
         {"id": "market_readiness", "label": "ورودی‌های لازم برای چهار تحلیل آماده‌اند", "state": "PASS" if market_ok else "BLOCKED",
          "detail": "هر چهار مسیر اسکالپ و سوئینگ آماده‌اند." if market_ok else str(market.get("message") or "داده کافی و معتبر برای تحلیل وجود ندارد؛ خروجی باید WAIT بماند.")},
-        {"id": "pwa_assets", "label": "پوسته نصب‌پذیر PWA آماده است", "state": "PASS" if pwa_assets_present else "BLOCKED",
+        {"id": "storage", "label": "پایگاه حساب‌ها روی فضای پایدار ذخیره می‌شود", "state": "PASS" if storage_persistent else "BLOCKED",\n         "detail": "مسیر پایگاه داده روی Volume پایدار قرار دارد." if storage_persistent else "در Railway یک Volume با مسیر /data متصل کنید تا حساب‌ها پس از انتشار مجدد باقی بمانند."},\n        {"id": "pwa_assets", "label": "پوسته نصب‌پذیر PWA آماده است", "state": "PASS" if pwa_assets_present else "BLOCKED",
          "detail": "فایل‌های نصب PWA در پروژه موجودند؛ نصب روی دستگاه واقعی هنوز جداگانه بررسی می‌شود." if pwa_assets_present else "فایل‌های ضروری PWA ناقص‌اند."},
         {"id": "staging", "label": "استقرار HTTPS و زیرساخت امن روی staging آزمایش شده", "state": "PASS" if staging_verified else "EXTERNAL",
          "detail": "آزمون staging خارجی تأیید شده است." if staging_verified else "نیازمند دامنه، TLS، فایروال، دیسک پایدار و آزمون روی میزبان واقعی است."},
