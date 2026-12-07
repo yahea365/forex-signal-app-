@@ -65,6 +65,39 @@ def _api_reject(status: int, detail: str, headers: dict[str, str] | None = None)
     response.headers["Pragma"] = "no-cache"
     return response
 
+def _production_host_origin_allowlist(env: dict[str, str] | None = None) -> tuple[set[str], set[str]]:
+    """Build exact production host/origin allowlists for Render, Railway and custom domains.
+
+    Railway exposes RAILWAY_PUBLIC_DOMAIN as a bare public hostname. RAILWAY_STATIC_URL
+    may be a URL; normalize both to one exact HTTPS origin. Explicit FX allowlists
+    remain available for multiple Railway services/custom domains.
+    """
+    from urllib.parse import urlsplit
+    source_env = __import__("os").environ if env is None else env
+    hosts = {x.strip().lower().rstrip(".") for x in source_env.get("FX_ALLOWED_HOSTS", "").split(",") if x.strip()}
+    origins = {x.strip().rstrip("/") for x in source_env.get("FX_ALLOWED_ORIGINS", "").split(",") if x.strip()}
+    candidates = [
+        source_env.get("RENDER_EXTERNAL_HOSTNAME", ""),
+        source_env.get("RAILWAY_PUBLIC_DOMAIN", ""),
+        source_env.get("RAILWAY_STATIC_URL", ""),
+    ]
+    for raw in candidates:
+        value = raw.strip()
+        if not value:
+            continue
+        try:
+            parsed = urlsplit(value if "://" in value else "//" + value)
+            host = (parsed.hostname or "").encode("idna").decode("ascii").lower().rstrip(".")
+            if not host or parsed.username or parsed.password or parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+                continue
+            port = f":{parsed.port}" if parsed.port else ""
+            hosts.add(host)
+            origins.add(f"https://{host}{port}")
+        except (ValueError, UnicodeError):
+            continue
+    return hosts, origins
+
+
 def _csp_connect_sources(env: dict[str, str] | None = None) -> str:
     """Return a safely validated CSP connect-src suffix for explicitly allowed HTTPS origins.
 
@@ -140,15 +173,9 @@ async def secure_api_boundary(request: Request, call_next):
             if hostname not in _LOCAL_HOSTNAMES:
                 return _api_reject(400, "نام میزبان مجاز نیست؛ از localhost یا 127.0.0.1 استفاده کنید.")
         elif mode == "production":
-            # Render assigns the public hostname at service creation time.
-            # Add only that exact HTTPS host/origin automatically; explicit
-            # operator allowlists remain supported for custom domains.
-            render_host = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "").strip().lower()
-            allowed_hosts = {x.strip().lower() for x in os.environ.get("FX_ALLOWED_HOSTS", "").split(",") if x.strip()}
-            allowed_origins = {x.strip().rstrip("/") for x in os.environ.get("FX_ALLOWED_ORIGINS", "").split(",") if x.strip()}
-            if render_host:
-                allowed_hosts.add(render_host)
-                allowed_origins.add(f"https://{render_host}")
+            # Accept only exact platform-assigned domains or operator allowlists.
+            # Railway and Render are both supported; no wildcard host matching.
+            allowed_hosts, allowed_origins = _production_host_origin_allowlist()
             if not allowed_hosts or hostname not in allowed_hosts:
                 return _api_reject(400, "میزبان درخواست در فهرست مجاز نیست.")
             if origin and origin not in allowed_origins:
@@ -192,10 +219,7 @@ async def secure_api_boundary(request: Request, call_next):
     if is_api:
         response.headers["Cache-Control"] = "no-store, max-age=0"
         response.headers["Pragma"] = "no-cache"
-        _cors_origins = {x.strip().rstrip("/") for x in __import__("os").environ.get("FX_ALLOWED_ORIGINS", "").split(",") if x.strip()}
-        _render_host = __import__("os").environ.get("RENDER_EXTERNAL_HOSTNAME", "").strip().lower()
-        if _render_host:
-            _cors_origins.add(f"https://{_render_host}")
+        _, _cors_origins = _production_host_origin_allowlist()
         if mode == "production" and origin and origin in _cors_origins:
             response.headers["Access-Control-Allow-Origin"] = origin
             response.headers["Vary"] = "Origin"
