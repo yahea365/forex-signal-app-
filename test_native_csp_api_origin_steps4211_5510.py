@@ -56,3 +56,42 @@ def test_response_csp_does_not_reflect_untrusted_origin(monkeypatch):
     csp = response.headers["content-security-policy"]
     assert "https://good.example.test" in csp
     assert "bad.example.test" not in csp
+
+
+
+def test_railway_public_domain_is_added_as_exact_https_origin():
+    from api_server import _production_host_origin_allowlist
+
+    hosts, origins = _production_host_origin_allowlist({
+        "RAILWAY_PUBLIC_DOMAIN": "elia-trade-production-2bbc5907.up.railway.app"
+    })
+    assert hosts == {"elia-trade-production-2bbc5907.up.railway.app"}
+    assert origins == {"https://elia-trade-production-2bbc5907.up.railway.app"}
+
+
+def test_railway_static_url_and_multiple_operator_domains_are_supported():
+    from api_server import _production_host_origin_allowlist
+
+    hosts, origins = _production_host_origin_allowlist({
+        "RAILWAY_STATIC_URL": "https://elia-trade-production-fd8166a3.up.railway.app/",
+        "FX_ALLOWED_HOSTS": "elia-trade-production-2bbc5907.up.railway.app",
+        "FX_ALLOWED_ORIGINS": "https://elia-trade-production-2bbc5907.up.railway.app",
+    })
+    assert hosts == {
+        "elia-trade-production-2bbc5907.up.railway.app",
+        "elia-trade-production-fd8166a3.up.railway.app",
+    }
+    assert origins == {
+        "https://elia-trade-production-2bbc5907.up.railway.app",
+        "https://elia-trade-production-fd8166a3.up.railway.app",
+    }
+
+
+def test_railway_allowlist_rejects_malformed_assigned_domain():
+    from api_server import _production_host_origin_allowlist
+
+    hosts, origins = _production_host_origin_allowlist({
+        "RAILWAY_PUBLIC_DOMAIN": "https://user:pass@bad.example/path?secret=1"
+    })
+    assert hosts == set()
+    assert origins == set()
