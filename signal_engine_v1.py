@@ -47,10 +47,14 @@ def validate_bars(rows: list[dict], tf: str, now_ms: int) -> list[dict]:
         seen.add(ts); prev=ts
         out.append({"ts":ts,"open":o,"high":h,"low":l,"close":c})
     if len(out) < MIN_BARS: raise DataError(f"{tf}: fewer than {MIN_BARS} closed bars")
-    # Reject recent discontinuities; historical weekend gaps are expected, but last 20 bars must be contiguous.
+    # Do not fabricate missing candles. Permit only short provider no-trade gaps
+    # (at most two absent intervals); larger discontinuities remain a hard WAIT.
     tail=out[-20:]
+    max_gap = TF_MS[tf] * 3
     for a,b in zip(tail,tail[1:]):
-        if b["ts"]-a["ts"] != TF_MS[tf]: raise DataError(f"{tf}: gap in latest 20 bars")
+        gap = b["ts"] - a["ts"]
+        if gap > max_gap and not _weekend_gap_allowed(a["ts"], b["ts"], tf):
+            raise DataError(f"{tf}: excessive gap in latest 20 bars ({gap // TF_MS[tf]} intervals)")
     age=now_ms-(out[-1]["ts"]+TF_MS[tf])
     if age > (3 if tf == 'D1' else 2)*TF_MS[tf]: raise DataError(f"{tf}: stale candles")
     return out
