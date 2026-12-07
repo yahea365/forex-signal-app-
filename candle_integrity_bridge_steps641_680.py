@@ -48,7 +48,12 @@ def audit_candle_series(rows: Any, timeframe: str, *, now_ms: int,
         seen.add(ts)
         if previous_ts is not None:
             if ts <= previous_ts: errors.append(f"row_{index}_out_of_order")
-            elif ts - previous_ts != interval and not _weekend_gap_allowed(previous_ts, ts, timeframe): errors.append(f"row_{index}_time_gap")
+            else:
+                gap = ts - previous_ts
+                # FX providers may omit a small number of no-trade bars.
+                # Never synthesize them; reject gaps larger than three intervals.
+                if gap > interval * 3 and not _weekend_gap_allowed(previous_ts, ts, timeframe):
+                    errors.append(f"row_{index}_time_gap")
         previous_ts = ts
         if not all(math.isfinite(x) and x > 0 for x in (o,h,l,c)):
             errors.append(f"row_{index}_invalid_ohlc"); continue
