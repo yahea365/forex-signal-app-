@@ -5,7 +5,7 @@ No broker connection and no order execution. Wraps the v1 safety gates.
 from __future__ import annotations
 from typing import Any
 from signal_engine_v1 import analyze as analyze_v1, validate_bars, _wait, indicators, trend, atr_adx
-from market_context_v1 import macd_state, market_structure, false_breakout
+from market_context_v1 import macd_state, market_structure, false_breakout, _pivots
 
 
 def analyze(payload: dict[str, Any]) -> dict[str, Any]:
@@ -96,10 +96,55 @@ def analyze(payload: dict[str, Any]) -> dict[str, Any]:
     context['pullback'] = pullback
     context['nearest_support'] = nearest_support
     context['nearest_resistance'] = nearest_resistance
+
+    # Confirmed swing pivots (right=3) are used as structural references;
+    # the newest three candles cannot be treated as confirmed pivots.
+    pivot_highs, pivot_lows = _pivots(rows, left=3, right=3)
+    latest_pivot_high = pivot_highs[-1][1] if pivot_highs else None
+    latest_pivot_low = pivot_lows[-1][1] if pivot_lows else None
+    recent_low = min((p for i,p in pivot_lows if i >= len(rows)-18), default=None)
+    recent_high = max((p for i,p in pivot_highs if i >= len(rows)-18), default=None)
+    pivot_retest = False
+    if side == 'BUY' and nearest_support:
+        pivot_retest = (min(float(b['low']) for b in recent) <= float(nearest_support['upper']) + 0.15*atr
+                        and float(rows[-1]['close']) > float(nearest_support['upper']))
+    elif side == 'SELL' and nearest_resistance:
+        pivot_retest = (max(float(b['high']) for b in recent) >= float(nearest_resistance['lower']) - 0.15*atr
+                        and float(rows[-1]['close']) < float(nearest_resistance['lower']))
+
+    # Structural stop: behind the most recent confirmed swing low/high.
+    # Reject abnormally tight/wide pivot stops and retain ATR fallback.
+    pivot_stop = None
+    if side == 'BUY' and recent_low is not None:
+        candidate = float(recent_low) - 0.20*atr
+        distance = entry - candidate
+        if 0.80*atr <= distance <= 2.80*atr:
+            pivot_stop = candidate
+    elif side == 'SELL' and recent_high is not None:
+        candidate = float(recent_high) + 0.20*atr
+        distance = candidate - entry
+        if 0.80*atr <= distance <= 2.80*atr:
+            pivot_stop = candidate
+    if pivot_stop is not None:
+        result['stop_loss'] = round(pivot_stop, 5)
+        risk = abs(entry - pivot_stop)
+        direction = 1 if side == 'BUY' else -1
+        result['take_profits'] = [round(entry + direction*risk*r, 5) for r in (1, 2, 3)]
+
+    context['pivot_points'] = {
+        'latest_confirmed_high': None if latest_pivot_high is None else round(float(latest_pivot_high), 5),
+        'latest_confirmed_low': None if latest_pivot_low is None else round(float(latest_pivot_low), 5),
+        'stop_reference': 'PIVOT' if pivot_stop is not None else 'ATR_FALLBACK',
+    }
+    context['pullback']['pivot_retest'] = pivot_retest
+    context['pullback']['ema20'] = result.get('context', {}).get('pullback', {}).get('ema20', False)
+    context['pullback']['ema50'] = result.get('context', {}).get('pullback', {}).get('ema50', False)
     result['reasons'] = result.get('reasons', []) + [
         'MACD بررسی شد', 'ساختار سقف‌ها و کف‌ها بررسی شد',
-        'زون‌های حمایت و مقاومت بر اساس پیوت‌های تأییدشده و ATR بررسی شدند',
-        'تعامل پولبک با زون حمایت/مقاومت بررسی شد', 'شکست جعلی بررسی شد'
+        'پیوت‌های تأییدشده و نواحی حمایت/مقاومت بررسی شدند',
+        'پولبک EMA20/EMA50 و بازپس‌گیری کندل بررسی شد',
+        'Retest پیوت/حمایت/مقاومت و شکست جعلی بررسی شد',
+        'حد ضرر پشت آخرین پیوت معتبر یا با فاصله ATR تنظیم شد'
     ]
     if context['countertrend_vs_local_structure'] or context['macd_opposes_signal']:
         result['score'] = max(70, int(result.get('score',70))-5)
