@@ -55,18 +55,18 @@ public final class MainActivity extends Activity {
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return !isAllowedPage(request.getUrl());
+                return !isPackagedAsset(request.getUrl());
             }
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                return !isAllowedPage(Uri.parse(url == null ? "" : url));
+                return !isPackagedAsset(Uri.parse(url == null ? "" : url));
             }
         });
         setContentView(webView);
         webView.loadUrl(onlineBuild ? BuildConfig.FX_API_BASE_URL : "file:///android_asset/www/index.html");
     }
 
-    private boolean isAllowedPage(Uri uri) {
+    private boolean isPackagedAsset(Uri uri) {
         if (onlineBuild) {
             return uri != null && "https".equals(uri.getScheme()) &&
                 onlineOrigin.getHost().equalsIgnoreCase(uri.getHost()) &&
