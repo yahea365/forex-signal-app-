@@ -45,12 +45,15 @@ def analyze(payload: dict[str, Any]) -> dict[str, Any]:
     fake = context['false_breakout']
     if structure == 'UNKNOWN':
         return _wait('ساختار بازار برای تأیید جهت سیگنال کافی نیست') | {'market_context': context}
-    if macd not in (side, 'NEUTRAL'):
-        return _wait('MACD با جهت سیگنال هم‌سو نیست') | {'market_context': context}
-    if structure == 'BEARISH' and side == 'BUY':
-        return _wait('ساختار سقف‌ها و کف‌ها نزولی است؛ خرید رد شد') | {'market_context': context}
-    if structure == 'BULLISH' and side == 'SELL':
-        return _wait('ساختار سقف‌ها و کف‌ها صعودی است؛ فروش رد شد') | {'market_context': context}
+    # Countertrend scalps are valid setups. MACD and local structure are
+    # confluence/score context, not absolute direction gates.
+    context['countertrend_vs_local_structure'] = (
+        (structure == 'BEARISH' and side == 'BUY') or
+        (structure == 'BULLISH' and side == 'SELL')
+    )
+    context['macd_opposes_signal'] = macd in ('BUY','SELL') and macd != side
+    if context['macd_opposes_signal'] and not context['countertrend_vs_local_structure']:
+        return _wait('مومنتوم MACD هنوز خلاف جهت ورود است؛ منتظر تأیید پولبک بمانید') | {'market_context': context}
     if fake['detected'] and ((side == 'BUY' and fake['direction'] == 'UP') or (side == 'SELL' and fake['direction'] == 'DOWN')):
         return _wait('احتمال شکست جعلی در جهت سیگنال شناسایی شد') | {'market_context': context}
 
@@ -98,7 +101,7 @@ def analyze(payload: dict[str, Any]) -> dict[str, Any]:
         'زون‌های حمایت و مقاومت بر اساس پیوت‌های تأییدشده و ATR بررسی شدند',
         'تعامل پولبک با زون حمایت/مقاومت بررسی شد', 'شکست جعلی بررسی شد'
     ]
-    result['score_note'] = 'امتیاز داخلی فنی است و احتمال آماری برد محسوب نمی‌شود.'
+    if context['countertrend_vs_local_structure'] or context['macd_opposes_signal']:\n        result['score'] = max(70, int(result.get('score',70))-5)\n        result['warnings'] = result.get('warnings', []) + ['معامله خلاف زمینه ساختار/مومنتوم محلی است؛ حجم و ریسک کمتر در نظر گرفته شود']\n    result['score_note'] = 'امتیاز داخلی فنی است و احتمال آماری برد محسوب نمی‌شود.'
     return result
 
 
