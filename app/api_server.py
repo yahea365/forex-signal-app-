@@ -32,6 +32,7 @@ from realmarketapi_dxy_client import RealMarketDxyClient  # noqa: E402
 from biquote_dxy_client import BiQuoteDxyClient  # noqa: E402
 from xoomar_calendar_client import XoomarCalendarClient  # noqa: E402
 from biquote_calendar_client import BiQuoteCalendarClient  # noqa: E402
+from biquote_fx_feed import BiQuoteFxFeed  # noqa: E402
 from market_context_v1 import market_structure  # noqa: E402
 from product_contract import get_app_contract  # noqa: E402
 from deployment_readiness import deployment_preflight  # noqa: E402
@@ -238,6 +239,7 @@ _worker_stop = Event()
 _worker_thread: Thread | None = None
 _tiingo_stream: TiingoFxStream | None = None
 _tiingo_candles: TiingoCandleManager | None = None
+_biquote_fx_feed: BiQuoteFxFeed | None = None
 _tiingo_guard = RLock()
 _finance_calendar_guard = RLock()
 _finance_calendar_client: FinanceCalendarClient | None = None
@@ -493,9 +495,16 @@ def _accept_tiingo_candles(candles: dict[str, dict[str, list[dict[str, Any]]]]) 
 
 
 def _start_tiingo_stream() -> str:
-    global _tiingo_stream, _tiingo_candles
+    global _tiingo_stream, _tiingo_candles, _biquote_fx_feed
     if not __import__("os").environ.get("TIINGO_API_TOKEN", "").strip():
-        return "کلید Tiingo تنظیم نشده؛ دریافت قیمت زنده شروع نشد."
+        with _tiingo_guard:
+            if _biquote_fx_feed is None:
+                _biquote_fx_feed = BiQuoteFxFeed(on_quote=_accept_tiingo_quote, on_candles=_accept_tiingo_candles)
+            try:
+                _biquote_fx_feed.start()
+            except Exception as exc:
+                return f"جریان جایگزین قیمت شروع نشد: {type(exc).__name__}"
+        return "کلید Tiingo موجود نیست؛ جریان زنده و کندل‌های بسته از BiQuote بدون کلید فعال شد."
     with _tiingo_guard:
         if _tiingo_stream is None:
             _tiingo_stream = TiingoFxStream(on_quote=_accept_tiingo_quote)
@@ -516,10 +525,13 @@ def _stop_tiingo_stream() -> None:
     with _tiingo_guard:
         stream = _tiingo_stream
         candles = _tiingo_candles
+        fallback = _biquote_fx_feed
     if stream is not None:
         stream.stop()
     if candles is not None:
         candles.stop()
+    if fallback is not None:
+        fallback.stop()
 
 
 @app.get("/api/provider/tiingo/status")
