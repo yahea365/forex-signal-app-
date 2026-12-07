@@ -1,0 +1,41 @@
+# Render free-tier staging deployment for Elia Trade.
+# This is a low-cost/zero-cost trial: free instances sleep when idle and have
+# ephemeral storage. Do not use it as a production trading execution service.
+services:
+  - type: web
+    name: elia-trade
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /readyz
+    autoDeploy: true
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    startCommand: uvicorn app.api_server:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips "*"
+    envVars:
+      - key: PYTHONUNBUFFERED
+        value: "1"
+      - key: FX_DEPLOYMENT_MODE
+        value: production
+      - key: FX_TRUST_PROXY_TLS
+        value: "true"
+      - key: FX_ALLOWED_HOSTS
+        value: $RENDER_EXTERNAL_HOSTNAME
+      - key: FX_ALLOWED_ORIGINS
+        value: https://$RENDER_EXTERNAL_HOSTNAME
+      - key: FX_PUBLIC_BASE_URL
+        value: https://$RENDER_EXTERNAL_HOSTNAME
+      - key: FX_AUTH_SECRET
+        generateValue: true
+      - key: FX_ADMIN_USERNAME
+        value: eliaadmin
+      - key: FX_ADMIN_PASSWORD
+        generateValue: true
+      - key: FX_APP_DB_PATH
+        value: /tmp/fx_app_history.sqlite3
+      - key: FX_THROTTLE_DB_PATH
+        value: /tmp/fx_rate_limits.sqlite3
+      - key: FX_EXECUTION_ENABLED
+        value: "false"
+      - key: FX_DEPLOYMENT_ALLOWED
+        value: "false"
