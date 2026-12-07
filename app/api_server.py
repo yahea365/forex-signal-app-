@@ -29,6 +29,9 @@ from tiingo_candle_manager import TiingoCandleManager  # noqa: E402
 from market_context_gate_v1 import validate_dxy_context, evaluate_news_context  # noqa: E402
 from finance_calendar_client import FinanceCalendarClient  # noqa: E402
 from realmarketapi_dxy_client import RealMarketDxyClient  # noqa: E402
+from biquote_dxy_client import BiQuoteDxyClient  # noqa: E402
+from xoomar_calendar_client import XoomarCalendarClient  # noqa: E402
+from market_context_v1 import market_structure  # noqa: E402
 from product_contract import get_app_contract  # noqa: E402
 from deployment_readiness import deployment_preflight  # noqa: E402
 from release_readiness import build_release_readiness, pwa_assets_exist  # noqa: E402
@@ -242,6 +245,10 @@ _last_news_refresh_started_ms = 0
 NEWS_REVALIDATION_INTERVAL_MS = 4 * 60_000
 _dxy_guard = RLock()
 _dxy_client: RealMarketDxyClient | None = None
+_biquote_dxy_client: BiQuoteDxyClient | None = None
+_xoomar_calendar_client: XoomarCalendarClient | None = None
+_market_context_cache: dict[str, Any] = {"dxy": None, "news": None, "fetched_at": 0}
+_market_context_lock = RLock()
 _dxy_refresh_thread: Thread | None = None
 _last_dxy_refresh_started_ms = 0
 DXY_REVALIDATION_INTERVAL_MS = 5 * 60_000
@@ -950,6 +957,65 @@ def providers_status():
         "message": "اتصال منبع با کیفیت قیمت قابل استفاده یکسان نیست؛ هر نماد باید قیمت تازه، دارای منبع و با اسپرد مجاز داشته باشد.",
     }
 
+
+
+def _get_biquote_dxy_client() -> BiQuoteDxyClient:
+    global _biquote_dxy_client
+    with _dxy_guard:
+        if _biquote_dxy_client is None:
+            _biquote_dxy_client = BiQuoteDxyClient()
+        return _biquote_dxy_client
+
+
+def _get_xoomar_calendar_client() -> XoomarCalendarClient:
+    global _xoomar_calendar_client
+    with _finance_calendar_guard:
+        if _xoomar_calendar_client is None:
+            _xoomar_calendar_client = XoomarCalendarClient()
+        return _xoomar_calendar_client
+
+
+@app.get("/api/market-context")
+def market_context_data():
+    """Display independently sourced DXY and US macro events; never overrides full pair news gate."""
+    now_ms = int(time.time() * 1000)
+    with _market_context_lock:
+        cached_at = int(_market_context_cache.get("fetched_at") or 0)
+        if now_ms - cached_at < 5 * 60_000 and _market_context_cache.get("dxy") is not None:
+            return {**_market_context_cache, "cached": True}
+    dxy = _get_biquote_dxy_client().fetch(now_ms=now_ms)
+    news = _get_xoomar_calendar_client().fetch(now_ms=now_ms)
+    result = {"dxy": dxy, "news": news, "fetched_at": now_ms, "cached": False,
+              "full_pair_news_gate": "unchanged; Finance Calendar full EUR/GBP coverage remains required"}
+    with _market_context_lock:
+        _market_context_cache.update(result)
+    return result
+
+
+@app.get("/api/market-structure")
+def market_structure_data(symbol: str = "EURUSD", timeframe: str = "H1"):
+    """Read-only pivot/ATR support and resistance from audited closed candles."""
+    symbol = symbol.upper().replace("/", "")
+    timeframe = timeframe.upper()
+    if symbol not in ("EURUSD", "GBPUSD"):
+        raise HTTPException(status_code=400, detail="نماد پشتیبانی نمی‌شود.")
+    if timeframe not in ("M5", "M15", "H1", "H4", "D1"):
+        raise HTTPException(status_code=400, detail="بازه زمانی پشتیبانی نمی‌شود.")
+    with _lock:
+        snapshot = _state.get("snapshot")
+    bars = (((snapshot or {}).get("bars") or {}).get(symbol) or {}).get(timeframe) if isinstance(snapshot, dict) else None
+    try:
+        validated = validate_bars(bars, timeframe, int(time.time() * 1000))
+        if len(validated) < 40:
+            return {"valid": False, "symbol": symbol, "timeframe": timeframe,
+                    "message": "برای محاسبه حمایت و مقاومت حداقل ۴۰ کندل معتبر لازم است."}
+        result = market_structure(validated, lookback=min(120, len(validated)))
+        return {"valid": True, "symbol": symbol, "timeframe": timeframe,
+                "last_close": validated[-1]["close"], "source": (((snapshot or {}).get("quotes") or {}).get(symbol) or {}).get("source"),
+                "calculated_at": int(time.time()*1000), **result}
+    except (DataError, TypeError, ValueError, KeyError) as exc:
+        return {"valid": False, "symbol": symbol, "timeframe": timeframe,
+                "message": f"کندل معتبر برای تحلیل ساختار موجود نیست: {str(exc)[:140]}"}
 
 @app.get("/api/readiness")
 def readiness():
