@@ -20,7 +20,7 @@ APP_CONTRACT = {
     "authentication": {"method": "short_lived_bearer_token", "login": "POST /api/auth/login",
                       "identity": "GET /api/auth/me", "logout": "POST /api/auth/logout",
                       "registration": "POST /api/auth/register", "change_username": "POST /api/auth/change-username",
-                      "change_password": "POST /api/auth/change-password", "admin_user_management": "GET /api/admin/users",
+                      "change_password": "POST /api/auth/change-password", "admin_user_management": "GET /api/admin/users", "admin_password_reset": "PUT /api/admin/users/{username}/password",
                       "server_side_revocation": True, "max_active_sessions_per_account": 5,
                       "token_ttl_seconds": 1800,
                       "public_registration": True, "roles": ["admin", "user"], "password_hash": "PBKDF2-HMAC-SHA256",
