@@ -1,5 +1,5 @@
 'use strict';
-const CACHE = 'fx-analyst-shell-v12';
+const CACHE = 'fx-analyst-shell-v13';
 const SHELL = [
   '/',
   '/manifest.webmanifest',
