@@ -142,6 +142,24 @@ def change_password(username: str, current_password: str, new_password: str) -> 
     return True
 
 
+def change_username(username: str, current_password: str, new_username: str) -> str | None:
+    new_username = validate_username(new_username)
+    with _connect() as con:
+        _initialize(con)
+        con.execute("BEGIN IMMEDIATE")
+        row = con.execute("SELECT * FROM app_users WHERE username=? COLLATE NOCASE", (username,)).fetchone()
+        if not row or not row["enabled"]:
+            return None
+        candidate = _password_hash(current_password, bytes(row["password_salt"]), int(row["password_iterations"]))
+        if not hmac.compare_digest(candidate, bytes(row["password_hash"])):
+            return None
+        con.execute("UPDATE app_users SET username=?,updated_at=unixepoch() WHERE username=?",
+                    (new_username, row["username"]))
+        con.execute("UPDATE auth_sessions SET revoked_at=unixepoch() WHERE username=? COLLATE NOCASE AND revoked_at IS NULL",
+                    (row["username"],))
+    return new_username
+
+
 def list_users() -> list[dict[str, Any]]:
     with _connect() as con:
         _initialize(con)
