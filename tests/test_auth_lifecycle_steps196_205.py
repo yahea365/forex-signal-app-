@@ -47,7 +47,7 @@ def test_full_login_identity_logout_and_relogin_cycle(monkeypatch, tmp_path):
     assert first.status_code == 200
     token = first.json()["access_token"]
     assert client.get("/api/auth/me", headers=headers(token)).json() == {
-        "authenticated": True, "username": "operator"}
+        "authenticated": True, "username": "operator", "role": "admin"}
     assert client.post("/api/auth/logout", headers=headers(token)).json()["revoked"] is True
     assert client.get("/api/auth/me", headers=headers(token)).status_code == 401
     second = login()
