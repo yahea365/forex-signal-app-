@@ -77,15 +77,15 @@ jobs:
             android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk \
             --app-id app.forex.signal.analyst.debug \
             --sdk "$ANDROID_SDK_ROOT"
-          sha256sum android-offline-shell/app/build/outputs/apk/debug/app-debug.apk \
-            > android-offline-shell/app/build/outputs/apk/debug/app-debug.apk.sha256
+          sha256sum android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk \
+            > android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk.sha256
 
       - name: Upload installable debug APK
         uses: actions/upload-artifact@v4
         with:
           name: elia-trade-offline-preview-apk
           path: |
-            android-offline-shell/app/build/outputs/apk/debug/app-debug.apk
-            android-offline-shell/app/build/outputs/apk/debug/app-debug.apk.sha256
+            android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk
+            android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk.sha256
           if-no-files-found: error
           retention-days: 14
