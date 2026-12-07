@@ -463,11 +463,14 @@ def _start_finance_calendar_refresh() -> str:
     """Start a background news revalidation at most every four minutes."""
     global _news_refresh_thread, _last_news_refresh_started_ms
     if _get_finance_calendar_client() is None:
-        fallback = _get_biquote_calendar_client()
+        now_ms = int(time.time() * 1000)
+        _get_biquote_calendar_client()
         with _finance_calendar_guard:
             if _news_refresh_thread is not None and _news_refresh_thread.is_alive():
                 return "به‌روزرسانی تقویم اقتصادی در حال انجام است."
-            _last_news_refresh_started_ms = int(time.time() * 1000)
+            if now_ms - _last_news_refresh_started_ms < NEWS_REVALIDATION_INTERVAL_MS:
+                return "اعتبارسنجی محلی تقویم هنوز تازه است؛ درخواست جدید ارسال نشد."
+            _last_news_refresh_started_ms = now_ms
             _news_refresh_thread = Thread(target=_refresh_finance_calendar, name="fx-biQuote-calendar-refresh", daemon=True)
             _news_refresh_thread.start()
         return "تقویم اقتصادی چندمنبعی BiQuote بدون کلید فعال شد؛ رویدادهای نامعتبر همچنان سیگنال را مسدود می‌کنند."
