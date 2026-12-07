@@ -167,6 +167,24 @@ def change_username(username: str, current_password: str, new_username: str) -> 
     return new_username
 
 
+def admin_reset_password(username: str, new_password: str) -> bool:
+    validate_password(new_password)
+    with _connect() as con:
+        _initialize(con)
+        con.execute("BEGIN IMMEDIATE")
+        row = con.execute("SELECT username FROM app_users WHERE username=? COLLATE NOCASE", (username,)).fetchone()
+        if not row:
+            return False
+        salt = secrets.token_bytes(16)
+        digest = _password_hash(new_password, salt)
+        import time
+        con.execute("UPDATE app_users SET password_salt=?,password_hash=?,password_iterations=?,updated_at=? WHERE username=? COLLATE NOCASE",
+                    (salt, digest, _ITERATIONS, int(time.time()), row["username"]))
+        con.execute("UPDATE auth_sessions SET revoked_at=unixepoch() WHERE username=? COLLATE NOCASE AND revoked_at IS NULL",
+                    (row["username"],))
+    return True
+
+
 def list_users() -> list[dict[str, Any]]:
     with _connect() as con:
         _initialize(con)
