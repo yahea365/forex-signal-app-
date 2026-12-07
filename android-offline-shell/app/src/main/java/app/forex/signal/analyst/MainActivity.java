@@ -139,6 +139,19 @@ public final class MainActivity extends Activity {
             }
             return true;
         }
+        @JavascriptInterface public boolean cancelScheduledNotification(String stableKey) {
+            String key = safeText(stableKey, "news-alert", 180);
+            int requestCode = (key.hashCode() & 0x7fffffff);
+            Intent intent = new Intent(MainActivity.this, NewsAlertReceiver.class);
+            intent.setAction("app.forex.signal.analyst.NEWS_ALERT." + key);
+            PendingIntent pending = PendingIntent.getBroadcast(MainActivity.this, requestCode, intent,
+                PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+            if (pending == null) return true;
+            AlarmManager alarms = (AlarmManager) getSystemService(ALARM_SERVICE);
+            if (alarms != null) alarms.cancel(pending);
+            pending.cancel();
+            return true;
+        }
         @JavascriptInterface public String getBuildMode() { return onlineBuild ? "online" : "offline-preview"; }
     }
 
