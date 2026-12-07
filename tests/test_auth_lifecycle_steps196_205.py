@@ -9,7 +9,7 @@ sys.path.insert(0, str(ROOT / "app"))
 
 from fastapi.testclient import TestClient
 import api_server
-from auth_security import issue_token, verify_token
+from auth_security import issue_token, verify_token, TOKEN_TTL_SECONDS
 from auth_session_store import _connect
 
 client = TestClient(api_server.app)
@@ -91,7 +91,7 @@ def test_logout_endpoint_rejects_replayed_revocation(monkeypatch, tmp_path):
 def test_expired_session_row_is_not_resurrected_by_valid_signature(monkeypatch, tmp_path):
     configure(monkeypatch, tmp_path / "expired.sqlite3")
     token = issue_token("operator", now=100)["access_token"]
-    assert verify_token(token, now=100 + 1800) is None
+    assert verify_token(token, now=100 + TOKEN_TTL_SECONDS) is None
 
 
 def test_session_database_contains_no_bearer_token_or_password(monkeypatch, tmp_path):
