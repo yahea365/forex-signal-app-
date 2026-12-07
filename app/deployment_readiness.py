@@ -9,8 +9,12 @@ from auth_security import auth_configured
 
 def deployment_preflight() -> dict[str, Any]:
     mode = os.environ.get("FX_DEPLOYMENT_MODE", "local").strip().lower() or "local"
-    base_url = os.environ.get("FX_PUBLIC_BASE_URL", "").strip()
+    base_url = (os.environ.get("FX_PUBLIC_BASE_URL", "").strip() or
+                os.environ.get("RENDER_EXTERNAL_URL", "").strip())
     origins = [x.strip().rstrip("/") for x in os.environ.get("FX_ALLOWED_ORIGINS", "").split(",") if x.strip()]
+    render_url = os.environ.get("RENDER_EXTERNAL_URL", "").strip().rstrip("/")
+    if render_url.startswith("https://") and render_url not in origins:
+        origins.append(render_url)
     def valid_app_origin(value: str) -> bool:
         # Capacitor's local WebView origin is a legitimate app origin; remote
         # web clients must use a bare HTTPS origin. No paths, credentials or query.
@@ -37,7 +41,8 @@ def deployment_preflight() -> dict[str, Any]:
         "persistent_database_path_configured": bool(db_path and db_path.is_absolute()),
         "provider_secrets_server_side_only": True,
         "trusted_tls_proxy_declared": os.environ.get("FX_TRUST_PROXY_TLS", "").lower() == "true",
-        "host_allowlist_configured": bool(os.environ.get("FX_ALLOWED_HOSTS", "").strip()),
+        "host_allowlist_configured": bool(os.environ.get("FX_ALLOWED_HOSTS", "").strip() or
+                                           os.environ.get("RENDER_EXTERNAL_HOSTNAME", "").strip()),
         "remote_deployment_operator_verified": False,
         "remote_deployment_enabled": False,
     }
