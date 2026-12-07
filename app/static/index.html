@@ -163,7 +163,7 @@ async function loadMarketStructure(){
   one('GBPUSD',$('gbpChartTimeframe').value,'gbpStructureMeta','gbpStructureValues')
  ]);
 }
-function numericNewsValue(value){if(value===null||value===undefined||value===''||String(value).trim()==='—')return null;const n=Number(String(value).replace(/,/g,'').replace(/%/g,'').trim());return Number.isFinite(n)?n:null}
+function numericNewsValue(value){if(value===null||value===undefined||value===''||String(value).trim()==='—')return null;const raw=String(value).replace(/,/g,'').replace(/[−–]/g,'-').trim(),n=parseFloat(raw);if(!Number.isFinite(n))return null;const suffix=raw.match(/\s*([KMB])\b/i)?.[1]?.toUpperCase();return n*(suffix==='K'?1e3:suffix==='M'?1e6:suffix==='B'?1e9:1)}
 function classifyNewsImpact(event){
  const actual=numericNewsValue(event.actual),forecast=numericNewsValue(event.forecast);
  if(actual===null||forecast===null||actual===forecast)return {en:actual===null||forecast===null?'Unclear / Not released':'Neutral',fa:actual===null||forecast===null?'نامشخص؛ داده واقعی یا پیش‌بینی موجود نیست':'تقریباً خنثی',kind:'neutral'};
@@ -210,7 +210,7 @@ async function loadMacroNews(){
  $('macroNewsMeta').textContent='در حال دریافت رویدادهای اقتصادی…';
  try{
   const d=await api('/api/market-context');
-  const n=d.news||{}, cal=d.forex_calendar||{}, xnews=d.news||{}, dx=d.dxy||{};
+  const cal=d.forex_calendar||{}, xnews=d.news||{}, dx=d.dxy||{};
   const raw=[...(Array.isArray(xnews.events)?xnews.events:[]),...(Array.isArray(cal.events)?cal.events:[])];
   const unique=new Map();
   for(const e of raw){if(!e||typeof e!=='object')continue;const key=[e.currency,e.name,e.event_at_ms||e.date_utc].join('|');const old=unique.get(key);if(!old||(!old.forecast&&e.forecast)||(old.source!=='XOOMAR official-agency US macro calendar'&&e.source==='XOOMAR official-agency US macro calendar'))unique.set(key,e)}
