@@ -221,7 +221,7 @@ async def secure_api_boundary(request: Request, call_next):
     connect_src = "'self'" + (f" {connect_sources}" if connect_sources else "")
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; script-src 'self' 'unsafe-inline'; "
-        "style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src https://s.tradingview.com; "
+        "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
         f"connect-src {connect_src}; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
     )
     if is_api:
