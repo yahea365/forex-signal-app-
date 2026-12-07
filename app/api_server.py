@@ -710,9 +710,16 @@ def release_readiness_status():
         deployment=deployment_preflight(),
         auth_configured=_auth_configured(),
         pwa_assets_present=pwa_assets_exist(ROOT),
+        storage_persistent=bool(storage_status().get("persistence_verified")),
         staging_verified=False,
         device_verified=False,
     )
+
+
+@app.get("/api/operations/storage-status")
+def storage_status_endpoint():
+    """Read-only database and persistent-volume status; never exposes secrets."""
+    return storage_status()
 
 
 @app.get("/api/health")
