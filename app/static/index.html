@@ -37,8 +37,27 @@ $('logoutBtn').onclick=async()=>{let serverRevoked=false,logoutError='';try{awai
 function getSettings(){try{return {...defaultSettings,...JSON.parse(localStorage.getItem('fx_notification_settings')||'{}')}}catch{return {...defaultSettings}}}
 function loadSettings(){const s=getSettings();$('alertsEnabled').checked=!!s.enabled;$('minScore').value=Number.isFinite(Number(s.minScore))?Math.max(0,Math.min(100,Number(s.minScore))):0;$('symEUR').checked=s.symbols?.EURUSD!==false;$('symGBP').checked=s.symbols?.GBPUSD!==false;$('modeScalp').checked=s.modes?.SCALP!==false;$('modeSwing').checked=s.modes?.SWING!==false;}
 function saveSettings(){const s={enabled:$('alertsEnabled').checked,minScore:Math.max(0,Math.min(100,Number($('minScore').value)||0)),symbols:{EURUSD:$('symEUR').checked,GBPUSD:$('symGBP').checked},modes:{SCALP:$('modeScalp').checked,SWING:$('modeSwing').checked}};localStorage.setItem('fx_notification_settings',JSON.stringify(s));$('settingsStatus').textContent='تنظیمات اعلان ذخیره شد.';}
-function notifySignals(data){const cfg=getSettings();if(!cfg.enabled||notifyPermission!=='granted'||!data?.symbols)return;let seen;try{seen=new Set(JSON.parse(localStorage.getItem('fx_seen_signals')||'[]'))}catch{seen=new Set()}
-for(const [symbol,modes] of Object.entries(data.symbols)){if(!cfg.symbols?.[symbol])continue;for(const [mode,x] of Object.entries(modes||{})){if(!cfg.modes?.[mode]||x.status!=='SIGNAL'||Number(x.score??0)<Number(cfg.minScore??0))continue;const key=[symbol,mode,x.side,x.entry,x.stop_loss,(x.take_profits||[]).join(',')].join('|');if(seen.has(key))continue;seen.add(key);const title=(symbol==='EURUSD'?'EUR/USD':'GBP/USD')+' · '+(mode==='SCALP'?'اسکالپ':'سوئینگ');const body=(x.side==='BUY'?'خرید':'فروش')+' | ورود '+x.entry+' | حدضرر '+x.stop_loss+' | امتیاز آزمایشی '+x.score;try{new Notification(title,{body,tag:key})}catch(e){console.warn('notification failed',e)}}}localStorage.setItem('fx_seen_signals',JSON.stringify([...seen].slice(-300)));}
+function notifySignals(data){
+const cfg=getSettings(),bridge=window.FXAndroidBridge,native=!!bridge;
+if(!cfg.enabled||(!native&&notifyPermission!=='granted')||!data?.symbols)return;
+let seen;try{seen=new Set(JSON.parse(localStorage.getItem('fx_seen_signals')||'[]'))}catch{seen=new Set()}
+for(const [symbol,modes] of Object.entries(data.symbols)){
+if(!cfg.symbols?.[symbol])continue;
+for(const [mode,x] of Object.entries(modes||{})){
+if(!cfg.modes?.[mode]||x.status!=='SIGNAL'||Number(x.score??0)<Number(cfg.minScore??0))continue;
+const key=[symbol,mode,x.side,x.entry,x.stop_loss,(x.take_profits||[]).join(',')].join('|');
+if(seen.has(key))continue;
+const title=(symbol==='EURUSD'?'EUR/USD':'GBP/USD')+' · '+(mode==='SCALP'?'اسکالپ':'سوئینگ');
+const body=(x.side==='BUY'?'خرید':'فروش')+' | ورود '+x.entry+' | حدضرر '+x.stop_loss+' | امتیاز آزمایشی '+x.score;
+let sent=false;
+try{
+if(native){if(bridge.hasNotificationPermission())sent=bridge.showNotification(title,body)}
+else{new Notification(title,{body,tag:key});sent=true}
+}catch(e){console.warn('notification failed',e)}
+if(sent)seen.add(key);
+}}
+localStorage.setItem('fx_seen_signals',JSON.stringify([...seen].slice(-300)));
+}
 function fmtTime(value){if(!value)return '—';const d=typeof value==='number'?new Date(value):new Date(value);return Number.isNaN(d.getTime())?'—':d.toLocaleString('fa-IR')}
 function render(data,alertNew=false){lastRenderedScan=Math.max(lastRenderedScan,Number(data.generated_at_ms||0));const names=[['EURUSD','SCALP','EUR/USD · اسکالپ','M5 / M15'],['EURUSD','SWING','EUR/USD · سوئینگ','H1 / H4 / D1'],['GBPUSD','SCALP','GBP/USD · اسکالپ','M5 / M15'],['GBPUSD','SWING','GBP/USD · سوئینگ','H1 / H4 / D1']];
 $('cards').innerHTML=names.map(([s,m,title,tf])=>{const x=data.symbols?.[s]?.[m]||{};const sig=x.status==='SIGNAL';const label=sig?`${x.side==='BUY'?'خرید':'فروش'} · امتیاز آزمایشی ${esc(x.score??'—')}`:'فعلاً وارد معامله نشو';const why=x.reason||x.message||(x.reasons||[]).join('، ')||'داده معتبر کافی نیست';const mc=x.market_context||{},st=mc.structure||{};const support=mc.nearest_support||st.support_zones?.[0],resistance=mc.nearest_resistance||st.resistance_zones?.[0];const pullbackLabel={CONFIRMED:'تأییدشده',TOUCH_WITHOUT_RECLAIM:'برخورد؛ بازپس‌گیری تأیید نشده',ZONE_NEARBY_NOT_TOUCHED:'زون نزدیک؛ هنوز لمس نشده',NO_NEARBY_ZONE:'زون نزدیک قابل اتکا پیدا نشد'}[mc.pullback?.status]||'';const sr=(support||resistance||pullbackLabel)?`حمایت: ${support?esc(support.lower)+' تا '+esc(support.upper):'—'} · مقاومت: ${resistance?esc(resistance.lower)+' تا '+esc(resistance.upper):'—'}${pullbackLabel?'<br>وضعیت پولبک: '+esc(pullbackLabel):''}`:'';const indicators=x.indicators||{};const details=sig?`ورود پیشنهادی: ${esc(x.entry)} · حد ضرر: ${esc(x.stop_loss)}<br>اهداف: ${(x.take_profits||[]).map(esc).join(' / ')}<br>اسپرد: ${esc(x.spread_pips??'—')} پیپ · RSI: ${esc(indicators.RSI??'—')} · ADX: ${esc(indicators.ADX??'—')} · ATR: ${esc(indicators.ATR??'—')}<br>منابع: ${esc(Object.values(x.data_sources||{}).join(' / ')||'ثبت نشده')}<br>هشدارها: ${(x.warnings||[]).map(esc).join('، ')||'—'}<br>دلایل: ${(x.reasons||[]).map(esc).join('، ')||'—'}<br><span class="muted">${esc(x.disclaimer||x.score_note||'امتیاز فنی، احتمال آماری برد نیست.')}</span>`:'';return `<article class="card"><h3>${title}</h3><div class="tag">${tf}</div><div class="${sig?'signal':'wait'}">${label}</div><div class="reason">${esc(why)}</div>${sr?`<div class="detail">${sr}</div>`:''}${details?`<div class="detail">${details}</div>`:''}</article>`}).join('');$('updated').textContent=' · '+fmtTime(data.generated_at_ms);if(alertNew)notifySignals(data);}
