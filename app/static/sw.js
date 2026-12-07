@@ -1,6 +1,14 @@
 'use strict';
-const CACHE = 'fx-analyst-shell-v3';
-const SHELL = ['/', '/manifest.webmanifest', '/static/icon.svg', '/static/icon-192.png', '/static/icon-512.png'];
+const CACHE = 'fx-analyst-shell-v4';
+const SHELL = [
+  '/',
+  '/manifest.webmanifest',
+  '/static/runtime-config.js',
+  '/static/api-base.js',
+  '/static/icon.svg',
+  '/static/icon-192.png',
+  '/static/icon-512.png'
+];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)));
 });
