@@ -54,3 +54,23 @@ def test_offline_shell_audit_rejects_hidden_backend_origin(tmp_path):
     result = audit_bundle(web)
     assert result["ok"] is False
     assert any("Offline" in item for item in result["errors"])
+
+
+
+def test_native_bundle_audit_rejects_hardcoded_password_but_allows_dynamic_form_value(tmp_path):
+    web = tmp_path / "www"
+    (web / "static").mkdir(parents=True)
+    (web / "index.html").write_text(
+        '<html><script>const payload={new_password:newPassword};</script></html>',
+        encoding="utf-8")
+    (web / "static/runtime-config.js").write_text(
+        'root.FX_RUNTIME_CONFIG={"apiBaseUrl":"","offlineMode":true,"backendStatus":"not_configured"};',
+        encoding="utf-8")
+    assert audit_bundle(web)["ok"] is True
+
+    (web / "index.html").write_text(
+        '<html><script>const password="embedded-secret-value";</script></html>',
+        encoding="utf-8")
+    result = audit_bundle(web)
+    assert result["ok"] is False
+    assert any("credential/secret" in item for item in result["errors"])
