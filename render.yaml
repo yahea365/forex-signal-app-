@@ -8,7 +8,7 @@ services:
     plan: free
     region: frankfurt
     healthCheckPath: /readyz
-    autoDeploy: true
+    autoDeployTrigger: checksPass
     dockerfilePath: ./Dockerfile
     dockerContext: .
     startCommand: bash scripts/render_start.sh
