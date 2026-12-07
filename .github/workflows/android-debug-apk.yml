@@ -17,6 +17,8 @@ jobs:
   build-debug-apks:
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    env:
+      FX_ANDROID_API_BASE_URL: ${{ secrets.FX_ANDROID_API_BASE_URL }}
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -81,10 +83,8 @@ jobs:
           retention-days: 14
 
       - name: Build online APK when a real HTTPS backend URL is configured
-        if: ${{ secrets.FX_ANDROID_API_BASE_URL != '' }}
+        if: ${{ env.FX_ANDROID_API_BASE_URL != '' }}
         working-directory: android-offline-shell
-        env:
-          FX_ANDROID_API_BASE_URL: ${{ secrets.FX_ANDROID_API_BASE_URL }}
         run: |
           gradle --no-daemon assembleOnlineDebug -PfxApiBaseUrl="$FX_ANDROID_API_BASE_URL"
 
