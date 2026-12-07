@@ -7,6 +7,7 @@ from __future__ import annotations
 import base64, hashlib, hmac, json, os, secrets, time, sqlite3
 from typing import Any
 from auth_session_store import create_session, session_is_active, revoke_session
+from account_store import ensure_bootstrap_admin, verify_user_password, get_user, revoke_user_sessions
 
 TOKEN_TTL_SECONDS = 30 * 60
 
@@ -26,20 +27,22 @@ def auth_configured() -> bool:
 
 
 def authenticate_password(username: str, password: str) -> bool:
-    expected_user = os.environ.get("FX_ADMIN_USERNAME", "")
-    expected_password = os.environ.get("FX_ADMIN_PASSWORD", "")
     if not auth_configured() or not username or not password:
         return False
-    return hmac.compare_digest(username.encode(), expected_user.encode()) and hmac.compare_digest(
-        hashlib.sha256(password.encode()).digest(), hashlib.sha256(expected_password.encode()).digest())
+    ensure_bootstrap_admin(os.environ.get("FX_ADMIN_USERNAME", ""), os.environ.get("FX_ADMIN_PASSWORD", ""))
+    return verify_user_password(username, password) is not None
 
 
 def issue_token(username: str, now: int | None = None) -> dict[str, Any]:
     secret = os.environ.get("FX_AUTH_SECRET", "").encode()
     if len(secret) < 32:
         raise ValueError("FX_AUTH_SECRET must contain at least 32 characters")
+    ensure_bootstrap_admin(os.environ.get("FX_ADMIN_USERNAME", ""), os.environ.get("FX_ADMIN_PASSWORD", ""))
+    user = get_user(username)
+    if not user or not user["enabled"]:
+        raise ValueError("Account is not active")
     issued = int(time.time() if now is None else now)
-    payload = {"sub": username, "iat": issued, "exp": issued + TOKEN_TTL_SECONDS,
+    payload = {"sub": user["username"], "role": user["role"], "iat": issued, "exp": issued + TOKEN_TTL_SECONDS,
                "jti": secrets.token_urlsafe(12), "scope": "app"}
     body = _b64(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode())
     signature = _b64(hmac.new(secret, body.encode(), hashlib.sha256).digest())
@@ -64,6 +67,9 @@ def verify_token(token: str, now: int | None = None) -> dict[str, Any] | None:
                 or payload.get("scope") != "app" or int(payload.get("exp", 0)) <= current
                 or int(payload.get("iat", current + 1)) > current + 30
                 or not payload.get("jti")):
+            return None
+        user = get_user(str(payload["sub"]))
+        if not user or not user["enabled"] or user["role"] != payload.get("role"):
             return None
         if not session_is_active(str(payload["jti"]), str(payload["sub"]), int(payload["exp"]), current):
             return None
