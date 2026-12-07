@@ -26,7 +26,7 @@ def build_release_readiness(*, providers: dict[str, Any], market: dict[str, Any]
         {"id": "market_readiness", "label": "ورودی‌های لازم برای چهار تحلیل آماده‌اند", "state": "PASS" if market_ok else "BLOCKED",
          "detail": "هر چهار مسیر اسکالپ و سوئینگ آماده‌اند." if market_ok else str(market.get("message") or "داده کافی و معتبر برای تحلیل وجود ندارد؛ خروجی باید WAIT بماند.")},
         {"id": "storage", "label": "پایگاه حساب‌ها روی فضای پایدار ذخیره می‌شود", "state": "PASS" if storage_persistent else "BLOCKED",
-         "detail": "مسیر پایگاه داده روی Volume پایدار قرار دارد." if storage_persistent else "در Railway یک Volume با مسیر /data متصل کنید تا حساب‌ها پس از انتشار مجدد باقی بمانند."},
+         "detail": "مسیر پایگاه داده روی Volume پایدار قرار دارد." if storage_persistent else "در Railway یک Volume با مسیر /data متصل کنید؛ اگر مجوز نوشتن ندارید، تنظیم RAILWAY_RUN_UID=0 را بررسی کنید."},
         {"id": "pwa_assets", "label": "پوسته نصب‌پذیر PWA آماده است", "state": "PASS" if pwa_assets_present else "BLOCKED",
          "detail": "فایل‌های نصب PWA در پروژه موجودند؛ نصب روی دستگاه واقعی هنوز جداگانه بررسی می‌شود." if pwa_assets_present else "فایل‌های ضروری PWA ناقص‌اند."},
         {"id": "staging", "label": "استقرار HTTPS و زیرساخت امن روی staging آزمایش شده", "state": "PASS" if staging_verified else "EXTERNAL",
