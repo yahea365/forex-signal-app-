@@ -130,9 +130,7 @@ public final class MainActivity extends Activity {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             AlarmManager alarms = (AlarmManager) getSystemService(ALARM_SERVICE);
             if (alarms == null) return false;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && alarms.canScheduleExactAlarms()) {
-                alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending);
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending);
             } else {
                 alarms.set(AlarmManager.RTC_WAKEUP, atMillis, pending);
