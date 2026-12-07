@@ -993,7 +993,7 @@ def market_context_data():
         cached_at = int(_market_context_cache.get("fetched_at") or 0)
         if now_ms - cached_at < 5 * 60_000 and _market_context_cache.get("dxy") is not None:
             return {**_market_context_cache, "cached": True}
-    dxy = _get_biquote_dxy_client().fetch(now_ms=now_ms)
+    dxy_client = _get_dxy_client()\n    dxy = dxy_client.fetch(now_ms=now_ms) if dxy_client is not None else _get_biquote_dxy_client().fetch(now_ms=now_ms)
     news = _get_xoomar_calendar_client().fetch(now_ms=now_ms)
     forex_calendar = _get_biquote_calendar_client().fetch(now_ms=now_ms)
     # Merge the independently timestamped DXY quote into the analysis snapshot.
