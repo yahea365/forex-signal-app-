@@ -11,6 +11,7 @@ on:
       - "requirements-app.txt"
       - "Dockerfile"
       - "docker-compose.cloud.yml"
+      - "render.yaml"
       - ".github/workflows/backend-ci.yml"
   pull_request:
     branches: [main]
