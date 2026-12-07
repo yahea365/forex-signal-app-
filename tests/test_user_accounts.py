@@ -161,3 +161,24 @@ def test_persisted_admin_can_login_without_bootstrap_password_env(monkeypatch, t
     relogin = client.post("/api/auth/login", headers=h(), json={
         "username": "owner", "password": "owner-initial-password-123"})
     assert relogin.status_code == 200
+
+
+
+def test_admin_can_reset_user_password_and_revoke_old_sessions(monkeypatch, tmp_path):
+    client = setup_env(monkeypatch, tmp_path)
+    client.post("/api/auth/register", headers=h(), json={
+        "username": "reset_user", "password": "old-secure-password-456"})
+    user_login = client.post("/api/auth/login", headers=h(), json={
+        "username": "reset_user", "password": "old-secure-password-456"})
+    old_token = user_login.json()["access_token"]
+    admin = client.post("/api/auth/login", headers=h(), json={
+        "username": "owner", "password": "owner-initial-password-123"})
+    admin_token = admin.json()["access_token"]
+    reset = client.put("/api/admin/users/reset_user/password", headers=h(admin_token), json={
+        "new_password": "admin-reset-password-789"})
+    assert reset.status_code == 200
+    assert client.get("/api/auth/me", headers=h(old_token)).status_code == 401
+    assert client.post("/api/auth/login", headers=h(), json={
+        "username": "reset_user", "password": "old-secure-password-456"}).status_code == 401
+    assert client.post("/api/auth/login", headers=h(), json={
+        "username": "reset_user", "password": "admin-reset-password-789"}).status_code == 200
