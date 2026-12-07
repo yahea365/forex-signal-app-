@@ -21,7 +21,7 @@ APP_CONTRACT = {
                       "identity": "GET /api/auth/me", "logout": "POST /api/auth/logout",
                       "registration": "POST /api/auth/register", "change_username": "POST /api/auth/change-username",
                       "change_password": "POST /api/auth/change-password", "admin_user_management": "GET /api/admin/users",
-                      "server_side_revocation": True, "max_active_sessions_per_operator": 5,
+                      "server_side_revocation": True, "max_active_sessions_per_account": 5,
                       "token_ttl_seconds": 1800,
                       "public_registration": True, "roles": ["admin", "user"], "password_hash": "PBKDF2-HMAC-SHA256",
                       "password_min_length": 12, "required_in_production": True},
