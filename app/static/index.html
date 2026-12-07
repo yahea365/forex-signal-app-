@@ -76,26 +76,49 @@ document.querySelectorAll('[data-screen-tab]').forEach(btn=>btn.addEventListener
 function getSettings(){try{return {...defaultSettings,...JSON.parse(localStorage.getItem('fx_notification_settings')||'{}')}}catch{return {...defaultSettings}}}
 function loadSettings(){const s=getSettings();$('alertsEnabled').checked=!!s.enabled;$('newsAlertsEnabled').checked=s.newsAlertsEnabled!==false;$('minScore').value=Number.isFinite(Number(s.minScore))?Math.max(0,Math.min(100,Number(s.minScore))):0;$('symEUR').checked=s.symbols?.EURUSD!==false;$('symGBP').checked=s.symbols?.GBPUSD!==false;$('modeScalp').checked=s.modes?.SCALP!==false;$('modeSwing').checked=s.modes?.SWING!==false;}
 function saveSettings(){const s={enabled:$('alertsEnabled').checked,newsAlertsEnabled:$('newsAlertsEnabled').checked,minScore:Math.max(0,Math.min(100,Number($('minScore').value)||0)),symbols:{EURUSD:$('symEUR').checked,GBPUSD:$('symGBP').checked},modes:{SCALP:$('modeScalp').checked,SWING:$('modeSwing').checked}};localStorage.setItem('fx_notification_settings',JSON.stringify(s));$('settingsStatus').textContent='تنظیمات اعلان ذخیره شد.';}
+let notificationPermissionPromptAt=0;
 function notifySignals(data){
-const cfg=getSettings(),bridge=window.FXAndroidBridge,native=!!bridge;
-if(!cfg.enabled||(!native&&notifyPermission!=='granted')||!data?.symbols)return;
-let seen;try{seen=new Set(JSON.parse(localStorage.getItem('fx_seen_signals')||'[]'))}catch{seen=new Set()}
-for(const [symbol,modes] of Object.entries(data.symbols)){
-if(!cfg.symbols?.[symbol])continue;
-for(const [mode,x] of Object.entries(modes||{})){
-if(!cfg.modes?.[mode]||x.status!=='SIGNAL'||Number(x.score??0)<Number(cfg.minScore??0))continue;
-const key=[symbol,mode,x.side,x.entry,x.stop_loss,(x.take_profits||[]).join(',')].join('|');
-if(seen.has(key))continue;
-const title=(symbol==='EURUSD'?'EUR/USD':'GBP/USD')+' · '+(mode==='SCALP'?'اسکالپ':'سوئینگ');
-const body=(x.side==='BUY'?'خرید':'فروش')+' | ورود '+x.entry+' | حدضرر '+x.stop_loss+' | امتیاز آزمایشی '+x.score;
-let sent=false;
-try{
-if(native){if(bridge.hasNotificationPermission())sent=bridge.showNotification(title,body)}
-else{new Notification(title,{body,tag:key});sent=true}
-}catch(e){console.warn('notification failed',e)}
-if(sent)seen.add(key);
-}}
-localStorage.setItem('fx_seen_signals',JSON.stringify([...seen].slice(-300)));
+ const cfg=getSettings(),bridge=window.FXAndroidBridge,native=!!bridge;
+ if(!data?.symbols)return;
+ const candidates=[];
+ for(const [symbol,modes] of Object.entries(data.symbols)){
+  if(!cfg.symbols?.[symbol])continue;
+  for(const [mode,x] of Object.entries(modes||{})){
+   if(!cfg.modes?.[mode]||x.status!=='SIGNAL'||Number(x.score??0)<Number(cfg.minScore??0))continue;
+   const key=[symbol,mode,x.side,x.entry,x.stop_loss,(x.take_profits||[]).join(',')].join('|');
+   candidates.push({symbol,mode,x,key});
+  }
+ }
+ if(!candidates.length)return;
+ if(!cfg.enabled){$('settingsStatus').textContent='سیگنال جدید ثبت شد، اما اعلان‌ها در تنظیمات خاموش هستند.';return;}
+ let seen;try{seen=new Set(JSON.parse(localStorage.getItem('fx_seen_signals')||'[]'))}catch{seen=new Set()}
+ const fresh=candidates.filter(item=>!seen.has(item.key));
+ if(!fresh.length)return;
+ if(native&&!bridge.hasNotificationPermission()){
+  $('settingsStatus').textContent='برای ارسال اعلان سیگنال، مجوز اعلان گوشی لازم است؛ درخواست مجوز نمایش داده شد. پس از تأیید، اسکن بعدی اعلان را می‌فرستد.';
+  if(Date.now()-notificationPermissionPromptAt>30000){
+   notificationPermissionPromptAt=Date.now();
+   try{bridge.requestNotificationPermission()}catch(e){console.warn('notification permission request failed',e)}
+  }
+  return;
+ }
+ if(!native&&(!('Notification'in window)||notifyPermission!=='granted')){
+  $('settingsStatus').textContent=notifyPermission==='denied'?'مجوز اعلان مرورگر مسدود است؛ از تنظیمات سایت آن را فعال کنید.':'برای دریافت اعلان در مرورگر، دکمه «اجازه اعلان مرورگر» را بزنید و مجوز را تأیید کنید.';
+  return;
+ }
+ let sentCount=0;
+ for(const {symbol,mode,x,key} of fresh){
+  const title=(symbol==='EURUSD'?'EUR/USD':'GBP/USD')+' · '+(mode==='SCALP'?'اسکالپ':'سوئینگ');
+  const body=(x.side==='BUY'?'خرید':'فروش')+' | ورود '+x.entry+' | حدضرر '+x.stop_loss+' | امتیاز آزمایشی '+x.score;
+  try{
+   let sent=false;
+   if(native)sent=bridge.showNotification(title,body)===true;
+   else{new Notification(title,{body,tag:key});sent=true;}
+   if(sent){seen.add(key);sentCount++;}
+  }catch(e){console.warn('signal notification failed',e);$('settingsStatus').textContent='ارسال اعلان سیگنال ناموفق بود: '+e.message;}
+ }
+ localStorage.setItem('fx_seen_signals',JSON.stringify([...seen].slice(-300)));
+ $('settingsStatus').textContent=sentCount===fresh.length?'اعلان '+sentCount+' سیگنال جدید به گوشی ارسال شد.':('اعلان '+sentCount+' از '+fresh.length+' سیگنال ارسال شد؛ وضعیت مجوز و تنظیمات اعلان گوشی را بررسی کنید.');
 }
 function notifySwingAlerts(data){
  const cfg=getSettings(),bridge=window.FXAndroidBridge,native=!!bridge;
