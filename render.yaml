@@ -25,6 +25,14 @@ services:
         value: eliaadmin
       - key: FX_ADMIN_PASSWORD
         generateValue: true
+      # Optional provider credentials are managed only in the Render dashboard.
+      # Without these keys the service remains safe but cannot verify live signals.
+      - key: TIINGO_API_TOKEN
+        sync: false
+      - key: FC_API_KEY
+        sync: false
+      - key: REALMARKETAPI_KEY
+        sync: false
       - key: FX_APP_DB_PATH
         value: /tmp/fx_app_history.sqlite3
       - key: FX_THROTTLE_DB_PATH
