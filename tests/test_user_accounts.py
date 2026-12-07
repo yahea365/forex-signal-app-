@@ -111,3 +111,21 @@ def test_admin_cannot_delete_self_or_last_admin(monkeypatch, tmp_path):
         "username": "owner", "password": "owner-initial-password-123"})
     token = admin.json()["access_token"]
     assert client.delete("/api/admin/users/owner", headers=h(token)).status_code == 400
+
+
+
+def test_signup_cannot_claim_bootstrap_admin_name(monkeypatch, tmp_path):
+    client = setup_env(monkeypatch, tmp_path)
+    response = client.post("/api/auth/register", headers=h(), json={
+        "username": "owner", "password": "some-secure-password-456"})
+    assert response.status_code == 409
+
+
+def test_last_active_admin_cannot_be_disabled(monkeypatch, tmp_path):
+    client = setup_env(monkeypatch, tmp_path)
+    admin = client.post("/api/auth/login", headers=h(), json={
+        "username": "owner", "password": "owner-initial-password-123"})
+    token = admin.json()["access_token"]
+    response = client.patch("/api/admin/users/owner/enabled", headers=h(token), json={"enabled": False})
+    assert response.status_code == 404
+    assert client.get("/api/admin/users", headers=h(token)).status_code == 200
