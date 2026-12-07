@@ -12,4 +12,4 @@ ENV FX_APP_DB_PATH=/data/fx_app_history.sqlite3
 EXPOSE 8765
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
  CMD python -c "import os,urllib.request; p=os.environ.get('PORT','8765'); urllib.request.urlopen(f'http://127.0.0.1:{p}/healthz', timeout=3).read()" || exit 1
-CMD ["sh", "-c", "exec uvicorn app.api_server:app --host 0.0.0.0 --port ${PORT:-8765} --proxy-headers --forwarded-allow-ips ${FX_TRUSTED_PROXY_IPS:-127.0.0.1}"]
+CMD ["bash", "scripts/render_start.sh"]
