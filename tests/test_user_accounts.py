@@ -127,7 +127,7 @@ def test_last_active_admin_cannot_be_disabled(monkeypatch, tmp_path):
         "username": "owner", "password": "owner-initial-password-123"})
     token = admin.json()["access_token"]
     response = client.patch("/api/admin/users/owner/enabled", headers=h(token), json={"enabled": False})
-    assert response.status_code == 404
+    assert response.status_code == 400
     assert client.get("/api/admin/users", headers=h(token)).status_code == 200
 
 
