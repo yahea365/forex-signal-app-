@@ -1,23 +1,8 @@
 name: Build Android offline preview APK
 
 on:
+  # Offline preview builds are manual-only; production work uses the online APK pipeline.
   workflow_dispatch:
-  pull_request:
-    paths:
-      - 'android-offline-shell/**'
-      - 'app/static/**'
-      - 'scripts/build_android_offline_shell.py'
-      - 'scripts/audit_android_offline_shell.py'
-      - 'scripts/audit_android_apk.py'
-      - '.github/workflows/android-debug-apk.yml'
-  push:
-    paths:
-      - 'android-offline-shell/**'
-      - 'app/static/**'
-      - 'scripts/build_android_offline_shell.py'
-      - 'scripts/audit_android_offline_shell.py'
-      - 'scripts/audit_android_apk.py'
-      - '.github/workflows/android-debug-apk.yml'
 
 permissions:
   contents: read
