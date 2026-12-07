@@ -19,6 +19,7 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Toast;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -68,7 +69,14 @@ public final class MainActivity extends Activity {
             }
         });
         setContentView(webView);
-        webView.loadUrl(onlineBuild ? BuildConfig.FX_API_BASE_URL : "file:///android_asset/www/index.html");
+        boolean restored = false;
+        if (savedInstanceState != null) {
+            Bundle webState = savedInstanceState.getBundle("elia_webview_state");
+            if (webState != null) restored = webView.restoreState(webState) != null;
+        }
+        if (!restored) {
+            webView.loadUrl(onlineBuild ? BuildConfig.FX_API_BASE_URL : "file:///android_asset/www/index.html");
+        }
     }
 
     private boolean isPackagedAsset(Uri uri) {
@@ -167,9 +175,28 @@ public final class MainActivity extends Activity {
         return cleaned.length() > maxLength ? cleaned.substring(0, maxLength) : cleaned;
     }
 
-    @Override public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) webView.goBack(); else super.onBackPressed();
+    @Override protected void onSaveInstanceState(Bundle outState) {
+        if (webView != null) {
+            Bundle webState = new Bundle();
+            webView.saveState(webState);
+            outState.putBundle("elia_webview_state", webState);
+        }
+        super.onSaveInstanceState(outState);
     }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (webView != null) {
+            webView.onResume();
+            webView.resumeTimers();
+        }
+    }
+
+    @Override public void onBackPressed() {
+        // Keep the app open: leaving the account requires the explicit in-app Logout action.
+        Toast.makeText(this, "برای خروج، از گزینه «خروج از حساب» در صفحه حساب استفاده کنید.", Toast.LENGTH_SHORT).show();
+    }
+
     @Override protected void onDestroy() {
         if (webView != null) {
             webView.removeJavascriptInterface("FXAndroidBridge"); webView.destroy(); webView = null;
