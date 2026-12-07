@@ -35,13 +35,13 @@ class SignalEngineV2GateTests(unittest.TestCase):
 
     def test_bearish_structure_does_not_veto_countertrend_scalp_buy(self):
         r = self.run_gated(structure='BEARISH')
-        self.assertEqual(r['status'], 'WAIT')
-        self.assertIn('ساختار', r['reason'])
+        self.assertEqual(r['status'], 'SIGNAL')
+        self.assertTrue(r['market_context']['countertrend_vs_local_structure'])
 
     def test_bullish_structure_does_not_veto_countertrend_scalp_sell(self):
         r = self.run_gated(side='SELL', structure='BULLISH')
-        self.assertEqual(r['status'], 'WAIT')
-        self.assertIn('ساختار', r['reason'])
+        self.assertEqual(r['status'], 'SIGNAL')
+        self.assertTrue(r['market_context']['countertrend_vs_local_structure'])
 
     def test_opposing_macd_is_context_not_veto_when_structure_is_countertrend(self):
         r = self.run_gated(macd='SELL', structure='BEARISH')
