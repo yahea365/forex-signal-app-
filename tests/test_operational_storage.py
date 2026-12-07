@@ -64,3 +64,26 @@ def test_liveness_and_readiness_are_distinct(tmp_path, monkeypatch):
     response = client.get("/readyz")
     assert response.status_code == 200
     assert response.json() == {"ok": True, "probe": "readiness"}
+
+
+
+def test_railway_storage_requires_database_inside_attached_volume(tmp_path, monkeypatch):
+    db = tmp_path / "data" / "fx.sqlite3"
+    mount = tmp_path / "data"
+    monkeypatch.setenv("FX_APP_DB_PATH", str(db))
+    monkeypatch.setenv("RAILWAY_PROJECT_ID", "project")
+    monkeypatch.setenv("RAILWAY_VOLUME_MOUNT_PATH", str(mount))
+    result = ops.storage_status()
+    assert result["ok"] is True
+    assert result["persistence_verified"] is True
+    assert result["railway_volume_attached"] is True
+
+
+def test_railway_storage_blocks_persistence_claim_without_volume(tmp_path, monkeypatch):
+    monkeypatch.setenv("FX_APP_DB_PATH", str(tmp_path / "data" / "fx.sqlite3"))
+    monkeypatch.setenv("RAILWAY_PROJECT_ID", "project")
+    monkeypatch.delenv("RAILWAY_VOLUME_MOUNT_PATH", raising=False)
+    result = ops.storage_status()
+    assert result["ok"] is True
+    assert result["persistence_verified"] is False
+    assert result["railway_volume_attached"] is False
