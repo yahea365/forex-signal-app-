@@ -190,6 +190,7 @@ function sendHighImpactAlert(event,lead){
 }
 function scheduleNativeNewsAlerts(events){
  const bridge=window.FXAndroidBridge;if(!bridge||typeof bridge.scheduleNotification!=='function')return new Set();
+ if(getSettings().newsAlertsEnabled===false){let keys=[];try{keys=JSON.parse(localStorage.getItem('fx_scheduled_news_alerts')||'[]')}catch(e){}if(typeof bridge.cancelScheduledNotification==='function')keys.forEach(k=>{try{bridge.cancelScheduledNotification(k)}catch(e){}});try{localStorage.removeItem('fx_scheduled_news_alerts')}catch(e){}return new Set();}
  const now=Date.now(),scheduled=new Set(),windows=[{ms:8*60*60_000,label:'۸ ساعت'},{ms:60*60_000,label:'۱ ساعت'},{ms:30*60_000,label:'۳۰ دقیقه'}];
  let persisted;try{persisted=new Set(JSON.parse(localStorage.getItem('fx_scheduled_news_alerts')||'[]'))}catch{persisted=new Set()}
  for(const event of events){
