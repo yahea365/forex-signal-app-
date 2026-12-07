@@ -80,7 +80,7 @@ def test_snapshot_to_scan_to_latest_and_audit_is_fail_closed(monkeypatch, tmp_pa
 def test_readiness_contract_and_dashboard_expose_specific_blockers():
     from product_contract import get_app_contract
     contract = get_app_contract()
-    assert contract["contract_version"] == "1.7.0"
+    assert contract["contract_version"] == "1.8.0"
     assert contract["market_data_quality"]["readiness_includes_mode_specific_blockers"] is True
     html = (ROOT / "app" / "static" / "index.html").read_text(encoding="utf-8")
     assert "x.scalp_blockers" in html
