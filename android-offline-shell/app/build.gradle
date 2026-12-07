@@ -2,6 +2,12 @@ plugins {
     id 'com.android.application'
 }
 
+def onlineApiBaseUrl = (project.findProperty('fxApiBaseUrl') ?: System.getenv('FX_ANDROID_API_BASE_URL') ?: '').toString().trim()
+def requestedTasks = gradle.startParameter.taskNames.join(' ').toLowerCase()
+if (requestedTasks.contains('online') && !(onlineApiBaseUrl ==~ /^https:\/\/[^\s\/]+(?::[0-9]+)?\/?$/)) {
+    throw new GradleException('Online APK requires -PfxApiBaseUrl=https://your-live-host (HTTPS origin only). No placeholder URL is allowed.')
+}
+
 android {
     namespace 'app.forex.signal.analyst'
     compileSdk 35
@@ -10,8 +16,22 @@ android {
         applicationId 'app.forex.signal.analyst'
         minSdk 26
         targetSdk 35
-        versionCode 1
-        versionName '0.1.0-offline'
+        versionCode 2
+        versionName '0.2.0'
+        buildConfigField 'String', 'FX_API_BASE_URL', '"'+onlineApiBaseUrl.replace('\\', '\\\\').replace('"', '\\"')+'"'
+    }
+
+    buildFeatures { buildConfig true }
+    flavorDimensions += 'runtime'
+    productFlavors {
+        offline {
+            dimension 'runtime'
+            versionNameSuffix '-offline'
+        }
+        online {
+            dimension 'runtime'
+            versionNameSuffix '-online'
+        }
     }
 
     compileOptions {
@@ -20,12 +40,7 @@ android {
     }
 
     buildTypes {
-        debug {
-            applicationIdSuffix '.debug'
-            versionNameSuffix '-debug'
-        }
-        release {
-            minifyEnabled false
-        }
+        debug { applicationIdSuffix '.debug'; versionNameSuffix '-debug' }
+        release { minifyEnabled false }
     }
 }
