@@ -34,6 +34,9 @@ html{scroll-behavior:smooth}body{background:radial-gradient(ellipse at 12% -8%,r
 @media(max-width:380px){.grid{grid-template-columns:1fr}.settings-grid{grid-template-columns:1fr}.pill{font-size:10px;padding:7px 8px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{transition:none!important}}
 
+
+.chart-signal-toggle{display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:8px 12px;border:1px solid rgba(75,222,167,.25);border-radius:12px;background:rgba(22,55,53,.42);color:var(--text);font-size:12px;cursor:pointer}.chart-signal-toggle input{width:18px;height:18px;accent-color:#42d9a1}.chart-signal-note{font-size:11px;color:var(--muted);margin:7px 2px 0}
+
 </style></head>
 <body><main class="wrap">
 <header class="top"><div><div class="brand">Elia Trade</div><div class="sub">نسخه آزمایشی · فقط تحلیل و هشدار · بدون معامله خودکار</div></div><div class="pill" id="connection">API: بررسی نشده</div></header>
@@ -50,6 +53,7 @@ html{scroll-behavior:smooth}body{background:radial-gradient(ellipse at 12% -8%,r
     <label>جفت‌ارز <select id="chartSymbol"><option value="EURUSD">EUR/USD</option><option value="GBPUSD">GBP/USD</option></select></label>
     <label>بازه <select id="chartTimeframe"><option>M5</option><option selected>M15</option><option>H1</option><option>H4</option><option>D1</option></select></label>
     <button class="btn secondary" id="refreshChart" type="button">به‌روزرسانی نمودار</button>
+    <label class="chart-signal-toggle"><input id="chartSignalsToggle" type="checkbox"> <span>نمایش سیگنال‌ها روی نمودار</span></label>
   </div>
   <div class="chart-meta" id="chartMeta">در انتظار کندل معتبر از سرور…</div>
   <div class="chart-scroll"><svg id="candleChart" viewBox="0 0 900 340" role="img" aria-label="نمودار کندل‌های قیمت" preserveAspectRatio="none"></svg></div>
@@ -170,7 +174,7 @@ function notifySwingAlerts(data){
  localStorage.setItem('fx_swing_alert_seen',JSON.stringify(Object.fromEntries(entries)));
 }
 function fmtTime(value){if(!value)return '—';const d=typeof value==='number'?new Date(value):new Date(value);return Number.isNaN(d.getTime())?'—':d.toLocaleString('fa-IR')}
-function render(data,alertNew=false){lastRenderedScan=Math.max(lastRenderedScan,Number(data.generated_at_ms||0));const names=[['EURUSD','SCALP','EUR/USD · اسکالپ','M5 / M15'],['EURUSD','SWING','EUR/USD · سوئینگ','H1 / H4 / D1'],['GBPUSD','SCALP','GBP/USD · اسکالپ','M5 / M15'],['GBPUSD','SWING','GBP/USD · سوئینگ','H1 / H4 / D1']];
+function render(data,alertNew=false){latestChartSignalData=data;lastRenderedScan=Math.max(lastRenderedScan,Number(data.generated_at_ms||0));if(chartSignalsEnabled()&&document.querySelector('[data-screen-tab="charts"]')?.classList.contains('active')){loadBothCharts()}const names=[['EURUSD','SCALP','EUR/USD · اسکالپ','M5 / M15'],['EURUSD','SWING','EUR/USD · سوئینگ','H1 / H4 / D1'],['GBPUSD','SCALP','GBP/USD · اسکالپ','M5 / M15'],['GBPUSD','SWING','GBP/USD · سوئینگ','H1 / H4 / D1']];
 const swingAlertHtml=(data.swing_alerts||[]).map(a=>'<article class="card"><h3>'+esc(a.title||'هشدار سوئینگ')+'</h3><div class="wait">'+(a.type==='REVERSAL_STOP'?'⛔ توقف معاملات سوئینگ جدید':'🔔 بررسی افزایش محدود حجم')+'</div><div class="reason">'+esc(a.message||a.message_en||'')+'</div><div class="muted">'+esc((a.timeframes||[]).join(' / '))+' · فقط هشدار؛ بدون اجرای خودکار معامله</div></article>').join('');$('cards').innerHTML=swingAlertHtml+names.map(([s,m,title,tf])=>{const x=data.symbols?.[s]?.[m]||{};const sig=x.status==='SIGNAL';const label=sig?`${x.side==='BUY'?'خرید':'فروش'} · امتیاز آزمایشی ${esc(x.score??'—')}`:'فعلاً وارد معامله نشو';const why=x.reason||x.message||(x.reasons||[]).join('، ')||'داده معتبر کافی نیست';const mc=x.market_context||{},st=mc.structure||{},pb=mc.pullback||{},piv=mc.pivot_points||{};const support=mc.nearest_support||st.support_zones?.[0],resistance=mc.nearest_resistance||st.resistance_zones?.[0];const pullbackLabel={CONFIRMED:'تأییدشده',TOUCH_WITHOUT_RECLAIM:'برخورد؛ بازپس‌گیری تأیید نشده',ZONE_NEARBY_NOT_TOUCHED:'زون نزدیک؛ هنوز لمس نشده',NO_NEARBY_ZONE:'زون نزدیک قابل اتکا پیدا نشد'}[mc.pullback?.status]||'';const pivotInfo=(piv.latest_confirmed_high||piv.latest_confirmed_low)?'<br>پیوت تأییدشده: سقف '+esc(piv.latest_confirmed_high??'—')+' · کف '+esc(piv.latest_confirmed_low??'—'):'';const pullbackInfo=(pb.ema20!==undefined||pb.ema50!==undefined)?'<br>پولبک: EMA20 '+(pb.ema20?'✓':'—')+' · EMA50 '+(pb.ema50?'✓':'—')+' · کندل تأیید '+(pb.confirmed_candle?'✓':'—')+' · Retest '+(pb.pivot_retest?'✓':'—'):'';const sr=(support||resistance||pullbackLabel||pivotInfo||pullbackInfo)?`حمایت: ${support?esc(support.lower)+' تا '+esc(support.upper):'—'} · مقاومت: ${resistance?esc(resistance.lower)+' تا '+esc(resistance.upper):'—'}${pullbackLabel?'<br>وضعیت پولبک: '+esc(pullbackLabel):''}${pullbackInfo}${pivotInfo}`:'';const indicators=x.indicators||{};const details=sig?`ورود پیشنهادی: ${esc(x.entry)} · حد ضرر: ${esc(x.stop_loss)} (${piv.stop_reference==='PIVOT'?'پشت پیوت':'بر اساس ATR'})<br>اهداف: ${(x.take_profits||[]).map(esc).join(' / ')}<br>اسپرد: ${esc(x.spread_pips??'—')} پیپ · RSI: ${esc(indicators.RSI??'—')} · ADX: ${esc(indicators.ADX??'—')} · ATR: ${esc(indicators.ATR??'—')}<br>منابع: ${esc(Object.values(x.data_sources||{}).join(' / ')||'ثبت نشده')}<br>هشدارها: ${(x.warnings||[]).map(esc).join('، ')||'—'}<br>دلایل: ${(x.reasons||[]).map(esc).join('، ')||'—'}<br><span class="muted">${esc(x.disclaimer||x.score_note||'امتیاز فنی، احتمال آماری برد نیست.')}</span>`:'';return `<article class="card"><h3>${title}</h3><div class="tag">${tf}</div><div class="${sig?'signal':'wait'}">${label}</div><div class="reason">${esc(why)}</div>${sr?`<div class="detail">${sr}</div>`:''}${details?`<div class="detail">${details}</div>`:''}</article>`}).join('');$('updated').textContent=' · '+fmtTime(data.generated_at_ms);if(alertNew){notifySignals(data);notifySwingAlerts(data);}}
 function readinessText(r,ms){const lines=[r?.message||'وضعیت آمادگی داده در دسترس نیست.',`DXY: ${r?.context?.dxy?'آماده':'نامعتبر/قدیمی'} · اخبار: ${r?.context?.news?'آماده':'نامعتبر/قدیمی'}`];for(const [sym,x] of Object.entries(r?.symbols||{})){const label=sym==='EURUSD'?'EUR/USD':'GBP/USD';const tf=Object.entries(x.timeframes||{}).map(([k,v])=>`${k} ${v.ready?'✓':'✕'} (${v.closed_valid||0})`).join(' · ');lines.push(`${label}: قیمت ${x.quote_ready?'✓':'✕'} · اسپرد ${x.spread_pips??'—'} · اسکالپ ${x.scalp_ready?'آماده':'مسدود'} · سوئینگ ${x.swing_ready?'آماده':'مسدود'} · ${tf}`);if(x.scalp_blockers?.length)lines.push(`${label} · موانع اسکالپ: ${x.scalp_blockers.join('؛ ')}`);if(x.swing_blockers?.length)lines.push(`${label} · موانع سوئینگ: ${x.swing_blockers.join('؛ ')}`)}if(ms?.provider)lines.push(`Tiingo: ${ms.provider.connected?'متصل':'غیرمتصل'} · آغازشده: ${ms.provider.started?'بله':'خیر'}`);if(ms?.dxy?.provider_status)lines.push(`DXY Provider: ${ms.dxy.provider_status.status||'نامشخص'}`);if(ms?.news)lines.push(`تقویم اخبار: ${ms.news.status||'نامشخص'} · منبع: ${ms.news.source||'—'}`);return lines.join(' | ')}
 let latestDailyAudit=null,dailyAuditLoadedAt=0;
@@ -208,6 +212,30 @@ $('saveSettings').onclick=saveSettings;
 $('notify').onclick=async()=>{if(!('Notification'in window)){alert('مرورگر این دستگاه اعلان وب را پشتیبانی نمی‌کند.');return}notifyPermission=await Notification.requestPermission();$('notify').textContent=notifyPermission==='granted'?'اجازه اعلان فعال شد':'اجازه اعلان داده نشد';if(notifyPermission==='granted')new Notification('تحلیلگر فارکس',{body:'اعلان مرورگر فعال شد؛ برای دریافت اعلان در این نسخه صفحه باید باز و متصل بماند.'})};
 $('testNativeNotification').onclick=()=>{const bridge=window.FXAndroidBridge;if(!bridge){$('settingsStatus').textContent='پل ارتباطی اندروید در دسترس نیست.';return}if(!bridge.hasNotificationPermission()){bridge.requestNotificationPermission();$('settingsStatus').textContent='درخواست مجوز اعلان گوشی ارسال شد؛ پس از تأیید، دوباره آزمایش را بزنید.';return}const ok=bridge.showNotification('تحلیلگر هوشمند فارکس','اعلان محلی آزمایشی با موفقیت از برنامه اندروید ارسال شد. این اعلان سیگنال معاملاتی نیست.');$('settingsStatus').textContent=ok?'اعلان محلی آزمایشی ارسال شد؛ زمان‌بندی هشدارهای خبر مهم آماده است. اعلان مرورگر هنگام بسته‌بودن صفحه پشتیبانی نمی‌شود.':'ارسال اعلان انجام نشد؛ مجوز و تنظیمات اعلان گوشی را بررسی کنید.'};
 loadSettings();if(localStorage.getItem('fx_access_token')){loadAccountPanel().then(async()=>{try{const status=await api('/api/scan/status');if(!status.active){await api('/api/scan/start','POST');const firstScan=await api('/api/scan/now','POST');render(firstScan,false)}await refresh()}catch(e){$('scanDiagnostics').textContent='نشست ذخیره‌شده برقرار نشد یا تحلیل شروع نشد: '+e.message}}).catch(e=>{localStorage.removeItem('fx_access_token');$('loginPanel').style.display='block';$('loginStatus').textContent=e.message})}refresh();
+let latestChartSignalData=null;
+const chartSignalPreferenceKey='elia_chart_signal_overlay';
+function chartSignalsEnabled(){return localStorage.getItem(chartSignalPreferenceKey)!=='off'}
+function chartSignalFor(symbol,timeframe){
+ const mode=['M5','M15','M30'].includes(String(timeframe).toUpperCase())?'SCALP':'SWING';
+ const x=latestChartSignalData?.symbols?.[symbol]?.[mode];
+ if(!x||x.status!=='SIGNAL')return null;
+ const entry=Number(x.entry);
+ if(!Number.isFinite(entry))return null;
+ return {mode,side:x.side==='BUY'?'BUY':'SELL',entry,stop:Number(x.stop_loss),target:Number((x.take_profits||[])[0])};
+}
+function overlayChartSignals(rows,range,layout,symbol,timeframe){
+ if(!chartSignalsEnabled())return '';
+ const sig=chartSignalFor(symbol,timeframe);
+ if(!sig||sig.entry<range.min||sig.entry>range.max)return '';
+ const yy=layout.y(sig.entry),col=sig.side==='BUY'?'#38d99b':'#ff7187';
+ const label=(sig.side==='BUY'?'BUY':'SELL')+' · '+(sig.mode==='SCALP'?'SCALP':'SWING')+' · '+sig.entry.toFixed(5);
+ let out='<line x1="'+layout.L+'" y1="'+yy+'" x2="'+(layout.W-layout.R)+'" y2="'+yy+'" stroke="'+col+'" stroke-width="2" stroke-dasharray="7 5" opacity=".95"/>';
+ out+='<rect x="'+(layout.W-205)+'" y="'+Math.max(4,yy-13)+'" width="185" height="25" rx="7" fill="'+col+'"/>';
+ out+='<text x="'+(layout.W-195)+'" y="'+(Math.max(4,yy-13)+17)+'" font-size="12" font-weight="700" fill="#07111f">'+label+'</text>';
+ if(Number.isFinite(sig.stop)&&sig.stop>=range.min&&sig.stop<=range.max){const sy=layout.y(sig.stop);out+='<line x1="'+(layout.W-115)+'" y1="'+sy+'" x2="'+(layout.W-layout.R)+'" y2="'+sy+'" stroke="#ff7187" stroke-width="1.5" stroke-dasharray="3 4"/><text x="'+(layout.W-118)+'" y="'+(sy-4)+'" text-anchor="end" font-size="10" fill="#ff9aa9">SL</text>'}
+ if(Number.isFinite(sig.target)&&sig.target>=range.min&&sig.target<=range.max){const ty=layout.y(sig.target);out+='<line x1="'+(layout.W-115)+'" y1="'+ty+'" x2="'+(layout.W-layout.R)+'" y2="'+ty+'" stroke="#42e0a1" stroke-width="1.5" stroke-dasharray="3 4"/><text x="'+(layout.W-118)+'" y="'+(ty-4)+'" text-anchor="end" font-size="10" fill="#72edbc">TP</text>'}
+ return out;
+}
 function drawCandlestickChart(svgId, metaId, payload){
  const svg=$(svgId), meta=$(metaId);
  if(!payload||!payload.valid||!Array.isArray(payload.candles)||payload.candles.length<2){
@@ -222,8 +250,10 @@ function drawCandlestickChart(svgId, metaId, payload){
  rows.forEach((c,i)=>{const x=L+i*step+step/2,o=Number(c.open),cl=Number(c.close),up=cl>=o,col=up?'#16a36a':'#d94b55',top=y(Math.max(o,cl)),bot=y(Math.min(o,cl)),body=Math.max(1,bot-top);out+='<line x1="'+x+'" y1="'+y(c.high)+'" x2="'+x+'" y2="'+y(c.low)+'" stroke="'+col+'" stroke-width="1.5"/><rect x="'+(x-cw/2)+'" y="'+top+'" width="'+cw+'" height="'+body+'" fill="'+col+'" rx="1"/>'});
  const first=new Date(rows[0].ts),last=new Date(rows[rows.length-1].ts);
  out+='<text x="'+L+'" y="'+(H-8)+'" font-size="11" fill="currentColor">'+first.toLocaleString('fa-IR')+'</text><text x="'+(W-R)+'" y="'+(H-8)+'" text-anchor="end" font-size="11" fill="currentColor">'+last.toLocaleString('fa-IR')+'</text>';
+ out+=overlayChartSignals(rows,{min,max},{y,L,R,W,H},payload.symbol,payload.timeframe);
  svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.innerHTML=out;
- meta.textContent=(payload.symbol==='EURUSD'?'EUR/USD':'GBP/USD')+' · '+payload.timeframe+' · '+rows.length+' کندل بسته · '+(payload.source||'منبع زنده');
+ const sig=chartSignalsEnabled()?chartSignalFor(payload.symbol,payload.timeframe):null;
+ meta.textContent=(payload.symbol==='EURUSD'?'EUR/USD':'GBP/USD')+' · '+payload.timeframe+' · '+rows.length+' کندل بسته · '+(payload.source||'منبع زنده')+(sig?(sig.entry>=min&&sig.entry<=max?' · سیگنال '+(sig.side==='BUY'?'خرید':'فروش')+' روی نمودار':' · سیگنال فعال؛ قیمت ورود خارج از محدوده نمودار'):'');
 }
 async function loadOneChart(symbol, timeframe, svgId, metaId){
  const meta=$(metaId);meta.textContent='در حال دریافت کندل‌های '+symbol+' · '+timeframe+'…';
@@ -237,6 +267,7 @@ async function loadBothCharts(){
   loadOneChart('GBPUSD',$('gbpChartTimeframe').value,'gbpCandleChart','gbpChartMeta')
  ]);
 }
+const chartSignalsToggle=$('chartSignalsToggle');chartSignalsToggle.checked=chartSignalsEnabled();chartSignalsToggle.addEventListener('change',()=>{localStorage.setItem(chartSignalPreferenceKey,chartSignalsToggle.checked?'on':'off');loadBothCharts()});
 $('chartTimeframe').addEventListener('change',()=>{loadOneChart('EURUSD',$('chartTimeframe').value,'candleChart','chartMeta');loadMarketStructure()});
 $('gbpChartTimeframe').addEventListener('change',()=>{loadOneChart('GBPUSD',$('gbpChartTimeframe').value,'gbpCandleChart','gbpChartMeta');loadMarketStructure()});
 $('refreshChart').addEventListener('click',()=>loadOneChart('EURUSD',$('chartTimeframe').value,'candleChart','chartMeta'));
