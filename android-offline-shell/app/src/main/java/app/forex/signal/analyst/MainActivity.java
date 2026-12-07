@@ -1,7 +1,12 @@
 package app.forex.signal.analyst;
 
 import android.Manifest;
-import android.app.Activity;\nimport android.app.AlarmManager;\nimport android.app.PendingIntent;\nimport android.content.Intent;\nimport android.provider.Settings;\nimport android.media.AudioAttributes;
+import android.app.Activity;
+import android.app.AlarmManager;
+import android.app.PendingIntent;
+import android.content.Intent;
+import android.provider.Settings;
+import android.media.AudioAttributes;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -83,7 +88,9 @@ public final class MainActivity extends Activity {
     private void createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "اعلان‌های Elia Trade", NotificationManager.IMPORTANCE_HIGH);
-            channel.setDescription("هشدارهای صوتی اخبار مهم و سیگنال‌های Elia Trade");\n            channel.enableVibration(true);\n            channel.setSound(Settings.System.DEFAULT_NOTIFICATION_URI, new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+            channel.setDescription("هشدارهای صوتی اخبار مهم و سیگنال‌های Elia Trade");
+            channel.enableVibration(true);
+            channel.setSound(Settings.System.DEFAULT_NOTIFICATION_URI, new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
             NotificationManager manager = getSystemService(NotificationManager.class);
             if (manager != null) manager.createNotificationChannel(channel);
         }
