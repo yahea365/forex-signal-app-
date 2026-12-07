@@ -10,7 +10,8 @@ from urllib.parse import urlsplit
 
 LOCAL_REF = re.compile(r'''(?:src|href)\s*=\s*["']([^"']+)["']''', re.I)
 SECRET_PATTERNS = (
-    re.compile(r'(?i)(?:api[_-]?key|client[_-]?secret|access[_-]?token|password)\s*[=:]\s*["\']?[^\s"\']{8,}'),
+    # Only flag hard-coded quoted values; dynamic form fields such as new_password: newPassword are not secrets embedded in the bundle.
+    re.compile(r'''(?i)(?:api[_-]?key|client[_-]?secret|access[_-]?token|password)\s*[=:]\s*["\']([^"\']{8,})["\']'''),
     re.compile(r'(?i)bearer\s+[a-z0-9._~+/-]{16,}'),
     re.compile(r'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----'),
 )
