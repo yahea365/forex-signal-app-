@@ -101,7 +101,10 @@ def analyze(payload: dict[str, Any]) -> dict[str, Any]:
         'زون‌های حمایت و مقاومت بر اساس پیوت‌های تأییدشده و ATR بررسی شدند',
         'تعامل پولبک با زون حمایت/مقاومت بررسی شد', 'شکست جعلی بررسی شد'
     ]
-    if context['countertrend_vs_local_structure'] or context['macd_opposes_signal']:\n        result['score'] = max(70, int(result.get('score',70))-5)\n        result['warnings'] = result.get('warnings', []) + ['معامله خلاف زمینه ساختار/مومنتوم محلی است؛ حجم و ریسک کمتر در نظر گرفته شود']\n    result['score_note'] = 'امتیاز داخلی فنی است و احتمال آماری برد محسوب نمی‌شود.'
+    if context['countertrend_vs_local_structure'] or context['macd_opposes_signal']:
+        result['score'] = max(70, int(result.get('score',70))-5)
+        result['warnings'] = result.get('warnings', []) + ['معامله خلاف زمینه ساختار/مومنتوم محلی است؛ حجم و ریسک کمتر در نظر گرفته شود']
+    result['score_note'] = 'امتیاز داخلی فنی است و احتمال آماری برد محسوب نمی‌شود.'
     return result
 
 
