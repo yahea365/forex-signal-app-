@@ -996,6 +996,14 @@ def market_context_data():
     dxy = _get_biquote_dxy_client().fetch(now_ms=now_ms)
     news = _get_xoomar_calendar_client().fetch(now_ms=now_ms)
     forex_calendar = _get_biquote_calendar_client().fetch(now_ms=now_ms)
+    # Merge the independently timestamped DXY quote into the analysis snapshot.
+    # An invalid refresh replaces prior context so stale DXY cannot silently persist.
+    with _lock:
+        snapshot = _state.get("snapshot")
+        if not isinstance(snapshot, dict):
+            snapshot = {"quotes": {}, "bars": {}, "news": {"status": "unknown", "checked_at": None, "source": None}}
+        snapshot["dxy"] = dxy
+        _state["snapshot"] = snapshot
     result = {"dxy": dxy, "news": news, "forex_calendar": forex_calendar, "fetched_at": now_ms, "cached": False,
               "full_pair_news_gate": "unchanged; Finance Calendar full EUR/GBP coverage remains required"}
     with _market_context_lock:
