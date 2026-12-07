@@ -158,9 +158,7 @@ def analyze(payload: dict) -> dict:
     if mode=='SCALP':
         m5_direction=trend(checked['M5'])
         trends['M5']=m5_direction
-        # A conflicting M5 is a timing warning, not a higher-timeframe veto.
-        if m5_direction not in (side,'NEUTRAL'):
-            return _wait("برای ورود اسکالپ، M5 هنوز برگشت/هم‌جهتی کوتاه‌مدت را تأیید نکرده است")
+        # M5 is diagnostic only; a still-running micro-pullback must not veto an M15 setup.
     # DXY is retained as a risk/context input. Its inverse relation to EURUSD/GBPUSD
     # is descriptive, not a universal direction veto for short-lived countertrend setups.
     dxy_conflict = dxy in ('BUY','SELL') and dxy==side
@@ -188,8 +186,8 @@ def analyze(payload: dict) -> dict:
     return {"status":"SIGNAL","symbol":symbol,"mode":mode,"side":side,"entry":round(entry,5),"stop_loss":round(sl,5),
             "take_profits":[round(v,5) for v in targets],"score":score,"spread_pips":round(spread,2),
             "reasons":["جهت از تایم‌فریم اجرایی استخراج شد؛ تایم‌فریم بالاتر فقط زمینه روند است","پولبک و بازپس‌گیری سطح EMA20","عدم ورود با فاصله بیش از 1.65 ATR","اخبار و DXY به‌عنوان زمینه ریسک بررسی شدند"],
-            "warnings":["فقط کندل بسته‌شده استفاده شده است","این موتور هنوز باید با داده زنده و هزینه واقعی بروکر اعتبارسنجی شود"],
-            "trends":trends,"context":{"higher_timeframe_countertrend": any(v in ("BUY","SELL") and v!=side for v in trends.values() if v not in ("DXY_CONFLICT",)), "dxy_conflict": dxy_conflict, "session": "EUROPE" if 6 <= datetime.fromtimestamp(now/1000,tz=timezone.utc).hour < 16 else "OTHER"},"indicators":{"RSI":round(x['rsi'],2),"ADX":round(x['adx'],2),"ATR":round(atr,6)}}
+            "warnings":["فقط کندل بسته‌شده استفاده شده است","این موتور هنوز باید با داده زنده و هزینه واقعی بروکر اعتبارسنجی شود"] + (["M5 با جهت M15 متفاوت است؛ این اختلاف فقط هشدار زمان‌بندی است"] if mode=='SCALP' and trends.get('M5') in ('BUY','SELL') and trends.get('M5')!=side else []),
+            "trends":trends,"context":{"higher_timeframe_countertrend": any(v in ("BUY","SELL") and v!=side for v in trends.values() if v not in ("DXY_CONFLICT",)), "dxy_conflict": dxy_conflict, "m5_conflict": mode=='SCALP' and trends.get('M5') in ('BUY','SELL') and trends.get('M5')!=side, "session": "EUROPE" if 6 <= datetime.fromtimestamp(now/1000,tz=timezone.utc).hour < 16 else "OTHER"},"indicators":{"RSI":round(x['rsi'],2),"ADX":round(x['adx'],2),"ATR":round(atr,6)}}
 
 def _wait(reason):
     return {"status":"WAIT","message":"فعلاً وارد معامله نشو","reason":reason}
