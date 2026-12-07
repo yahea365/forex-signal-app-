@@ -406,11 +406,25 @@ def _start_dxy_refresh() -> str:
 
 
 def _refresh_finance_calendar() -> None:
-    """Fetch one cached provider response and merge pair-specific normalized events."""
+    """Fetch the paid full calendar when configured, otherwise use the documented multi-feed fallback."""
     client = _get_finance_calendar_client()
-    if client is None:
-        return
     now_ms = int(time.time() * 1000)
+    if client is None:
+        fallback = _get_biquote_calendar_client().fetch(now_ms=now_ms)
+        news = dict(fallback)
+        news["status"] = "clear" if fallback.get("coverage_complete") is True and fallback.get("truncated") is False else "unknown"
+        news["reason"] = fallback.get("reason", "تقویم تکمیلی در وضعیت نامشخص است")
+        with _lock:
+            snapshot = _state.get("snapshot")
+            if not isinstance(snapshot, dict):
+                snapshot = {"quotes": {}, "dxy": {"trend": "UNKNOWN", "ts": None, "source": None}, "bars": {}}
+            snapshot["news"] = news
+            snapshot["provider_status"] = {**(snapshot.get("provider_status") or {}),
+                "news": "received" if news["status"] == "clear" else "unverified",
+                "news_source": news.get("source"), "news_checked_at": now_ms,
+                "complete_for_signals": False}
+            _state["snapshot"] = snapshot
+        return
     eur = client.fetch("EURUSD", now_ms=now_ms)
     gbp = client.fetch("GBPUSD", now_ms=now_ms)
     events_by_key: dict[tuple[Any, ...], dict[str, Any]] = {}
@@ -449,7 +463,14 @@ def _start_finance_calendar_refresh() -> str:
     """Start a background news revalidation at most every four minutes."""
     global _news_refresh_thread, _last_news_refresh_started_ms
     if _get_finance_calendar_client() is None:
-        return "کلید Finance Calendar تنظیم نشده؛ فیلتر اخبار در وضعیت نامشخص باقی می‌ماند."
+        fallback = _get_biquote_calendar_client()
+        with _finance_calendar_guard:
+            if _news_refresh_thread is not None and _news_refresh_thread.is_alive():
+                return "به‌روزرسانی تقویم اقتصادی در حال انجام است."
+            _last_news_refresh_started_ms = int(time.time() * 1000)
+            _news_refresh_thread = Thread(target=_refresh_finance_calendar, name="fx-biQuote-calendar-refresh", daemon=True)
+            _news_refresh_thread.start()
+        return "تقویم اقتصادی چندمنبعی BiQuote بدون کلید فعال شد؛ رویدادهای نامعتبر همچنان سیگنال را مسدود می‌کنند."
     now_ms = int(time.time() * 1000)
     with _finance_calendar_guard:
         if _news_refresh_thread is not None and _news_refresh_thread.is_alive():
