@@ -1,0 +1,90 @@
+name: Deploy online backend to owner VPS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fx-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: production
+    steps:
+      - name: Validate required deployment secrets
+        env:
+          DEPLOY_HOST: ${{ secrets.FX_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.FX_DEPLOY_USER }}
+          DEPLOY_KEY: ${{ secrets.FX_DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.FX_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for name in DEPLOY_HOST DEPLOY_USER DEPLOY_KEY DEPLOY_KNOWN_HOSTS; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing repository/environment secret: ${name}"
+              exit 2
+            fi
+          done
+
+      - name: Configure pinned SSH host verification
+        env:
+          DEPLOY_KEY: ${{ secrets.FX_DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.FX_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/fx_deploy_key
+          chmod 600 ~/.ssh/fx_deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Deploy verified main branch to the prepared VPS
+        env:
+          DEPLOY_HOST: ${{ secrets.FX_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.FX_DEPLOY_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/fx_deploy_key \
+            -o BatchMode=yes \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            "${DEPLOY_USER}@${DEPLOY_HOST}" 'bash -se' <<'REMOTE'
+          set -euo pipefail
+          APP_DIR=/opt/fx-market-analyst
+          if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
+            echo "Docker Engine and Compose plugin must be installed before deployment." >&2
+            exit 10
+          fi
+          if [ ! -d "$APP_DIR/.git" ]; then
+            if [ -e "$APP_DIR" ]; then
+              echo "Deployment path exists but is not a Git checkout; refusing to overwrite it." >&2
+              exit 11
+            fi
+            git clone --branch main --depth 1 https://github.com/yahea365/forex-signal-app-.git "$APP_DIR"
+          fi
+          cd "$APP_DIR"
+          if [ ! -f .env ]; then
+            echo "Missing owner-created /opt/fx-market-analyst/.env; no deployment performed." >&2
+            exit 12
+          fi
+          git fetch --depth 1 origin main
+          git checkout main
+          git reset --hard origin/main
+          python3 scripts/cloud_preflight.py
+          docker compose -f docker-compose.cloud.yml config --quiet
+          docker compose -f docker-compose.cloud.yml up -d --build
+          docker compose -f docker-compose.cloud.yml ps
+          set -a
+          . ./.env
+          set +a
+          python3 scripts/cloud_external_preflight.py
+          REMOTE
+
+      - name: Remove temporary SSH material
+        if: always()
+        run: rm -f ~/.ssh/fx_deploy_key ~/.ssh/known_hosts
