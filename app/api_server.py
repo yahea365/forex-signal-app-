@@ -889,24 +889,16 @@ def providers_status():
     }
 
     dxy_client = _get_dxy_client()
-    if dxy_client is not None:
-        dxy_raw = dxy_client.status()
-        dxy_name = "RealMarketAPI DXY"
-        dxy_fresh = bool(dxy_raw.get("cache_fresh"))
-        dxy_configured = bool(dxy_raw.get("configured"))
-    else:
-        dxy_raw = _get_biquote_dxy_client().status()
-        dxy_name = "BiQuote DXY (keyless fallback)"
-        last_ok = dxy_raw.get("last_success_ms")
-        dxy_fresh = isinstance(last_ok, int) and 0 <= int(time.time()*1000)-last_ok <= 60*60_000
-        dxy_configured = True
+    dxy_raw = dxy_client.status() if dxy_client is not None else {"configured": False, "status": "missing_api_key", "cache_fresh": False}
+    fallback_dxy = _get_biquote_dxy_client().status()
     dxy = {
-        "provider": dxy_name,
-        "configured": dxy_configured,
-        "state": "data_cached" if dxy_fresh else "configured_not_verified",
+        "provider": "RealMarketAPI DXY",
+        "configured": bool(dxy_raw.get("configured")),
+        "state": "data_cached" if dxy_raw.get("cache_fresh") else ("configured_not_verified" if dxy_raw.get("configured") else "missing_configuration"),
         "last_status": dxy_raw.get("status"),
-        "cache_fresh": dxy_fresh,
+        "cache_fresh": bool(dxy_raw.get("cache_fresh")),
         "last_success_ms": dxy_raw.get("last_success_ms"),
+        "supplemental_fallback": fallback_dxy,
         "api_key_exposed": False,
     }
 
