@@ -67,7 +67,7 @@ def test_release_readiness_endpoint_is_read_only_and_exposes_no_secrets(monkeypa
 def test_contract_exposes_release_readiness_as_diagnostic_only():
     from product_contract import get_app_contract
     contract = get_app_contract()
-    assert contract["contract_version"] == "1.7.0"
+    assert contract["contract_version"] == "1.8.0"
     assert contract["read_endpoints"]["release_readiness"] == "GET /api/release/readiness"
     assert contract["release_gate"]["diagnostic_only"] is True
     assert contract["release_gate"]["deployment_permission_granted"] is False
