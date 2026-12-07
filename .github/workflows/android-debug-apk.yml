@@ -8,6 +8,7 @@ on:
       - 'android-offline-shell/**'
       - 'app/static/**'
       - 'scripts/build_android_offline_shell.py'
+      - 'scripts/generate_native_runtime_config.py'
       - '.github/workflows/android-debug-apk.yml'
 
 permissions:
@@ -81,6 +82,48 @@ jobs:
             android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk.sha256
           if-no-files-found: error
           retention-days: 14
+
+      - name: Generate online WebView assets with the live API origin
+        if: ${{ env.FX_ANDROID_API_BASE_URL != '' }}
+        env:
+          FX_NATIVE_API_BASE_URL: ${{ env.FX_ANDROID_API_BASE_URL }}
+          FX_NATIVE_OFFLINE_SHELL: 'false'
+          FX_ALLOWED_ORIGINS: capacitor://localhost
+          FX_ANDROID_APP_ID: app.forex.signal.analyst
+          FX_ANDROID_APP_NAME: Elia Trade
+        run: |
+          python - <<'PY'
+          import json, os, shutil, sys
+          from pathlib import Path
+          sys.path.insert(0, 'scripts')
+          from generate_native_runtime_config import generate
+          from audit_native_bundle import audit_bundle
+
+          root = Path.cwd()
+          generated = generate(root / 'build/native/runtime-config.js', dict(os.environ),
+                               source_dir=root / 'app/static')
+          print(json.dumps(generated, ensure_ascii=False, indent=2))
+          if not generated.get('written'):
+              raise SystemExit('Online runtime config generation failed')
+          runtime = (root / 'build/native/www/static/runtime-config.js').read_text(encoding='utf-8')
+          if '"apiBaseUrl": "https://' not in runtime or '"offlineMode": true' in runtime:
+              raise SystemExit('Online APK would contain an offline or missing API configuration')
+          audit = audit_bundle(root / 'build/native/www', root / 'build/native/online-bundle.sha256.json')
+          print(json.dumps(audit, ensure_ascii=False, indent=2))
+          if not audit.get('ok'):
+              raise SystemExit('Online web bundle audit failed')
+          destination = root / 'android-offline-shell/app/src/main/assets/www'
+          if destination.exists():
+              shutil.rmtree(destination)
+          shutil.copytree(root / 'build/native/www', destination)
+          index = destination / 'index.html'
+          html = index.read_text(encoding='utf-8')
+          html = html.replace('href="/manifest.webmanifest"', 'href="manifest.webmanifest"')
+          html = html.replace('href="/static/', 'href="static/').replace('src="/static/', 'src="static/')
+          index.write_text(html, encoding='utf-8')
+          if '"offlineMode": true' in (destination / 'static/runtime-config.js').read_text(encoding='utf-8'):
+              raise SystemExit('Offline runtime config leaked into online APK assets')
+          PY
 
       - name: Build online APK when a real HTTPS backend URL is configured
         if: ${{ env.FX_ANDROID_API_BASE_URL != '' }}
