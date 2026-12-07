@@ -34,9 +34,9 @@ services:
       - key: REALMARKETAPI_KEY
         sync: false
       - key: FX_APP_DB_PATH
-        value: /tmp/fx_app_history.sqlite3
+        value: /data/fx_app_history.sqlite3
       - key: FX_THROTTLE_DB_PATH
-        value: /tmp/fx_rate_limits.sqlite3
+        value: /data/fx_rate_limits.sqlite3
       - key: FX_EXECUTION_ENABLED
         value: "false"
       - key: FX_DEPLOYMENT_ALLOWED
