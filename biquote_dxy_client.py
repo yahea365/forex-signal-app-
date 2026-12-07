@@ -41,7 +41,13 @@ class BiQuoteDxyClient:
                 self.last_status = "invalid_payload"
                 return self._unknown("ساختار پاسخ DXY نامعتبر است")
             value = float(body.get("mid"))
-            ts = _timestamp(body.get("ts") or body.get("timestamp") or body.get("time") or body.get("updatedAt"))
+            ts = _timestamp(body.get("timestamp") or body.get("lastQuoteAt") or body.get("ts") or body.get("updatedAt"))
+            quote_age = body.get("quoteAgeSeconds")
+            market_open = body.get("marketState") == "open"
+            provider_stale = body.get("stale") is True
+            if provider_stale or not market_open or (isinstance(quote_age, (int, float)) and quote_age > 3600):
+                self.last_status = "provider_stale_or_closed"
+                return self._unknown("بازار DXY بسته یا آخرین قیمت قدیمی است")
             change = float(body.get("dayDiffPercent"))
             if not (value > 0 and ts is not None and 0 <= now_ms-ts <= 60*60_000):
                 self.last_status = "stale_or_missing_timestamp"
