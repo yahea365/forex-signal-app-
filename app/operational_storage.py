@@ -11,6 +11,19 @@ def database_path() -> Path:
 
 def storage_status() -> dict:
     path = database_path()
+    railway_runtime = any(os.environ.get(key) for key in (
+        "RAILWAY_PUBLIC_DOMAIN", "RAILWAY_SERVICE_ID", "RAILWAY_PROJECT_ID",
+        "RAILWAY_ENVIRONMENT_NAME",
+    ))
+    mount_raw = os.environ.get("RAILWAY_VOLUME_MOUNT_PATH", "").strip()
+    persistent_volume = False
+    if mount_raw:
+        try:
+            mount = Path(mount_raw).expanduser().resolve()
+            persistent_volume = path.resolve().is_relative_to(mount)
+        except (OSError, ValueError):
+            persistent_volume = False
+    persistence_verified = persistent_volume if railway_runtime else True
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with sqlite3.connect(path, timeout=5) as con:
@@ -18,9 +31,9 @@ def storage_status() -> dict:
             con.execute("INSERT INTO operational_probe(checked_at) VALUES (?)", (datetime.now(timezone.utc).isoformat(),))
             con.execute("DELETE FROM operational_probe WHERE id NOT IN (SELECT id FROM operational_probe ORDER BY id DESC LIMIT 5)")
             integrity = con.execute("PRAGMA quick_check").fetchone()[0]
-        return {"ok": integrity == "ok", "database": "available", "integrity": integrity}
+        return {"ok": integrity == "ok", "database": "available", "integrity": integrity,\n                "persistence_verified": persistence_verified,\n                "railway_volume_attached": persistent_volume if railway_runtime else None,\n                "database_path": str(path)}
     except (OSError, sqlite3.Error):
-        return {"ok": False, "database": "unavailable", "integrity": "not_checked"}
+        return {"ok": False, "database": "unavailable", "integrity": "not_checked",\n                "persistence_verified": persistence_verified,\n                "railway_volume_attached": persistent_volume if railway_runtime else None,\n                "database_path": str(path)}
 
 def backup_database(destination: str | Path) -> dict:
     source, target = database_path(), Path(destination).expanduser()
