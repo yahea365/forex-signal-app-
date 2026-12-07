@@ -45,7 +45,7 @@
 <div class="setting"><label>حداقل امتیاز آزمایشی <input id="minScore" type="number" min="0" max="100" step="1"></label></div>
 <div class="setting"><label><input id="symEUR" type="checkbox"> EUR/USD</label></div><div class="setting"><label><input id="symGBP" type="checkbox"> GBP/USD</label></div>
 <div class="setting"><label><input id="modeScalp" type="checkbox"> اسکالپ</label></div><div class="setting"><label><input id="modeSwing" type="checkbox"> سوئینگ</label></div>
-</div><div class="actions"><button class="btn secondary" id="saveSettings">ذخیره تنظیمات اعلان</button><button class="btn secondary" id="notify">اجازه اعلان مرورگر</button><button class="btn secondary" id="testNativeNotification" hidden>آزمایش اعلان بومی گوشی</button></div><div class="history-meta" id="settingsStatus">تنظیمات اعلان فقط روی همین دستگاه ذخیره می‌شود. هشدارهای خبری با صدا هنگام بازبودن برنامه فعال‌اند؛ برای هشدار در زمان بسته‌بودن برنامه، Push پس‌زمینه باید جداگانه راه‌اندازی شود.</div></section>
+</div><div class="actions"><button class="btn secondary" id="saveSettings">ذخیره تنظیمات اعلان</button><button class="btn secondary" id="notify">اجازه اعلان مرورگر</button><button class="btn secondary" id="testNativeNotification" hidden>آزمایش اعلان بومی گوشی</button></div><div class="history-meta" id="settingsStatus">تنظیمات اعلان فقط روی همین دستگاه ذخیره می‌شود. در نسخه اندروید، هشدارهای High تا ۸ روز آینده روی گوشی زمان‌بندی می‌شوند و پس از بستن برنامه هم اعلان می‌دهند؛ در نسخه مرورگری، برنامه باید باز باشد.</div></section>
 <h2 class="section" data-screen="home">تاریخچه اسکن‌ها</h2><section class="panel" id="scanHistory" data-screen="home"><div class="empty">هنوز سابقه‌ای ثبت نشده است.</div></section>
 <h2 class="section" data-screen="home">تاریخچه سیگنال‌ها</h2><section class="panel" id="signalHistory" data-screen="home"><div class="empty">هنوز سیگنالی ثبت نشده است.</div></section>
 <div class="footer">امتیازهای آزمایشی احتمال آماری برد نیستند. نسخه Android به سرور HTTPS متصل می‌شود؛ هشدار اخبار مهم با صدا هنگام بازبودن برنامه فعال است؛ هشدار هنگام بسته‌بودن برنامه نیازمند Push پس‌زمینه است. برنامه هیچ معامله‌ای انجام نمی‌دهد و به رمز حساب بروکر نیاز ندارد.</div>
@@ -188,7 +188,8 @@ function sendHighImpactAlert(event,lead){
  const bridge=window.FXAndroidBridge;
  try{if(bridge&&bridge.hasNotificationPermission())bridge.showNotification(title,body);else if('Notification'in window&&Notification.permission==='granted')new Notification(title,{body,tag:'fx-news-'+event._alertKey+'-'+lead})}catch(e){console.warn('news notification failed',e)}
 }
-function checkHighImpactAlerts(events){
+function scheduleNativeNewsAlerts(events){const bridge=window.FXAndroidBridge;if(!bridge||typeof bridge.scheduleNotification!=='function')return new Set();const now=Date.now(),scheduled=new Set(),windows=[{ms:8*60*60_000,label:'۸ ساعت'},{ms:60*60_000,label:'۱ ساعت'},{ms:30*60_000,label:'۳۰ دقیقه'}];for(const event of events){if(String(event.impact||'').toLowerCase()!=='high'||!Number.isFinite(Number(event.event_at_ms))||event.status==='cancelled')continue;const at=Number(event.event_at_ms),left=at-now;if(left<=0||left>8*24*60*60_000)continue;for(const lead of windows){const fireAt=at-lead.ms;if(fireAt<=now+30_000)continue;const key=String(event._alertKey||[event.currency,event.name,at].join('|'))+'|'+lead.label;const title='⚠️ ریسک معامله بالاست · '+String(event.currency||'');const body=String(event.name||'خبر اقتصادی مهم')+' · '+lead.label+' مانده تا انتشار خبر. فعلاً از ورود عجولانه خودداری کنید.';try{if(bridge.scheduleNotification(fireAt,title,body,key))scheduled.add(key)}catch(e){console.warn('native news scheduling failed',e)}}}return scheduled;}
+function checkHighImpactAlerts(events,nativeScheduled=new Set()){
  const cfg=getSettings();if(cfg.newsAlertsEnabled===false)return;
  let seen;try{seen=new Set(JSON.parse(localStorage.getItem('fx_seen_news_alerts')||'[]'))}catch{seen=new Set()}
  const now=Date.now(),windows=[{ms:8*60*60_000,label:'۸ ساعت'},{ms:60*60_000,label:'۱ ساعت'},{ms:30*60_000,label:'۳۰ دقیقه'}];
@@ -196,7 +197,7 @@ function checkHighImpactAlerts(events){
   const left=Number(event.event_at_ms)-now;if(left<=0||left>8*60*60_000)continue;
   let stage=null;if(left<=30*60_000)stage=windows[2];else if(left<=60*60_000)stage=windows[1];else stage=windows[0];
   const key=String(event._alertKey||[event.currency,event.name,event.event_at_ms].join('|'))+'|'+stage.label;
-  if(seen.has(key))continue;sendHighImpactAlert(event,stage.label);seen.add(key);
+  if(seen.has(key)||nativeScheduled.has(key))continue;sendHighImpactAlert(event,stage.label);seen.add(key);
  }
  try{localStorage.setItem('fx_seen_news_alerts',JSON.stringify([...seen].slice(-600)))}catch(e){}
 }
@@ -215,7 +216,7 @@ async function loadMacroNews(){
   const unique=new Map();
   for(const e of raw){if(!e||typeof e!=='object')continue;const key=[e.currency,e.name,e.event_at_ms||e.date_utc].join('|');const old=unique.get(key);if(!old||(!old.forecast&&e.forecast)||(old.source!=='XOOMAR official-agency US macro calendar'&&e.source==='XOOMAR official-agency US macro calendar'))unique.set(key,e)}
   const events=[...unique.values()].map(e=>({...e,_alertKey:[e.currency,e.name,e.event_at_ms||e.date_utc].join('|')})).sort((a,b)=>(a.event_at_ms||Number.MAX_SAFE_INTEGER)-(b.event_at_ms||Number.MAX_SAFE_INTEGER));
-  checkHighImpactAlerts(events);
+  const nativeScheduled=scheduleNativeNewsAlerts(events);checkHighImpactAlerts(events,nativeScheduled);
   $('dxyStatus').textContent='DXY: '+(dx.status==='valid'?'معتبر':'تأییدنشده')+' · '+(dx.value==null?'—':Number(dx.value).toFixed(3))+' · جهت '+(dx.trend||'UNKNOWN')+' · '+esc(dx.source||'')+' · '+esc(dx.reason||'');
   $('macroNewsMeta').textContent='رویدادها: '+events.length+' · هشدار اخبار مهم: '+(getSettings().newsAlertsEnabled===false?'خاموش':'روشن')+' · '+esc(cal.reason||xnews.reason||'');
   $('macroNewsList').innerHTML=events.length?events.slice(0,40).map(renderNewsEvent).join(''):'<div class="empty">رویداد قابل نمایش دریافت نشد.</div><div class="news-alert-note">هشدارهای زمان‌بندی‌شده فقط برای خبرهای با اهمیت High و ساعت انتشار دقیق فعال می‌شوند.</div>';
