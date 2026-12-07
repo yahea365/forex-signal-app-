@@ -71,6 +71,10 @@ jobs:
         working-directory: android-offline-shell
         run: gradle --no-daemon assembleOfflineDebug
 
+      - name: Compile online flavor with CI-only test origin
+        working-directory: android-offline-shell
+        run: gradle --no-daemon assembleOnlineDebug -PfxApiBaseUrl=https://example.invalid
+
       - name: Audit APK and write checksum
         run: |
           python scripts/audit_android_apk.py \
