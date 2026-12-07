@@ -104,6 +104,13 @@ def ensure_bootstrap_admin(username: str, password: str) -> None:
         )
 
 
+def has_active_admin() -> bool:
+    with _connect() as con:
+        _initialize(con)
+        row = con.execute("SELECT 1 FROM app_users WHERE role='admin' AND enabled=1 LIMIT 1").fetchone()
+    return row is not None
+
+
 def get_user(username: str) -> dict[str, Any] | None:
     with _connect() as con:
         _initialize(con)
