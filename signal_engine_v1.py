@@ -163,9 +163,19 @@ def analyze(payload: dict) -> dict:
     # is descriptive, not a universal direction veto for short-lived countertrend setups.
     dxy_conflict = dxy in ('BUY','SELL') and dxy==side
     trends['DXY_CONFLICT'] = 'YES' if dxy_conflict else 'NO'
-    base=checked[base_tf]; last=base[-1]; recent=base[-5:-1]
-    touched_buy=min(b['low'] for b in recent)<=x['ema20']+0.25*atr
-    touched_sell=max(b['high'] for b in recent)>=x['ema20']-0.25*atr
+    base=checked[base_tf]; last=base[-1]; recent=base[-7:-1]
+    # A valid pullback may react to EMA20 or EMA50, then reclaim the
+    # previous candle extreme on a completed candle.
+    ema20_series=ema([b['close'] for b in base],20)
+    ema50_series=ema([b['close'] for b in base],50)
+    ema20_levels=[v for v in ema20_series[-7:-1] if v is not None]
+    ema50_levels=[v for v in ema50_series[-7:-1] if v is not None]
+    touched_buy_ema20=bool(ema20_levels) and min(b['low'] for b in recent)<=max(ema20_levels)+0.25*atr
+    touched_buy_ema50=bool(ema50_levels) and min(b['low'] for b in recent)<=max(ema50_levels)+0.25*atr
+    touched_sell_ema20=bool(ema20_levels) and max(b['high'] for b in recent)>=min(ema20_levels)-0.25*atr
+    touched_sell_ema50=bool(ema50_levels) and max(b['high'] for b in recent)>=min(ema50_levels)-0.25*atr
+    touched_buy=touched_buy_ema20 or touched_buy_ema50
+    touched_sell=touched_sell_ema20 or touched_sell_ema50
     bullish_reclaim=last['close']>last['open'] and last['close']>base[-2]['high']
     bearish_reclaim=last['close']<last['open'] and last['close']<base[-2]['low']
     extension=abs(x['close']-x['ema20'])/atr
@@ -185,9 +195,9 @@ def analyze(payload: dict) -> dict:
     if score<70: return _wait("امتیاز فنی به حداقل پایه 70 نرسید")
     return {"status":"SIGNAL","symbol":symbol,"mode":mode,"side":side,"entry":round(entry,5),"stop_loss":round(sl,5),
             "take_profits":[round(v,5) for v in targets],"score":score,"spread_pips":round(spread,2),
-            "reasons":["جهت از تایم‌فریم اجرایی استخراج شد؛ تایم‌فریم بالاتر فقط زمینه روند است","پولبک و بازپس‌گیری سطح EMA20","عدم ورود با فاصله بیش از 1.65 ATR","اخبار و DXY به‌عنوان زمینه ریسک بررسی شدند"],
+            "reasons":["جهت از تایم‌فریم اجرایی استخراج شد؛ تایم‌فریم بالاتر فقط زمینه روند است","پولبک به EMA20 یا EMA50 و تأیید کندل بسته‌شده","عدم ورود با فاصله بیش از 1.65 ATR","اخبار و DXY به‌عنوان زمینه ریسک بررسی شدند"],
             "warnings":["فقط کندل بسته‌شده استفاده شده است","این موتور هنوز باید با داده زنده و هزینه واقعی بروکر اعتبارسنجی شود"] + (["M5 با جهت M15 متفاوت است؛ این اختلاف فقط هشدار زمان‌بندی است"] if mode=='SCALP' and trends.get('M5') in ('BUY','SELL') and trends.get('M5')!=side else []),
-            "trends":trends,"context":{"higher_timeframe_countertrend": any(v in ("BUY","SELL") and v!=side for v in trends.values() if v not in ("DXY_CONFLICT",)), "dxy_conflict": dxy_conflict, "m5_conflict": mode=='SCALP' and trends.get('M5') in ('BUY','SELL') and trends.get('M5')!=side, "session": "EUROPE" if 6 <= datetime.fromtimestamp(now/1000,tz=timezone.utc).hour < 16 else "OTHER"},"indicators":{"RSI":round(x['rsi'],2),"ADX":round(x['adx'],2),"ATR":round(atr,6)}}
+            "trends":trends,"context":{"higher_timeframe_countertrend": any(v in ("BUY","SELL") and v!=side for v in trends.values() if v not in ("DXY_CONFLICT",)), "dxy_conflict": dxy_conflict, "m5_conflict": mode=='SCALP' and trends.get('M5') in ('BUY','SELL') and trends.get('M5')!=side, "pullback":{"ema20": touched_buy_ema20 if side=='BUY' else touched_sell_ema20, "ema50": touched_buy_ema50 if side=='BUY' else touched_sell_ema50, "confirmed_candle": bullish_reclaim if side=='BUY' else bearish_reclaim}, "session": "EUROPE" if 6 <= datetime.fromtimestamp(now/1000,tz=timezone.utc).hour < 16 else "OTHER"},"indicators":{"RSI":round(x['rsi'],2),"ADX":round(x['adx'],2),"ATR":round(atr,6)}}
 
 def _wait(reason):
     return {"status":"WAIT","message":"فعلاً وارد معامله نشو","reason":reason}
