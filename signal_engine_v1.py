@@ -4,6 +4,7 @@ Input is normalized JSON; unavailable/stale/unsafe data always yields WAIT.
 """
 from __future__ import annotations
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any
 import math
 
@@ -19,6 +20,15 @@ class DataError(ValueError):
 def _finite(x: Any) -> bool:
     try: return math.isfinite(float(x))
     except (TypeError, ValueError): return False
+
+def _weekend_gap_allowed(previous_ts: int, current_ts: int, tf: str) -> bool:
+    gap = current_ts - previous_ts
+    if gap <= TF_MS[tf] or gap > 72 * 60 * 60_000:
+        return False
+    previous = datetime.fromtimestamp(previous_ts / 1000, tz=timezone.utc)
+    current = datetime.fromtimestamp(current_ts / 1000, tz=timezone.utc)
+    return previous.weekday() == 4 and current.weekday() in (6, 0)
+
 
 def validate_bars(rows: list[dict], tf: str, now_ms: int) -> list[dict]:
     if tf not in TF_MS or not isinstance(rows, list) or len(rows) < MIN_BARS:
@@ -42,7 +52,7 @@ def validate_bars(rows: list[dict], tf: str, now_ms: int) -> list[dict]:
     for a,b in zip(tail,tail[1:]):
         if b["ts"]-a["ts"] != TF_MS[tf]: raise DataError(f"{tf}: gap in latest 20 bars")
     age=now_ms-(out[-1]["ts"]+TF_MS[tf])
-    if age > 2*TF_MS[tf]: raise DataError(f"{tf}: stale candles")
+    if age > (3 if tf == 'D1' else 2)*TF_MS[tf]: raise DataError(f"{tf}: stale candles")
     return out
 
 def ema(values, period):
