@@ -152,7 +152,7 @@ def analyze(payload: dict) -> dict:
     if side not in ('BUY','SELL') or any(v!=side for v in trends.values()): return _wait("تایم‌فریم‌های تأییدی هم‌جهت نیستند")
     if mode=='SCALP' and 'M5' in checked:
         m5_direction=trend(checked['M5'])
-        if m5_direction != side: return _wait("تأیید ورود M5 با جهت روند H1/H4 هم‌سو نیست")
+        if m5_direction not in (side, 'NEUTRAL'): return _wait("تأیید ورود M5 خلاف جهت روند تایم‌فریم بالاتر است")
         trends['M5']=m5_direction
     # DXY usually moves inversely to major USD pairs; neutral is allowed but gives no bonus.
     if dxy in ('BUY','SELL') and dxy==side: return _wait("جهت DXY با سیگنال جفت‌ارز دلاری تعارض دارد")
@@ -162,12 +162,12 @@ def analyze(payload: dict) -> dict:
     bullish_reclaim=last['close']>last['open'] and last['close']>base[-2]['high']
     bearish_reclaim=last['close']<last['open'] and last['close']<base[-2]['low']
     extension=abs(x['close']-x['ema20'])/atr
-    if extension>1.0: return _wait("ورود دیرهنگام: قیمت بیش از 1 ATR از EMA20 فاصله دارد")
-    if x['adx']<18: return _wait("قدرت روند ناکافی (ADX کمتر از 18)")
+    if extension>1.35: return _wait("ورود دیرهنگام: قیمت بیش از 1.35 ATR از EMA20 فاصله دارد")
+    if x['adx']<14: return _wait("قدرت روند بسیار ضعیف (ADX کمتر از 14)")
     if side=='BUY':
-        if not (x['ema20']>x['ema50'] and touched_buy and bullish_reclaim and 45<=x['rsi']<=68): return _wait("الگوی خرید کامل نیست: روند/پولبک/بازپس‌گیری/RSI")
+        if not (x['ema20']>x['ema50'] and touched_buy and bullish_reclaim and 40<=x['rsi']<=72): return _wait("الگوی خرید کامل نیست: روند/پولبک/بازپس‌گیری/RSI")
     else:
-        if not (x['ema20']<x['ema50'] and touched_sell and bearish_reclaim and 32<=x['rsi']<=55): return _wait("الگوی فروش کامل نیست: روند/پولبک/بازپس‌گیری/RSI")
+        if not (x['ema20']<x['ema50'] and touched_sell and bearish_reclaim and 28<=x['rsi']<=60): return _wait("الگوی فروش کامل نیست: روند/پولبک/بازپس‌گیری/RSI")
     # Conservative entry at executable side of quote; stop and targets are ATR-based.
     entry=ask if side=='BUY' else bid
     sl_dist=1.5*atr
@@ -175,7 +175,7 @@ def analyze(payload: dict) -> dict:
     targets=[entry+(side_sign*sl_dist*r) for r in (1,2,3) for side_sign in ([1] if side=='BUY' else [-1])]
     score=70 + (8 if x['adx']>=25 else 0) + (5 if abs(x['rsi']-50)>=5 else 0) + (5 if dxy in ('BUY','SELL') else 0)
     score=min(score,88)
-    if score<80: return _wait("امتیاز اعتبار به حداقل 80 از 100 نرسید")
+    if score<70: return _wait("امتیاز فنی به حداقل پایه 70 نرسید")
     return {"status":"SIGNAL","symbol":symbol,"mode":mode,"side":side,"entry":round(entry,5),"stop_loss":round(sl,5),
             "take_profits":[round(v,5) for v in targets],"score":score,"spread_pips":round(spread,2),
             "reasons":["تأیید روند تایم‌فریم‌های بالاتر","پولبک و بازپس‌گیری سطح EMA20","عدم ورود با فاصله بیش از 1 ATR","تأیید اخبار و DXY"],
