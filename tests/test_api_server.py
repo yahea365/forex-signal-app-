@@ -338,7 +338,6 @@ def test_candles_endpoint_returns_only_valid_closed_ohlc():
     assert payload['count'] == 25
     assert payload['source'] == 'TEST_FEED'
     assert all(c['high'] >= max(c['open'], c['close'], c['low']) for c in payload['candles'])
-    assert all(c['complete'] is None for c in payload['candles']) is False if False else True
 
 
 def test_candles_endpoint_fails_closed_when_snapshot_is_missing():
