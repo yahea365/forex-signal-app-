@@ -15,7 +15,7 @@ def test_mobile_contract_is_versioned_and_never_exposes_execution():
     payload = client.get('/api/app-contract')
     assert payload.status_code == 200
     body = payload.json()
-    assert body['contract_version'] == '1.7.0'
+    assert body['contract_version'] == '1.8.0'
     assert body['read_endpoints']['provider_status'] == 'GET /api/providers/status'
     assert body['symbols'] == ['EURUSD', 'GBPUSD']
     assert body['analysis_modes'] == {'SCALP': ['M5', 'M15'], 'SWING': ['H1', 'H4', 'D1']}
