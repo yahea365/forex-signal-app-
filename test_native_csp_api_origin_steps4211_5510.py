@@ -107,10 +107,8 @@ def test_production_api_accepts_railway_assigned_hostname(monkeypatch):
     monkeypatch.delenv("RENDER_EXTERNAL_HOSTNAME", raising=False)
     monkeypatch.delenv("FX_ALLOWED_HOSTS", raising=False)
     monkeypatch.delenv("FX_ALLOWED_ORIGINS", raising=False)
-    response = TestClient(api_server.app).get(
-        "/api/app-contract",
-        base_url="https://elia-trade-production-2bbc5907.up.railway.app",
-    )
+    client = TestClient(api_server.app, base_url="https://elia-trade-production-2bbc5907.up.railway.app")
+    response = client.get("/api/app-contract")
     assert response.status_code == 200
 
 
@@ -123,8 +121,6 @@ def test_production_api_rejects_unlisted_railway_hostname(monkeypatch):
     monkeypatch.delenv("RENDER_EXTERNAL_HOSTNAME", raising=False)
     monkeypatch.delenv("FX_ALLOWED_HOSTS", raising=False)
     monkeypatch.delenv("FX_ALLOWED_ORIGINS", raising=False)
-    response = TestClient(api_server.app).get(
-        "/api/app-contract",
-        base_url="https://other-host.up.railway.app",
-    )
+    client = TestClient(api_server.app, base_url="https://other-host.up.railway.app")
+    response = client.get("/api/app-contract")
     assert response.status_code == 400
