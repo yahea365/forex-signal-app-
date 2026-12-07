@@ -146,7 +146,7 @@ async function loadMacroNews(){
   const n=d.news||{}, cal=d.forex_calendar||{}, events=Array.isArray(cal.events)?cal.events:[];
   const dx=d.dxy||{};
   $('dxyStatus').textContent='DXY: '+(dx.status==='valid'?'معتبر':'تأییدنشده')+' · '+(dx.value==null?'—':Number(dx.value).toFixed(3))+' · جهت '+(dx.trend||'UNKNOWN')+' · '+esc(dx.source||'')+' · '+esc(dx.reason||'');
-  $('macroNewsMeta').textContent=(n.status==='available'?'رویدادها دریافت شد':'تقویم هنوز تأیید نشده')+' · '+events.length+' رویداد · '+esc(cal.reason||'')+' · منبع '+esc(cal.source||'');
+  $('macroNewsMeta').textContent=(cal.status==='available'?'رویدادها دریافت شد':'تقویم هنوز تأیید نشده')+' · '+events.length+' رویداد · '+esc(cal.reason||'')+' · منبع '+esc(cal.source||'');
   $('macroNewsList').innerHTML=events.length?events.slice(0,30).map(e=>{
    const when=e.event_at_ms?new Date(e.event_at_ms).toLocaleString('fa-IR'):'زمان نامشخص';
    return '<div class="user-row"><span><strong>'+esc(e.name)+'</strong><br>'+esc(when)+' · '+esc(e.impact)+' · '+esc(e.currency||'')+'</span><span>'+esc(e.actual??'—')+' / '+esc(e.previous??'—')+'</span></div>';
