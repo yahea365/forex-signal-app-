@@ -697,7 +697,9 @@ def admin_reset_user_password(username: str, body: AdminPasswordBody, request: R
 
 @app.patch("/api/admin/users/{username}/enabled")
 def admin_set_user_enabled(username: str, body: UserEnabledBody, request: Request):
-    _require_admin(request)
+    actor = _require_admin(request)
+    if not body.enabled and username.casefold() == actor.casefold():
+        raise HTTPException(status_code=400, detail="مدیر نمی‌تواند حساب خودش را مسدود کند.")
     if not set_user_enabled(username, body.enabled):
         raise HTTPException(status_code=404, detail="حساب کاربری پیدا نشد.")
     if not body.enabled:
