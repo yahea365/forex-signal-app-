@@ -2,7 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <application
         android:allowBackup="false"
-        android:label="تحلیلگر هوشمند فارکس"
+        android:icon="@drawable/elia_launcher"
+        android:label="Elia Trade"
         android:supportsRtl="true"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="false">
