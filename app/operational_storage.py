@@ -31,9 +31,15 @@ def storage_status() -> dict:
             con.execute("INSERT INTO operational_probe(checked_at) VALUES (?)", (datetime.now(timezone.utc).isoformat(),))
             con.execute("DELETE FROM operational_probe WHERE id NOT IN (SELECT id FROM operational_probe ORDER BY id DESC LIMIT 5)")
             integrity = con.execute("PRAGMA quick_check").fetchone()[0]
-        return {"ok": integrity == "ok", "database": "available", "integrity": integrity,\n                "persistence_verified": persistence_verified,\n                "railway_volume_attached": persistent_volume if railway_runtime else None,\n                "database_path": str(path)}
+        return {"ok": integrity == "ok", "database": "available", "integrity": integrity,
+                "persistence_verified": persistence_verified,
+                "railway_volume_attached": persistent_volume if railway_runtime else None,
+                "database_path": str(path)}
     except (OSError, sqlite3.Error):
-        return {"ok": False, "database": "unavailable", "integrity": "not_checked",\n                "persistence_verified": persistence_verified,\n                "railway_volume_attached": persistent_volume if railway_runtime else None,\n                "database_path": str(path)}
+        return {"ok": False, "database": "unavailable", "integrity": "not_checked",
+                "persistence_verified": persistence_verified,
+                "railway_volume_attached": persistent_volume if railway_runtime else None,
+                "database_path": str(path)}
 
 def backup_database(destination: str | Path) -> dict:
     source, target = database_path(), Path(destination).expanduser()
