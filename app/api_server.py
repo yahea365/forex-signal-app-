@@ -734,7 +734,7 @@ def release_readiness_status():
         deployment=deployment_preflight(),
         auth_configured=_auth_configured(),
         pwa_assets_present=pwa_assets_exist(ROOT),
-        storage_persistent=bool(storage_status().get("persistence_verified")),
+        storage_persistent=bool((lambda state: state.get("ok") and state.get("persistence_verified"))(storage_status())),
         staging_verified=False,
         device_verified=False,
     )
