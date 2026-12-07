@@ -361,39 +361,43 @@ def _get_dxy_client() -> RealMarketDxyClient | None:
 
 
 def _refresh_dxy() -> None:
-    """Fetch and merge a sourced H1 DXY context; invalid data replaces old context."""
-    client = _get_dxy_client()
+    """Refresh sourced DXY context and its independent closed H1 chart history."""
     now_ms = int(time.time() * 1000)
-    if client is None:
-        return
+    client = _get_dxy_client()
+    quote_client = client if client is not None else _get_biquote_dxy_client()
     try:
-        result = client.fetch(now_ms=now_ms)
+        result = quote_client.fetch(now_ms=now_ms)
     except Exception:
-        # Any unexpected provider/client error invalidates prior context.
         result = {"status": "unknown", "trend": "UNKNOWN", "value": None,
-                  "timeframe": "H1", "method": "EMA9/EMA21 on closed H1 bars",
-                  "ts": None, "source": "RealMarketAPI:DXY",
-                  "reason": "خطای داخلی در دریافت DXY؛ تأیید شاخص دلار متوقف شد"}
+                  "timeframe": "D1", "method": "BiQuote DXY daily change",
+                  "ts": None, "source": "BiQuote DXY",
+                  "reason": "خطای دریافت DXY؛ تأیید شاخص دلار متوقف شد"}
+    try:
+        candles = _get_biquote_dxy_client().fetch_candles("1h", 168)
+    except Exception as exc:
+        candles = {"valid": False, "symbol": "DXY", "timeframe": "H1",
+                   "source": "BiQuote OHLC", "candles": [],
+                   "reason": f"تاریخچه DXY دریافت نشد: {str(exc)[:120]}"}
     with _lock:
         snapshot = _state.get("snapshot")
         if not isinstance(snapshot, dict):
             snapshot = {"quotes": {}, "news": {"status": "unknown", "checked_at": None, "source": None}, "bars": {}}
         snapshot["dxy"] = result
+        snapshot["dxy_candles"] = candles.get("candles", [])
         snapshot["provider_status"] = {
             **(snapshot.get("provider_status") or {}),
             "dxy": "received" if result.get("status") == "valid" else "unverified",
             "dxy_source": result.get("source"),
             "dxy_checked_at": now_ms,
+            "dxy_candles": "received" if candles.get("valid") else "unverified",
             "complete_for_signals": False,
         }
         _state["snapshot"] = snapshot
 
 
 def _start_dxy_refresh() -> str:
-    """Refresh DXY at most every five minutes; missing keys remain fail-closed."""
+    """Refresh DXY at most every five minutes using paid provider or keyless BiQuote."""
     global _dxy_refresh_thread, _last_dxy_refresh_started_ms
-    if _get_dxy_client() is None:
-        return "کلید RealMarketAPI تنظیم نشده؛ تأیید DXY نامشخص باقی می‌ماند."
     now_ms = int(time.time() * 1000)
     with _dxy_guard:
         if _dxy_refresh_thread is not None and _dxy_refresh_thread.is_alive():
@@ -403,7 +407,7 @@ def _start_dxy_refresh() -> str:
         _last_dxy_refresh_started_ms = now_ms
         _dxy_refresh_thread = Thread(target=_refresh_dxy, name="fx-dxy-refresh", daemon=True)
         _dxy_refresh_thread.start()
-    return "درخواست دریافت تاریخچه H1 شاخص دلار آغاز شد؛ تا اعتبارسنجی کامل، WAIT حفظ می‌شود."
+    return "به‌روزرسانی قیمت و تاریخچه کندلی DXY از منبع معتبر آغاز شد."
 
 
 def _refresh_finance_calendar() -> None:
@@ -1058,6 +1062,22 @@ def market_context_data():
     with _market_context_lock:
         _market_context_cache.update(result)
     return result
+
+
+@app.get("/api/dxy-candles")
+def dxy_candles_data(timeframe: str = "H1"):
+    """Return real closed DXY candles from BiQuote without requiring a paid API key."""
+    tf_map = {"M5": "5m", "M15": "15m", "H1": "1h", "H4": "4h", "D1": "1d"}
+    interval = tf_map.get(timeframe.upper())
+    if interval is None:
+        raise HTTPException(status_code=400, detail="بازه زمانی DXY پشتیبانی نمی‌شود.")
+    try:
+        result = _get_biquote_dxy_client().fetch_candles(interval, 168 if interval == "1h" else 180)
+        return result
+    except Exception as exc:
+        return {"valid": False, "symbol": "DXY", "timeframe": timeframe.upper(),
+                "source": "BiQuote OHLC", "candles": [],
+                "message": f"تاریخچه DXY در دسترس نیست: {str(exc)[:140]}"}
 
 
 @app.get("/api/market-candles")

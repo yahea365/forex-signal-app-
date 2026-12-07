@@ -70,6 +70,41 @@ class BiQuoteDxyClient:
         return {"status":"unknown","trend":"UNKNOWN","value":None,"timeframe":"D1",
                 "method":"BiQuote DXY daily change","ts":None,"source":"BiQuote DXY","reason":reason}
 
+    def fetch_candles(self, interval: str = "1h", limit: int = 168) -> dict[str, Any]:
+        """Fetch real, closed DXY OHLC bars from BiQuote; never synthesize candles."""
+        allowed = {"5m", "15m", "1h", "4h", "1d"}
+        if interval not in allowed:
+            raise ValueError("Unsupported DXY candle interval")
+        limit = max(22, min(int(limit), 500))
+        response = self.http.get(
+            URL + "/ohlc",
+            params={"interval": interval, "limit": limit},
+            timeout=self.timeout,
+            headers={"Accept": "application/json"},
+        )
+        response.raise_for_status()
+        body = response.json()
+        raw = body.get("bars") if isinstance(body, dict) else None
+        if not isinstance(raw, list):
+            raise ValueError("Invalid BiQuote DXY OHLC payload")
+        candles = []
+        for row in raw:
+            if not isinstance(row, dict) or row.get("isOpen") is True:
+                continue
+            ts = _timestamp(row.get("openTime"))
+            try:
+                o, h, low, c = (float(row[k]) for k in ("open", "high", "low", "close"))
+            except (KeyError, TypeError, ValueError):
+                continue
+            if ts is None or not (0 < low <= min(o, c) <= max(o, c) <= h):
+                continue
+            candles.append({"ts": ts, "open": o, "high": h, "low": low, "close": c})
+        candles.sort(key=lambda item: item["ts"])
+        return {"valid": len(candles) >= 22, "symbol": "DXY", "timeframe": interval.upper(),
+                "source": "BiQuote OHLC", "candles": candles[-limit:],
+                "count": len(candles), "message": None if len(candles) >= 22 else
+                "تاریخچه بسته DXY کمتر از ۲۲ کندل معتبر است."}
+
     def status(self) -> dict[str, Any]:
         return {"provider":"BiQuote DXY","configured":True,"status":self.last_status,
                 "last_success_ms":self.last_success_ms,"api_key_exposed":False}
