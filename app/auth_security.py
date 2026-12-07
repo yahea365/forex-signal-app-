@@ -7,7 +7,7 @@ from __future__ import annotations
 import base64, hashlib, hmac, json, os, secrets, time, sqlite3
 from typing import Any
 from auth_session_store import create_session, session_is_active, revoke_session
-from account_store import ensure_bootstrap_admin, verify_user_password, get_user, revoke_user_sessions
+from account_store import ensure_bootstrap_admin, verify_user_password, get_user, revoke_user_sessions, has_active_admin
 
 TOKEN_TTL_SECONDS = 30 * 60
 
@@ -21,9 +21,14 @@ def _unb64(value: str) -> bytes:
 
 
 def auth_configured() -> bool:
-    return (len(os.environ.get("FX_AUTH_SECRET", "")) >= 32
-            and len(os.environ.get("FX_ADMIN_USERNAME", "").strip()) >= 3
-            and len(os.environ.get("FX_ADMIN_PASSWORD", "")) >= 14)
+    if len(os.environ.get("FX_AUTH_SECRET", "")) < 32:
+        return False
+    bootstrap_ready = (len(os.environ.get("FX_ADMIN_USERNAME", "").strip()) >= 3
+                       and len(os.environ.get("FX_ADMIN_PASSWORD", "")) >= 14)
+    try:
+        return bootstrap_ready or has_active_admin()
+    except (OSError, sqlite3.Error):
+        return False
 
 
 def authenticate_password(username: str, password: str) -> bool:
