@@ -623,9 +623,9 @@ def register(body: RegisterBody, request: Request):
 def login(body: LoginBody, request: Request):
     """Authenticate a persistent account and issue a revocable role-bound token."""
     _auth_rate_limit(request, "login", 8, 300)
-    if not auth_configured() or not authenticate_password(body.username, body.password):
-        raise HTTPException(status_code=401, detail="نام کاربری یا گذرواژه نادرست است.")
     try:
+        if not auth_configured() or not authenticate_password(body.username, body.password):
+            raise HTTPException(status_code=401, detail="نام کاربری یا گذرواژه نادرست است.")
         result = issue_token(body.username)
         with _login_attempts_lock:
             _login_attempts.pop(f"login:{request.client.host if request.client else 'unknown'}", None)
