@@ -315,7 +315,7 @@ def test_candles_endpoint_returns_only_valid_closed_ohlc():
     interval = 5 * 60_000
     start = now - 40 * interval
     rows = []
-    for i in range(35):
+    for i in range(65):
         base = 1.0800 + i * 0.00001
         rows.append({
             'ts': start + i * interval,
