@@ -32,7 +32,7 @@ def test_dashboard_displays_both_scan_and_signal_history():
 
 def test_service_worker_precaches_the_actual_manifest_route_and_avoids_api_cache():
     sw = (ROOT / "app" / "static" / "sw.js").read_text(encoding="utf-8")
-    assert "fx-analyst-shell-v4" in sw
+    assert "fx-analyst-shell-v5" in sw
     assert "'/manifest.webmanifest'" in sw
     assert "'/static/manifest.webmanifest'" not in sw
     assert "url.pathname.startsWith('/api/')" in sw
