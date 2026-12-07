@@ -143,7 +143,9 @@ async function loadMacroNews(){
  $('macroNewsMeta').textContent='در حال دریافت رویدادهای رسمی آمریکا…';
  try{
   const d=await api('/api/market-context');
-  const n=d.news||{}, cal=d.forex_calendar||{}, events=Array.isArray(cal.events)?cal.events:[];\n  const dx=d.dxy||{};\n  $('dxyStatus').textContent='DXY: '+(dx.status==='valid'?'معتبر':'تأییدنشده')+' · '+(dx.value==null?'—':Number(dx.value).toFixed(3))+' · جهت '+(dx.trend||'UNKNOWN')+' · '+esc(dx.source||'')+' · '+esc(dx.reason||'');
+  const n=d.news||{}, cal=d.forex_calendar||{}, events=Array.isArray(cal.events)?cal.events:[];
+  const dx=d.dxy||{};
+  $('dxyStatus').textContent='DXY: '+(dx.status==='valid'?'معتبر':'تأییدنشده')+' · '+(dx.value==null?'—':Number(dx.value).toFixed(3))+' · جهت '+(dx.trend||'UNKNOWN')+' · '+esc(dx.source||'')+' · '+esc(dx.reason||'');
   $('macroNewsMeta').textContent=(n.status==='available'?'رویدادها دریافت شد':'تقویم هنوز تأیید نشده')+' · '+events.length+' رویداد · '+esc(cal.reason||'')+' · منبع '+esc(cal.source||'');
   $('macroNewsList').innerHTML=events.length?events.slice(0,30).map(e=>{
    const when=e.event_at_ms?new Date(e.event_at_ms).toLocaleString('fa-IR'):'زمان نامشخص';
@@ -155,7 +157,8 @@ async function loadMacroNews(){
 }
 window.loadMarketStructure=loadMarketStructure;
 window.loadMacroNews=loadMacroNews;
-\nloadChart();loadMarketStructure();loadMacroNews();setInterval(()=>{if(!document.hidden)refresh()},5000);setInterval(()=>{if(!document.hidden){loadChart();loadMarketStructure()}},30000);setInterval(()=>{if(!document.hidden)loadMacroNews()},300000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){historyLoadedAt=0;refresh();loadChart()}});
+
+loadChart();loadMarketStructure();loadMacroNews();setInterval(()=>{if(!document.hidden)refresh()},5000);setInterval(()=>{if(!document.hidden){loadChart();loadMarketStructure()}},30000);setInterval(()=>{if(!document.hidden)loadMacroNews()},300000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){historyLoadedAt=0;refresh();loadChart()}});
 window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();deferredInstallPrompt=event;$('installApp').hidden=false;$('pwaStatus').textContent='این برنامه آماده نصب روی گوشی است.'});
 $('installApp').onclick=async()=>{if(!deferredInstallPrompt){$('pwaStatus').textContent='از منوی مرورگر گزینه Add to Home Screen یا Install app را انتخاب کنید.';return}deferredInstallPrompt.prompt();const choice=await deferredInstallPrompt.userChoice;deferredInstallPrompt=null;$('installApp').hidden=true;$('pwaStatus').textContent=choice?.outcome==='accepted'?'درخواست نصب پذیرفته شد.':'نصب فعلاً انجام نشد؛ هر زمان خواستید از منوی مرورگر اقدام کنید.'};
 window.addEventListener('appinstalled',()=>{$('installApp').hidden=true;$('pwaStatus').textContent='برنامه روی این دستگاه نصب شد.'});
