@@ -57,6 +57,8 @@ def test_invalid_password_and_malformed_token_are_rejected(monkeypatch, tmp_path
 
 def test_expired_and_tampered_tokens_fail(monkeypatch, tmp_path):
     monkeypatch.setenv('FX_AUTH_SECRET', 's' * 48)
+    monkeypatch.setenv('FX_ADMIN_USERNAME', 'operator')
+    monkeypatch.setenv('FX_ADMIN_PASSWORD', 'a-long-test-password-123')
     monkeypatch.setenv('FX_APP_DB_PATH', str(tmp_path / 'sessions.sqlite3'))
     token = issue_token('operator', now=100)
     assert verify_token(token['access_token'], now=100 + 1801) is None
