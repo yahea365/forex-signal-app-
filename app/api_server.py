@@ -22,7 +22,7 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 from signal_service_v1 import scan as run_scan  # noqa: E402
 from signal_engine_v1 import validate_bars, DataError  # noqa: E402
-from audit_store import record_scan, get_signal_history, get_scan_history  # noqa: E402
+from audit_store import record_scan, get_signal_history, get_scan_history, get_daily_signal_audit  # noqa: E402
 from tiingo_fx_stream import TiingoFxStream  # noqa: E402
 from tiingo_fx_adapter import TiingoError  # noqa: E402
 from tiingo_candle_manager import TiingoCandleManager  # noqa: E402
@@ -1232,7 +1232,8 @@ def _scan_and_store(snapshot: dict[str, Any]) -> dict[str, Any]:
     result = _run_gated_scan(snapshot)
     recorded_at = datetime.now(timezone.utc).isoformat()
     saved = record_scan(result, recorded_at)
-    result["audit"] = {**saved, "strategy_version": "signal-engine-v2"}
+    daily_audit = get_daily_signal_audit()
+    result["audit"] = {**saved, "strategy_version": "signal-engine-v2", "daily_signal_audit": {"date": daily_audit["audit_date_utc"], "status": daily_audit["status"], "reviewed_signals": daily_audit["reviewed_signals"], "finding_count": daily_audit["finding_count"]}}
     with _lock:
         _state["last_scan"] = result
         _state["updated_at"] = recorded_at
@@ -1391,6 +1392,11 @@ def history(limit: int = 200):
 def scans(limit: int = 100):
     """Durable audit trail of every scan, including WAIT-only scans."""
     return get_scan_history(limit)
+
+@app.get("/api/audit/daily")
+def daily_signal_audit():
+    """Read-only daily structural review of generated signals."""
+    return get_daily_signal_audit()
 
 if __name__ == "__main__":
     import uvicorn
