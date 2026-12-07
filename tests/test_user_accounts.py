@@ -148,3 +148,16 @@ def test_user_can_change_username_after_password_confirmation(monkeypatch, tmp_p
         "username": "rename_me", "password": "rename-secure-password-456"}).status_code == 401
     assert client.post("/api/auth/login", headers=h(), json={
         "username": "renamed_user", "password": "rename-secure-password-456"}).status_code == 200
+
+
+
+def test_persisted_admin_can_login_without_bootstrap_password_env(monkeypatch, tmp_path):
+    client = setup_env(monkeypatch, tmp_path)
+    seeded = client.post("/api/auth/login", headers=h(), json={
+        "username": "owner", "password": "owner-initial-password-123"})
+    assert seeded.status_code == 200
+    monkeypatch.delenv("FX_ADMIN_USERNAME")
+    monkeypatch.delenv("FX_ADMIN_PASSWORD")
+    relogin = client.post("/api/auth/login", headers=h(), json={
+        "username": "owner", "password": "owner-initial-password-123"})
+    assert relogin.status_code == 200
