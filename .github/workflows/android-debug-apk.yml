@@ -89,7 +89,7 @@ jobs:
           gradle --no-daemon assembleOnlineDebug -PfxApiBaseUrl="$FX_ANDROID_API_BASE_URL"
 
       - name: Audit online APK and write checksum
-        if: ${{ secrets.FX_ANDROID_API_BASE_URL != '' }}
+        if: ${{ env.FX_ANDROID_API_BASE_URL != '' }}
         run: |
           python scripts/audit_android_apk.py \
             android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk \
@@ -98,7 +98,7 @@ jobs:
             > android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk.sha256
 
       - name: Upload online APK
-        if: ${{ secrets.FX_ANDROID_API_BASE_URL != '' }}
+        if: ${{ env.FX_ANDROID_API_BASE_URL != '' }}
         uses: actions/upload-artifact@v4
         with:
           name: elia-trade-online-debug-apk
