@@ -79,8 +79,14 @@ class BiQuoteFxFeed:
                     except (KeyError,TypeError,ValueError):continue
                     out.append({"ts":ts,"open":o,"high":h,"low":l,"close":c,"complete":True})
                 out.sort(key=lambda x:x["ts"])
-                if len(out)<60: raise ValueError(f"{symbol} {tf}: fewer than 60 closed bars")
-                result[symbol][tf]=out[-200:]
+                # Retain only the newest uninterrupted session segment; never bridge weekend gaps.
+                segment=[out[-1]] if out else []
+                for row in reversed(out[:-1]):
+                    if segment[-1]["ts"]-row["ts"] != duration: break
+                    segment.append(row)
+                segment.reverse()
+                if len(segment)<60: raise ValueError(f"{symbol} {tf}: fewer than 60 consecutive closed bars")
+                result[symbol][tf]=segment[-200:]
         self.on_candles(result)
         with self.lock:
             self.last_candle_at=now_ms; self.candle_count+=1; self.last_error=None
