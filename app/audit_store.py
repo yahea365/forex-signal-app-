@@ -49,6 +49,11 @@ def initialize() -> None:
         );
         CREATE INDEX IF NOT EXISTS idx_signal_events_recorded ON signal_events(recorded_at);
         CREATE INDEX IF NOT EXISTS idx_scans_recorded ON scans(recorded_at);
+        CREATE TABLE IF NOT EXISTS daily_signal_audits (
+            audit_date TEXT PRIMARY KEY,
+            generated_at TEXT NOT NULL,
+            report_json TEXT NOT NULL
+        );
         """)
 
 
@@ -113,3 +118,84 @@ def get_scan_history(limit: int = 100) -> dict[str, Any]:
             (limit,)
         ).fetchall()
     return {"items": [dict(r) for r in rows], "count": len(rows), "persistent": True}
+
+
+def get_daily_signal_audit() -> dict[str, Any]:
+    """Build a daily structural QA report; it does not claim to verify market outcomes."""
+    from datetime import datetime, timezone
+
+    initialize()
+    now = datetime.now(timezone.utc)
+    audit_date = now.date().isoformat()
+    day_start = datetime.combine(now.date(), datetime.min.time(), tzinfo=timezone.utc).isoformat()
+    with _connect() as con:
+        rows = con.execute(
+            "SELECT symbol,mode,side,score,entry,stop_loss,recorded_at,payload_json "
+            "FROM signal_events WHERE recorded_at>=? ORDER BY id DESC", (day_start,)
+        ).fetchall()
+
+    findings: list[dict[str, Any]] = []
+    reviewed: list[dict[str, Any]] = []
+    for row in rows:
+        payload = json.loads(row["payload_json"] or "{}")
+        symbol, mode, side = row["symbol"], row["mode"], row["side"].upper()
+        entry, stop = row["entry"], row["stop_loss"]
+        targets = payload.get("take_profits") or payload.get("targets") or []
+        problems: list[str] = []
+        if side not in ("BUY", "SELL"):
+            problems.append("جهت سیگنال نامعتبر است")
+        if entry is None or stop is None:
+            problems.append("قیمت ورود یا حد ضرر ثبت نشده است")
+        elif side == "BUY" and float(stop) >= float(entry):
+            problems.append("حد ضرر خرید باید پایین‌تر از ورود باشد")
+        elif side == "SELL" and float(stop) <= float(entry):
+            problems.append("حد ضرر فروش باید بالاتر از ورود باشد")
+        if not targets:
+            problems.append("هدف قیمتی ثبت نشده است")
+        else:
+            try:
+                first_target = float(targets[0])
+                if entry is not None and ((side == "BUY" and first_target <= float(entry)) or
+                                          (side == "SELL" and first_target >= float(entry))):
+                    problems.append("جهت هدف اول با جهت سیگنال سازگار نیست")
+                if entry is not None and stop is not None:
+                    risk = abs(float(entry) - float(stop))
+                    reward = abs(first_target - float(entry))
+                    if risk > 0 and reward / risk < 1.0:
+                        problems.append("نسبت سود به زیان هدف اول کمتر از ۱ است")
+            except (TypeError, ValueError, IndexError):
+                problems.append("مقدار هدف قیمتی نامعتبر است")
+        try:
+            score = int(row["score"]) if row["score"] is not None else None
+            if score is not None and not 0 <= score <= 100:
+                problems.append("امتیاز سیگنال خارج از بازه ۰ تا ۱۰۰ است")
+        except (TypeError, ValueError):
+            problems.append("امتیاز سیگنال نامعتبر است")
+        item = {"symbol": symbol, "mode": mode, "side": side,
+                "score": row["score"], "recorded_at": row["recorded_at"],
+                "problems": problems}
+        reviewed.append(item)
+        for problem in problems:
+            findings.append({**item, "problem": problem})
+
+    report = {
+        "audit_date_utc": audit_date,
+        "generated_at": now.isoformat(),
+        "reviewed_signals": len(reviewed),
+        "signals_with_findings": sum(1 for x in reviewed if x["problems"]),
+        "finding_count": len(findings),
+        "findings": findings,
+        "signals": reviewed,
+        "status": "FINDINGS" if findings else ("NO_SIGNALS" if not reviewed else "STRUCTURE_OK"),
+        "scope": "بررسی ساختار سیگنال‌ها: ورود، حد ضرر، هدف، جهت و نسبت سود به زیان.",
+        "limitation": "این گزارش به‌تنهایی برد یا باخت واقعی سیگنال را اثبات نمی‌کند؛ برای سنجش نتیجه بازار باید داده قیمت پس از صدور سیگنال نیز ذخیره و تطبیق داده شود.",
+        "share_instruction": "گزارش را کپی و در گفت‌وگو با دستیار ارسال کنید تا ایرادها بررسی و اصلاح شوند."
+    }
+    encoded = json.dumps(report, ensure_ascii=False, separators=(",", ":"))
+    with _connect() as con:
+        con.execute(
+            "INSERT INTO daily_signal_audits(audit_date,generated_at,report_json) VALUES(?,?,?) "
+            "ON CONFLICT(audit_date) DO UPDATE SET generated_at=excluded.generated_at, report_json=excluded.report_json",
+            (audit_date, now.isoformat(), encoded)
+        )
+    return report
