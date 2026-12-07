@@ -95,3 +95,36 @@ def test_railway_allowlist_rejects_malformed_assigned_domain():
     })
     assert hosts == set()
     assert origins == set()
+
+
+
+def test_production_api_accepts_railway_assigned_hostname(monkeypatch):
+    from fastapi.testclient import TestClient
+    import api_server
+
+    monkeypatch.setenv("FX_DEPLOYMENT_MODE", "production")
+    monkeypatch.setenv("RAILWAY_PUBLIC_DOMAIN", "elia-trade-production-2bbc5907.up.railway.app")
+    monkeypatch.delenv("RENDER_EXTERNAL_HOSTNAME", raising=False)
+    monkeypatch.delenv("FX_ALLOWED_HOSTS", raising=False)
+    monkeypatch.delenv("FX_ALLOWED_ORIGINS", raising=False)
+    response = TestClient(api_server.app).get(
+        "/api/app-contract",
+        base_url="https://elia-trade-production-2bbc5907.up.railway.app",
+    )
+    assert response.status_code == 200
+
+
+def test_production_api_rejects_unlisted_railway_hostname(monkeypatch):
+    from fastapi.testclient import TestClient
+    import api_server
+
+    monkeypatch.setenv("FX_DEPLOYMENT_MODE", "production")
+    monkeypatch.setenv("RAILWAY_PUBLIC_DOMAIN", "elia-trade-production-2bbc5907.up.railway.app")
+    monkeypatch.delenv("RENDER_EXTERNAL_HOSTNAME", raising=False)
+    monkeypatch.delenv("FX_ALLOWED_HOSTS", raising=False)
+    monkeypatch.delenv("FX_ALLOWED_ORIGINS", raising=False)
+    response = TestClient(api_server.app).get(
+        "/api/app-contract",
+        base_url="https://other-host.up.railway.app",
+    )
+    assert response.status_code == 400
