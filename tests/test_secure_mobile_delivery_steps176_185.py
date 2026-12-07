@@ -4,7 +4,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'app'))
 from fastapi.testclient import TestClient
 import api_server
-from auth_security import issue_token, verify_token, authenticate_password
+from auth_security import issue_token, verify_token, authenticate_password, TOKEN_TTL_SECONDS
 from deployment_readiness import deployment_preflight
 
 client = TestClient(api_server.app)
@@ -61,7 +61,7 @@ def test_expired_and_tampered_tokens_fail(monkeypatch, tmp_path):
     monkeypatch.setenv('FX_ADMIN_PASSWORD', 'a-long-test-password-123')
     monkeypatch.setenv('FX_APP_DB_PATH', str(tmp_path / 'sessions.sqlite3'))
     token = issue_token('operator', now=100)
-    assert verify_token(token['access_token'], now=100 + 1801) is None
+    assert verify_token(token['access_token'], now=100 + TOKEN_TTL_SECONDS + 1) is None
     assert verify_token(token['access_token'] + 'x', now=101) is None
 
 
