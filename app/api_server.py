@@ -605,6 +605,8 @@ def _require_admin(request: Request) -> str:
 def register(body: RegisterBody, request: Request):
     """Public user registration; newly created accounts never receive admin privileges."""
     _auth_rate_limit(request, "register", 5, 3600)
+    if body.username.strip().casefold() == __import__("os").environ.get("FX_ADMIN_USERNAME", "").strip().casefold():
+        raise HTTPException(status_code=409, detail="این نام کاربری برای حساب مدیر رزرو شده است.")
     try:
         user = create_user(body.username, body.password, role="user")
     except ValueError as exc:
