@@ -2,13 +2,30 @@
 set -euo pipefail
 
 # Shared entrypoint for Railway and Render.
-PUBLIC_HOST="${RAILWAY_PUBLIC_DOMAIN:-${RENDER_EXTERNAL_HOSTNAME:-elia-trade-production-2bbc5907.up.railway.app}}"
+PRIMARY_HOST="elia-trade-production-2bbc5907.up.railway.app"
+SECONDARY_HOST="elia-trade-production-fd8166a3.up.railway.app"
+PLATFORM_HOST="${RAILWAY_PUBLIC_DOMAIN:-${RENDER_EXTERNAL_HOSTNAME:-$PRIMARY_HOST}}"
 
-# Always include the actual public hostname, even if an older/stale allowlist
-# was injected by the hosting platform.
-export FX_ALLOWED_HOSTS="${FX_ALLOWED_HOSTS:+${FX_ALLOWED_HOSTS},}${PUBLIC_HOST}"
-export FX_ALLOWED_ORIGINS="${FX_ALLOWED_ORIGINS:+${FX_ALLOWED_ORIGINS},}https://${PUBLIC_HOST},capacitor://localhost"
-export FX_PUBLIC_BASE_URL="https://${PUBLIC_HOST}"
+# Allow both Railway domains plus the platform-provided hostname.
+HOSTS="$PRIMARY_HOST,$SECONDARY_HOST"
+if [[ "$PLATFORM_HOST" != "$PRIMARY_HOST" && "$PLATFORM_HOST" != "$SECONDARY_HOST" ]]; then
+  HOSTS="$HOSTS,$PLATFORM_HOST"
+fi
+if [[ -n "${FX_ALLOWED_HOSTS:-}" ]]; then
+  HOSTS="$HOSTS,${FX_ALLOWED_HOSTS}"
+fi
+
+ORIGINS="https://$PRIMARY_HOST,https://$SECONDARY_HOST,capacitor://localhost"
+if [[ "$PLATFORM_HOST" != "$PRIMARY_HOST" && "$PLATFORM_HOST" != "$SECONDARY_HOST" ]]; then
+  ORIGINS="$ORIGINS,https://$PLATFORM_HOST"
+fi
+if [[ -n "${FX_ALLOWED_ORIGINS:-}" ]]; then
+  ORIGINS="$ORIGINS,${FX_ALLOWED_ORIGINS}"
+fi
+
+export FX_ALLOWED_HOSTS="$HOSTS"
+export FX_ALLOWED_ORIGINS="$ORIGINS"
+export FX_PUBLIC_BASE_URL="https://$PLATFORM_HOST"
 export FX_DEPLOYMENT_MODE="production"
 export FX_TRUST_PROXY_TLS="true"
 export FX_EXECUTION_ENABLED="false"
