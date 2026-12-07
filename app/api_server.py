@@ -682,7 +682,8 @@ def logout(request: Request):
 
 @app.get("/api/auth/me")
 def auth_me(request: Request):
-    return {"authenticated": True, "username": getattr(request.state, "auth_user", None)}
+    return {"authenticated": True, "username": getattr(request.state, "auth_user", None),
+            "role": getattr(request.state, "auth_role", "user")}
 
 
 @app.get("/api/app-contract")
