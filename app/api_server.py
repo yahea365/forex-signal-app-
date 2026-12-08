@@ -1422,7 +1422,8 @@ def daily_signal_audit():
     return get_daily_signal_audit()
 
 
-@app.post("/api/ai-engine/v4/scan")\n@app.post("/api/ai-engine/v3/scan")
+@app.post("/api/ai-engine/v4/scan")
+@app.post("/api/ai-engine/v3/scan")
 def scan_v3_now():
     """Run the independent V3 scalp/swing/multi-day engines on the current audited snapshot."""
     with _lock:
