@@ -660,6 +660,45 @@ if(eliaV3Button)eliaV3Button.addEventListener('click',async()=>{
  }catch(e){status.textContent='تحلیل انجام نشد: '+e.message}
  finally{eliaV3Button.disabled=false}
 });
+
+ const compareButton=document.getElementById('engineCompareRun');
+ if(compareButton)compareButton.addEventListener('click',async()=>{
+  const status=document.getElementById('engineCompareStatus'),results=document.getElementById('engineCompareResults');
+  compareButton.disabled=true;status.textContent='در حال مقایسه سه موتور روی snapshot یکسان…';results.innerHTML='';
+  try{
+   const data=await api('/api/engine-comparison/scan','POST');
+   if(!data.ok){status.textContent=data.message||'داده بازار هنوز آماده نیست.';return}
+   const cards=[];
+   const statusFa=s=>({SIGNAL:'سیگنال',ENTRY_READY:'آماده ورود پژوهشی',EARLY:'هشدار زودهنگام',WAIT:'انتظار',FORECAST_UP:'چشم‌انداز صعودی',FORECAST_DOWN:'چشم‌انداز نزولی',SCENARIOS_MIXED:'سناریوها متناقض'}[s]||s||'—');
+   const fmt=v=>v==null||!Number.isFinite(Number(v))?'—':Number(v).toFixed(5);
+   const sideFa=s=>s==='BUY'?'خرید':s==='SELL'?'فروش':'خنثی / انتظار';
+   for(const [symbol,book] of Object.entries(data.symbols||{})){
+    for(const mode of ['SCALP','SWING']){
+     for(const engine of ['ENGINE_V1','ENGINE_V2','ELIA_V3']){
+      const x=book?.[mode]?.[engine]||{},side=x.side||x.bias||'WAIT';
+      const entry=x.entry??x.entry_reference,targets=x.take_profits?.length?x.take_profits:(x.take_profit!=null?[x.take_profit]:[]);
+      const score=x.score??x.directional_score,color=x.source_color||'#94a3b8';
+      const why=x.reason||x.reasons?.join(' · ')||x.message||'شرایط کافی برای ورود تأیید نشد.';
+      cards.push('<article style="padding:13px;border:1px solid #64748b55;border-radius:13px;background:rgba(20,35,55,.42)">'+
+       '<div style="display:flex;justify-content:space-between;gap:8px"><b>'+esc(symbol)+' · '+(mode==='SCALP'?'اسکالپ':'سوئینگ')+'</b><small style="color:'+esc(color)+';font-weight:800">'+esc(x.source_label||engine)+'</small></div>'+
+       '<div style="margin-top:10px;font-weight:800;color:'+(side==='BUY'?'#42e0a1':side==='SELL'?'#ff7187':'#ffd078')+'">'+sideFa(side)+' · '+statusFa(x.status)+'</div>'+
+       '<div style="font-size:12px;line-height:2;margin-top:7px">ورود: '+fmt(entry)+'<br>حد ضرر: '+fmt(x.stop_loss)+'<br>هدف: '+(targets.length?targets.map(fmt).join(' / '):'—')+'<br>امتیاز فنی: '+(score==null?'—':esc(score))+'</div>'+
+       '<small style="display:block;color:#a8bad0;line-height:1.8;margin-top:7px">'+esc(why)+'</small>'+
+       (engine==='ELIA_V3'?'<div style="color:#8dc8ff;font-size:11px;margin-top:7px">پژوهشی · ورود زنده مجاز نیست</div>':'')+'</article>');
+     }
+    }
+    const x=book?.MULTI_DAY?.ELIA_V3||{};
+    cards.push('<article style="padding:13px;border:1px solid #168BFF66;border-radius:13px;background:rgba(22,139,255,.07)"><b>'+esc(symbol)+' · پیش‌بینی چندروزه</b><small style="float:left;color:#168BFF;font-weight:800">Elia</small>'+
+     '<div style="margin-top:10px;font-weight:800;color:#8dc8ff">'+sideFa(x.bias)+' · '+statusFa(x.status)+'</div>'+
+     '<div style="font-size:12px;line-height:2;margin-top:7px">امتیاز سناریو: '+(x.score==null?'—':esc(x.score))+'</div>'+
+     '<small style="display:block;color:#a8bad0;line-height:1.8;margin-top:7px">پیش‌بینی چندروزه است، نه دستور ورود.</small><div style="color:#8dc8ff;font-size:11px;margin-top:7px">پژوهشی · ورود زنده مجاز نیست</div></article>');
+   }
+   results.innerHTML=cards.join('');
+   status.textContent='مقایسه انجام شد · داده یکسان برای هر سه موتور · بدون اجرای معامله';
+  }catch(e){status.textContent='مقایسه انجام نشد: '+e.message}
+  finally{compareButton.disabled=false}
+ });
+
 });
 </script>
 <section id="eliaV3Panel" style="margin:18px auto;padding:16px;max-width:1100px;border:1px solid #4779a8;border-radius:16px;background:rgba(35,65,95,.18)">
@@ -670,5 +709,14 @@ if(eliaV3Button)eliaV3Button.addEventListener('click',async()=>{
  <div id="eliaV3Status" style="margin-top:12px">برای اجرای تحلیل جدید، دکمه را بزنید.</div>
  <div id="eliaV3Results" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:12px"></div>
  <small style="display:block;margin-top:10px;opacity:.8">تحلیل مستقل GPT تا اتصال امن کلید API فعال نیست. امتیازها احتمال برد نیستند. هیچ معامله‌ای خودکار اجرا نمی‌شود.</small>
+</section>
+<section id="engineComparePanel" style="margin:18px auto;padding:16px;max-width:1100px;border:1px solid #168BFF66;border-radius:16px;background:rgba(22,139,255,.06)">
+ <div style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap">
+  <div><h2 style="margin:0 0 6px">مقایسه سه موتور سیگنال‌دهی</h2><small>Engine 1 · Engine 2 · Elia Predictive V3 — روی snapshot یکسان</small></div>
+  <button id="engineCompareRun" type="button" class="primary">اجرای مقایسه سه موتور</button>
+ </div>
+ <div id="engineCompareStatus" style="margin-top:12px">برای مقایسه، داده معتبر بازار باید دریافت شده باشد.</div>
+ <div id="engineCompareResults" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:10px;margin-top:12px"></div>
+ <small style="display:block;margin-top:10px;opacity:.85;line-height:1.9">نشان آبی Elia متعلق به موتور پیش‌بینی پژوهشی است. خروجی آن هنوز سیگنال زنده تأییدشده نیست و هیچ معامله‌ای خودکار اجرا نمی‌شود.</small>
 </section>
 </body></html>
