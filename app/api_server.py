@@ -1431,7 +1431,7 @@ def scan_v3_now():
     audit_symbols = {}
     for symbol, analysis in (result.get("symbols") or {}).items():
         modes = {}
-        for horizon in ("SCALP", "SWING", "MULTI_DAY"):
+        for horizon in ("SCALP", "SWING", "MULTI_DAY", "REVERSAL"):
             signal = next((x for x in analysis.get("signals", []) if x.get("engine") == horizon), None)
             modes[horizon] = {
                 "status": "SIGNAL" if signal else "WAIT",
