@@ -1,0 +1,45 @@
+name: ELIA Predictive Brain V2 research validation
+
+on:
+  push:
+    branches:
+      - research/elia-predictive-brain-v2
+    paths:
+      - "research/elia_predictive_brain_v2.py"
+      - "research/elia_predictive_ml_v1.py"
+      - "tests/test_elia_predictive_brain_v2.py"
+      - ".github/workflows/elia-predictive-brain-v2.yml"
+      - "history/*.csv"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  predictive-brain-v2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install research dependencies
+        run: python -m pip install --upgrade pip numpy pandas scikit-learn pytest
+      - name: Compile
+        run: |
+          python -m py_compile research/elia_predictive_ml_v1.py
+          python -m py_compile research/elia_predictive_brain_v2.py
+      - name: Unit tests
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_elia_predictive_ml_v1.py tests/test_elia_predictive_brain_v2.py
+      - name: Run EURUSD and GBPUSD walk-forward calibration experiment
+        run: python research/elia_predictive_brain_v2.py --data-dir history --output elia_predictive_brain_v2_report.json
+      - name: Upload report
+        if: always() && hashFiles('elia_predictive_brain_v2_report.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: elia-predictive-brain-v2-report
+          path: elia_predictive_brain_v2_report.json
+          retention-days: 30
