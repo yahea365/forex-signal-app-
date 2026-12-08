@@ -376,7 +376,8 @@ def analyze(s: MarketSnapshot, analyst: Optional[AnalystForecast]=None) -> dict:
     signals=[x for x in (scalp(s),swing(s),multi_day(s),reversal(s)) if x is not None]
     return {"symbol":s.symbol,"as_of":datetime.now(timezone.utc).isoformat(),
             "market_status":"SIGNALS" if signals else "WAIT",
-            "signals":[asdict(x) for x in signals],\n            "predictive_brain":predictive_brain(signals),
+            "signals":[asdict(x) for x in signals],
+            "predictive_brain":predictive_brain(signals),
             "market_regime":{"M5":market_regime(s.m5),"M15":market_regime(s.m15),"H1":market_regime(s.h1),"H4":market_regime(s.h4),"D1":market_regime(s.d1)},
             "analyst_forecast":analyst_overlay(s,analyst),
             "execution_enabled":False,
