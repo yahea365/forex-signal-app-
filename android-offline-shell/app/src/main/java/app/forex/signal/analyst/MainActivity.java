@@ -24,7 +24,7 @@ import android.widget.Toast;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class MainActivity extends Activity {
-    private static final String CHANNEL_ID = "elia_trade_news_alerts_v2";
+    private static final String CHANNEL_ID = "elia_trade_news_alerts_v3";
     private static final int REQUEST_NOTIFICATIONS = 7412;
     private static final AtomicInteger NOTIFICATION_IDS = new AtomicInteger(100);
     private WebView webView;
@@ -95,9 +95,10 @@ public final class MainActivity extends Activity {
 
     private void createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "اعلان‌های Elia Trade", NotificationManager.IMPORTANCE_HIGH);
-            channel.setDescription("هشدارهای صوتی اخبار مهم و سیگنال‌های Elia Trade");
+            NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "هشدارهای صوتی و متنی اخبار Elia Trade", NotificationManager.IMPORTANCE_HIGH);
+            channel.setDescription("هشدارهای صوتی و متنی اخبار مهم؛ نمایش روی صفحه قفل گوشی");
             channel.enableVibration(true);
+            channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
             channel.setSound(Settings.System.DEFAULT_NOTIFICATION_URI, new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
             NotificationManager manager = getSystemService(NotificationManager.class);
             if (manager != null) manager.createNotificationChannel(channel);
