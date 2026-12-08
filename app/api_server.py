@@ -706,8 +706,8 @@ def _accept_dukascopy_candles(candles: dict[str, list[dict[str, Any]]], source: 
     """Merge validated historical M15 candles and persist them for restart recovery."""
     try:
         save_forecast_candles(candles, source=source)
-    except Exception:
-        pass
+    except Exception as exc:
+        print("Forecast candle cache persistence failed: " + type(exc).__name__)
     with _lock:
         snapshot = _state.get("snapshot")
         if not isinstance(snapshot, dict):
@@ -792,7 +792,11 @@ def start_forecast_data_services() -> None:
     """Start independent forecast ingestion even when the signal scanner is stopped."""
     cached = load_forecast_candles()
     if cached:
+        counts = {symbol: len(rows) for symbol, rows in cached.items()}
+        print("Loaded persistent forecast M15 history: " + str(counts))
         _accept_dukascopy_candles(cached)
+    else:
+        print("No persistent forecast M15 history found; a fresh provider download is required.")
     _start_dukascopy_history()
     _start_tiingo_stream()
     _start_dxy_refresh()
