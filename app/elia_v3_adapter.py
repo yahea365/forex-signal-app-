@@ -25,7 +25,7 @@ def _bars(snapshot: dict[str, Any], symbol: str, tf: str, now_ms: int) -> list[B
 def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
     now_ms = int(time.time() * 1000)
     if not isinstance(snapshot, dict):
-        return {"engine_version":"v3.0","generated_at":datetime.now(timezone.utc).isoformat(),
+        return {"engine_version":"v4.0","generated_at":datetime.now(timezone.utc).isoformat(),
                 "status":"WAIT","reason":"داده بازار دریافت نشده است.","symbols":{},
                 "execution_enabled":False}
     quotes = snapshot.get("quotes") if isinstance(snapshot.get("quotes"),dict) else {}
@@ -64,6 +64,6 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
     signals=sum(len(x.get("signals",[])) for x in out.values())
     return {"engine_version":"v3.0","generated_at":datetime.now(timezone.utc).isoformat(),
             "status":"SIGNALS" if signals else "WAIT","symbols":out,
-            "summary":{"signals":signals,"waiting":6-signals},
+            "summary":{"signals":signals,"waiting":8-signals},
             "execution_enabled":False,
-            "note":"امتیازها احتمال برد کالیبره‌شده نیستند؛ تحلیل GPT مستقل تا اتصال امن کلید API در دسترس نیست."}
+            "note":"چهار موتور مستقل و مغز اجماع فعال‌اند؛ امتیازها احتمال برد کالیبره‌شده نیستند. تحلیل‌گر GPT مستقل هنوز متصل نیست."}
