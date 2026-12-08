@@ -8,6 +8,8 @@ on:
       - "signal_engine_v2.py"
       - "signal_engine_v3.py"
       - "signal_service_v2.py"
+      - "app/api_server.py"
+      - "test_signal_service_v2.py"
       - "signal_service_v1.py"
       - "market_context_v1.py"
       - "app/audit_store.py"
@@ -40,4 +42,4 @@ jobs:
       - name: Compile signal modules
         run: python -m py_compile signal_engine_v1.py signal_engine_v2.py signal_engine_v3.py signal_service_v1.py signal_service_v2.py app/api_server.py app/audit_store.py
       - name: Run signal engine regression suite
-        run: python -m pytest -q test_signal_engine_v2.py test_signal_engine_v2_gates.py test_signal_engine_v3.py test_signal_service_v1.py tests/test_audit_store.py
+        run: python -m pytest -q test_signal_engine_v2.py test_signal_engine_v2_gates.py test_signal_engine_v3.py test_signal_service_v1.py test_signal_service_v2.py tests/test_audit_store.py
