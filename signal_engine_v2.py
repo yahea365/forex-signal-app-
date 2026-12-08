@@ -154,12 +154,12 @@ def analyze(payload: dict[str, Any]) -> dict[str, Any]:
     if side == 'BUY' and recent_low is not None:
         candidate = float(recent_low) - 0.20*atr
         distance = entry - candidate
-        if 0.80*atr <= distance <= 2.80*atr:
+        if 1.20*atr <= distance <= 2.80*atr:
             pivot_stop = candidate
     elif side == 'SELL' and recent_high is not None:
         candidate = float(recent_high) + 0.20*atr
         distance = candidate - entry
-        if 0.80*atr <= distance <= 2.80*atr:
+        if 1.20*atr <= distance <= 2.80*atr:
             pivot_stop = candidate
     if pivot_stop is not None:
         result['stop_loss'] = round(pivot_stop, 5)
