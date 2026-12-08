@@ -44,12 +44,17 @@ def _bootstrap(rs,drift,vol,steps,seed,n=1000):
     if len(sample)<30:return []
     avg=sum(sample)/len(sample); centered=[x-avg for x in sample]
     scale=_clamp(vol/max(_ewma_vol(sample),1e-12),.45,2.8); out=[]
+    # FX drift is notoriously unstable. Until walk-forward calibration exists,
+    # cap its cumulative contribution to 0.25 sigma at every horizon. This
+    # prevents tiny sample drift from compounding into 99-100% long-horizon calls.
+    drift_cap = 0.25 * vol / sqrt(max(steps, 1))
+    bounded_drift = _clamp(drift, -drift_cap, drift_cap)
     for _ in range(n):
         pos=rng.randrange(len(centered)); total=0.; left=steps
         while left:
             run=min(4,left)
             for _j in range(run):
-                total+=drift+centered[pos]*scale; pos=(pos+1)%len(centered)
+                total+=bounded_drift+centered[pos]*scale; pos=(pos+1)%len(centered)
             left-=run
             if rng.random()<.35: pos=rng.randrange(len(centered))
         out.append(total)
@@ -108,6 +113,7 @@ def forecast_symbol(snapshot,symbol):
           "expected_change_pct":round((exp(sum(paths)/len(paths))-1)*100,3),
           "uncertainty_pct_1sigma":round(vol*sqrt(steps)*100,3),
           "model_quality_score":round(quality*100,1),"regime":regime["state"],
+          "directional_drift_cap_sigma":0.25,
           "status":"RESEARCH_ONLY_UNCALIBRATED"}
     return {"symbol":symbol,"state":"FORECAST_AVAILABLE","as_of_ms":stamps[-1],"last_close":last,
       "bars_used":len(closes),"regime":regime,"drift_components_per_m15":{k:round(v,9) for k,v in scales.items()},
