@@ -88,11 +88,16 @@ def _atr(bars: Sequence[Bar], period: int=14) -> float:
     return sum(trs)/len(trs) if trs else 0.0
 
 def _rsi(bars: Sequence[Bar], period: int=14) -> float:
-    diffs=[bars[i].close-bars[i-1].close for i in range(len(bars)-period,len(bars))]
-    gains=sum(max(x,0) for x in diffs)/period
-    losses=sum(max(-x,0) for x in diffs)/period
-    if losses==0: return 100.0
-    rs=gains/losses
+    """Wilder-smoothed RSI, calculated from closed bars only."""
+    if len(bars) < period + 1: return 50.0
+    diffs=[bars[i].close-bars[i-1].close for i in range(1,len(bars))]
+    gains=[max(x,0.0) for x in diffs]; losses=[max(-x,0.0) for x in diffs]
+    avg_gain=sum(gains[:period])/period; avg_loss=sum(losses[:period])/period
+    for g,l in zip(gains[period:],losses[period:]):
+        avg_gain=(avg_gain*(period-1)+g)/period
+        avg_loss=(avg_loss*(period-1)+l)/period
+    if avg_loss<=1e-15: return 100.0 if avg_gain>0 else 50.0
+    rs=avg_gain/avg_loss
     return 100-100/(1+rs)
 
 def _trend(bars: Sequence[Bar]) -> int:
@@ -130,17 +135,28 @@ def _choppiness(bars: Sequence[Bar], period: int = 14) -> float:
     return max(0.0, min(100.0, 100.0*log10(sum(tr)/span)/log10(period)))
 
 def _adx(bars: Sequence[Bar], period: int = 14) -> float:
-    if len(bars) < period + 2: return 0.0
-    rows=bars[-(period+1):]; plus=[]; minus=[]; trs=[]
-    for a,b in zip(rows,rows[1:]):
+    """Wilder-smoothed ADX (trend strength, not direction)."""
+    if len(bars) < 2*period + 1: return 0.0
+    plus=[]; minus=[]; trs=[]
+    for a,b in zip(bars,bars[1:]):
         up,down=b.high-a.high,a.low-b.low
         plus.append(max(up,0.0) if up>down else 0.0)
         minus.append(max(down,0.0) if down>up else 0.0)
         trs.append(max(b.high-b.low,abs(b.high-a.close),abs(b.low-a.close)))
-    total=sum(trs)
-    if total<=0: return 0.0
-    pdi,mdi=100*sum(plus)/total,100*sum(minus)/total
-    return 100*abs(pdi-mdi)/max(pdi+mdi,1e-9)
+    tr_s=sum(trs[:period]); p_s=sum(plus[:period]); m_s=sum(minus[:period])
+    dx_values=[]
+    for i in range(period,len(trs)):
+        if i>period-1:
+            tr_s=tr_s-tr_s/period+trs[i]
+            p_s=p_s-p_s/period+plus[i]
+            m_s=m_s-m_s/period+minus[i]
+        pdi=100*p_s/max(tr_s,1e-12); mdi=100*m_s/max(tr_s,1e-12)
+        dx_values.append(100*abs(pdi-mdi)/max(pdi+mdi,1e-12))
+    if len(dx_values)<period: return 0.0
+    adx=sum(dx_values[:period])/period
+    for dx in dx_values[period:]:
+        adx=(adx*(period-1)+dx)/period
+    return adx
 
 def _efficiency_ratio(bars: Sequence[Bar], period: int = 10) -> float:
     if len(bars)<period+1: return 0.0
@@ -160,6 +176,26 @@ def _kama_state(bars: Sequence[Bar]) -> int:
         kama += sc*(c[i]-kama); values.append(kama)
     delta=values[-1]-values[-5]; scale=max(_atr(bars,14),1e-12)
     return 1 if delta>scale*0.08 else (-1 if delta< -scale*0.08 else 0)
+
+
+def _ema_value(bars: Sequence[Bar], period: int) -> float:
+    return _ema([b.close for b in bars], period) if bars else 0.0
+
+def _extension_atr(bars: Sequence[Bar], period: int=20) -> float:
+    """Distance of last close from EMA20 in ATR units; flags chasing."""
+    atr=_atr(bars,14)
+    if atr<=0 or len(bars)<period: return 0.0
+    return abs(bars[-1].close-_ema_value(bars,period))/atr
+
+def _volatility_ratio(bars: Sequence[Bar], period: int=14) -> float:
+    """Current ATR relative to its recent baseline."""
+    if len(bars)<period*3: return 1.0
+    vals=[]
+    for end in range(period, len(bars)+1):
+        vals.append(_atr(bars[:end],period))
+    base=vals[-(period*2):-period] if len(vals)>=period*2 else vals[:-1]
+    avg=sum(base)/len(base) if base else 0.0
+    return vals[-1]/avg if avg>0 else 1.0
 
 def market_regime(bars: Sequence[Bar]) -> dict:
     if not _valid_bars(bars,30):
@@ -226,15 +262,18 @@ def swing(s: MarketSnapshot) -> Optional[Signal]:
     if r1["state"]=="RANGE" or r4["state"]=="RANGE": return None
     if r1["kama"] not in (0,t1) or r4["kama"] not in (0,t4): return None
     bars=s.h1; atr=_atr(bars); rsi=_rsi(bars)
-    # Avoid late entries at exhaustion extremes.
+    extension=_extension_atr(bars)
+    vol_ratio=_volatility_ratio(bars)
+    # Avoid late entries at exhaustion extremes and stretched prices.
     if (t1>0 and rsi>76) or (t1<0 and rsi<24): return None
+    if extension>2.0 or vol_ratio>2.8: return None
     last=bars[-1]; entry=s.ask if t1>0 else s.bid
     sl_dist=max(1.8*atr,_pip(s.symbol)*12)
     tp_dist=max(2.4*atr,_pip(s.symbol)*18)
     d="BUY" if t1>0 else "SELL"
     return Signal(s.symbol,"SWING",d,entry,entry-sl_dist if t1>0 else entry+sl_dist,
         [entry+tp_dist if t1>0 else entry-tp_dist],1440,3.0,"نیازمند آزمون زنده",
-        True,["هم‌جهتی روند H1 و H4",f"RSI H1={rsi:.1f}","فیلتر جلوگیری از ورود دیرهنگام"],
+        True,["هم‌جهتی روند H1 و H4",f"RSI وایلدر H1={rsi:.1f}",f"فاصله از EMA20={extension:.2f} ATR",f"نسبت نوسان={vol_ratio:.2f}","فیلتر جلوگیری از ورود دیرهنگام"],
         "شکست ساختار H4 یا لمس حد ضرر","تغییر رژیم به رنج/خلاف جهت",_cost_pips(s))
 
 def multi_day(s: MarketSnapshot) -> Optional[Signal]:
@@ -246,7 +285,9 @@ def multi_day(s: MarketSnapshot) -> Optional[Signal]:
     if r4["state"]=="RANGE" or rd["state"]=="RANGE": return None
     if rd["kama"] not in (0,d1): return None
     bars=s.d1; atr=_atr(bars); rsi=_rsi(bars)
+    extension=_extension_atr(bars); vol_ratio=_volatility_ratio(bars)
     if (h4>0 and rsi>78) or (h4<0 and rsi<22): return None
+    if extension>2.5 or vol_ratio>3.0: return None
     d="BUY" if h4>0 else "SELL"; entry=s.ask if h4>0 else s.bid
     # Adaptive targets: never hard-code 300 pips.
     distances=[1.5*atr,2.5*atr,4.0*atr]
@@ -255,7 +296,7 @@ def multi_day(s: MarketSnapshot) -> Optional[Signal]:
     return Signal(s.symbol,"MULTI_DAY",d,entry,
         entry-sl_dist if h4>0 else entry+sl_dist,tps,5*24*60,4.0,
         "نیازمند کالیبراسیون؛ هدف‌ها تطبیقی",True,
-        ["تأیید جهت در H4 و D1",f"RSI D1={rsi:.1f}",
+        ["تأیید جهت در H4 و D1",f"RSI وایلدر D1={rsi:.1f}",f"فاصله از EMA20={extension:.2f} ATR",f"نسبت نوسان={vol_ratio:.2f}",
          "TPهای مرحله‌ای بر اساس ATR؛ ۳۰۰ پیپ فقط در صورت توجیه دامنه بازار"],
         "ابطال ساختار D1 یا لمس SL","تغییر رژیم/شکست سطح کلیدی در جهت مخالف",
         _cost_pips(s))
