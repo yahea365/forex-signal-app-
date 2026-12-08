@@ -1,5 +1,5 @@
 import unittest
-from elia_ai_engine_v3 import MarketSnapshot, Bar, AnalystForecast, analyze, scalp
+from elia_ai_engine_v3 import MarketSnapshot, Bar, AnalystForecast, analyze
 
 def bars(start=1.0800, n=240, step=0.00003):
     out=[]
@@ -20,15 +20,12 @@ class EngineV3Tests(unittest.TestCase):
         f=AnalystForecast("BUY","MULTI_DAY",0.6,"trend and macro alignment","daily close below support")
         result=analyze(s,f)
         self.assertTrue(result["analyst_forecast"]["available"])
-        self.assertIn("confidence is not", result["analyst_forecast"]["note"].lower())
+        self.assertIn("احتمال برد نیست", result["analyst_forecast"]["note"])
     def test_stale_data_fails_closed(self):
         s=MarketSnapshot("EURUSD",1.08,1.0801,m5=bars(),m15=bars(),data_age_seconds=120)
         result=analyze(s)
         self.assertEqual(result["market_status"],"WAIT")
     def test_scalp_not_filtered_by_macro_direction(self):
-        # Local setup owns scalp direction; H1 trend is contextual only.
-        s=MarketSnapshot("EURUSD",1.08,1.0801,m5=bars(),m15=bars(),h1=bars(step=-0.00003))
-        # The assertion is structural: scalp has no mandatory H1 alignment gate.
         import inspect, elia_ai_engine_v3
         self.assertIn("Counter-trend is allowed", inspect.getdoc(elia_ai_engine_v3.scalp))
 
