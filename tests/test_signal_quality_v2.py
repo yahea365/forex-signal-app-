@@ -1,5 +1,5 @@
 import unittest
-from elia_ai_engine_v3 import Signal, predictive_brain
+from app.elia_ai_engine_v3 import Signal, predictive_brain
 
 class SignalQualityV2Tests(unittest.TestCase):
     def signal(self, engine, direction="BUY"):
