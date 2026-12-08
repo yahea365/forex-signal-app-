@@ -236,8 +236,9 @@ def scalp(s: MarketSnapshot) -> Optional[Signal]:
     # Preserve a positive net reward/risk after spread: target >= 1.15R
     # and comfortably larger than transaction cost.
     sl_dist=max(atr*1.0, _pip(s.symbol)*4)
-    tp_dist=max(atr*1.15, _pip(s.symbol)*4.5, sl_dist*1.15,
-                _cost_pips(s)*_pip(s.symbol)*2.5)
+    # Require a more defensible gross reward/risk and enough room for spread.
+    tp_dist=max(atr*1.30, _pip(s.symbol)*5.0, sl_dist*1.30,
+                _cost_pips(s)*_pip(s.symbol)*3.0)
     if tp_dist <= _cost_pips(s)*_pip(s.symbol)*2.5: return None
     sl=entry-sl_dist if direction=="BUY" else entry+sl_dist
     tp=entry+tp_dist if direction=="BUY" else entry-tp_dist
@@ -311,7 +312,9 @@ def multi_day(s: MarketSnapshot) -> Optional[Signal]:
     if extension>2.5 or vol_ratio>3.0: return None
     d="BUY" if h4>0 else "SELL"; entry=s.ask if h4>0 else s.bid
     # Adaptive targets: never hard-code 300 pips.
-    distances=[1.5*atr,2.5*atr,4.0*atr]
+    # First target must not be below the structural stop distance.
+    # Staggered targets are volatility-adaptive, not fixed pip promises.
+    distances=[2.6*atr,3.8*atr,5.2*atr]
     tps=[entry+x if h4>0 else entry-x for x in distances]
     sl_dist=max(2.0*atr,_pip(s.symbol)*25)
     return Signal(s.symbol,"MULTI_DAY",d,entry,
@@ -348,8 +351,9 @@ def reversal(s: MarketSnapshot) -> Optional[Signal]:
         return None
     direction = "BUY" if buy else "SELL"
     entry = s.ask if buy else s.bid
-    sl_distance = max(1.35 * atr, _pip(s.symbol) * 7)
-    tp_distance = max(1.55 * atr, _pip(s.symbol) * 8)
+    sl_distance = max(1.30 * atr, _pip(s.symbol) * 7)
+    tp_distance = max(1.80 * atr, sl_distance * 1.35, _pip(s.symbol) * 10,
+                      _cost_pips(s) * _pip(s.symbol) * 3.0)
     stop = entry - sl_distance if buy else entry + sl_distance
     target = entry + tp_distance if buy else entry - tp_distance
     h1_trend = _trend(s.h1)
@@ -372,12 +376,21 @@ def predictive_brain(signals: Sequence[Signal], blocked: Optional[list[str]] = N
     buy = [x for x in signals if x.direction == "BUY"]
     sell = [x for x in signals if x.direction == "SELL"]
     side = "BUY" if len(buy) > len(sell) else "SELL" if len(sell) > len(buy) else "WAIT"
-    agreement = max(len(buy), len(sell)) / len(signals)
-    consensus = side != "WAIT" and max(len(buy), len(sell)) >= 2 and agreement >= 0.66
+    raw_agreement = max(len(buy), len(sell)) / len(signals)
+    enough_votes = len(signals) >= 2
+    agreement = raw_agreement if enough_votes else 0.0
+    consensus = enough_votes and side != "WAIT" and max(len(buy), len(sell)) >= 2 and agreement >= 0.66
+    if not enough_votes:
+        label = "فقط یک موتور فعال است؛ توافق چندموتوره قابل محاسبه نیست"
+    elif consensus:
+        label = "هم‌جهتی چند موتور؛ نه احتمال برد"
+    else:
+        label = "اختلاف موتورها؛ انتظار برای تأیید"
     return {"state":"CONSENSUS" if consensus else "MIXED",
             "direction":side if consensus else "WAIT","agreement":round(agreement,3),
-            "probability":None,
-            "label":"هم‌جهتی چند موتور؛ نه احتمال برد" if consensus else "اختلاف موتورها؛ انتظار برای تأیید",
+            "raw_agreement":round(raw_agreement,3),"active_engine_count":len(signals),
+            "agreement_basis":"active_signal_engines","probability":None,
+            "label":label,
             "reasons":[f"{x.engine}: {x.direction} · امتیاز {x.score:g}" for x in signals],
             "next_step":"سناریوی مخالف و سطوح ابطال را پیش از هر تصمیم بررسی کنید."}
 
