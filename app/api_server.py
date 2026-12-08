@@ -291,7 +291,7 @@ def multi_horizon_forecast():
 
 @app.get("/api/predictive-ai")
 def independent_predictive_ai():
-    """Independent research-only direction/reversal/abstention engine; never executes trades."""
+    """Independent research-only direction/reversal/abstention engine; uses purged chronological validation and never executes trades."""
     with _lock:
         snapshot = _state.get("snapshot")
     result = predictive_ai_snapshot(snapshot)
