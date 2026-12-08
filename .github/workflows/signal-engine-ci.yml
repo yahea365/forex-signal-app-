@@ -22,6 +22,8 @@ permissions:
 jobs:
   signal-engine:
     runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: app
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
