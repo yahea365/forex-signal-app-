@@ -608,7 +608,14 @@ def _accept_tiingo_candles(candles: dict[str, dict[str, list[dict[str, Any]]]]) 
                         "dxy": {"trend": "UNKNOWN", "ts": None, "source": None},
                         "news": {"status": "unknown", "checked_at": None, "source": None},
                         "bars": {}}
-        snapshot["bars"] = candles
+        existing_bars = snapshot.setdefault("bars", {})
+        for symbol, frames in candles.items():
+            existing_symbol = existing_bars.setdefault(symbol, {})
+            for timeframe, rows in frames.items():
+                current = existing_symbol.get(timeframe, [])
+                if timeframe == "M15" and len(current) > len(rows):
+                    continue
+                existing_symbol[timeframe] = rows
         snapshot["provider_status"] = {
             **(snapshot.get("provider_status") or {}),
             "candles": "received",
