@@ -174,6 +174,14 @@ def normalize_finance_calendar(
                 "event_url": row.get("url"),
                 "source_license": row.get("source_license"),
                 "source_rights": row.get("source_rights"),
+                # Optional release-result fields are preserved only when the
+                # provider explicitly supplies them; scheduled time is not proof
+                # that an actual value has been published.
+                "actual": row.get("actual"),
+                "forecast": row.get("forecast"),
+                "previous": row.get("previous"),
+                "actual_published_at_ms": _parse_utc_ms(row.get("actual_published_at_utc")),
+                "currency_bias": row.get("currency_bias"),
             })
 
     if unknown_country:
