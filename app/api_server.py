@@ -22,6 +22,7 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 from signal_service_v1 import scan as run_scan  # noqa: E402
 from elia_v3_adapter import run_v3  # noqa: E402
+from probabilistic_forecast_v1 import forecast_snapshot  # noqa: E402
 from signal_engine_v2 import swing_risk_monitor  # noqa: E402
 from signal_engine_v1 import validate_bars, DataError  # noqa: E402
 from audit_store import record_scan, get_signal_history, get_scan_history, get_daily_signal_audit  # noqa: E402
@@ -276,6 +277,16 @@ class SnapshotBody(BaseModel):
     dxy: dict[str, Any]
     news: dict[str, Any]
     bars: dict[str, Any]
+
+@app.get("/api/forecast")
+def multi_horizon_forecast():
+    """Independent research-only 6h-to-30d forecast from the latest validated snapshot."""
+    with _lock:
+        snapshot = _state.get("snapshot")
+    result = forecast_snapshot(snapshot)
+    result["source_snapshot_available"] = isinstance(snapshot, dict)
+    result["execution_enabled"] = False
+    return result
 
 @app.get("/api/candles/integrity")
 def candle_integrity_status():
