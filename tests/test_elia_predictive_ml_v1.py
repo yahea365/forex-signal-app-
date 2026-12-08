@@ -48,9 +48,10 @@ def test_transaction_cost_can_turn_directional_target_into_wait():
 
 
 def test_quote_ingestion_rejects_bad_spread(tmp_path):
-    bid = synthetic_frame(n=80)
+    bid = synthetic_frame(n=5100)
     ask = bid.copy()
-    ask["ask_close"] = ask["bid_close"] - 0.0001
+    for col in ("ask_open", "ask_high", "ask_low", "ask_close"):
+        ask[col] -= 0.0003
     bid_path, ask_path = tmp_path / "bid.csv", tmp_path / "ask.csv"
     bid[["timestamp", "bid_open", "bid_high", "bid_low", "bid_close"]].rename(
         columns={c: c.replace("bid_", "") for c in ["bid_open", "bid_high", "bid_low", "bid_close"]}
