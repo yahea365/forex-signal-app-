@@ -10,6 +10,10 @@ except ImportError:  # package-style test/import
     from .elia_ai_engine_v3 import Bar, MarketSnapshot, analyze
 from signal_engine_v1 import validate_bars, DataError
 from market_context_gate_v1 import validate_dxy_context, evaluate_news_context
+try:
+    from news_signal_context_v1 import build_news_signal_context
+except ImportError:  # package-style test/import
+    from ..news_signal_context_v1 import build_news_signal_context
 
 TIMEFRAMES = {"M5": "m5", "M15": "m15", "H1": "h1", "H4": "h4", "D1": "d1"}
 
@@ -49,6 +53,11 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
             dxy_bias=dxy_bias,news_risk=1.0 if not news_ok else 0.0,
             data_age_seconds=age,source=str(q.get("source","unknown")))
         result = analyze(market)
+        # Attach timestamp-verified economic release surprises and measured
+        # first closed M5 reaction as a shadow fundamental overlay. This does
+        # not create direction or change the technical engine's score.
+        result["news_research_context"] = build_news_signal_context(
+            news, symbol, (snapshot.get("bars") or {}).get(symbol, {}), now_ms)
         # Production context gates are stricter than the alpha engine's basic quote checks.
         blockers=[]
         if not dxy_ok: blockers.append(dxy_reason or "زمینه DXY معتبر نیست")
