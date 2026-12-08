@@ -1,4 +1,5 @@
-import time\nfrom app.probabilistic_forecast_v1 import forecast_snapshot, forecast_symbol
+import time
+from app.probabilistic_forecast_v1 import forecast_snapshot, forecast_symbol
 
 def make_snapshot(n=260):
     bars={}
