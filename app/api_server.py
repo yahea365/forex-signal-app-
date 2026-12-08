@@ -21,6 +21,7 @@ APP_DIR = Path(__file__).resolve().parent
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 from signal_service_v1 import scan as run_scan  # noqa: E402
+from elia_v3_adapter import run_v3  # noqa: E402
 from signal_engine_v2 import swing_risk_monitor  # noqa: E402
 from signal_engine_v1 import validate_bars, DataError  # noqa: E402
 from audit_store import record_scan, get_signal_history, get_scan_history, get_daily_signal_audit  # noqa: E402
@@ -1419,6 +1420,42 @@ def scans(limit: int = 100):
 def daily_signal_audit():
     """Read-only daily structural review of generated signals."""
     return get_daily_signal_audit()
+
+
+@app.post("/api/ai-engine/v3/scan")
+def scan_v3_now():
+    """Run the independent V3 scalp/swing/multi-day engines on the current audited snapshot."""
+    with _lock:
+        snapshot = _state.get("snapshot")
+    result = run_v3(snapshot)
+    audit_symbols = {}
+    for symbol, analysis in (result.get("symbols") or {}).items():
+        modes = {}
+        for horizon in ("SCALP", "SWING", "MULTI_DAY"):
+            signal = next((x for x in analysis.get("signals", []) if x.get("engine") == horizon), None)
+            modes[horizon] = {
+                "status": "SIGNAL" if signal else "WAIT",
+                "side": (signal or {}).get("direction", "WAIT"),
+                "score": (signal or {}).get("score"),
+                "entry": (signal or {}).get("entry"),
+                "stop_loss": (signal or {}).get("stop_loss"),
+                "take_profits": (signal or {}).get("take_profits", []),
+                "signal_id": f"v3:{symbol}:{horizon}:{result.get('generated_at','')}",
+                "v3_signal": signal,
+            }
+        audit_symbols[symbol] = modes
+    audit_payload = {
+        "generated_at_ms": int(time.time() * 1000),
+        "strategy_version": "signal-engine-v3.0",
+        "summary": result.get("summary", {"signals": 0, "waiting": 6}),
+        "symbols": audit_symbols,
+        "execution_enabled": False,
+        "v3_result": result,
+    }
+    recorded_at = datetime.now(timezone.utc).isoformat()
+    saved = record_scan(audit_payload, recorded_at)
+    result["audit"] = {**saved, "strategy_version": "signal-engine-v3.0"}
+    return result
 
 if __name__ == "__main__":
     import uvicorn

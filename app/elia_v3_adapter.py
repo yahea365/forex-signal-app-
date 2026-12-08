@@ -1,0 +1,66 @@
+"""Adapter from the audited production snapshot to the independent V3 engines."""
+from __future__ import annotations
+import time
+from datetime import datetime, timezone
+from typing import Any
+
+try:\n    from elia_ai_engine_v3 import Bar, MarketSnapshot, analyze\nexcept ImportError:  # package-style test/import\n    from .elia_ai_engine_v3 import Bar, MarketSnapshot, analyze
+from signal_engine_v1 import validate_bars, DataError
+from market_context_gate_v1 import validate_dxy_context, evaluate_news_context
+
+TIMEFRAMES = {"M5": "m5", "M15": "m15", "H1": "h1", "H4": "h4", "D1": "d1"}
+
+def _bars(snapshot: dict[str, Any], symbol: str, tf: str, now_ms: int) -> list[Bar]:
+    raw = (((snapshot.get("bars") or {}).get(symbol) or {}).get(tf))
+    try:
+        rows = validate_bars(raw, tf, now_ms)
+    except (DataError, TypeError, ValueError):
+        return []
+    return [Bar(time=str(x["ts"]), open=x["open"], high=x["high"],
+                low=x["low"], close=x["close"]) for x in rows]
+
+def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
+    now_ms = int(time.time() * 1000)
+    if not isinstance(snapshot, dict):
+        return {"engine_version":"v3.0","generated_at":datetime.now(timezone.utc).isoformat(),
+                "status":"WAIT","reason":"داده بازار دریافت نشده است.","symbols":{},
+                "execution_enabled":False}
+    quotes = snapshot.get("quotes") if isinstance(snapshot.get("quotes"),dict) else {}
+    dxy = snapshot.get("dxy") if isinstance(snapshot.get("dxy"),dict) else {}
+    news = snapshot.get("news") if isinstance(snapshot.get("news"),dict) else {}
+    dxy_ok, dxy_reason = validate_dxy_context(dxy, now_ms)
+    dxy_trend = str(dxy.get("trend","")).upper()
+    dxy_bias = 1.0 if dxy_trend == "SELL" else (-1.0 if dxy_trend == "BUY" else 0.0) if dxy_ok else None
+    out = {}
+    for symbol in ("EURUSD","GBPUSD"):
+        q = quotes.get(symbol) if isinstance(quotes.get(symbol),dict) else {}
+        try:
+            bid, ask, qts = float(q["bid"]), float(q["ask"]), int(q["ts"])
+            age = max(0.0,(now_ms-qts)/1000.0)
+        except (KeyError,TypeError,ValueError,OverflowError):
+            bid,ask,age = 0.0,0.0,1e9
+        news_ok, news_reason, news_state = evaluate_news_context(news,symbol,now_ms)
+        bars = {tf:_bars(snapshot,symbol,tf,now_ms) for tf in TIMEFRAMES}
+        market = MarketSnapshot(symbol=symbol,bid=bid,ask=ask,
+            m5=bars["M5"],m15=bars["M15"],h1=bars["H1"],h4=bars["H4"],d1=bars["D1"],
+            dxy_bias=dxy_bias,news_risk=1.0 if not news_ok else 0.0,
+            data_age_seconds=age,source=str(q.get("source","unknown")))
+        result = analyze(market)
+        # Production context gates are stricter than the alpha engine's basic quote checks.
+        blockers=[]
+        if not dxy_ok: blockers.append(dxy_reason or "زمینه DXY معتبر نیست")
+        if not news_ok: blockers.append(news_reason or "وضعیت خبر معتبر نیست")
+        if blockers:
+            result["signals"]=[]
+            result["market_status"]="WAIT"
+            result["blocked_reasons"]=blockers
+        result["context"]={"dxy_ready":dxy_ok,"dxy_reason":dxy_reason,
+                           "news_ready":news_ok,"news_state":news_state,
+                           "quote_age_seconds":round(age,1),"price_source":q.get("source")}
+        out[symbol]=result
+    signals=sum(len(x.get("signals",[])) for x in out.values())
+    return {"engine_version":"v3.0","generated_at":datetime.now(timezone.utc).isoformat(),
+            "status":"SIGNALS" if signals else "WAIT","symbols":out,
+            "summary":{"signals":signals,"waiting":6-signals},
+            "execution_enabled":False,
+            "note":"امتیازها احتمال برد کالیبره‌شده نیستند؛ تحلیل GPT مستقل تا اتصال امن کلید API در دسترس نیست."}
