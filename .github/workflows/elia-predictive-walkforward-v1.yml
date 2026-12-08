@@ -38,21 +38,7 @@ jobs:
         if: always()
         run: |
           if [ -f elia_predictive_ml_v1_report.json ]; then
-            python - <<'PY'
-            import json
-            p=json.load(open("elia_predictive_ml_v1_report.json"))
-            with open(__import__("os").environ["GITHUB_STEP_SUMMARY"],"a") as f:
-              f.write("# ELIA Predictive ML V1 — research results\\n\\n")
-              f.write("**Research only. Probabilities are not calibrated; no live signals or orders.**\\n\\n")
-              for pair, data in p["pairs"].items():
-                f.write(f"## {pair} — {data['aligned_bars']} aligned M15 bars\\n\\n")
-                f.write("| Horizon | Model | Accuracy | Balanced accuracy | Macro F1 | Brier | Trades | Win rate | Net pips |\\n|---|---|---:|---:|---:|---:|---:|---:|---:|\\n")
-                for horizon, result in data["horizons"].items():
-                  for model, m in result["metrics"].items():
-                    wr = "-" if m["win_rate"] is None else f"{m['win_rate']:.1%}"
-                    f.write(f"| {horizon} | {model} | {m['accuracy']:.3f} | {m['balanced_accuracy']:.3f} | {m['macro_f1']:.3f} | {m['multiclass_brier']:.3f} | {m['trades']} | {wr} | {m['net_pips']:.1f} |\\n")
-                f.write("\\n")
-            PY
+            python research/write_predictive_summary.py elia_predictive_ml_v1_report.json
           else
             echo "Forecast report was not generated; inspect experiment logs." >> "$GITHUB_STEP_SUMMARY"
           fi
