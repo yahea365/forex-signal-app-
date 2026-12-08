@@ -62,7 +62,7 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
                            "quote_age_seconds":round(age,1),"price_source":q.get("source")}
         out[symbol]=result
     signals=sum(len(x.get("signals",[])) for x in out.values())
-    return {"engine_version":"v3.0","generated_at":datetime.now(timezone.utc).isoformat(),
+    return {"engine_version":"v4.0","generated_at":datetime.now(timezone.utc).isoformat(),
             "status":"SIGNALS" if signals else "WAIT","symbols":out,
             "summary":{"signals":signals,"waiting":8-signals},
             "execution_enabled":False,
