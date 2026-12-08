@@ -155,6 +155,7 @@ body[data-screen-theme="account"] .login-panel{border-color:rgba(242,141,187,.3)
 
 /* Android WebView login and soft-keyboard compatibility */
 .auth-gate{touch-action:pan-y;overscroll-behavior:contain}.auth-gate #loginPanel{display:block!important;position:static!important;max-height:none;overflow:visible;pointer-events:auto}.auth-gate input{pointer-events:auto!important;touch-action:manipulation;-webkit-user-select:text;user-select:text;caret-color:#42e0a1}.auth-gate input:focus{outline:2px solid rgba(66,224,161,.55);outline-offset:1px}.auth-gate .auth-card{margin:auto}
+.news-severity{font-weight:900;letter-spacing:.35px;direction:ltr;unicode-bidi:isolate}.news-severity-high{color:#ff596b!important}.news-severity-medium{color:#ffd34f!important}.news-severity-low{color:#f4f7fb!important}.dxy-outlook{margin-top:10px}.dxy-outlook-title{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;font-size:14px}.dxy-trend-up{color:#42e0a1}.dxy-trend-down{color:#ff596b}.dxy-trend-neutral{color:#ffd078}.dxy-level-groups{display:grid;grid-template-columns:1fr 1fr;gap:10px}.dxy-level-groups section{padding:10px;border:1px solid var(--line);border-radius:11px;background:rgba(5,15,28,.32)}.dxy-resistance-title{color:#ff8996}.dxy-support-title{color:#42e0a1}.dxy-level-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.dxy-level{display:flex;gap:6px;align-items:center;padding:6px 8px;border-radius:8px;background:#0a1726;font-size:11px}.dxy-level b{color:var(--muted)}.dxy-level strong{direction:ltr;color:#fff}.dxy-outlook>small{display:block;margin-top:10px;color:var(--muted);line-height:1.8}@media(max-width:420px){.dxy-level-groups{grid-template-columns:1fr}}
 </style></head>
 <body><main class="wrap">
 <header class="top"><div class="brand-lockup"><span class="brand-emblem" aria-hidden="true"><svg viewBox="0 0 48 48"><defs><linearGradient id="eliaMark" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#70e7c2"/><stop offset="1" stop-color="#65aaff"/></linearGradient></defs><path d="M24 3 43 14v20L24 45 5 34V14z" fill="#102b40" stroke="url(#eliaMark)" stroke-width="1.8"/><path d="M13 29V19l7-5 7 4v11m-14-6 7 4 14-9M20 14v16m7-12v12" fill="none" stroke="url(#eliaMark)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div><div class="brand">Elia Trade</div><div class="sub">هوشمندی بازار · تحلیل و هشدار حرفه‌ای</div></div></div><div class="pill" id="connection">API: بررسی نشده</div></header>
@@ -483,6 +484,21 @@ function drawDxyChart(svgId,candles,withForecast=false){
  const first=new Date(rows[0].ts),lastDate=new Date(rows.at(-1).ts);out+='<text x="'+L+'" y="'+(H-8)+'" font-size="11" fill="currentColor">'+first.toLocaleString('fa-IR',{timeZone:'Asia/Tehran'})+'</text><text x="'+(W-R)+'" y="'+(H-8)+'" text-anchor="end" font-size="11" fill="currentColor">'+lastDate.toLocaleString('fa-IR',{timeZone:'Asia/Tehran'})+'</text>';
  svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.innerHTML=out;applyChartZoom(svgId);if(meta)meta.textContent='منبع: تاریخچهٔ واقعی DXY · '+rows.length+' کندل بسته H1 · آخرین مقدار '+last.toFixed(3)+' · زمان تهران';
 }
+function dxyPivotLevels(candles){
+ if(!Array.isArray(candles)||candles.length<25)return {resistance:[],support:[]};
+ const base=candles.slice(-25,-1),high=Math.max(...base.map(x=>Number(x.high))),low=Math.min(...base.map(x=>Number(x.low))),close=Number(base.at(-1).close);
+ if(![high,low,close].every(Number.isFinite)||high<=low)return {resistance:[],support:[]};
+ const p=(high+low+close)/3,range=high-low;
+ const raw={R1:2*p-low,R2:p+range,R3:high+2*(p-low),S1:2*p-high,S2:p-range,S3:low-2*(high-p)},last=Number(candles.at(-1).close);
+ return {resistance:Object.entries(raw).filter(([k,v])=>k[0]==='R'&&v>last).sort((a,b)=>a[1]-b[1]).slice(0,3),support:Object.entries(raw).filter(([k,v])=>k[0]==='S'&&v<last).sort((a,b)=>b[1]-a[1]).slice(0,3)};
+}
+function renderDxyOutlook(dx){
+ const host=$('dxyOutlook');if(!host)return;
+ if(dx?.status!=='valid'){host.className='info dxy-outlook';host.textContent='چشم‌انداز آینده فعلاً در دسترس نیست: '+(dx?.reason||'داده معتبر DXY دریافت نشد');return}
+ const trend=String(dx.trend||'UNKNOWN').toUpperCase(),up=trend==='BUY',down=trend==='SELL',label=up?'روند صعودی':down?'روند نزولی':'روند خنثی',cls=up?'dxy-trend-up':down?'dxy-trend-down':'dxy-trend-neutral',levels=dxyPivotLevels(dx.candles||[]);
+ const list=items=>items.length?items.map(([name,value])=>'<span class="dxy-level"><b>'+name+'</b><strong>'+Number(value).toFixed(3)+'</strong></span>').join(''):'<span class="muted">سطح معتبر کافی نیست</span>';
+ host.className='info dxy-outlook';host.innerHTML='<div class="dxy-outlook-title"><span>چشم‌انداز DXY</span><strong class="'+cls+'">'+label+'</strong></div><div class="dxy-level-groups"><section><b class="dxy-resistance-title">مقاومت‌ها</b><div class="dxy-level-list">'+list(levels.resistance)+'</div></section><section><b class="dxy-support-title">حمایت‌ها</b><div class="dxy-level-list">'+list(levels.support)+'</div></section></div><small>سطوح پیوت بر پایه ۲۴ کندل بسته H1 قبلی محاسبه شده‌اند؛ سناریو قطعی نیست.</small>';
+}
 function renderDxyCharts(dx){const candles=Array.isArray(dx?.candles)?dx.candles:[];drawDxyChart('dxyCurrentChart',candles,false);drawDxyChart('dxyForecastChart',candles,true);if(candles.length<22){const reason=dx?.candles_reason||dx?.reason||'تاریخچه کندلی H1 دریافت نشد.';const meta=$('dxyChartMeta');if(meta)meta.textContent='نمودار DXY هنوز قابل رسم نیست: '+reason+' · برای نمودار واقعی، منبع تاریخچه H1 باید متصل باشد.'}}
 
 const chartZoomStates=new Map(),chartPointers=new Map();
@@ -616,7 +632,8 @@ function renderNewsEvent(e){
  const when=e.event_at_ms?new Date(e.event_at_ms).toLocaleString('fa-IR',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Tehran'})+' · به وقت ایران':'زمان انتشار تأیید نشده';
  const impact=classifyNewsImpact(e),forecast=e.forecast??'—',previous=e.previous??'—',actual=e.actual??'—';
  const faImpact=impact.fa;
- return '<article class="news-event"><div class="news-en">'+esc(e.name||'Economic release')+' · '+esc(e.currency||'')+' · '+esc(String(e.impact||'unknown').toUpperCase())+'</div><div class="news-fa">رویداد اقتصادی '+esc(e.currency||'')+' · '+esc(when)+' · '+(String(e.impact).toLowerCase()==='high'?'اهمیت بالا':'اهمیت '+esc(e.impact||'نامشخص'))+'</div><div class="news-values"><div class="news-value"><small>🔮 Forecast</small><strong>'+esc(forecast)+'</strong><em>پیش‌بینی</em></div><div class="news-value"><small>🕘 Previous</small><strong>'+esc(previous)+'</strong><em>قبلی</em></div><div class="news-value"><small>📊 Actual</small><strong>'+esc(actual)+'</strong><em>واقعی</em></div><div class="news-value"><small>↗ Impact</small><strong class="news-impact-'+impact.kind+'">'+esc(impact.en)+'</strong><em>'+esc(faImpact)+'</em></div></div></article>';
+ const level=String(e.impact||'low').toLowerCase(),impactLabel=level==='high'?'HIGH':level==='medium'?'Medium':'low',impactClass=level==='high'?'news-severity-high':level==='medium'?'news-severity-medium':'news-severity-low';
+  return '<article class="news-event"><div class="news-en">'+esc(e.name||'Economic release')+' · '+esc(e.currency||'')+' · <strong class="news-severity '+impactClass+'">'+impactLabel+'</strong></div><div class="news-fa">رویداد اقتصادی '+esc(e.currency||'')+' · '+esc(when)+' · اهمیت: <strong class="news-severity '+impactClass+'">'+impactLabel+'</strong></div><div class="news-values"><div class="news-value"><small>🔮 Forecast</small><strong>'+esc(forecast)+'</strong><em>پیش‌بینی</em></div><div class="news-value"><small>🕘 Previous</small><strong>'+esc(previous)+'</strong><em>قبلی</em></div><div class="news-value"><small>📊 Actual</small><strong>'+esc(actual)+'</strong><em>واقعی</em></div><div class="news-value"><small>↗ Impact</small><strong class="news-impact-'+impact.kind+'">'+esc(impact.en)+'</strong><em>'+esc(faImpact)+'</em></div></div></article>';
 }
 async function loadMacroNews(){
  $('macroNewsMeta').textContent='در حال دریافت رویدادهای اقتصادی…';
@@ -629,14 +646,14 @@ async function loadMacroNews(){
   const events=[...unique.values()].map(e=>({...e,_alertKey:[e.currency,e.name,e.event_at_ms||e.date_utc].join('|')})).sort((a,b)=>(a.event_at_ms||Number.MAX_SAFE_INTEGER)-(b.event_at_ms||Number.MAX_SAFE_INTEGER));
   const nativeScheduled=scheduleNativeNewsAlerts(events);checkHighImpactAlerts(events,nativeScheduled);
   $('dxyStatus').textContent='DXY: '+(dx.status==='valid'?'معتبر':'تأییدنشده')+' · '+(dx.value==null?'—':Number(dx.value).toFixed(3))+' · جهت '+(dx.trend||'UNKNOWN')+' · '+esc(dx.source||'')+' · '+esc(dx.reason||'');
-  const dxyLive=$('dxyLiveStatus'),dxyOutlook=$('dxyOutlook');if(dxyLive)dxyLive.textContent='وضعیت فعلی: '+(dx.status==='valid'?'داده معتبر':'داده زنده تأیید نشده')+' · شاخص: '+(dx.value==null?'—':Number(dx.value).toFixed(3))+' · منبع: '+(dx.source||'نامشخص');if(dxyOutlook)dxyOutlook.textContent=dx.status==='valid'?'چشم‌انداز روند: '+({BUY:'تمایل صعودی؛ تقویت دلار',SELL:'تمایل نزولی؛ تضعیف دلار',NEUTRAL:'روند خنثی؛ نیازمند تأیید شکست یا برگشت'}[dx.trend]||'جهت آینده هنوز مشخص نیست')+' · این فقط سناریوی تحلیلی بر پایه کندل‌های بسته است و قیمت آینده را قطعی نشان نمی‌دهد.':('چشم‌انداز آینده فعلاً در دسترس نیست: '+(dx.reason||'داده معتبر DXY دریافت نشد'));
+  const dxyLive=$('dxyLiveStatus');if(dxyLive)dxyLive.textContent='وضعیت فعلی: '+(dx.status==='valid'?'داده معتبر':'داده زنده تأیید نشده')+' · شاخص: '+(dx.value==null?'—':Number(dx.value).toFixed(3))+' · منبع: '+(dx.source||'نامشخص');
   try{
    const candleData=await api('/api/dxy-candles?timeframe=H1');
    dx.candles=Array.isArray(candleData.candles)?candleData.candles:[];
    dx.candles_source=candleData.source||'BiQuote OHLC';
    dx.candles_reason=candleData.message||'';
   }catch(chartError){dx.candles=[];dx.candles_reason=chartError.message}
-  renderDxyCharts(dx);
+  renderDxyCharts(dx);renderDxyOutlook(dx);
   $('macroNewsMeta').textContent='رویدادها: '+events.length+' · هشدار اخبار مهم: '+(getSettings().newsAlertsEnabled===false?'خاموش':'روشن')+' · '+esc(cal.reason||xnews.reason||'');
   $('macroNewsList').innerHTML=events.length?events.slice(0,40).map(renderNewsEvent).join(''):'<div class="empty">رویداد قابل نمایش دریافت نشد.</div><div class="news-alert-note">هشدارهای زمان‌بندی‌شده فقط برای خبرهای با اهمیت High و ساعت انتشار دقیق فعال می‌شوند.</div>';
   $('providerInfo').dataset.dxyStatus=dx.status||'unknown';
