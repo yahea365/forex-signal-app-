@@ -24,7 +24,7 @@ from signal_service_v1 import scan as run_scan  # noqa: E402
 from elia_v3_adapter import run_v3  # noqa: E402
 from probabilistic_forecast_v1 import forecast_snapshot  # noqa: E402
 from elia_predictive_ai_v1 import predictive_ai_snapshot  # noqa: E402
-from dukascopy_history_provider import fetch_dukascopy_m15, fetch_yahoo_m15  # noqa: E402
+from dukascopy_history_provider import fetch_dukascopy_m15, fetch_yahoo_m15, _continuous_m15_tail  # noqa: E402
 from forecast_data_store import save_forecast_candles, load_forecast_candles  # noqa: E402
 from forecast_recommendations import statistical_recommendation, ai_recommendation  # noqa: E402
 from forecast_calibration import record_and_resolve  # noqa: E402
@@ -588,22 +588,44 @@ def _dukascopy_history_worker(stop_event: Event) -> None:
             _dukascopy_status["status"] = "DOWNLOADING"
             _dukascopy_status["last_error"] = None
         try:
-            source = "Yahoo Finance chart API"
+            # Fetch each pair independently. A partial Yahoo response must not
+            # discard the other pair's history; supplement only short pairs with
+            # up to 30 calendar days of real Dukascopy ticks.
+            combined: dict[str, list[dict[str, Any]]] = {"EURUSD": [], "GBPUSD": []}
+            source_parts = []
             try:
-                candles = fetch_yahoo_m15()
-            except Exception:
-                source = "Dukascopy historical ticks"
-                candles = fetch_dukascopy_m15(days=14)
-            counts = {s: len(candles.get(s, [])) for s in ("EURUSD", "GBPUSD")}
-            if any(count >= 160 for count in counts.values()):
+                yahoo = fetch_yahoo_m15()
+                for symbol in combined:
+                    combined[symbol].extend(yahoo.get(symbol, []))
+                if any(combined[s] for s in combined):
+                    source_parts.append("Yahoo Finance")
+            except Exception as exc:
+                print("Yahoo M15 history partial/unavailable: " + type(exc).__name__)
+
+            deficient = [s for s in combined if len(_continuous_m15_tail(combined[s])) < 520]
+            if deficient:
+                try:
+                    dukascopy = fetch_dukascopy_m15(days=30)
+                    for symbol in deficient:
+                        combined[symbol].extend(dukascopy.get(symbol, []))
+                    if any(dukascopy.get(s) for s in deficient):
+                        source_parts.append("Dukascopy 30d")
+                except Exception as exc:
+                    print("Dukascopy M15 supplement failed: " + type(exc).__name__)
+
+            candles = {s: _continuous_m15_tail(combined[s]) for s in combined}
+            counts = {s: len(candles[s]) for s in combined}
+            source = " + ".join(source_parts) if source_parts else "historical FX providers"
+            if any(counts.values()):
                 _accept_dukascopy_candles(candles, source=source)
-                with _dukascopy_guard:
-                    _dukascopy_status.update({"status": "READY", "source": source, "updated_at": datetime.now(timezone.utc).isoformat(), "bars": counts, "last_error": None})
-                print("Forecast history ready from " + source + ": " + str(counts))
-            else:
-                with _dukascopy_guard:
-                    _dukascopy_status.update({"status": "INSUFFICIENT_HISTORY", "source": source, "bars": counts, "last_error": "fewer than 160 valid closed M15 bars"})
-                print("Forecast history insufficient from " + source + ": " + str(counts))
+            complete = all(counts[s] >= 520 for s in combined)
+            status = "READY" if complete else ("PARTIAL" if any(counts.values()) else "INSUFFICIENT_HISTORY")
+            note = None if complete else "520 uninterrupted real M15 candles are not yet available for both pairs"
+            with _dukascopy_guard:
+                _dukascopy_status.update({"status": status, "source": source,
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                    "bars": counts, "last_error": note})
+            print("Forecast history " + status + " from " + source + ": " + str(counts))
         except Exception as exc:
             with _dukascopy_guard:
                 _dukascopy_status.update({"status": "ERROR", "last_error": type(exc).__name__})
