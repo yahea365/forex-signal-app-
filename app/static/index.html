@@ -708,14 +708,18 @@ if(eliaV3Button)eliaV3Button.addEventListener('click',async()=>{
      const brain=analysis.predictive_brain;
      const brainCard=document.createElement('article');
      brainCard.style.cssText='grid-column:1/-1;padding:12px;border:1px solid #4779a8;border-radius:12px;background:rgba(35,65,95,.28)';
-     brainCard.innerHTML='<b>🧠 مغز پیش‌بینی '+symbol+'</b><div style="margin-top:7px">'+esc(brain.label||brain.state||'در انتظار')+' · جهت: '+esc(brain.direction||'WAIT')+' · توافق: '+Math.round(Number(brain.agreement||0)*100)+'%</div><small>'+((brain.reasons||[]).map(esc).join(' · '))+'</small><div class="history-meta">این درصد فقط میزان توافق موتورهاست، نه احتمال برد.</div>';
+     const agreementText=(Number(brain.active_engine_count||0)<2?'قابل محاسبه نیست':Math.round(Number(brain.agreement||0)*100)+'%');brainCard.innerHTML='<b>🧠 مغز پیش‌بینی '+symbol+'</b><div style="margin-top:7px">'+esc(brain.label||brain.state||'در انتظار')+' · جهت: '+esc(brain.direction||'WAIT')+' · توافق: '+agreementText+'</div><small>'+((brain.reasons||[]).map(esc).join(' · '))+'</small><div class="history-meta">توافق فقط بین حداقل دو موتور فعال محاسبه می‌شود؛ احتمال برد نیست.</div>';
      brainResults.appendChild(brainCard);
     }
    for(const horizon of ['SCALP','SWING','MULTI_DAY','REVERSAL']){
     const sig=(analysis.signals||[]).find(x=>x.engine===horizon);
+    const diagnostic=analysis.engine_diagnostics?.[horizon];
     const card=document.createElement('article');card.style.cssText='padding:12px;border:1px solid #64748b55;border-radius:12px;background:rgba(20,35,55,.35)';
     const title={SCALP:'اسکالپ (۵ تا ۶۰ دقیقه)',SWING:'سوئینگ (تا ۱ روز)',MULTI_DAY:'چندروزه (۲ تا ۵ روز)',REVERSAL:'تشخیص برگشت روند'}[horizon];
-    card.innerHTML='<b>'+symbol+' · '+title+'</b><div style="margin-top:8px">'+(sig?('<strong style="color:'+(sig.direction==='BUY'?'#38c78b':'#f08b8b')+'">'+(sig.direction==='BUY'?'خرید':'فروش')+'</strong><br>ورود: '+Number(sig.entry).toFixed(5)+'<br>حد ضرر: '+(sig.stop_loss==null?'—':Number(sig.stop_loss).toFixed(5))+'<br>اهداف: '+(sig.take_profits||[]).map(x=>Number(x).toFixed(5)).join(' / ')+'<br>امتیاز فنی: '+sig.score+'<br>اعتبار: '+(sig.confidence_label||'نیازمند آزمون')+'<br><small>'+((sig.rationale||[]).map(esc).join(' · '))+'</small>'):'<span style="opacity:.75">فعلاً سیگنال معتبر ندارد.</span>')+'</div>';
+    const fundamental=sig?.fundamental_context;
+    const macroText=fundamental?('<br>زمینه بنیادی: DXY '+esc(fundamental.dxy_trend||'نامشخص')+' · '+(fundamental.dxy_alignment===null?'هم‌سویی نامشخص':fundamental.dxy_alignment?'هم‌سو':'ناهم‌سو')+' · تقویم '+esc(fundamental.calendar_status||'نامشخص')):'';
+    const waitText=diagnostic?((diagnostic.reasons||[]).map(esc).join(' · ')):'برای این موتور ستاپ معتبر تشکیل نشده است.';
+    card.innerHTML='<b>'+symbol+' · '+title+'</b><div style="margin-top:8px">'+(sig?('<strong style="color:'+(sig.direction==='BUY'?'#38c78b':'#f08b8b')+'">'+(sig.direction==='BUY'?'خرید':'فروش')+'</strong><br>ورود: '+Number(sig.entry).toFixed(5)+'<br>حد ضرر: '+(sig.stop_loss==null?'—':Number(sig.stop_loss).toFixed(5))+'<br>اهداف: '+(sig.take_profits||[]).map(x=>Number(x).toFixed(5)).join(' / ')+'<br>امتیاز فنی: '+sig.score+'<br>اعتبار: '+(sig.confidence_label||'نیازمند آزمون')+macroText+'<br><small>'+((sig.rationale||[]).map(esc).join(' · '))+'</small>'):'<span style="opacity:.75">فعلاً سیگنال معتبر ندارد.</span><br><small>'+waitText+'</small>')+'</div>';
     engineResults.appendChild(card);
    }
   }
