@@ -9,6 +9,10 @@ on:
       - 'app/static/**'
       - 'scripts/build_android_offline_shell.py'
       - 'scripts/generate_native_runtime_config.py'
+      - 'signal_engine_v2.py'
+      - 'signal_service_v1.py'
+      - 'market_context_v1.py'
+      - 'app/audit_store.py'
       - '.github/workflows/android-debug-apk.yml'
 
 permissions:
