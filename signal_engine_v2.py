@@ -39,6 +39,42 @@ def analyze(payload: dict[str, Any]) -> dict[str, Any]:
     if result.get('status') != 'SIGNAL':
         return result
 
+    # SCALP timing guard: keep M5 as a light confirmation layer, not a blanket
+    # direction veto. Only block when M5 shows a strong, measurable reversal
+    # against the M15 setup; mild disagreement remains a warning.
+    micro_reversal = False
+    if mode == 'SCALP':
+        try:
+            m5_rows = validate_bars(bars.get('M5'), 'M5', now)
+            m5_stats = indicators(m5_rows)
+            m5_side = trend(m5_rows)
+            side_hint = result.get('side')
+            micro_reversal = (
+                (side_hint == 'BUY' and m5_side == 'SELL'
+                 and m5_stats.get('adx') is not None and m5_stats['adx'] >= 18
+                 and m5_stats.get('rsi') is not None and m5_stats['rsi'] <= 43)
+                or
+                (side_hint == 'SELL' and m5_side == 'BUY'
+                 and m5_stats.get('adx') is not None and m5_stats['adx'] >= 18
+                 and m5_stats.get('rsi') is not None and m5_stats['rsi'] >= 57)
+            )
+            result['micro_context'] = {
+                'timeframe': 'M5', 'trend': m5_side,
+                'rsi': None if m5_stats.get('rsi') is None else round(m5_stats['rsi'], 2),
+                'adx': None if m5_stats.get('adx') is None else round(m5_stats['adx'], 2),
+                'opposes_signal': m5_side in ('BUY', 'SELL') and m5_side != side_hint,
+                'strong_reversal': micro_reversal,
+            }
+        except Exception:
+            # M5 is already required by v1 for scalp; if diagnostics fail, do
+            # not invent a veto or fabricate a direction.
+            result['micro_context'] = {'timeframe': 'M5', 'trend': 'UNKNOWN',
+                                       'opposes_signal': False, 'strong_reversal': False}
+        if micro_reversal:
+            return _wait('مومنتوم M5 به‌طور قوی خلاف جهت اسکالپ است؛ منتظر آرام‌شدن حرکت بمانید') | {
+                'micro_context': result['micro_context']
+            }
+
     side = result['side']
     macd = context['macd']['state']
     structure = context['structure'].get('state', 'UNKNOWN')
@@ -118,12 +154,12 @@ def analyze(payload: dict[str, Any]) -> dict[str, Any]:
     if side == 'BUY' and recent_low is not None:
         candidate = float(recent_low) - 0.20*atr
         distance = entry - candidate
-        if 0.80*atr <= distance <= 2.80*atr:
+        if 1.20*atr <= distance <= 2.80*atr:
             pivot_stop = candidate
     elif side == 'SELL' and recent_high is not None:
         candidate = float(recent_high) + 0.20*atr
         distance = candidate - entry
-        if 0.80*atr <= distance <= 2.80*atr:
+        if 1.20*atr <= distance <= 2.80*atr:
             pivot_stop = candidate
     if pivot_stop is not None:
         result['stop_loss'] = round(pivot_stop, 5)
@@ -149,6 +185,10 @@ def analyze(payload: dict[str, Any]) -> dict[str, Any]:
     if context['countertrend_vs_local_structure'] or context['macd_opposes_signal']:
         result['score'] = max(70, int(result.get('score',70))-5)
         result['warnings'] = result.get('warnings', []) + ['معامله خلاف زمینه ساختار/مومنتوم محلی است؛ حجم و ریسک کمتر در نظر گرفته شود']
+    if mode == 'SCALP' and result.get('micro_context', {}).get('opposes_signal'):
+        result['score'] = max(70, int(result.get('score', 70)) - 3)
+        result['warnings'] = result.get('warnings', []) + ['جهت M5 با اسکالپ همسو نیست؛ ورود با احتیاط بیشتری ارزیابی شود']
+    result['signal_candle_ts'] = int(rows[-1]['ts'])
     result['score_note'] = 'امتیاز داخلی فنی است و احتمال آماری برد محسوب نمی‌شود.'
     return result
 

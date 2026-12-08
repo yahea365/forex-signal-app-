@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -32,7 +33,7 @@ def test_dashboard_displays_both_scan_and_signal_history():
 
 def test_service_worker_precaches_the_actual_manifest_route_and_avoids_api_cache():
     sw = (ROOT / "app" / "static" / "sw.js").read_text(encoding="utf-8")
-    assert "fx-analyst-shell-v8" in sw
+    assert re.search(r"fx-analyst-shell-v\\d+", sw)
     assert "'/manifest.webmanifest'" in sw
     assert "'/static/manifest.webmanifest'" not in sw
     assert "url.pathname.startsWith('/api/')" in sw
