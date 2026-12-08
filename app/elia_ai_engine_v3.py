@@ -236,8 +236,9 @@ def scalp(s: MarketSnapshot) -> Optional[Signal]:
     # Preserve a positive net reward/risk after spread: target >= 1.15R
     # and comfortably larger than transaction cost.
     sl_dist=max(atr*1.0, _pip(s.symbol)*4)
-    tp_dist=max(atr*1.15, _pip(s.symbol)*4.5, sl_dist*1.15,
-                _cost_pips(s)*_pip(s.symbol)*2.5)
+    # Require a more defensible gross reward/risk and enough room for spread.
+    tp_dist=max(atr*1.30, _pip(s.symbol)*5.0, sl_dist*1.30,
+                _cost_pips(s)*_pip(s.symbol)*3.0)
     if tp_dist <= _cost_pips(s)*_pip(s.symbol)*2.5: return None
     sl=entry-sl_dist if direction=="BUY" else entry+sl_dist
     tp=entry+tp_dist if direction=="BUY" else entry-tp_dist
@@ -311,7 +312,9 @@ def multi_day(s: MarketSnapshot) -> Optional[Signal]:
     if extension>2.5 or vol_ratio>3.0: return None
     d="BUY" if h4>0 else "SELL"; entry=s.ask if h4>0 else s.bid
     # Adaptive targets: never hard-code 300 pips.
-    distances=[1.5*atr,2.5*atr,4.0*atr]
+    # First target must not be below the structural stop distance.
+    # Staggered targets are volatility-adaptive, not fixed pip promises.
+    distances=[2.6*atr,3.8*atr,5.2*atr]
     tps=[entry+x if h4>0 else entry-x for x in distances]
     sl_dist=max(2.0*atr,_pip(s.symbol)*25)
     return Signal(s.symbol,"MULTI_DAY",d,entry,
@@ -348,8 +351,9 @@ def reversal(s: MarketSnapshot) -> Optional[Signal]:
         return None
     direction = "BUY" if buy else "SELL"
     entry = s.ask if buy else s.bid
-    sl_distance = max(1.35 * atr, _pip(s.symbol) * 7)
-    tp_distance = max(1.55 * atr, _pip(s.symbol) * 8)
+    sl_distance = max(1.30 * atr, _pip(s.symbol) * 7)
+    tp_distance = max(1.80 * atr, sl_distance * 1.35, _pip(s.symbol) * 10,
+                      _cost_pips(s) * _pip(s.symbol) * 3.0)
     stop = entry - sl_distance if buy else entry + sl_distance
     target = entry + tp_distance if buy else entry - tp_distance
     h1_trend = _trend(s.h1)
@@ -372,12 +376,21 @@ def predictive_brain(signals: Sequence[Signal], blocked: Optional[list[str]] = N
     buy = [x for x in signals if x.direction == "BUY"]
     sell = [x for x in signals if x.direction == "SELL"]
     side = "BUY" if len(buy) > len(sell) else "SELL" if len(sell) > len(buy) else "WAIT"
-    agreement = max(len(buy), len(sell)) / len(signals)
-    consensus = side != "WAIT" and max(len(buy), len(sell)) >= 2 and agreement >= 0.66
+    raw_agreement = max(len(buy), len(sell)) / len(signals)
+    enough_votes = len(signals) >= 2
+    agreement = raw_agreement if enough_votes else 0.0
+    consensus = enough_votes and side != "WAIT" and max(len(buy), len(sell)) >= 2 and agreement >= 0.66
+    if not enough_votes:
+        label = "فقط یک موتور فعال است؛ توافق چندموتوره قابل محاسبه نیست"
+    elif consensus:
+        label = "هم‌جهتی چند موتور؛ نه احتمال برد"
+    else:
+        label = "اختلاف موتورها؛ انتظار برای تأیید"
     return {"state":"CONSENSUS" if consensus else "MIXED",
             "direction":side if consensus else "WAIT","agreement":round(agreement,3),
-            "probability":None,
-            "label":"هم‌جهتی چند موتور؛ نه احتمال برد" if consensus else "اختلاف موتورها؛ انتظار برای تأیید",
+            "raw_agreement":round(raw_agreement,3),"active_engine_count":len(signals),
+            "agreement_basis":"active_signal_engines","probability":None,
+            "label":label,
             "reasons":[f"{x.engine}: {x.direction} · امتیاز {x.score:g}" for x in signals],
             "next_step":"سناریوی مخالف و سطوح ابطال را پیش از هر تصمیم بررسی کنید."}
 
@@ -389,15 +402,71 @@ def analyst_overlay(s: MarketSnapshot, forecast: Optional[AnalystForecast]) -> d
     return {"available":True,**asdict(forecast),
             "note":"این دیدگاه مستقل است؛ confidence احتمال برد نیست و بدون کالیبراسیون نباید مبنای ورود باشد."}
 
+def _engine_diagnostics(s: MarketSnapshot) -> dict:
+    """Explain why each horizon is waiting; diagnostics never alter decisions."""
+    ok, quality_reasons = _quality(s)
+    if not ok:
+        return {name: {"status": "BLOCKED", "reasons": list(quality_reasons)}
+                for name in ("SCALP", "SWING", "MULTI_DAY", "REVERSAL")}
+    out = {}
+    if not _valid_bars(s.m5) or not _valid_bars(s.m15):
+        out["SCALP"] = {"status":"WAIT","reasons":["برای اسکالپ حداقل ۳۰ کندل معتبر M5 و M15 لازم است."]}
+    else:
+        last, prev = s.m5[-1], s.m5[-2]
+        rsi = _rsi(s.m5)
+        recent = s.m5[-8:-1]
+        low, high = min(x.low for x in recent), max(x.high for x in recent)
+        sweep = (last.low < low and last.close > low and last.close > last.open) or (last.high > high and last.close < high and last.close < last.open)
+        impulse = (last.close > prev.high and last.close > last.open and 42 <= rsi <= 72) or (last.close < prev.low and last.close < last.open and 28 <= rsi <= 58)
+        if market_regime(s.m5)["state"] == "RANGE" and market_regime(s.m15)["state"] == "RANGE" and not sweep:
+            why = ["هر دو تایم‌فریم کوتاه در رنج‌اند و sweep/reclaim معتبر دیده نشد."]
+        elif not (sweep or impulse):
+            why = ["شکست/بازپس‌گیری معتبر یا کندل شتاب‌دار در M5 تشکیل نشده است."]
+        else:
+            why = ["ساختار اولیه دیده شده، اما امتیاز/تأیید نهایی RSI و نسبت هزینه به هدف کافی نیست."]
+        out["SCALP"] = {"status":"WAIT","reasons":why}
+    if not _valid_bars(s.h1) or not _valid_bars(s.h4):
+        out["SWING"] = {"status":"WAIT","reasons":["برای سوئینگ داده معتبر H1 و H4 کافی نیست."]}
+    else:
+        h1, h4 = _trend(s.h1), _trend(s.h4)
+        r4 = market_regime(s.h4)
+        why = []
+        if h4 == 0: why.append("جهت روند H4 مشخص نیست.")
+        if h1 == -h4 and h4 != 0: why.append("روند H1 با جهت اصلی H4 تعارض دارد.")
+        if r4["state"] == "RANGE": why.append("رژیم H4 رنج است.")
+        if not why: why.append("ماشه ورود H1، پولبک و محدودیت فرسودگی/امتداد هنوز هم‌زمان تأیید نشده‌اند.")
+        out["SWING"] = {"status":"WAIT","reasons":why}
+    if not _valid_bars(s.h4) or not _valid_bars(s.d1):
+        out["MULTI_DAY"] = {"status":"WAIT","reasons":["برای معامله چندروزه داده معتبر H4 و D1 کافی نیست."]}
+    else:
+        h4, d1 = _trend(s.h4), _trend(s.d1)
+        why = []
+        if not h4 or h4 != d1: why.append("جهت H4 و D1 هم‌سو نیست.")
+        if market_regime(s.h4)["state"] == "RANGE" or market_regime(s.d1)["state"] == "RANGE":
+            why.append("حداقل یکی از تایم‌فریم‌های H4/D1 در رژیم رنج است.")
+        if not why: why.append("فیلترهای امتداد، نوسان یا فرسودگی روند مانع ورود شده‌اند.")
+        out["MULTI_DAY"] = {"status":"WAIT","reasons":why}
+    if not _valid_bars(s.m15) or not _valid_bars(s.h1):
+        out["REVERSAL"] = {"status":"WAIT","reasons":["برای تشخیص برگشت، داده معتبر M15 و H1 کافی نیست."]}
+    else:
+        out["REVERSAL"] = {"status":"WAIT","reasons":["sweep/reclaim همراه با سایه رد قیمت و تأیید RSI هنوز کامل نشده است."]}
+    return out
+
+
 def analyze(s: MarketSnapshot, analyst: Optional[AnalystForecast]=None) -> dict:
     ok,blocked=_quality(s)
     if not ok:
         return {"symbol":s.symbol,"market_status":"WAIT","blocked_reasons":blocked,
-                "signals":[],"predictive_brain":predictive_brain([], blocked),"analyst_forecast":analyst_overlay(s,analyst)}
+                "signals":[],"engine_diagnostics":_engine_diagnostics(s),
+                "predictive_brain":predictive_brain([], blocked),"analyst_forecast":analyst_overlay(s,analyst)}
     signals=[x for x in (scalp(s),swing(s),multi_day(s),reversal(s)) if x is not None]
+    diagnostics=_engine_diagnostics(s)
+    for signal in signals:
+        diagnostics[signal.engine] = {"status":"SIGNAL","reasons":["ستاپ فنی معتبر تشکیل شد."]}
     return {"symbol":s.symbol,"as_of":datetime.now(timezone.utc).isoformat(),
             "market_status":"SIGNALS" if signals else "WAIT",
             "signals":[asdict(x) for x in signals],
+            "engine_diagnostics":diagnostics,
             "predictive_brain":predictive_brain(signals),
             "market_regime":{"M5":market_regime(s.m5),"M15":market_regime(s.m15),"H1":market_regime(s.h1),"H4":market_regime(s.h4),"D1":market_regime(s.d1)},
             "analyst_forecast":analyst_overlay(s,analyst),

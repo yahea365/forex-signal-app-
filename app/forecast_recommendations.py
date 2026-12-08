@@ -7,13 +7,25 @@ def statistical_recommendation(horizon):
     flat=float(horizon.get("model_probability_flat_pct") or 100)
     quality=float(horizon.get("model_quality_score") or 0)
     regime=str(horizon.get("regime") or "UNKNOWN")
+    calibration=str(horizon.get("calibration") or "NOT_CALIBRATED").upper()
+    samples=int(horizon.get("calibration_samples") or 0)
+    metrics=horizon.get("calibration_metrics") if isinstance(horizon.get("calibration_metrics"),dict) else {}
+    ece=metrics.get("ece_pct")
+    brier=metrics.get("brier_score")
+    # Directional labels are withheld until the model has a real, sufficiently
+    # large out-of-sample calibration ledger with acceptable reliability.
+    calibrated=(calibration=="CALIBRATED" and samples>=100
+                and isinstance(ece,(int,float)) and ece<=10.0
+                and isinstance(brier,(int,float)) and brier<=0.25)
     side="WAIT"
-    reason="برتری احتمالاتی کافی وجود ندارد."
-    if quality>=45 and regime!="STRESS":
-        if up>=60 and up-down>=15 and flat<35:
-            side="BUY"; reason="احتمال صعود از آستانه پژوهشی عبور کرده است."
-        elif down>=60 and down-up>=15 and flat<35:
-            side="SELL"; reason="احتمال نزول از آستانه پژوهشی عبور کرده است."
+    reason="تا تکمیل کالیبراسیون و آزمون مستقل، پیش‌بینی فقط پژوهشی است."
+    if calibrated:
+        reason="برتری احتمالاتی کافی وجود ندارد."
+        if quality>=45 and regime!="STRESS":
+            if up>=60 and up-down>=15 and flat<35:
+                side="BUY"; reason="مدل کالیبره‌شده از آستانه پژوهشی عبور کرده است."
+            elif down>=60 and down-up>=15 and flat<35:
+                side="SELL"; reason="مدل کالیبره‌شده از آستانه پژوهشی عبور کرده است."
     return {"action":side,"label":{"BUY":"تمایل خرید","SELL":"تمایل فروش","WAIT":"انتظار"}[side],
             "reason":reason,"type":"STATISTICAL_BIAS","executable":False,
             "warning":"خروجی آزمایشی و کالیبره‌نشده است؛ به‌تنهایی سیگنال ورود قطعی نیست."}

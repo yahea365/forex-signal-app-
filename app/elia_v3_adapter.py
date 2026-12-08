@@ -10,6 +10,10 @@ except ImportError:  # package-style test/import
     from .elia_ai_engine_v3 import Bar, MarketSnapshot, analyze
 from signal_engine_v1 import validate_bars, DataError
 from market_context_gate_v1 import validate_dxy_context, evaluate_news_context
+try:
+    from news_signal_context_v1 import build_news_signal_context
+except ImportError:  # package-style test/import
+    from ..news_signal_context_v1 import build_news_signal_context
 
 TIMEFRAMES = {"M5": "m5", "M15": "m15", "H1": "h1", "H4": "h4", "D1": "d1"}
 
@@ -49,6 +53,11 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
             dxy_bias=dxy_bias,news_risk=1.0 if not news_ok else 0.0,
             data_age_seconds=age,source=str(q.get("source","unknown")))
         result = analyze(market)
+        # Attach timestamp-verified economic release surprises and measured
+        # first closed M5 reaction as a shadow fundamental overlay. This does
+        # not create direction or change the technical engine's score.
+        result["news_research_context"] = build_news_signal_context(
+            news, symbol, (snapshot.get("bars") or {}).get(symbol, {}), now_ms)
         # Production context gates are stricter than the alpha engine's basic quote checks.
         blockers=[]
         if not dxy_ok: blockers.append(dxy_reason or "زمینه DXY معتبر نیست")
@@ -60,8 +69,25 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
             result["predictive_brain"]={"state":"BLOCKED","direction":"WAIT","agreement":0.0,
                 "probability":None,"label":"زمینه DXY/اخبار معتبر نیست؛ پیش‌بینی مسدود شد",
                 "reasons":blockers}
+        # Fundamental/macro context is shown explicitly per signal. It is
+        # informational and never manufactures a trade or overrides the
+        # technical setup; the fail-closed DXY/news validity gates remain intact.
+        for sig in result.get("signals", []):
+            direction = sig.get("direction")
+            dxy_aligned = None
+            if dxy_ok and direction in ("BUY", "SELL"):
+                dxy_aligned = ((direction == "BUY" and dxy_bias > 0) or
+                               (direction == "SELL" and dxy_bias < 0)) if dxy_bias else None
+            sig["fundamental_context"] = {
+                "dxy_trend": dxy_trend if dxy_ok else "UNKNOWN",
+                "dxy_alignment": dxy_aligned,
+                "calendar_status": news_state.get("status", "unknown"),
+                "calendar_source": news.get("source") if news_ok else None,
+                "role": "context_only_not_a_trade_vote"
+            }
         result["context"]={"dxy_ready":dxy_ok,"dxy_reason":dxy_reason,
                            "news_ready":news_ok,"news_state":news_state,
+                           "fundamental_context_ready":bool(dxy_ok and news_ok),
                            "quote_age_seconds":round(age,1),"price_source":q.get("source")}
         out[symbol]=result
     signals=sum(len(x.get("signals",[])) for x in out.values())

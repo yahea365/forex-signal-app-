@@ -6,10 +6,11 @@ def test_statistical_forecast_waits_without_clear_edge():
     assert result["action"]=="WAIT"
     assert result["executable"] is False
 
-def test_statistical_forecast_can_show_cautious_buy_bias():
+def test_statistical_forecast_does_not_show_direction_before_calibration():
     result=statistical_recommendation({"model_probability_up_pct":68,"model_probability_down_pct":20,
-        "model_probability_flat_pct":12,"model_quality_score":70,"regime":"TREND"})
-    assert result["action"]=="BUY"
+        "model_probability_flat_pct":12,"model_quality_score":70,"regime":"TREND",
+        "calibration":"COLLECTING","calibration_samples":0})
+    assert result["action"]=="WAIT"
 
 def test_ai_requires_validation_edge_and_low_reversal_risk():
     h={"state":"PREDICTION","probability_up_pct":65,"probability_down_pct":20,
