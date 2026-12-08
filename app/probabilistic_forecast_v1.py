@@ -1,6 +1,7 @@
 """Research-only multi-horizon probabilistic FX forecast. No trade execution."""
 from __future__ import annotations
 from math import erf, exp, log, sqrt
+from datetime import datetime, timezone
 import hashlib, random
 
 HORIZONS = {"6h":24, "24h":96, "3d":288, "7d":672, "14d":1344, "30d":2880}
@@ -66,7 +67,12 @@ def _parse_closes(snapshot,symbol):
         except (TypeError,ValueError,OverflowError,KeyError):continue
     dedup={ts:c for ts,c in rows}; ordered=sorted(dedup.items()); tail=[]
     for item in reversed(ordered):
-        if tail and tail[-1][0]-item[0]!=900000:break
+        if tail:
+            gap=tail[-1][0]-item[0]
+            old_dt=datetime.fromtimestamp(item[0]/1000,tz=timezone.utc)
+            new_dt=datetime.fromtimestamp(tail[-1][0]/1000,tz=timezone.utc)
+            weekend=(old_dt.weekday()==4 and new_dt.weekday()==6 and 36*3600000<=gap<=72*3600000)
+            if abs(gap-900000)>2000 and not weekend: break
         tail.append(item)
     tail.reverse()
     return [x[1] for x in tail],[x[0] for x in tail]
