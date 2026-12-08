@@ -52,21 +52,25 @@ def analyze(payload: dict[str, Any]) -> dict[str, Any]:
         (structure == 'BULLISH' and side == 'SELL')
     )
     context['macd_opposes_signal'] = macd in ('BUY','SELL') and macd != side
-    if context['macd_opposes_signal'] and not context['countertrend_vs_local_structure']:
-        return _wait('مومنتوم MACD هنوز خلاف جهت ورود است؛ منتظر تأیید پولبک بمانید') | {'market_context': context}
+    # MACD disagreement is a timing/quality penalty, not a hard veto:
+    # valid pullback setups may form before MACD fully turns.
     if fake['detected'] and ((side == 'BUY' and fake['direction'] == 'UP') or (side == 'SELL' and fake['direction'] == 'DOWN')):
         return _wait('احتمال شکست جعلی در جهت سیگنال شناسایی شد') | {'market_context': context}
 
     entry = float(result['entry'])
     atr = float(result['indicators']['ATR'])
+    rsi_value = float(result.get('indicators', {}).get('RSI', 50))
+    if mode == 'SWING' and ((side == 'SELL' and rsi_value <= 30) or
+                            (side == 'BUY' and rsi_value >= 70)):
+        return _wait('مومنتوم سوئینگ به ناحیه فرسودگی رسیده؛ از ورود دیرهنگام خودداری شود') | {'market_context': context}
     sr = context['structure']
     support_zones = sr.get('support_zones') or []
     resistance_zones = sr.get('resistance_zones') or []
     nearest_support = support_zones[0] if support_zones else None
     nearest_resistance = resistance_zones[0] if resistance_zones else None
-    if side == 'BUY' and sr.get('resistance') is not None and (float(sr['resistance']) - entry) < 0.5 * atr:
+    if side == 'BUY' and sr.get('resistance') is not None and (float(sr['resistance']) - entry) < 0.25 * atr:
         return _wait('مقاومت نزدیک است و فضای کافی تا هدف وجود ندارد') | {'market_context': context}
-    if side == 'SELL' and sr.get('support') is not None and (entry - float(sr['support'])) < 0.5 * atr:
+    if side == 'SELL' and sr.get('support') is not None and (entry - float(sr['support'])) < 0.25 * atr:
         return _wait('حمایت نزدیک است و فضای کافی تا هدف وجود ندارد') | {'market_context': context}
 
     # Describe whether the recent pullback interacted with a meaningful S/R zone.
@@ -81,8 +85,7 @@ def analyze(payload: dict[str, Any]) -> dict[str, Any]:
         if near:
             pullback = {'side': side, 'zone': zone, 'touch': touched, 'reclaim': reclaimed,
                         'status': 'CONFIRMED' if touched and reclaimed else 'TOUCH_WITHOUT_RECLAIM' if touched else 'ZONE_NEARBY_NOT_TOUCHED'}
-            if touched and not reclaimed:
-                return _wait('پولبک به حمایت رسیده اما بازپس‌گیری سطح تأیید نشده است') | {'market_context': context | {'pullback': pullback}}
+            # Keep the opportunity visible but record the missing reclaim for a score penalty.
     elif side == 'SELL' and nearest_resistance:
         zone = nearest_resistance
         touched = max(float(b['high']) for b in recent) >= float(zone['lower']) - 0.15 * atr
@@ -91,8 +94,7 @@ def analyze(payload: dict[str, Any]) -> dict[str, Any]:
         if near:
             pullback = {'side': side, 'zone': zone, 'touch': touched, 'reclaim': reclaimed,
                         'status': 'CONFIRMED' if touched and reclaimed else 'TOUCH_WITHOUT_RECLAIM' if touched else 'ZONE_NEARBY_NOT_TOUCHED'}
-            if touched and not reclaimed:
-                return _wait('پولبک به مقاومت رسیده اما رد قیمت و بازپس‌گیری نزولی تأیید نشده است') | {'market_context': context | {'pullback': pullback}}
+            # Keep the opportunity visible but record the missing rejection for a score penalty.
     context['pullback'] = pullback
     context['nearest_support'] = nearest_support
     context['nearest_resistance'] = nearest_resistance
@@ -146,9 +148,22 @@ def analyze(payload: dict[str, Any]) -> dict[str, Any]:
         'Retest پیوت/حمایت/مقاومت و شکست جعلی بررسی شد',
         'حد ضرر پشت آخرین پیوت معتبر یا با فاصله ATR تنظیم شد'
     ]
-    if context['countertrend_vs_local_structure'] or context['macd_opposes_signal']:
-        result['score'] = max(70, int(result.get('score',70))-5)
-        result['warnings'] = result.get('warnings', []) + ['معامله خلاف زمینه ساختار/مومنتوم محلی است؛ حجم و ریسک کمتر در نظر گرفته شود']
+    score_penalty = 0
+    if context['countertrend_vs_local_structure']:
+        score_penalty += 5
+    if context['macd_opposes_signal']:
+        score_penalty += 4
+    if pullback.get('status') == 'TOUCH_WITHOUT_RECLAIM':
+        score_penalty += 5
+        result['warnings'] = result.get('warnings', []) + ['بازپس‌گیری ناحیه حمایت/مقاومت هنوز کامل نیست؛ ورود ریسک زمانی بیشتری دارد']
+    if score_penalty:
+        result['score'] = max(65, int(result.get('score',70))-score_penalty)
+        result['warnings'] = result.get('warnings', []) + ['زمینه محلی یا مومنتوم کاملاً هم‌سو نیست؛ ریسک معامله با احتیاط مدیریت شود']
+    result['market_context']['score_adjustments'] = {
+        'countertrend_penalty': 5 if context['countertrend_vs_local_structure'] else 0,
+        'macd_opposition_penalty': 4 if context['macd_opposes_signal'] else 0,
+        'unconfirmed_reclaim_penalty': 5 if pullback.get('status') == 'TOUCH_WITHOUT_RECLAIM' else 0,
+    }
     result['score_note'] = 'امتیاز داخلی فنی است و احتمال آماری برد محسوب نمی‌شود.'
     return result
 
