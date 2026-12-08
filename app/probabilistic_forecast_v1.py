@@ -44,7 +44,7 @@ def _bootstrap(rs,drift,vol,steps,seed,n=2500):
     avg=sum(sample)/len(sample); centered=[x-avg for x in sample]
     scale=_clamp(vol/max(_ewma_vol(sample),1e-12),.45,2.8); out=[]
     for _ in range(n):
-        pos=rng.randrange(len(centered)); total=0.; left=min(steps,1000)
+        pos=rng.randrange(len(centered)); total=0.; left=steps
         while left:
             run=min(4,left)
             for _j in range(run):
@@ -75,6 +75,10 @@ def forecast_symbol(snapshot,symbol):
     if len(closes)<MIN_BARS:
         return {"symbol":symbol,"state":"WAIT","reason":"حداقل ۱۶۰ کندل پیوسته M15 لازم است.",
                 "bars_used":len(closes),"horizons":{},"calibration":"NOT_CALIBRATED"}
+    import time
+    age_ms=int(time.time()*1000)-stamps[-1]
+    if age_ms < -300000 or age_ms > 3600000:
+        return {"symbol":symbol,"state":"WAIT","reason":"آخرین کندل M15 خارج از محدوده تازگی مجاز است.","bars_used":len(closes),"horizons":{},"calibration":"NOT_CALIBRATED"}
     rs=_returns(closes); regime=_regime_filter(rs); drift,scales=_drift(rs); vol=_ewma_vol(rs); last=closes[-1]
     dxy=snapshot.get("dxy") if isinstance(snapshot.get("dxy"),dict) else {}
     news=snapshot.get("news") if isinstance(snapshot.get("news"),dict) else {}
@@ -87,7 +91,8 @@ def forecast_symbol(snapshot,symbol):
     for label,steps in HORIZONS.items():
         seed=int(hashlib.sha256(f"{symbol}:{stamps[-1]}:{label}:{MODEL_VERSION}".encode()).hexdigest()[:8],16)
         paths=_bootstrap(rs,drift,vol,steps,seed)
-        up=sum(x>0 for x in paths)/len(paths); down=sum(x<0 for x in paths)/len(paths); flat=max(0.,1-up-down)
+        flat_band=max(vol*sqrt(steps)*0.10,1e-8)
+        up=sum(x>flat_band for x in paths)/len(paths); down=sum(x< -flat_band for x in paths)/len(paths); flat=max(0.,1-up-down)
         q10,q50,q90=(_quantile(paths,q) for q in (.10,.50,.90))
         quality=_clamp((len(rs)/800)*(.85 if regime["state"]!="UNKNOWN" else .45)*(1-news_penalty),.15,.85)
         direction="NEUTRAL" if abs(up-down)<.08 else ("BULLISH" if up>down else "BEARISH")
