@@ -12,7 +12,7 @@ def _db_path():
         return Path(configured).expanduser()
     return Path(__file__).resolve().parents[1]/"data"/"fx_app_history.sqlite3"
 
-def save_forecast_candles(candles):
+def save_forecast_candles(candles, source="historical FX feed"):
     path=_db_path(); path.parent.mkdir(parents=True,exist_ok=True)
     with sqlite3.connect(path,timeout=10) as con:
         con.execute("""CREATE TABLE IF NOT EXISTS forecast_candles(
@@ -25,7 +25,7 @@ def save_forecast_candles(candles):
                 con.execute("""INSERT INTO forecast_candles VALUES(?,?,?,?,?,?)
                   ON CONFLICT(symbol,timeframe,ts) DO UPDATE SET
                   candle_json=excluded.candle_json,source=excluded.source,updated_at=excluded.updated_at""",
-                  (symbol,"M15",int(row["ts"]),json.dumps(row,separators=(",",":")),"Dukascopy",stamp))
+                  (symbol,"M15",int(row["ts"]),json.dumps(row,separators=(",",":")),str(source),stamp))
         con.execute("DELETE FROM forecast_candles WHERE timeframe='M15' AND ts < ?",
                     (int(datetime.now(timezone.utc).timestamp()*1000)-45*86400000,))
     return True
