@@ -29,7 +29,7 @@ def test_pwa_has_user_controlled_install_and_update_actions():
 
 def test_service_worker_waits_for_user_update_and_precaches_icons():
     sw = (STATIC / 'sw.js').read_text(encoding='utf-8')
-    assert 'fx-analyst-shell-v8' in sw
+    assert 'fx-analyst-shell-v17' in sw
     assert "'/static/icon-192.png'" in sw
     assert "'/static/icon-512.png'" in sw
     assert "event.data.type === 'SKIP_WAITING'" in sw

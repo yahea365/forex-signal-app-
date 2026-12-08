@@ -4,6 +4,7 @@ No broker connection and no order execution. Wraps the v1 safety gates.
 """
 from __future__ import annotations
 from typing import Any
+import math
 from signal_engine_v1 import analyze as analyze_v1, validate_bars, _wait, indicators, trend, atr_adx
 from market_context_v1 import macd_state, market_structure, false_breakout, _pivots
 
@@ -60,9 +61,23 @@ def analyze(payload: dict[str, Any]) -> dict[str, Any]:
     entry = float(result['entry'])
     atr = float(result['indicators']['ATR'])
     rsi_value = float(result.get('indicators', {}).get('RSI', 50))
-    if mode == 'SWING' and ((side == 'SELL' and rsi_value <= 30) or
-                            (side == 'BUY' and rsi_value >= 70)):
-        return _wait('مومنتوم سوئینگ به ناحیه فرسودگی رسیده؛ از ورود دیرهنگام خودداری شود') | {'market_context': context}
+    base_indicators = indicators(rows)
+    ema_extension = (abs(float(rows[-1]['close']) - float(base_indicators['ema20'])) / atr
+                     if atr > 0 and base_indicators.get('ema20') is not None else float('inf'))
+    extension_limit = 1.35 if mode == 'SWING' else 1.45
+    if ema_extension > extension_limit:
+        return _wait(f'ورود دیرهنگام: فاصله قیمت از EMA20 برابر {ema_extension:.2f} ATR است') | {'market_context': context}
+    trends = result.get('trends') or {}
+    if mode == 'SWING':
+        # Swing entries are continuation trades: both H4 and D1 must agree.
+        if any(trends.get(tf) != side for tf in ('H4', 'D1')):
+            return _wait('جهت H4 و D1 با سوئینگ هم‌جهت نیست؛ ورود خلاف روند بزرگ‌تر مسدود شد') | {'market_context': context}
+        if ((side == 'SELL' and rsi_value <= 35) or (side == 'BUY' and rsi_value >= 65)):
+            return _wait('مومنتوم سوئینگ به ناحیه فرسودگی نزدیک شده؛ از ورود دیرهنگام خودداری شود') | {'market_context': context}
+    elif mode == 'SCALP':
+        # Countertrend scalps remain possible, but opposing higher frames are
+        # reflected in the score and must clear the minimum quality threshold.
+        pass
     sr = context['structure']
     support_zones = sr.get('support_zones') or []
     resistance_zones = sr.get('resistance_zones') or []
@@ -156,15 +171,37 @@ def analyze(payload: dict[str, Any]) -> dict[str, Any]:
     if pullback.get('status') == 'TOUCH_WITHOUT_RECLAIM':
         score_penalty += 5
         result['warnings'] = result.get('warnings', []) + ['بازپس‌گیری ناحیه حمایت/مقاومت هنوز کامل نیست؛ ورود ریسک زمانی بیشتری دارد']
+    higher_tf_conflicts = sum(1 for tf, value in (result.get('trends') or {}).items()
+                               if tf in ('H1', 'H4', 'D1') and value in ('BUY', 'SELL') and value != side)
+    if mode == 'SCALP' and higher_tf_conflicts:
+        score_penalty += 6
     if score_penalty:
-        result['score'] = max(65, int(result.get('score',70))-score_penalty)
-        result['warnings'] = result.get('warnings', []) + ['زمینه محلی یا مومنتوم کاملاً هم‌سو نیست؛ ریسک معامله با احتیاط مدیریت شود']
+        result['score'] = max(0, int(result.get('score',70))-score_penalty)
+        result['warnings'] = result.get('warnings', []) + ['زمینه محلی یا مومنتوم کاملاً هم‌سو نیست؛ امتیاز با جریمه واقعی کاهش یافت']
+    if int(result.get('score', 0)) < 72:
+        return _wait('امتیاز فنی پس از اعمال جریمه‌های ریسک به حداقل پذیرش نرسید') | {'market_context': context, 'score': int(result.get('score', 0))}
     result['market_context']['score_adjustments'] = {
         'countertrend_penalty': 5 if context['countertrend_vs_local_structure'] else 0,
         'macd_opposition_penalty': 4 if context['macd_opposes_signal'] else 0,
         'unconfirmed_reclaim_penalty': 5 if pullback.get('status') == 'TOUCH_WITHOUT_RECLAIM' else 0,
     }
+    # Reject targets that are immediately obstructed by the nearest structural level.
+    final_risk = abs(float(result.get('entry', 0)) - float(result.get('stop_loss', 0)))
+    first_target = (result.get('take_profits') or [None])[0]
+    if not math.isfinite(final_risk) or final_risk <= 0 or first_target is None:
+        return _wait('ساختار ورود و حد ضرر برای محاسبه ریسک معتبر نیست') | {'market_context': context}
+    if side == 'BUY' and sr.get('resistance') is not None:
+        room = float(sr['resistance']) - entry
+        if 0 < room < final_risk * 1.05:
+            return _wait('مقاومت پیش از هدف اول قرار دارد؛ فضای سود کافی نیست') | {'market_context': context}
+    if side == 'SELL' and sr.get('support') is not None:
+        room = entry - float(sr['support'])
+        if 0 < room < final_risk * 1.05:
+            return _wait('حمایت پیش از هدف اول قرار دارد؛ فضای سود کافی نیست') | {'market_context': context}
     result['score_note'] = 'امتیاز داخلی فنی است و احتمال آماری برد محسوب نمی‌شود.'
+    result['strategy_version'] = 'signal-engine-v2.1'
+    result['signal_candle_ts_ms'] = int(rows[-1]['ts'])
+    result['signal_id'] = f"{result.get('symbol', payload.get('symbol', ''))}:{mode}:{side}:{int(rows[-1]['ts'])}"
     return result
 
 

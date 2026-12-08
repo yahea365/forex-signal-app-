@@ -1,0 +1,40 @@
+name: Signal engine regression checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "signal_engine_v1.py"
+      - "signal_engine_v2.py"
+      - "signal_service_v1.py"
+      - "market_context_v1.py"
+      - "app/audit_store.py"
+      - "test_signal_engine_v2.py"
+      - "test_signal_engine_v2_gates.py"
+      - "test_signal_service_v1.py"
+      - "tests/test_audit_store.py"
+      - ".github/workflows/signal-engine-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  signal-engine:
+    runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: app
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-app.txt
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && python -m pip install -r requirements-app.txt
+      - name: Compile signal modules
+        run: python -m py_compile signal_engine_v1.py signal_engine_v2.py signal_service_v1.py app/audit_store.py
+      - name: Run signal engine regression suite
+        run: python -m pytest -q test_signal_engine_v2.py test_signal_engine_v2_gates.py test_signal_service_v1.py tests/test_audit_store.py

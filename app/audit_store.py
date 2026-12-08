@@ -58,6 +58,11 @@ def initialize() -> None:
 
 
 def _signal_key(symbol: str, mode: str, item: dict[str, Any]) -> str:
+    # Stable identity is the closed execution-timeframe candle, not moving
+    # quote/entry/SL values seen during each one-minute rescan.
+    signal_id = item.get("signal_id")
+    if isinstance(signal_id, str) and signal_id.strip():
+        return hashlib.sha256(signal_id.strip().encode("utf-8")).hexdigest()
     material = {
         "symbol": symbol, "mode": mode, "side": item.get("side"),
         "entry": item.get("entry"), "stop_loss": item.get("stop_loss"),
@@ -74,7 +79,7 @@ def record_scan(result: dict[str, Any], recorded_at: str) -> dict[str, int]:
     with _connect() as con:
         con.execute(
             "INSERT INTO scans(generated_at_ms,recorded_at,strategy_version,signals,waiting,payload_json) VALUES(?,?,?,?,?,?)",
-            (int(result.get("generated_at_ms", 0)), recorded_at, "signal-engine-v2",
+            (int(result.get("generated_at_ms", 0)), recorded_at, str(result.get("strategy_version") or "signal-engine-v2.1"),
              int(summary.get("signals", 0)), int(summary.get("waiting", 0)),
              json.dumps(result, ensure_ascii=False, separators=(",", ":")))
         )
