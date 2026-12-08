@@ -21,6 +21,7 @@ APP_DIR = Path(__file__).resolve().parent
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 from signal_service_v1 import scan as run_scan  # noqa: E402
+from engine_comparison_v1 import compare_snapshot  # noqa: E402
 from elia_v3_adapter import run_v3  # noqa: E402
 from signal_engine_v2 import swing_risk_monitor  # noqa: E402
 from signal_engine_v1 import validate_bars, DataError  # noqa: E402
@@ -65,7 +66,7 @@ _login_attempts: dict[str, list[float]] = {}
 _login_attempts_lock = RLock()
 _throttle_db = __import__("os").environ.get("FX_THROTTLE_DB_PATH", "").strip()
 _action_limiter = (SQLiteSlidingWindowLimiter(_throttle_db) if _throttle_db else SlidingWindowLimiter(max_keys=4096))
-_ACTION_LIMITS = {"/api/scan/now": (30, 60), "/api/scan/start": (6, 60), "/api/market-snapshot": (60, 60)}
+_ACTION_LIMITS = {"/api/scan/now": (30, 60), "/api/scan/start": (6, 60), "/api/market-snapshot": (60, 60), "/api/engine-comparison/scan": (12, 60)}
 
 def _api_reject(status: int, detail: str, headers: dict[str, str] | None = None):
     response = JSONResponse(status_code=status, content={"detail": detail}, headers=headers or {})
@@ -1420,6 +1421,26 @@ def scans(limit: int = 100):
 def daily_signal_audit():
     """Read-only daily structural review of generated signals."""
     return get_daily_signal_audit()
+
+
+@app.post("/api/engine-comparison/scan")
+def engine_comparison_scan():
+    """Compare V1, V2 and the new ELIA predictive engine on one audited snapshot."""
+    with _lock:
+        snapshot = _state.get("snapshot")
+    now_ms = int(time.time() * 1000)
+    if not isinstance(snapshot, dict):
+        return {
+            "ok": False,
+            "execution_enabled": False,
+            "message": "هنوز snapshot معتبر بازار دریافت نشده است.",
+            "symbols": {},
+        }
+    result = compare_snapshot(snapshot, now_ms)
+    result["candle_integrity"] = evaluate_scan_candle_gate(snapshot, now_ms=now_ms)
+    result["execution_enabled"] = False
+    result["live_entry_authorized"] = False
+    return result
 
 
 @app.post("/api/ai-engine/v3/scan")
