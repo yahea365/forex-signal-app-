@@ -884,7 +884,7 @@ def market_status():
         try:
             age = now_ms - int(q.get("ts"))
             bid, ask = float(q.get("bid")), float(q.get("ask"))
-            valid = bid > 0 and ask >= bid and age >= 0
+            valid = bid > 0 and ask >= bid and 0 <= age <= 30_000 and isinstance(q.get("source"), str) and bool(q.get("source", "").strip())
             spread = round((ask - bid) / 0.0001, 2) if valid else None
         except (TypeError, ValueError):
             age, spread, valid = None, None, False
@@ -902,7 +902,9 @@ def market_status():
     provider = stream.status() if stream is not None else {"connected": False, "started": False}
     dxy_client = _get_dxy_client()
     dxy_provider_status = dxy_client.status() if dxy_client is not None else {"configured": False, "status": "missing_api_key"}
-    return {"connected": True, "quotes": quote_status,
+    connected = any(item.get("valid") for item in quote_status.values())
+    return {"connected": connected, "quotes": quote_status,
+            "message": "" if connected else "هیچ قیمت زنده معتبر و تازه‌ای موجود نیست؛ قیمت Bid/Ask و کندل‌های M5 هنوز برای تحلیل قابل اتکا نیستند.",
             "provider": provider,
             "dxy": {"status": dxy.get("status"), "trend": dxy.get("trend"), "value": dxy.get("value"),
                     "source": dxy.get("source"), "ts": dxy.get("ts"), "timeframe": dxy.get("timeframe"),
