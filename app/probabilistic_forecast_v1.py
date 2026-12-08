@@ -39,6 +39,11 @@ def _drift(rs):
     for k,s in windows.items(): est[k]=(sum(s)/len(s))*(len(s)/(len(s)+160.0))
     w={"short":.45,"medium":.35,"long":.20}
     return sum(est[k]*w[k] for k in w),est
+def _bounded_horizon_drift(drift, vol, steps):
+    """Cap uncalibrated cumulative drift to 0.25 sigma at the selected horizon."""
+    drift_cap = 0.25 * vol / sqrt(max(steps, 1))
+    return _clamp(drift, -drift_cap, drift_cap)
+
 def _bootstrap(rs,drift,vol,steps,seed,n=1000):
     rng=random.Random(seed); sample=rs[-min(1000,len(rs)):]
     if len(sample)<30:return []
@@ -47,8 +52,7 @@ def _bootstrap(rs,drift,vol,steps,seed,n=1000):
     # FX drift is notoriously unstable. Until walk-forward calibration exists,
     # cap its cumulative contribution to 0.25 sigma at every horizon. This
     # prevents tiny sample drift from compounding into 99-100% long-horizon calls.
-    drift_cap = 0.25 * vol / sqrt(max(steps, 1))
-    bounded_drift = _clamp(drift, -drift_cap, drift_cap)
+    bounded_drift = _bounded_horizon_drift(drift, vol, steps)
     for _ in range(n):
         pos=rng.randrange(len(centered)); total=0.; left=steps
         while left:
