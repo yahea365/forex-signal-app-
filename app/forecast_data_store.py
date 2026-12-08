@@ -5,7 +5,9 @@ from pathlib import Path
 from datetime import datetime, timezone
 
 def _db_path():
-    configured=os.environ.get("FX_APP_DB_PATH","").strip()
+    configured=os.environ.get("FX_FORECAST_DB_PATH","").strip()
+    if not configured:
+        configured=os.environ.get("FX_APP_DB_PATH","").strip()
     if configured:
         return Path(configured).expanduser()
     return Path(__file__).resolve().parents[1]/"data"/"fx_app_history.sqlite3"
