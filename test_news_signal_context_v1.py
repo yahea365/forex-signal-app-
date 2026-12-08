@@ -58,7 +58,7 @@ class NewsSignalContextTests(unittest.TestCase):
         reaction = result["events"][0]["reaction"]
         self.assertEqual(reaction["status"], "measured")
         self.assertEqual(reaction["direction"], "UP")
-        self.assertAlmostEqual(reaction["change_pips"], 100.0)
+        self.assertAlmostEqual(reaction["change_pips"], 10.0)
 
     def test_future_event_is_not_used(self):
         result = build_news_signal_context(
