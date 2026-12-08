@@ -11,6 +11,7 @@ import json
 import math
 import os
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from datetime import datetime, timezone
 
@@ -129,7 +130,7 @@ def record_and_resolve(engine, result, snapshot):
             continue
         by_ts = {r[0]: r for r in rows}
         # Resolve only forecasts with an observed candle at/after their target.
-        with _connect() as con:
+        with closing(_connect()) as con:
             pending = con.execute(
                 "SELECT engine,symbol,horizon,origin_ts,target_ts,origin_close,flat_threshold,probabilities "
                 "FROM forecast_calibration_ledger WHERE engine=? AND symbol=? AND outcome IS NULL",
@@ -211,7 +212,8 @@ def record_and_resolve(engine, result, snapshot):
                     "کالیبراسیون دمایی با داده‌های پیش‌بینی ثبت‌شده و آزمون زمانی مستقل انجام شده است."
                     if status == "CALIBRATED" else
                     f"در حال جمع‌آوری پیش‌بینی‌های زنده و نتیجه واقعی؛ برای کالیبراسیون حداقل {MIN_CALIBRATION_SAMPLES} نمونه و پوشش هر سه کلاس لازم است.")
-                report[horizon] = {"status": status, "samples": len(eval_records), "class_counts": counts}
+                report[f"{symbol}:{horizon}"] = {"status": status, "samples": len(eval_records), "class_counts": counts}
+            con.commit()
     result["calibration_engine"] = "online_temperature_scaling_v1"
     result["calibration_status"] = "CALIBRATED" if report and all(v["status"] == "CALIBRATED" for v in report.values()) else "COLLECTING"
     result["calibration_report"] = report
