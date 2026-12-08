@@ -183,6 +183,11 @@ def elia_predictive_engine_v3(timeframes: Mapping[str,Sequence[Any]], spreads: M
            "score":round((h4["directional_score"]+d1["directional_score"])/2,3),
            "is_entry_signal":False,"probability_claim":False,
            "H4":h4,"D1":d1}
-    # Identical compact blue source badge on every horizon, including the\n    # multi-day forecast, so mixed-engine comparisons remain unambiguous.\n    for item in (scalp,swing,multi):\n        item["source_label"]="Elia"\n        item["source_color"]="#168BFF"\n        item["source_badge"]="ELIA"\n    return {"engine":"ELIA_PREDICTIVE_V3","scalp":scalp,"swing":swing,"multi_day":multi,
+    # Compact blue source marker, shared by all three forecast horizons.
+    for item in (scalp, swing, multi):
+        item["source_label"] = "Elia"
+        item["source_color"] = "#168BFF"
+        item["source_badge"] = "ELIA"
+    return {"engine":"ELIA_PREDICTIVE_V3","scalp":scalp,"swing":swing,"multi_day":multi,
             "safety":{"research_only":True,"live_engine_connected":False,"trade_execution":False,
                       "scores_are_calibrated_probabilities":False}}
