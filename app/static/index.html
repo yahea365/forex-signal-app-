@@ -615,6 +615,11 @@ function sendHighImpactAlert(event,lead){
 }
 function scheduleNativeNewsAlerts(events){
  const bridge=window.FXAndroidBridge;if(!bridge||typeof bridge.scheduleNotification!=='function')return new Set();
+ if(typeof bridge.hasNotificationPermission==='function'&&!bridge.hasNotificationPermission()){
+  if(Date.now()-notificationPermissionPromptAt>30000){notificationPermissionPromptAt=Date.now();try{bridge.requestNotificationPermission()}catch(e){console.warn('news notification permission request failed',e)}}
+  $('settingsStatus').textContent='برای هشدارهای صوتی و متنی اخبار مهم، مجوز اعلان گوشی را تأیید کنید.';
+  return new Set();
+ }
  if(getSettings().newsAlertsEnabled===false){let keys=[];try{keys=JSON.parse(localStorage.getItem('fx_scheduled_news_alerts')||'[]')}catch(e){}if(typeof bridge.cancelScheduledNotification==='function')keys.forEach(k=>{try{bridge.cancelScheduledNotification(k)}catch(e){}});try{localStorage.removeItem('fx_scheduled_news_alerts')}catch(e){}return new Set();}
  const now=Date.now(),scheduled=new Set(),windows=[{ms:8*60*60_000,label:'۸ ساعت'},{ms:60*60_000,label:'۱ ساعت'},{ms:30*60_000,label:'۳۰ دقیقه'}];
  let persisted;try{persisted=new Set(JSON.parse(localStorage.getItem('fx_scheduled_news_alerts')||'[]'))}catch{persisted=new Set()}
