@@ -24,7 +24,7 @@ from signal_service_v1 import scan as run_scan  # noqa: E402
 from elia_v3_adapter import run_v3  # noqa: E402
 from probabilistic_forecast_v1 import forecast_snapshot  # noqa: E402
 from elia_predictive_ai_v1 import predictive_ai_snapshot  # noqa: E402
-from dukascopy_history_provider import fetch_dukascopy_m15  # noqa: E402
+from dukascopy_history_provider import fetch_dukascopy_m15, fetch_yahoo_m15  # noqa: E402
 from forecast_data_store import save_forecast_candles, load_forecast_candles  # noqa: E402
 from forecast_recommendations import statistical_recommendation, ai_recommendation  # noqa: E402
 from signal_engine_v2 import swing_risk_monitor  # noqa: E402
@@ -266,7 +266,7 @@ DXY_REVALIDATION_INTERVAL_MS = 5 * 60_000
 _dukascopy_thread: Thread | None = None
 _dukascopy_stop = Event()
 _dukascopy_guard = RLock()
-_dukascopy_status: dict[str, Any] = {"status": "NOT_STARTED", "last_error": None, "updated_at": None, "bars": {}}
+_dukascopy_status: dict[str, Any] = {"status": "NOT_STARTED", "source": None, "last_error": None, "updated_at": None, "bars": {}}
 DUKASCOPY_REFRESH_SECONDS = 900
 
 _state: dict[str, Any] = {
@@ -302,6 +302,7 @@ def forecast_data_status():
     return {"source": history.get("source", "Dukascopy"),
             "status": provider_state.get("status", history.get("status", "DOWNLOADING" if running else "NOT_STARTED")),
             "updated_at": provider_state.get("updated_at") or history.get("updated_at"),
+            "source": provider_state.get("source") or history.get("source"),
             "last_error": provider_state.get("last_error"),
             "provider_bars_m15": provider_state.get("bars", {}),
             "bars_m15": counts, "worker_running": running,
@@ -320,7 +321,7 @@ def multi_horizon_forecast():
         for horizon in (item.get("horizons") or {}).values():
             horizon["recommendation"] = statistical_recommendation(horizon)
     result["source_snapshot_available"] = isinstance(snapshot, dict)
-    result["history_source"] = "Dukascopy historical ticks -> closed M15 OHLC"
+    result["history_source"] = ((_state.get("snapshot") or {}).get("forecast_history") or {}).get("source", "historical FX feed")
     result["execution_enabled"] = False
     return result
 
@@ -555,10 +556,10 @@ def _start_finance_calendar_refresh() -> str:
     return "درخواست بررسی تقویم اقتصادی در پس‌زمینه آغاز شد؛ تا تأیید کامل داده‌ها، فیلتر خبر مسدود می‌ماند."
 
 
-def _accept_dukascopy_candles(candles: dict[str, list[dict[str, Any]]]) -> None:
+def _accept_dukascopy_candles(candles: dict[str, list[dict[str, Any]]], source: str = "Dukascopy") -> None:
     """Merge validated historical M15 candles and persist them for restart recovery."""
     try:
-        save_forecast_candles(candles)
+        save_forecast_candles(candles, source=source)
     except Exception:
         pass
     with _lock:
@@ -573,7 +574,7 @@ def _accept_dukascopy_candles(candles: dict[str, list[dict[str, Any]]]) -> None:
             for row in rows:
                 merged[int(row["ts"])] = dict(row)
             bars.setdefault(symbol, {})["M15"] = [merged[k] for k in sorted(merged)][-1800:]
-        snapshot["forecast_history"] = {"source": "Dukascopy", "status": "received",
+        snapshot["forecast_history"] = {"source": source, "status": "received",
             "updated_at": datetime.now(timezone.utc).isoformat(),
             "bars": {s: len(rows) for s, rows in candles.items()}}
         _state["snapshot"] = snapshot
@@ -584,21 +585,26 @@ def _dukascopy_history_worker(stop_event: Event) -> None:
             _dukascopy_status["status"] = "DOWNLOADING"
             _dukascopy_status["last_error"] = None
         try:
-            candles = fetch_dukascopy_m15(days=14)
+            source = "Yahoo Finance chart API"
+            try:
+                candles = fetch_yahoo_m15()
+            except Exception:
+                source = "Dukascopy historical ticks"
+                candles = fetch_dukascopy_m15(days=14)
             counts = {s: len(candles.get(s, [])) for s in ("EURUSD", "GBPUSD")}
             if any(count >= 160 for count in counts.values()):
-                _accept_dukascopy_candles(candles)
+                _accept_dukascopy_candles(candles, source=source)
                 with _dukascopy_guard:
-                    _dukascopy_status.update({"status": "READY", "updated_at": datetime.now(timezone.utc).isoformat(), "bars": counts, "last_error": None})
-                print("Dukascopy forecast history ready: " + str(counts))
+                    _dukascopy_status.update({"status": "READY", "source": source, "updated_at": datetime.now(timezone.utc).isoformat(), "bars": counts, "last_error": None})
+                print("Forecast history ready from " + source + ": " + str(counts))
             else:
                 with _dukascopy_guard:
-                    _dukascopy_status.update({"status": "INSUFFICIENT_HISTORY", "bars": counts, "last_error": "fewer than 160 valid closed M15 bars"})
-                print("Dukascopy forecast history insufficient: " + str(counts))
+                    _dukascopy_status.update({"status": "INSUFFICIENT_HISTORY", "source": source, "bars": counts, "last_error": "fewer than 160 valid closed M15 bars"})
+                print("Forecast history insufficient from " + source + ": " + str(counts))
         except Exception as exc:
             with _dukascopy_guard:
                 _dukascopy_status.update({"status": "ERROR", "last_error": type(exc).__name__})
-            print("Dukascopy forecast history refresh failed: " + type(exc).__name__)
+            print("Forecast history refresh failed: " + type(exc).__name__)
         stop_event.wait(DUKASCOPY_REFRESH_SECONDS)
 
 def _start_dukascopy_history() -> str:
