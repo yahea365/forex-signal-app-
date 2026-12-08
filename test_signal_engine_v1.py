@@ -1,5 +1,5 @@
 import unittest
-from signal_engine_v1 import analyze, validate_bars, DataError, TF_MS
+from signal_engine_v1 import analyze, validate_bars, DataError, TF_MS, dxy_supports_pair_fn
 
 class SignalEngineSafetyTests(unittest.TestCase):
     def setUp(self):
@@ -7,6 +7,13 @@ class SignalEngineSafetyTests(unittest.TestCase):
         self.payload={'symbol':'EURUSD','mode':'SCALP','now_ms':self.now,
           'quote':{'bid':1.1000,'ask':1.10005,'ts':self.now-1000},
           'news_status':'clear','dxy_trend':'NEUTRAL','bars':{}}
+    def test_dxy_confluence_uses_inverse_pair_relationship(self):
+        self.assertTrue(dxy_supports_pair_fn('BUY', 'SELL'))
+        self.assertTrue(dxy_supports_pair_fn('SELL', 'BUY'))
+        self.assertFalse(dxy_supports_pair_fn('BUY', 'BUY'))
+        self.assertFalse(dxy_supports_pair_fn('SELL', 'SELL'))
+        self.assertFalse(dxy_supports_pair_fn('BUY', 'NEUTRAL'))
+
     def test_missing_live_quote_waits(self):
         p=dict(self.payload); p['quote']={}
         self.assertEqual(analyze(p)['status'],'WAIT')
