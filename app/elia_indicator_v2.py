@@ -16,6 +16,7 @@ from app.forecast_features_v1 import ensemble_forecast, horizon_bias, liquidity_
 from app.market_path_v3 import assess_market_path
 from app.pre_move_watch_v1 import pre_move_watch
 from app.sweep_break_trigger_v1 import sweep_break_trigger
+from app.scenario_forecast_v1 import scenario_forecast
 
 
 def _evaluate_entry(horizon: str, bars: Sequence[Any] | None,
@@ -101,7 +102,11 @@ def elia_indicator_v2(timeframes: Mapping[str, Sequence[Any]], *,
 
     scalp = _evaluate_entry("SCALP_5_60M", scalp_bars,
                             spreads.get("M15", spreads.get("M5")))
+    if scalp_bars:
+        scalp["scenarios"] = scenario_forecast(scalp_bars, direction=scalp.get("bias", "NEUTRAL"))
     swing = _evaluate_entry("SWING_H1_EXECUTION", swing_bars, spreads.get("H1"))
+    if swing_bars:
+        swing["scenarios"] = scenario_forecast(swing_bars, direction=swing.get("bias", "NEUTRAL"))
     h4_context, d1_context = _context(h4), _context(d1)
     contexts = [x["direction"] for x in (h4_context, d1_context) if x["direction"]]
     if swing["bias"] in ("BUY", "SELL"):
@@ -138,6 +143,7 @@ def elia_indicator_v2(timeframes: Mapping[str, Sequence[Any]], *,
             "reasons": ["H4_D1_DIRECTIONAL_FORECAST_NOT_ENTRY"] if bias != "WAIT"
                        else ["INSUFFICIENT_OR_CONFLICTING_H4_D1_EVIDENCE"],
             "probability_claim": False, "is_entry_signal": False,
+            "scenarios": scenario_forecast(h4, direction=bias),
         }
     return {
         "indicator": "ELIA_V2_RESEARCH",
