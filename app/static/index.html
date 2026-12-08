@@ -152,6 +152,9 @@ body[data-screen-theme="account"] .login-panel{border-color:rgba(242,141,187,.3)
  .grid,.settings-grid{gap:7px}
 }
 
+
+/* Android WebView login and soft-keyboard compatibility */
+.auth-gate{touch-action:pan-y;overscroll-behavior:contain}.auth-gate #loginPanel{display:block!important;position:static!important;max-height:none;overflow:visible;pointer-events:auto}.auth-gate input{pointer-events:auto!important;touch-action:manipulation;-webkit-user-select:text;user-select:text;caret-color:#42e0a1}.auth-gate input:focus{outline:2px solid rgba(66,224,161,.55);outline-offset:1px}.auth-gate .auth-card{margin:auto}
 </style></head>
 <body><main class="wrap">
 <header class="top"><div class="brand-lockup"><span class="brand-emblem" aria-hidden="true"><svg viewBox="0 0 48 48"><defs><linearGradient id="eliaMark" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#70e7c2"/><stop offset="1" stop-color="#65aaff"/></linearGradient></defs><path d="M24 3 43 14v20L24 45 5 34V14z" fill="#102b40" stroke="url(#eliaMark)" stroke-width="1.8"/><path d="M13 29V19l7-5 7 4v11m-14-6 7 4 14-9M20 14v16m7-12v12" fill="none" stroke="url(#eliaMark)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div><div class="brand">Elia Trade</div><div class="sub">هوشمندی بازار · تحلیل و هشدار حرفه‌ای</div></div></div><div class="pill" id="connection">API: بررسی نشده</div></header>
@@ -657,7 +660,8 @@ if(eliaV3Button)eliaV3Button.addEventListener('click',async()=>{
  }catch(e){status.textContent='تحلیل انجام نشد: '+e.message}
  finally{eliaV3Button.disabled=false}
 });
-});\n</script>
+});
+</script>
 <section id="eliaV3Panel" style="margin:18px auto;padding:16px;max-width:1100px;border:1px solid #4779a8;border-radius:16px;background:rgba(35,65,95,.18)">
  <div style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap">
   <div><h2 style="margin:0 0 6px">موتور پیشرفته Elia V3</h2><small>سه موتور مستقل: اسکالپ · سوئینگ · پیش‌بینی چندروزه</small></div>
