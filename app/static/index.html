@@ -759,6 +759,7 @@ if(forecastButton)forecastButton.addEventListener('click',async()=>{
   }
   const forecastAt=data.generated_at_ms?new Date(data.generated_at_ms).toLocaleString('fa-IR'): 'اکنون';
   status.textContent='آخرین محاسبه: '+forecastAt+' · موتور: '+esc(data.engine||'Forecast v1')+' · کالیبراسیون: '+(data.calibration_status==='CALIBRATED'?'تکمیل‌شده':'در حال جمع‌آوری داده‌های واقعی')+' · منبع: '+esc(data.history_source||'')+' · کندل EUR: '+(data.symbols?.EURUSD?.bars_used||0)+' · GBP: '+(data.symbols?.GBPUSD?.bars_used||0)+' · توصیه‌ها پژوهشی‌اند.';
+  if(data.refresh_in_progress)setTimeout(()=>{if(!forecastButton.disabled)forecastButton.click()},12000);
  }catch(e){status.textContent=results.querySelector('article')?'به‌روزرسانی ناموفق بود؛ آخرین پیش‌بینی معتبر حفظ شده است. علت: '+e.message:'پیش‌بینی هنوز دریافت نشد: '+e.message}
  finally{forecastButton.disabled=false}
 });
@@ -801,6 +802,7 @@ if(predictiveButton)predictiveButton.addEventListener('click',async()=>{
   }
   const aiAt=data.generated_at_ms?new Date(data.generated_at_ms).toLocaleString('fa-IR'): 'اکنون';
   status.textContent='آخرین محاسبه: '+aiAt+' · موتور مستقل: '+esc(data.engine||'Predictive AI')+' · کالیبراسیون: '+(data.calibration_status==='CALIBRATED'?'تکمیل‌شده':'در حال جمع‌آوری داده‌های واقعی')+' · منبع: '+esc(data.history_source||'')+' · کندل EUR: '+(data.symbols?.EURUSD?.bars_used||0)+' · GBP: '+(data.symbols?.GBPUSD?.bars_used||0)+' · اجرای معامله: غیرفعال.';
+  if(data.refresh_in_progress)setTimeout(()=>{if(!predictiveButton.disabled)predictiveButton.click()},12000);
  }catch(e){status.textContent=results.querySelector('article')?'به‌روزرسانی هوش پیش‌بینی ناموفق بود؛ آخرین خروجی معتبر حفظ شده است. علت: '+e.message:'اجرای موتور ممکن نشد: '+e.message}
  finally{predictiveButton.disabled=false}
 });
