@@ -57,6 +57,9 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
             result["signals"]=[]
             result["market_status"]="WAIT"
             result["blocked_reasons"]=blockers
+            result["predictive_brain"]={"state":"BLOCKED","direction":"WAIT","agreement":0.0,
+                "probability":None,"label":"زمینه DXY/اخبار معتبر نیست؛ پیش‌بینی مسدود شد",
+                "reasons":blockers}
         result["context"]={"dxy_ready":dxy_ok,"dxy_reason":dxy_reason,
                            "news_ready":news_ok,"news_state":news_state,
                            "quote_age_seconds":round(age,1),"price_source":q.get("source")}
