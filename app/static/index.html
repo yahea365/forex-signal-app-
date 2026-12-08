@@ -205,7 +205,7 @@ body[data-screen-theme="account"] .login-panel{border-color:rgba(242,141,187,.3)
  <section class="panel" id="eliaForecastPanel" data-screen="forecast" style="margin-top:16px;border-color:#3b987e">
   <h2 class="section" style="margin-top:0">🔭 پیش‌بینی احتمالاتی آینده بازار</h2>
   <p class="history-meta">افق‌های ۶ ساعت تا ۳۰ روز؛ شبیه‌سازی آماری مسیرها با داده M15، نوسان EWMA و رژیم بازار. خروجی پژوهشی و غیرکالیبره است.</p>
-  <div id="eliaForecastResults" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;margin-top:12px"><div class="empty">برای دریافت پیش‌بینی، ابتدا تحلیل بازار را اجرا کنید.</div></div>
+  <div id="eliaForecastResults" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;margin-top:12px"><div class="empty">تاریخچه واقعی بازار به‌طور خودکار بارگیری می‌شود؛ برای محاسبه پیش‌بینی دکمه را بزنید.</div></div>
   <button id="eliaForecastRun" type="button" class="btn secondary" style="margin-top:12px">محاسبه پیش‌بینی ۶ ساعته تا ۳۰ روزه</button>
   <div id="eliaForecastStatus" class="history-meta" style="margin-top:10px">هنوز محاسبه‌ای انجام نشده است.</div>
   <small class="history-meta">درصدها احتمال مدل هستند، نه احتمال برد معامله. تا کالیبراسیون walk-forward نباید مبنای ورود باشند.</small>
@@ -766,7 +766,7 @@ if(predictiveButton)predictiveButton.addEventListener('click',async()=>{
     for(const key of ['30m','4h','24h']){
      const h=item.horizons?.[key];if(!h)continue;
      if(h.state!=='PREDICTION'){
-      html+='<div style="border-top:1px solid #64748b55;padding-top:8px;margin-top:8px"><b>'+labels[key]+'</b><div class="wait">⏸ سکوت هوشمند</div><small>'+esc(h.reason||'عدم‌قطعیت بالا')+'</small></div>';continue;
+      html+='<div style="border-top:1px solid #64748b55;padding-top:8px;margin-top:8px"><b>'+labels[key]+'</b><div class="wait">⏸ سکوت هوشمند · توصیه: انتظار</div><small>'+esc(h.recommendation?.reason||h.reason||'عدم‌قطعیت بالا')+'</small></div>';continue;
      }
      const dirs={UP:'صعودی',DOWN:'نزولی',FLAT:'خنثی'},colors={UP:'#42d9a1',DOWN:'#ff8797',FLAT:'#f1cf78'};
      html+='<div style="border-top:1px solid #64748b55;padding-top:8px;margin-top:8px"><b>'+labels[key]+' · <span style="color:'+colors[h.direction]+'">'+dirs[h.direction]+'</span></b><br><small>احتمال مدل: صعود '+h.probability_up_pct+'٪ · نزول '+h.probability_down_pct+'٪ · خنثی '+h.probability_flat_pct+'٪</small><br><small>دامنه نوسان برآوردی: ±'+h.range_estimate_pct_1sigma+'٪</small><br><small>آزمون زمانی: '+h.validation_accuracy_pct+'٪ در برابر خط‌پایه '+h.validation_baseline_pct+'٪</small><br><strong>توصیه: '+esc(h.recommendation?.label||'انتظار')+'</strong><br><small>'+esc(h.recommendation?.reason||'مدل تأیید نکرده است')+'</small></div>';
