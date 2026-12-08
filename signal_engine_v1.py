@@ -155,6 +155,8 @@ def analyze(payload: dict) -> dict:
         trends['M30']=trend(checked['M30'])
     side=trend(checked[base_tf])
     if side not in ('BUY','SELL'): return _wait("جهت تایم‌فریم اجرایی هنوز مشخص نیست")
+    if mode=='SWING' and (trends.get('H4') != side or trends.get('D1') != side):
+        return _wait("سوئینگ فقط وقتی مجاز است که جهت اصلی H4، ماشه ورود H1 و تأیید D1 هم‌سو باشند")
     if mode=='SCALP':
         m5_direction=trend(checked['M5'])
         trends['M5']=m5_direction
@@ -178,13 +180,23 @@ def analyze(payload: dict) -> dict:
     touched_sell=touched_sell_ema20 or touched_sell_ema50
     bullish_reclaim=last['close']>last['open'] and last['close']>base[-2]['high']
     bearish_reclaim=last['close']<last['open'] and last['close']<base[-2]['low']
+    # A softer scalp confirmation is accepted only when M5 agrees and the
+    # completed M15 candle reclaims EMA20; the strict prior-high/low break remains preferred.
+    bullish_soft=(mode=='SCALP' and last['close']>last['open'] and last['close']>base[-2]['close'] and last['close']>x['ema20'] and trends.get('M5')=='BUY')
+    bearish_soft=(mode=='SCALP' and last['close']<last['open'] and last['close']<base[-2]['close'] and last['close']<x['ema20'] and trends.get('M5')=='SELL')
+    buy_confirmed=bullish_reclaim or bullish_soft
+    sell_confirmed=bearish_reclaim or bearish_soft
     extension=abs(x['close']-x['ema20'])/atr
-    if extension>1.65: return _wait("ورود دیرهنگام: قیمت بیش از 1.65 ATR از EMA20 فاصله دارد")
-    if x['adx']<10: return _wait("بازار فاقد حداقل حرکت جهت‌دار است (ADX کمتر از 10)")
+    extension_limit=1.80 if mode=='SCALP' else 1.65
+    adx_floor=8 if mode=='SCALP' else 10
+    if extension>extension_limit: return _wait(f"ورود دیرهنگام: قیمت بیش از {extension_limit:.2f} ATR از EMA20 فاصله دارد")
+    if x['adx']<adx_floor: return _wait(f"بازار فاقد حداقل حرکت جهت‌دار است (ADX کمتر از {adx_floor})")
     if side=='BUY':
-        if not (x['ema20']>x['ema50'] and touched_buy and bullish_reclaim and 40<=x['rsi']<=72): return _wait("الگوی خرید کامل نیست: روند/پولبک/بازپس‌گیری/RSI")
+        rsi_ok=(38<=x['rsi']<=75) if mode=='SCALP' else (40<=x['rsi']<=72)
+        if not (x['ema20']>x['ema50'] and touched_buy and buy_confirmed and rsi_ok): return _wait("الگوی خرید کامل نیست: روند/پولبک/تأیید کندل و M5/RSI")
     else:
-        if not (x['ema20']<x['ema50'] and touched_sell and bearish_reclaim and 28<=x['rsi']<=60): return _wait("الگوی فروش کامل نیست: روند/پولبک/بازپس‌گیری/RSI")
+        rsi_ok=(25<=x['rsi']<=62) if mode=='SCALP' else (28<=x['rsi']<=60)
+        if not (x['ema20']<x['ema50'] and touched_sell and sell_confirmed and rsi_ok): return _wait("الگوی فروش کامل نیست: روند/پولبک/تأیید کندل و M5/RSI")
     # Conservative entry at executable side of quote; stop and targets are ATR-based.
     entry=ask if side=='BUY' else bid
     sl_dist=1.5*atr
@@ -195,7 +207,7 @@ def analyze(payload: dict) -> dict:
     if score<70: return _wait("امتیاز فنی به حداقل پایه 70 نرسید")
     return {"status":"SIGNAL","symbol":symbol,"mode":mode,"side":side,"entry":round(entry,5),"stop_loss":round(sl,5),
             "take_profits":[round(v,5) for v in targets],"score":score,"spread_pips":round(spread,2),
-            "reasons":["جهت از تایم‌فریم اجرایی استخراج شد؛ تایم‌فریم بالاتر فقط زمینه روند است","پولبک به EMA20 یا EMA50 و تأیید کندل بسته‌شده","عدم ورود با فاصله بیش از 1.65 ATR","اخبار و DXY به‌عنوان زمینه ریسک بررسی شدند"],
+            "reasons":["جهت از تایم‌فریم اجرایی استخراج شد؛ تایم‌فریم بالاتر فقط زمینه روند است","پولبک EMA20/EMA50 با تأیید کندل بسته‌شده؛ اسکالپ در صورت هم‌جهتی M5 از تأیید نرم‌تر هم استفاده می‌کند","عدم ورود با فاصله بیش از 1.65 ATR","اخبار و DXY به‌عنوان زمینه ریسک بررسی شدند"],
             "warnings":["فقط کندل بسته‌شده استفاده شده است","این موتور هنوز باید با داده زنده و هزینه واقعی بروکر اعتبارسنجی شود"] + (["M5 با جهت M15 متفاوت است؛ این اختلاف فقط هشدار زمان‌بندی است"] if mode=='SCALP' and trends.get('M5') in ('BUY','SELL') and trends.get('M5')!=side else []),
             "trends":trends,"context":{"higher_timeframe_countertrend": any(v in ("BUY","SELL") and v!=side for v in trends.values() if v not in ("DXY_CONFLICT",)), "dxy_conflict": dxy_conflict, "m5_conflict": mode=='SCALP' and trends.get('M5') in ('BUY','SELL') and trends.get('M5')!=side, "pullback":{"ema20": touched_buy_ema20 if side=='BUY' else touched_sell_ema20, "ema50": touched_buy_ema50 if side=='BUY' else touched_sell_ema50, "confirmed_candle": bullish_reclaim if side=='BUY' else bearish_reclaim}, "session": "EUROPE" if 6 <= datetime.fromtimestamp(now/1000,tz=timezone.utc).hour < 16 else "OTHER"},"indicators":{"RSI":round(x['rsi'],2),"ADX":round(x['adx'],2),"ATR":round(atr,6)}}
 
