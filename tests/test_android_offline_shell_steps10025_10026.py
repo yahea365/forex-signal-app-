@@ -40,7 +40,10 @@ def test_native_notification_bridge_is_permission_gated_and_local_only():
     assert "setAllowUniversalAccessFromFileURLs(false)" in java
     assert "setSupportMultipleWindows(false)" in java
     assert "testNativeNotification" in html
-    assert "اعلان محلی آزمایشی" in html
+    assert "آزمایش اعلان سیگنال" in html
+    assert "آزمایش اعلان اخبار" in html
+    assert "scheduleNotification" in java
+    assert "scheduleNotification" in html
 
 
 def test_native_shell_preflight_fails_closed_without_sdk_and_gradle():
