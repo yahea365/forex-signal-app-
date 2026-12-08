@@ -23,6 +23,7 @@ if str(APP_DIR) not in sys.path:
 from signal_service_v1 import scan as run_scan  # noqa: E402
 from elia_v3_adapter import run_v3  # noqa: E402
 from probabilistic_forecast_v1 import forecast_snapshot  # noqa: E402
+from elia_predictive_ai_v1 import predictive_ai_snapshot  # noqa: E402
 from signal_engine_v2 import swing_risk_monitor  # noqa: E402
 from signal_engine_v1 import validate_bars, DataError  # noqa: E402
 from audit_store import record_scan, get_signal_history, get_scan_history, get_daily_signal_audit  # noqa: E402
@@ -284,6 +285,16 @@ def multi_horizon_forecast():
     with _lock:
         snapshot = _state.get("snapshot")
     result = forecast_snapshot(snapshot)
+    result["source_snapshot_available"] = isinstance(snapshot, dict)
+    result["execution_enabled"] = False
+    return result
+
+@app.get("/api/predictive-ai")
+def independent_predictive_ai():
+    """Independent research-only direction/reversal/abstention engine; never executes trades."""
+    with _lock:
+        snapshot = _state.get("snapshot")
+    result = predictive_ai_snapshot(snapshot)
     result["source_snapshot_available"] = isinstance(snapshot, dict)
     result["execution_enabled"] = False
     return result
