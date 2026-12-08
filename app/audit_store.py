@@ -58,11 +58,19 @@ def initialize() -> None:
 
 
 def _signal_key(symbol: str, mode: str, item: dict[str, Any]) -> str:
+    # A scan can run every minute while the same M15/H1 candle remains
+    # active. Treat repeated evaluations of that same setup candle as one
+    # signal event; retain price fields only as a legacy fallback.
+    candle_ts = item.get("signal_candle_ts")
     material = {
         "symbol": symbol, "mode": mode, "side": item.get("side"),
-        "entry": item.get("entry"), "stop_loss": item.get("stop_loss"),
-        "targets": item.get("take_profits"),
+        "signal_candle_ts": candle_ts,
     }
+    if candle_ts is None:
+        material.update({
+            "entry": item.get("entry"), "stop_loss": item.get("stop_loss"),
+            "targets": item.get("take_profits"),
+        })
     raw = json.dumps(material, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     return hashlib.sha256(raw.encode()).hexdigest()
 
