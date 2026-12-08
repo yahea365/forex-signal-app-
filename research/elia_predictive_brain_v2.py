@@ -90,7 +90,7 @@ def _folds(n: int, horizon_bars: int, folds: int = 4):
 
 def evaluate(x, y, meta, horizon_bars: int, confidence_threshold: float = 0.62):
     reports = {}
-    for name in _models():
+    for name in [*_models().keys(), "simple_momentum", "no_change_wait"]:
         reports[name] = {"folds": [], "y": [], "pred": [], "proba": [], "meta": []}
     fold_count = 0
     for core_idx, cal_idx, test_idx in _folds(len(y), horizon_bars):
@@ -113,6 +113,23 @@ def evaluate(x, y, meta, horizon_bars: int, confidence_threshold: float = 0.62):
             rec["pred"].extend(pred.tolist())
             rec["proba"].extend(test_cal.tolist())
             rec["meta"].extend([meta[i] for i in test_idx])
+        # Transparent non-ML baselines on the exact same untouched test rows.
+        momentum_pred = np.where(x[test_idx, 6] > 0.20, 1,
+                                 np.where(x[test_idx, 6] < -0.20, -1, 0)).astype(int)
+        momentum_proba = np.full((len(test_idx), 3), 0.10, dtype=float)
+        momentum_proba[np.arange(len(test_idx)),
+                       [LABELS.index(int(v)) for v in momentum_pred]] = 0.80
+        for baseline, pred, proba in (
+            ("simple_momentum", momentum_pred, momentum_proba),
+            ("no_change_wait", np.zeros(len(test_idx), dtype=int),
+             np.tile([0.0, 1.0, 0.0], (len(test_idx), 1))),
+        ):
+            rec = reports[baseline]
+            rec["folds"].append({"test": int(len(test_idx)), "baseline": True})
+            rec["y"].extend(y[test_idx].tolist())
+            rec["pred"].extend(pred.tolist())
+            rec["proba"].extend(proba.tolist())
+            rec["meta"].extend([meta[i] for i in test_idx])
     result = {}
     for name, rec in reports.items():
         if not rec["y"]:
@@ -126,7 +143,8 @@ def evaluate(x, y, meta, horizon_bars: int, confidence_threshold: float = 0.62):
         metrics["test_log_loss"] = float(log_loss(
             [LABELS.index(int(v)) for v in yy], probs, labels=[0, 1, 2]))
         metrics["mean_confidence"] = float(probs.max(axis=1).mean())
-        result[name] = {"status": "EVALUATED", "folds": rec["folds"], "metrics": metrics}
+        result[name] = {"status": "EVALUATED", "baseline": name in {"simple_momentum", "no_change_wait"},
+                        "folds": rec["folds"], "metrics": metrics}
     return {"fold_count": fold_count, "models": result}
 
 
