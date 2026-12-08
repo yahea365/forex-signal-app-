@@ -17,9 +17,15 @@ from sklearn.metrics import log_loss
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from research.elia_predictive_ml_v1 import (
-    BAR_MS, LABELS, _aligned_proba, _metrics, _read_quotes, build_samples,
-)
+try:
+    from research.elia_predictive_ml_v1 import (
+        LABELS, _aligned_proba, _metrics, _read_quotes, build_samples,
+    )
+except ModuleNotFoundError:
+    # Direct script execution places the research/ directory on sys.path.
+    from elia_predictive_ml_v1 import (
+        LABELS, _aligned_proba, _metrics, _read_quotes, build_samples,
+    )
 
 
 def temperature_scale(probabilities: np.ndarray, temperature: float) -> np.ndarray:
