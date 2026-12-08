@@ -43,3 +43,5 @@ jobs:
           name: elia-predictive-brain-v2-report
           path: elia_predictive_brain_v2_report.json
           retention-days: 30
+
+# Re-triggered after fixing the research module import path.
