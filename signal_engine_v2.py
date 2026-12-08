@@ -64,7 +64,7 @@ def analyze(payload: dict[str, Any]) -> dict[str, Any]:
     base_indicators = indicators(rows)
     ema_extension = (abs(float(rows[-1]['close']) - float(base_indicators['ema20'])) / atr
                      if atr > 0 and base_indicators.get('ema20') is not None else float('inf'))
-    extension_limit = 1.35 if mode == 'SWING' else 1.65
+    extension_limit = 1.35 if mode == 'SWING' else 1.45
     if ema_extension > extension_limit:
         return _wait(f'ورود دیرهنگام: فاصله قیمت از EMA20 برابر {ema_extension:.2f} ATR است') | {'market_context': context}
     trends = result.get('trends') or {}
