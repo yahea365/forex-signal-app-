@@ -90,3 +90,56 @@ def fetch_dukascopy_m15(*, days: int=14, now_ms: int|None=None,
         if owns:
             http.close()
     return result
+
+
+def fetch_yahoo_m15(*, now_ms: int|None=None, client: Any|None=None) -> dict[str,list[dict[str,Any]]]:
+    """Fetch 60 days of 15-minute FX history from Yahoo's chart endpoint (no key)."""
+    now_ms=int(time.time()*1000) if now_ms is None else int(now_ms)
+    owns=client is None
+    http=client or httpx.Client(timeout=20.0,follow_redirects=True)
+    headers={"User-Agent":"Mozilla/5.0 (compatible; EliaTrade/1.0; +https://finance.yahoo.com)",
+             "Accept":"application/json"}
+    result={}
+    try:
+        for symbol,ticker in (("EURUSD","EURUSD=X"),("GBPUSD","GBPUSD=X")):
+            payload=None
+            last_error=None
+            for host in ("query1.finance.yahoo.com","query2.finance.yahoo.com"):
+                try:
+                    response=http.get(
+                        f"https://{host}/v8/finance/chart/{ticker}",
+                        params={"range":"60d","interval":"15m"},
+                        headers=headers)
+                    response.raise_for_status()
+                    payload=response.json()
+                    break
+                except (httpx.HTTPError,ValueError) as exc:
+                    last_error=type(exc).__name__
+            if payload is None:
+                raise RuntimeError(f"Yahoo chart unavailable for {symbol}: {last_error or 'no response'}")
+            chart=payload.get("chart") if isinstance(payload,dict) else None
+            entries=(chart or {}).get("result") if isinstance(chart,dict) else None
+            if not isinstance(entries,list) or not entries:
+                raise ValueError(f"Yahoo returned no chart rows for {symbol}")
+            item=entries[0]
+            timestamps=item.get("timestamp") or []
+            quote=(((item.get("indicators") or {}).get("quote") or [{}])[0])
+            arrays=[quote.get(k) or [] for k in ("open","high","low","close")]
+            bars=[]
+            for i,stamp in enumerate(timestamps):
+                if i>=min(map(len,arrays)): break
+                values=[arrays[j][i] for j in range(4)]
+                if any(v is None for v in values): continue
+                try:
+                    o,h,l,c=map(float,values); ts=int(stamp)*1000
+                except (TypeError,ValueError,OverflowError): continue
+                if ts<=0 or min(o,h,l,c)<=0 or h<max(o,l,c) or l>min(o,h,c): continue
+                if ts+900000>now_ms: continue
+                bars.append({"ts":ts,"open":o,"high":h,"low":l,"close":c,"complete":True})
+            bars.sort(key=lambda x:x["ts"])
+            result[symbol]=bars[-900:]
+            if len(result[symbol])<520:
+                raise ValueError(f"Yahoo history insufficient for {symbol}: {len(result[symbol])} M15 bars")
+    finally:
+        if owns: http.close()
+    return result
