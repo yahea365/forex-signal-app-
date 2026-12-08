@@ -65,7 +65,7 @@ MAX_MARKET_SNAPSHOT_BYTES = 2 * 1024 * 1024
 # Local mode is loopback-only. Production mode permits remote access only after
 # explicit host/origin/TLS/auth configuration and bearer-token validation.
 _LOCAL_HOSTNAMES = {"localhost", "127.0.0.1", "::1", "testserver", "testclient"}
-_PUBLIC_API_PATHS = {"/api/app-contract", "/api/deployment/preflight", "/api/auth/login", "/api/auth/register"}
+_PUBLIC_API_PATHS = {"/api/app-contract", "/api/deployment/preflight", "/api/auth/login", "/api/auth/register", "/api/forecast/data-status"}
 _login_attempts: dict[str, list[float]] = {}
 _login_attempts_lock = RLock()
 _throttle_db = __import__("os").environ.get("FX_THROTTLE_DB_PATH", "").strip()
@@ -266,6 +266,7 @@ DXY_REVALIDATION_INTERVAL_MS = 5 * 60_000
 _dukascopy_thread: Thread | None = None
 _dukascopy_stop = Event()
 _dukascopy_guard = RLock()
+_dukascopy_status: dict[str, Any] = {"status": "NOT_STARTED", "last_error": None, "updated_at": None, "bars": {}}
 DUKASCOPY_REFRESH_SECONDS = 900
 
 _state: dict[str, Any] = {
@@ -297,9 +298,12 @@ def forecast_data_status():
                   for symbol in ("EURUSD", "GBPUSD")}
     with _dukascopy_guard:
         running = bool(_dukascopy_thread and _dukascopy_thread.is_alive())
+        provider_state = dict(_dukascopy_status)
     return {"source": history.get("source", "Dukascopy"),
-            "status": history.get("status", "DOWNLOADING" if running else "NOT_STARTED"),
-            "updated_at": history.get("updated_at"),
+            "status": provider_state.get("status", history.get("status", "DOWNLOADING" if running else "NOT_STARTED")),
+            "updated_at": provider_state.get("updated_at") or history.get("updated_at"),
+            "last_error": provider_state.get("last_error"),
+            "provider_bars_m15": provider_state.get("bars", {}),
             "bars_m15": counts, "worker_running": running,
             "minimum_statistical": 160, "minimum_predictive_ai": 520,
             "execution_enabled": False}
@@ -576,15 +580,25 @@ def _accept_dukascopy_candles(candles: dict[str, list[dict[str, Any]]]) -> None:
 
 def _dukascopy_history_worker(stop_event: Event) -> None:
     while not stop_event.is_set():
+        with _dukascopy_guard:
+            _dukascopy_status["status"] = "DOWNLOADING"
+            _dukascopy_status["last_error"] = None
         try:
             candles = fetch_dukascopy_m15(days=14)
-            if any(len(candles.get(s, [])) >= 160 for s in ("EURUSD", "GBPUSD")):
+            counts = {s: len(candles.get(s, [])) for s in ("EURUSD", "GBPUSD")}
+            if any(count >= 160 for count in counts.values()):
                 _accept_dukascopy_candles(candles)
+                with _dukascopy_guard:
+                    _dukascopy_status.update({"status": "READY", "updated_at": datetime.now(timezone.utc).isoformat(), "bars": counts, "last_error": None})
+                print("Dukascopy forecast history ready: " + str(counts))
+            else:
+                with _dukascopy_guard:
+                    _dukascopy_status.update({"status": "INSUFFICIENT_HISTORY", "bars": counts, "last_error": "fewer than 160 valid closed M15 bars"})
+                print("Dukascopy forecast history insufficient: " + str(counts))
         except Exception as exc:
-            with _lock:
-                snapshot = _state.get("snapshot")
-                if isinstance(snapshot, dict):
-                    snapshot["forecast_history_error"] = type(exc).__name__
+            with _dukascopy_guard:
+                _dukascopy_status.update({"status": "ERROR", "last_error": type(exc).__name__})
+            print("Dukascopy forecast history refresh failed: " + type(exc).__name__)
         stop_event.wait(DUKASCOPY_REFRESH_SECONDS)
 
 def _start_dukascopy_history() -> str:
