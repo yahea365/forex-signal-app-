@@ -737,13 +737,13 @@ if(forecastButton)forecastButton.addEventListener('click',async()=>{
      const h=item.horizons?.[key];if(!h)continue;
      const dir=h.direction==='BULLISH'?'صعودی':h.direction==='BEARISH'?'نزولی':'خنثی';
      const color=h.direction==='BULLISH'?'#38c78b':h.direction==='BEARISH'?'#f08b8b':'#e6c46a';
-     html+='<div style="border-top:1px solid #64748b55;padding-top:7px;margin-top:7px"><b>'+labels[key]+' · <span style="color:'+color+'">'+dir+'</span></b><br><small>احتمال مدل: صعود '+h.model_probability_up_pct+'٪ · نزول '+h.model_probability_down_pct+'٪ · خنثی '+h.model_probability_flat_pct+'٪</small><br><small>میانه: '+Number(h.median_price).toFixed(5)+' · بازه ۸۰٪: '+h.price_interval_80.map(x=>Number(x).toFixed(5)).join(' تا ')+'</small><br><strong>توصیه: '+esc(h.recommendation?.label||'انتظار')+'</strong><br><small>'+esc(h.recommendation?.reason||'داده کافی نیست')+'</small></div>';
+     html+='<div style="border-top:1px solid #64748b55;padding-top:7px;margin-top:7px"><b>'+labels[key]+' · <span style="color:'+color+'">'+dir+'</span></b><br><small>احتمال مدل: صعود '+h.model_probability_up_pct+'٪ · نزول '+h.model_probability_down_pct+'٪ · خنثی '+h.model_probability_flat_pct+'٪</small><br><small>میانه: '+Number(h.median_price).toFixed(5)+' · بازه ۸۰٪: '+h.price_interval_80.map(x=>Number(x).toFixed(5)).join(' تا ')+'</small><br><small>کالیبراسیون: '+(h.calibration==='CALIBRATED'?'کالیبره‌شده':'در حال جمع‌آوری داده ('+Number(h.calibration_samples||0)+' نمونه)')+'</small><br><small>آزمون مستقل: Brier '+(h.calibration_metrics?.brier_score??'—')+' · ECE '+(h.calibration_metrics?.ece_pct??'—')+'٪</small><br><strong>توصیه: '+esc(h.recommendation?.label||'انتظار')+'</strong><br><small>'+esc(h.recommendation?.reason||'داده کافی نیست')+'</small></div>';
     }
     card.innerHTML=html;
    }
    results.appendChild(card);
   }
-  status.textContent='موتور: '+esc(data.engine||'Forecast v1')+' · منبع: '+esc(data.history_source||'')+' · کندل EUR: '+(data.symbols?.EURUSD?.bars_used||0)+' · GBP: '+(data.symbols?.GBPUSD?.bars_used||0)+' · توصیه‌ها آزمایشی‌اند.';
+  status.textContent='موتور: '+esc(data.engine||'Forecast v1')+' · کالیبراسیون: '+(data.calibration_status==='CALIBRATED'?'تکمیل‌شده':'در حال جمع‌آوری داده‌های واقعی')+' · منبع: '+esc(data.history_source||'')+' · کندل EUR: '+(data.symbols?.EURUSD?.bars_used||0)+' · GBP: '+(data.symbols?.GBPUSD?.bars_used||0)+' · توصیه‌ها پژوهشی‌اند.';
  }catch(e){status.textContent='پیش‌بینی دریافت نشد: '+e.message}
  finally{forecastButton.disabled=false}
 });
@@ -766,16 +766,16 @@ if(predictiveButton)predictiveButton.addEventListener('click',async()=>{
     for(const key of ['30m','4h','24h']){
      const h=item.horizons?.[key];if(!h)continue;
      if(h.state!=='PREDICTION'){
-      html+='<div style="border-top:1px solid #64748b55;padding-top:8px;margin-top:8px"><b>'+labels[key]+'</b><div class="wait">⏸ سکوت هوشمند · توصیه: انتظار</div><small>'+esc(h.recommendation?.reason||h.reason||'عدم‌قطعیت بالا')+'</small></div>';continue;
+      html+='<div style="border-top:1px solid #64748b55;padding-top:8px;margin-top:8px"><b>'+labels[key]+'</b><div class="wait">⏸ سکوت هوشمند · توصیه: انتظار</div><small>کالیبراسیون: '+(h.calibration==='CALIBRATED'?'کالیبره‌شده':'در حال جمع‌آوری داده ('+Number(h.calibration_samples||0)+' نمونه)')+'</small><br><small>'+esc(h.recommendation?.reason||h.reason||'عدم‌قطعیت بالا')+'</small></div>';continue;
      }
      const dirs={UP:'صعودی',DOWN:'نزولی',FLAT:'خنثی'},colors={UP:'#42d9a1',DOWN:'#ff8797',FLAT:'#f1cf78'};
-     html+='<div style="border-top:1px solid #64748b55;padding-top:8px;margin-top:8px"><b>'+labels[key]+' · <span style="color:'+colors[h.direction]+'">'+dirs[h.direction]+'</span></b><br><small>احتمال مدل: صعود '+h.probability_up_pct+'٪ · نزول '+h.probability_down_pct+'٪ · خنثی '+h.probability_flat_pct+'٪</small><br><small>دامنه نوسان برآوردی: ±'+h.range_estimate_pct_1sigma+'٪</small><br><small>آزمون زمانی: '+h.validation_accuracy_pct+'٪ در برابر خط‌پایه '+h.validation_baseline_pct+'٪</small><br><strong>توصیه: '+esc(h.recommendation?.label||'انتظار')+'</strong><br><small>'+esc(h.recommendation?.reason||'مدل تأیید نکرده است')+'</small></div>';
+     html+='<div style="border-top:1px solid #64748b55;padding-top:8px;margin-top:8px"><b>'+labels[key]+' · <span style="color:'+colors[h.direction]+'">'+dirs[h.direction]+'</span></b><br><small>احتمال مدل: صعود '+h.probability_up_pct+'٪ · نزول '+h.probability_down_pct+'٪ · خنثی '+h.probability_flat_pct+'٪</small><br><small>دامنه نوسان برآوردی: ±'+h.range_estimate_pct_1sigma+'٪</small><br><small>آزمون زمانی: '+h.validation_accuracy_pct+'٪ در برابر خط‌پایه '+h.validation_baseline_pct+'٪</small><br><small>کالیبراسیون: '+(h.calibration==='CALIBRATED'?'کالیبره‌شده':'در حال جمع‌آوری داده ('+Number(h.calibration_samples||0)+' نمونه)')+'</small><br><small>آزمون مستقل: Brier '+(h.calibration_metrics?.brier_score??'—')+' · ECE '+(h.calibration_metrics?.ece_pct??'—')+'٪</small><br><strong>توصیه: '+esc(h.recommendation?.label||'انتظار')+'</strong><br><small>'+esc(h.recommendation?.reason||'مدل تأیید نکرده است')+'</small></div>';
     }
     card.innerHTML=html;
    }
    results.appendChild(card);
   }
-  status.textContent='موتور مستقل: '+esc(data.engine||'Predictive AI')+' · منبع: '+esc(data.history_source||'')+' · کندل EUR: '+(data.symbols?.EURUSD?.bars_used||0)+' · GBP: '+(data.symbols?.GBPUSD?.bars_used||0)+' · اجرای معامله: غیرفعال.';
+  status.textContent='موتور مستقل: '+esc(data.engine||'Predictive AI')+' · کالیبراسیون: '+(data.calibration_status==='CALIBRATED'?'تکمیل‌شده':'در حال جمع‌آوری داده‌های واقعی')+' · منبع: '+esc(data.history_source||'')+' · کندل EUR: '+(data.symbols?.EURUSD?.bars_used||0)+' · GBP: '+(data.symbols?.GBPUSD?.bars_used||0)+' · اجرای معامله: غیرفعال.';
  }catch(e){status.textContent='اجرای موتور ممکن نشد: '+e.message}
  finally{predictiveButton.disabled=false}
 });
