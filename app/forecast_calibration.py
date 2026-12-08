@@ -25,7 +25,10 @@ TEMPERATURES = (0.55, 0.7, 0.85, 1.0, 1.2, 1.5, 1.8, 2.2, 2.8, 3.5)
 
 
 def _db_path():
-    configured = os.environ.get("FX_FORECAST_DB_PATH", "").strip() or os.environ.get("FX_APP_DB_PATH", "").strip()
+    # Always share the application's canonical durable SQLite database first.
+    # An obsolete FX_FORECAST_DB_PATH override can point outside the mounted volume
+    # and break both forecast endpoints while the rest of the app remains healthy.
+    configured = os.environ.get("FX_APP_DB_PATH", "").strip() or os.environ.get("FX_FORECAST_DB_PATH", "").strip()
     return Path(configured).expanduser() if configured else Path(__file__).resolve().parents[1] / "data" / "fx_app_history.sqlite3"
 
 
