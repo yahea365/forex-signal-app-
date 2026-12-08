@@ -727,14 +727,23 @@ if(eliaV3Button)eliaV3Button.addEventListener('click',async()=>{
 const forecastButton=document.getElementById('eliaForecastRun');
 if(forecastButton)forecastButton.addEventListener('click',async()=>{
  const status=document.getElementById('eliaForecastStatus'),results=document.getElementById('eliaForecastResults');
- forecastButton.disabled=true;status.textContent='در حال شبیه‌سازی مسیرهای احتمالی بازار…';results.innerHTML='';
+ forecastButton.disabled=true;status.textContent='در حال دریافت آخرین پیش‌بینی؛ نتیجه معتبر قبلی حفظ می‌شود…';
  try{
   const data=await api('/api/forecast');
+  const hasFreshForecast=Object.values(data.symbols||{}).some(item=>item&&item.state==='FORECAST_AVAILABLE'&&item.horizons&&Object.keys(item.horizons).length);
+  if(data.state==='COMPUTING'||!hasFreshForecast){
+   const hasOld=!!results.querySelector('article');
+   status.textContent=hasOld?'محاسبه جدید در حال انجام یا داده تازه ناکافی است؛ آخرین پیش‌بینی معتبر روی صفحه حفظ شده است.':'هنوز پیش‌بینی معتبر تازه آماده نیست؛ موتور در پس‌زمینه در حال محاسبه و دریافت داده است.';
+   if(data.refresh_in_progress)setTimeout(()=>{if(!forecastButton.disabled)forecastButton.click()},12000);
+   return;
+  }
+  if(!results.querySelector('article'))results.innerHTML='';
   const labels={'6h':'۶ ساعت','24h':'۲۴ ساعت','3d':'۳ روز','7d':'۷ روز','14d':'۱۴ روز','30d':'۳۰ روز'};
   for(const symbol of ['EURUSD','GBPUSD']){
-   const item=data.symbols?.[symbol],card=document.createElement('article');
-   card.style.cssText='padding:12px;border:1px solid #64748b55;border-radius:12px;background:rgba(20,35,55,.35)';
+   const item=data.symbols?.[symbol],existing=results.querySelector('article[data-symbol="'+symbol+'"]'),card=document.createElement('article');
+   card.dataset.symbol=symbol;card.style.cssText='padding:12px;border:1px solid #64748b55;border-radius:12px;background:rgba(20,35,55,.35)';
    if(!item||item.state!=='FORECAST_AVAILABLE'){
+    if(existing)continue;
     card.innerHTML='<b>'+symbol+'</b><div class="wait" style="margin-top:8px">فعلاً پیش‌بینی ممکن نیست.</div><small>'+esc(item?.reason||'داده کافی یا تازه در دسترس نیست.')+'</small>';
    }else{
     let html='<b>'+symbol+' · قیمت مبنا '+Number(item.last_close).toFixed(5)+'</b><div class="history-meta">رژیم: '+esc(item.regime?.state||'نامشخص')+' · کندل معتبر: '+item.bars_used+'</div>';
@@ -746,24 +755,34 @@ if(forecastButton)forecastButton.addEventListener('click',async()=>{
     }
     card.innerHTML=html;
    }
-   results.appendChild(card);
+   if(existing)existing.replaceWith(card);else results.appendChild(card);
   }
-  status.textContent='موتور: '+esc(data.engine||'Forecast v1')+' · کالیبراسیون: '+(data.calibration_status==='CALIBRATED'?'تکمیل‌شده':'در حال جمع‌آوری داده‌های واقعی')+' · منبع: '+esc(data.history_source||'')+' · کندل EUR: '+(data.symbols?.EURUSD?.bars_used||0)+' · GBP: '+(data.symbols?.GBPUSD?.bars_used||0)+' · توصیه‌ها پژوهشی‌اند.';
- }catch(e){status.textContent='پیش‌بینی دریافت نشد: '+e.message}
+  const forecastAt=data.generated_at_ms?new Date(data.generated_at_ms).toLocaleString('fa-IR'): 'اکنون';
+  status.textContent='آخرین محاسبه: '+forecastAt+' · موتور: '+esc(data.engine||'Forecast v1')+' · کالیبراسیون: '+(data.calibration_status==='CALIBRATED'?'تکمیل‌شده':'در حال جمع‌آوری داده‌های واقعی')+' · منبع: '+esc(data.history_source||'')+' · کندل EUR: '+(data.symbols?.EURUSD?.bars_used||0)+' · GBP: '+(data.symbols?.GBPUSD?.bars_used||0)+' · توصیه‌ها پژوهشی‌اند.';
+ }catch(e){status.textContent=results.querySelector('article')?'به‌روزرسانی ناموفق بود؛ آخرین پیش‌بینی معتبر حفظ شده است. علت: '+e.message:'پیش‌بینی هنوز دریافت نشد: '+e.message}
  finally{forecastButton.disabled=false}
 });
 
 const predictiveButton=document.getElementById('eliaPredictiveAIRun');
 if(predictiveButton)predictiveButton.addEventListener('click',async()=>{
  const status=document.getElementById('eliaPredictiveAIStatus'),results=document.getElementById('eliaPredictiveAIResults');
- predictiveButton.disabled=true;status.textContent='در حال آموزش مدل‌ها و آزمون زمانی روی داده‌های گذشته…';results.innerHTML='';
+ predictiveButton.disabled=true;status.textContent='در حال دریافت آخرین خروجی هوش پیش‌بینی؛ نتیجه معتبر قبلی حفظ می‌شود…';
  try{
   const data=await api('/api/predictive-ai');
+  const hasAIData=Object.values(data.symbols||{}).some(item=>item&&Number(item.bars_used||0)>=520&&item.horizons&&Object.keys(item.horizons).length);
+  if(data.state==='COMPUTING'||!hasAIData){
+   const hasOld=!!results.querySelector('article');
+   status.textContent=hasOld?'هوش پیش‌بینی در حال به‌روزرسانی یا هنوز فاقد داده کافی است؛ آخرین خروجی معتبر حفظ شده است.':'هوش پیش‌بینی در پس‌زمینه در حال آماده‌سازی داده و مدل است؛ هنوز خروجی معتبر تازه آماده نیست.';
+   if(data.refresh_in_progress)setTimeout(()=>{if(!predictiveButton.disabled)predictiveButton.click()},12000);
+   return;
+  }
+  if(!results.querySelector('article'))results.innerHTML='';
   const labels={'30m':'۳۰ دقیقه','4h':'۴ ساعت','24h':'۲۴ ساعت'};
   for(const symbol of ['EURUSD','GBPUSD']){
-   const item=data.symbols?.[symbol],card=document.createElement('article');
-   card.style.cssText='padding:13px;border:1px solid #8178dc66;border-radius:13px;background:rgba(25,27,57,.28)';
+   const item=data.symbols?.[symbol],existing=results.querySelector('article[data-symbol="'+symbol+'"]'),card=document.createElement('article');
+   card.dataset.symbol=symbol;card.style.cssText='padding:13px;border:1px solid #8178dc66;border-radius:13px;background:rgba(25,27,57,.28)';
    if(!item||item.state==='WAIT'){
+    if(existing)continue;
     card.innerHTML='<b>'+symbol+'</b><div class="wait">فعلاً پیش‌بینی صادر نمی‌شود.</div><small>'+esc(item?.reason||'داده کافی یا تازه موجود نیست.')+'</small>';
    }else{
     const reversal=Number(item.reversal_risk_pct||0);
@@ -778,10 +797,11 @@ if(predictiveButton)predictiveButton.addEventListener('click',async()=>{
     }
     card.innerHTML=html;
    }
-   results.appendChild(card);
+   if(existing)existing.replaceWith(card);else results.appendChild(card);
   }
-  status.textContent='موتور مستقل: '+esc(data.engine||'Predictive AI')+' · کالیبراسیون: '+(data.calibration_status==='CALIBRATED'?'تکمیل‌شده':'در حال جمع‌آوری داده‌های واقعی')+' · منبع: '+esc(data.history_source||'')+' · کندل EUR: '+(data.symbols?.EURUSD?.bars_used||0)+' · GBP: '+(data.symbols?.GBPUSD?.bars_used||0)+' · اجرای معامله: غیرفعال.';
- }catch(e){status.textContent='اجرای موتور ممکن نشد: '+e.message}
+  const aiAt=data.generated_at_ms?new Date(data.generated_at_ms).toLocaleString('fa-IR'): 'اکنون';
+  status.textContent='آخرین محاسبه: '+aiAt+' · موتور مستقل: '+esc(data.engine||'Predictive AI')+' · کالیبراسیون: '+(data.calibration_status==='CALIBRATED'?'تکمیل‌شده':'در حال جمع‌آوری داده‌های واقعی')+' · منبع: '+esc(data.history_source||'')+' · کندل EUR: '+(data.symbols?.EURUSD?.bars_used||0)+' · GBP: '+(data.symbols?.GBPUSD?.bars_used||0)+' · اجرای معامله: غیرفعال.';
+ }catch(e){status.textContent=results.querySelector('article')?'به‌روزرسانی هوش پیش‌بینی ناموفق بود؛ آخرین خروجی معتبر حفظ شده است. علت: '+e.message:'اجرای موتور ممکن نشد: '+e.message}
  finally{predictiveButton.disabled=false}
 });
 // Keep the calibration ledger advancing from fresh M15 snapshots while the authenticated app is foregrounded.
