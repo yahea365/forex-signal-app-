@@ -2,7 +2,7 @@ import os
 import tempfile
 import unittest
 
-import audit_store
+from app import audit_store
 
 
 class SignalEventDeduplicationTests(unittest.TestCase):
