@@ -10,7 +10,7 @@ def test_bi5_decoder_uses_big_endian_mid_price_and_day_offset():
 
 def test_aggregate_returns_only_closed_candles():
     ticks=[(1000,1.0),(2000,1.1),(901000,1.2)]
-    bars=_aggregate(ticks,900000,900000+900000)
+    bars=_aggregate(ticks,900000,900000+900000-1)
     assert len(bars)==1
     assert bars[0]["open"]==1.0
     assert bars[0]["high"]==1.1
