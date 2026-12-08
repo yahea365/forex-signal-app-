@@ -148,7 +148,7 @@ def predict_horizon(bars: Sequence[Any], horizon: str, spread: float|None=None) 
     else: stop=target=None
     zone={"low":round(c-.18*atr,8),"high":round(c+.18*atr,8)} if direction else None
     if direction and not setup: reasons.append("WAITING_FOR_PULLBACK_OR_TRIGGER")
-    return {"horizon":horizon,"status":entry_status,"bias":bias,"directional_score":round(score,3),
+    return {"source_label":"Elia","source_color":"#168BFF","source_badge":"ELIA","horizon":horizon,"status":entry_status,"bias":bias,"directional_score":round(score,3),
             "move_readiness_score":round(move_score,3),"edge":round(edge,3),
             "regime":"TREND" if f["efficiency"]>.38 else "TRANSITION" if f["efficiency"]>.18 else "RANGE",
             "entry_zone":zone,"entry_reference":round(entry,8) if direction else None,
@@ -183,6 +183,6 @@ def elia_predictive_engine_v3(timeframes: Mapping[str,Sequence[Any]], spreads: M
            "score":round((h4["directional_score"]+d1["directional_score"])/2,3),
            "is_entry_signal":False,"probability_claim":False,
            "H4":h4,"D1":d1}
-    return {"engine":"ELIA_PREDICTIVE_V3","scalp":scalp,"swing":swing,"multi_day":multi,
+    # Identical compact blue source badge on every horizon, including the\n    # multi-day forecast, so mixed-engine comparisons remain unambiguous.\n    for item in (scalp,swing,multi):\n        item["source_label"]="Elia"\n        item["source_color"]="#168BFF"\n        item["source_badge"]="ELIA"\n    return {"engine":"ELIA_PREDICTIVE_V3","scalp":scalp,"swing":swing,"multi_day":multi,
             "safety":{"research_only":True,"live_engine_connected":False,"trade_execution":False,
                       "scores_are_calibrated_probabilities":False}}
