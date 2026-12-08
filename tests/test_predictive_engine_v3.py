@@ -42,3 +42,11 @@ def test_missing_timeframe_fails_safely():
     r=elia_predictive_engine_v3({})
     assert r["scalp"]["status"]=="WAIT"
     assert r["multi_day"]["is_entry_signal"] is False
+
+
+def test_all_three_signal_horizons_have_same_blue_elia_badge():
+    r=elia_predictive_engine_v3({"M5":bars(),"H1":bars(),"H4":bars(),"D1":bars()})
+    for key in ("scalp","swing","multi_day"):
+        assert r[key]["source_label"]=="Elia"
+        assert r[key]["source_color"]=="#168BFF"
+        assert r[key]["source_badge"]=="ELIA"
