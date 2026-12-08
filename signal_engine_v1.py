@@ -190,14 +190,14 @@ def analyze(payload: dict) -> dict:
     sl_dist=1.5*atr
     sl=entry-sl_dist if side=='BUY' else entry+sl_dist
     targets=[entry+(side_sign*sl_dist*r) for r in (1,2,3) for side_sign in ([1] if side=='BUY' else [-1])]
-    score=70 + (8 if x['adx']>=25 else 0) + (5 if abs(x['rsi']-50)>=5 else 0) + (5 if dxy in ('BUY','SELL') else 0)
+    # DXY is inversely related to EURUSD/GBPUSD: only an opposite DXY trend supports the pair signal. A same-direction DXY trend is a conflict and must never earn a score bonus.\n    dxy_supports_pair = dxy in ('BUY','SELL') and dxy != side\n    score=70 + (8 if x['adx']>=25 else 0) + (5 if abs(x['rsi']-50)>=5 else 0) + (5 if dxy_supports_pair else 0)
     score=min(score,88)
     if score<70: return _wait("امتیاز فنی به حداقل پایه 70 نرسید")
     return {"status":"SIGNAL","symbol":symbol,"mode":mode,"side":side,"entry":round(entry,5),"stop_loss":round(sl,5),
             "take_profits":[round(v,5) for v in targets],"score":score,"spread_pips":round(spread,2),
             "reasons":["جهت از تایم‌فریم اجرایی استخراج شد؛ تایم‌فریم بالاتر فقط زمینه روند است","پولبک به EMA20 یا EMA50 و تأیید کندل بسته‌شده","عدم ورود با فاصله بیش از 1.65 ATR","اخبار و DXY به‌عنوان زمینه ریسک بررسی شدند"],
             "warnings":["فقط کندل بسته‌شده استفاده شده است","این موتور هنوز باید با داده زنده و هزینه واقعی بروکر اعتبارسنجی شود"] + (["M5 با جهت M15 متفاوت است؛ این اختلاف فقط هشدار زمان‌بندی است"] if mode=='SCALP' and trends.get('M5') in ('BUY','SELL') and trends.get('M5')!=side else []),
-            "trends":trends,"context":{"higher_timeframe_countertrend": any(v in ("BUY","SELL") and v!=side for v in trends.values() if v not in ("DXY_CONFLICT",)), "dxy_conflict": dxy_conflict, "m5_conflict": mode=='SCALP' and trends.get('M5') in ('BUY','SELL') and trends.get('M5')!=side, "pullback":{"ema20": touched_buy_ema20 if side=='BUY' else touched_sell_ema20, "ema50": touched_buy_ema50 if side=='BUY' else touched_sell_ema50, "confirmed_candle": bullish_reclaim if side=='BUY' else bearish_reclaim}, "session": "EUROPE" if 6 <= datetime.fromtimestamp(now/1000,tz=timezone.utc).hour < 16 else "OTHER"},"indicators":{"RSI":round(x['rsi'],2),"ADX":round(x['adx'],2),"ATR":round(atr,6)}}
+            "trends":trends,"context":{"higher_timeframe_countertrend": any(v in ("BUY","SELL") and v!=side for v in trends.values() if v not in ("DXY_CONFLICT",)), "dxy_conflict": dxy_conflict, "dxy_supports_pair": dxy_supports_pair, "m5_conflict": mode=='SCALP' and trends.get('M5') in ('BUY','SELL') and trends.get('M5')!=side, "pullback":{"ema20": touched_buy_ema20 if side=='BUY' else touched_sell_ema20, "ema50": touched_buy_ema50 if side=='BUY' else touched_sell_ema50, "confirmed_candle": bullish_reclaim if side=='BUY' else bearish_reclaim}, "session": "EUROPE" if 6 <= datetime.fromtimestamp(now/1000,tz=timezone.utc).hour < 16 else "OTHER"},"indicators":{"RSI":round(x['rsi'],2),"ADX":round(x['adx'],2),"ATR":round(atr,6)}}
 
 def _wait(reason):
     return {"status":"WAIT","message":"فعلاً وارد معامله نشو","reason":reason}
