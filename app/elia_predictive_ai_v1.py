@@ -104,7 +104,7 @@ def _label(rows, i, horizon):
     return 2 if move>threshold else (0 if move < -threshold else 1)
 
 
-def _fit_softmax(xs, ys, steps=420, lr=0.16, reg=0.025):
+def _fit_softmax(xs, ys, steps=180, lr=0.16, reg=0.025):
     n=len(xs); d=len(xs[0]); means=[sum(x[j] for x in xs)/n for j in range(d)]
     scales=[]
     for j in range(d):
@@ -151,7 +151,7 @@ def _direction_model(rows, horizon):
     train_end=split-horizon
     if train_end<120 or len(xs)-split<35:
         return None
-    validation_model=_fit_softmax(xs[:train_end],ys[:train_end],steps=300)
+    validation_model=_fit_softmax(xs[:train_end],ys[:train_end],steps=120)
     val_pred=[_predict(validation_model,x) for x in xs[split:]]
     val_acc=sum(max(range(3),key=lambda k:p[k])==y for p,y in zip(val_pred,ys[split:]))/len(ys[split:])
     counts=[ys[split:].count(k) for k in range(3)]
@@ -195,6 +195,10 @@ def predict_symbol(snapshot,symbol):
     if age < -300000 or age > 3600000:
         return {"symbol":symbol,"state":"WAIT","reason":"آخرین کندل قدیمی یا زمان آن نامعتبر است.",
                 "bars_used":len(rows),"horizons":{},"execution_enabled":False}
+    # Bound CPU cost while retaining a substantial recent chronological sample.
+    # The latest 900 M15 bars cover roughly nine trading days.
+    if len(rows) > 900:
+        rows, stamps = rows[-900:], stamps[-900:]
     reversal,rev_details=_reversal_probability(rows)
     out={}
     for label,horizon in HORIZONS.items():
