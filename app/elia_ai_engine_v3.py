@@ -402,15 +402,71 @@ def analyst_overlay(s: MarketSnapshot, forecast: Optional[AnalystForecast]) -> d
     return {"available":True,**asdict(forecast),
             "note":"این دیدگاه مستقل است؛ confidence احتمال برد نیست و بدون کالیبراسیون نباید مبنای ورود باشد."}
 
+def _engine_diagnostics(s: MarketSnapshot) -> dict:
+    """Explain why each horizon is waiting; diagnostics never alter decisions."""
+    ok, quality_reasons = _quality(s)
+    if not ok:
+        return {name: {"status": "BLOCKED", "reasons": list(quality_reasons)}
+                for name in ("SCALP", "SWING", "MULTI_DAY", "REVERSAL")}
+    out = {}
+    if not _valid_bars(s.m5) or not _valid_bars(s.m15):
+        out["SCALP"] = {"status":"WAIT","reasons":["برای اسکالپ حداقل ۳۰ کندل معتبر M5 و M15 لازم است."]}
+    else:
+        last, prev = s.m5[-1], s.m5[-2]
+        rsi = _rsi(s.m5)
+        recent = s.m5[-8:-1]
+        low, high = min(x.low for x in recent), max(x.high for x in recent)
+        sweep = (last.low < low and last.close > low and last.close > last.open) or (last.high > high and last.close < high and last.close < last.open)
+        impulse = (last.close > prev.high and last.close > last.open and 42 <= rsi <= 72) or (last.close < prev.low and last.close < last.open and 28 <= rsi <= 58)
+        if market_regime(s.m5)["state"] == "RANGE" and market_regime(s.m15)["state"] == "RANGE" and not sweep:
+            why = ["هر دو تایم‌فریم کوتاه در رنج‌اند و sweep/reclaim معتبر دیده نشد."]
+        elif not (sweep or impulse):
+            why = ["شکست/بازپس‌گیری معتبر یا کندل شتاب‌دار در M5 تشکیل نشده است."]
+        else:
+            why = ["ساختار اولیه دیده شده، اما امتیاز/تأیید نهایی RSI و نسبت هزینه به هدف کافی نیست."]
+        out["SCALP"] = {"status":"WAIT","reasons":why}
+    if not _valid_bars(s.h1) or not _valid_bars(s.h4):
+        out["SWING"] = {"status":"WAIT","reasons":["برای سوئینگ داده معتبر H1 و H4 کافی نیست."]}
+    else:
+        h1, h4 = _trend(s.h1), _trend(s.h4)
+        r4 = market_regime(s.h4)
+        why = []
+        if h4 == 0: why.append("جهت روند H4 مشخص نیست.")
+        if h1 == -h4 and h4 != 0: why.append("روند H1 با جهت اصلی H4 تعارض دارد.")
+        if r4["state"] == "RANGE": why.append("رژیم H4 رنج است.")
+        if not why: why.append("ماشه ورود H1، پولبک و محدودیت فرسودگی/امتداد هنوز هم‌زمان تأیید نشده‌اند.")
+        out["SWING"] = {"status":"WAIT","reasons":why}
+    if not _valid_bars(s.h4) or not _valid_bars(s.d1):
+        out["MULTI_DAY"] = {"status":"WAIT","reasons":["برای معامله چندروزه داده معتبر H4 و D1 کافی نیست."]}
+    else:
+        h4, d1 = _trend(s.h4), _trend(s.d1)
+        why = []
+        if not h4 or h4 != d1: why.append("جهت H4 و D1 هم‌سو نیست.")
+        if market_regime(s.h4)["state"] == "RANGE" or market_regime(s.d1)["state"] == "RANGE":
+            why.append("حداقل یکی از تایم‌فریم‌های H4/D1 در رژیم رنج است.")
+        if not why: why.append("فیلترهای امتداد، نوسان یا فرسودگی روند مانع ورود شده‌اند.")
+        out["MULTI_DAY"] = {"status":"WAIT","reasons":why}
+    if not _valid_bars(s.m15) or not _valid_bars(s.h1):
+        out["REVERSAL"] = {"status":"WAIT","reasons":["برای تشخیص برگشت، داده معتبر M15 و H1 کافی نیست."]}
+    else:
+        out["REVERSAL"] = {"status":"WAIT","reasons":["sweep/reclaim همراه با سایه رد قیمت و تأیید RSI هنوز کامل نشده است."]}
+    return out
+
+
 def analyze(s: MarketSnapshot, analyst: Optional[AnalystForecast]=None) -> dict:
     ok,blocked=_quality(s)
     if not ok:
         return {"symbol":s.symbol,"market_status":"WAIT","blocked_reasons":blocked,
-                "signals":[],"predictive_brain":predictive_brain([], blocked),"analyst_forecast":analyst_overlay(s,analyst)}
+                "signals":[],"engine_diagnostics":_engine_diagnostics(s),
+                "predictive_brain":predictive_brain([], blocked),"analyst_forecast":analyst_overlay(s,analyst)}
     signals=[x for x in (scalp(s),swing(s),multi_day(s),reversal(s)) if x is not None]
+    diagnostics=_engine_diagnostics(s)
+    for signal in signals:
+        diagnostics[signal.engine] = {"status":"SIGNAL","reasons":["ستاپ فنی معتبر تشکیل شد."]}
     return {"symbol":s.symbol,"as_of":datetime.now(timezone.utc).isoformat(),
             "market_status":"SIGNALS" if signals else "WAIT",
             "signals":[asdict(x) for x in signals],
+            "engine_diagnostics":diagnostics,
             "predictive_brain":predictive_brain(signals),
             "market_regime":{"M5":market_regime(s.m5),"M15":market_regime(s.m15),"H1":market_regime(s.h1),"H4":market_regime(s.h4),"D1":market_regime(s.d1)},
             "analyst_forecast":analyst_overlay(s,analyst),
