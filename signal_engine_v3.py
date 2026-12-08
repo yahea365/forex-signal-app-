@@ -151,7 +151,14 @@ def _forecast_context(side: str | None, structure_event: dict[str, Any],
 
 def analyze(payload: dict[str, Any]) -> dict[str, Any]:
     """Evaluate one candidate with v2 safety gates plus v3 independent confluence."""
-    base = signal_engine_v2.analyze(payload)
+    try:
+        base = signal_engine_v2.analyze(payload)
+    except Exception as exc:
+        return _wait(f"موتور پایه پاسخ معتبر نداد؛ سیگنال مسدود شد ({type(exc).__name__})") | {
+            "strategy_version": "signal-engine-v3.0-experimental",
+            "comparison_status": "V3_WAIT",
+            "execution_enabled": False,
+        }
     result = deepcopy(base) if isinstance(base, dict) else _wait("خروجی موتور پایه معتبر نیست")
     mode = str(payload.get("mode", "SCALP")).upper()
     symbol = str(payload.get("symbol", "")).upper().replace("/", "")
