@@ -645,9 +645,16 @@ if(eliaV3Button)eliaV3Button.addEventListener('click',async()=>{
  const status=document.getElementById('eliaV3Status'),results=document.getElementById('eliaV3Results');
  eliaV3Button.disabled=true;status.textContent='در حال تحلیل داده‌های معتبر بازار با موتور V3…';results.innerHTML='';
  try{
-  const data=await api('/api/ai-engine/v3/scan','POST');
+  const data=await api('/api/ai-engine/v4/scan','POST');
   status.textContent='وضعیت: '+(data.status==='SIGNALS'?'سیگنال/سیگنال‌ها تولید شد':'فعلاً شرایط ورود مناسب نیست')+' · تعداد سیگنال: '+(data.summary?.signals??0)+' · نسخه '+(data.engine_version||'V3');
   for(const [symbol,analysis] of Object.entries(data.symbols||{})){
+    if(analysis.predictive_brain){
+     const brain=analysis.predictive_brain;
+     const brainCard=document.createElement('article');
+     brainCard.style.cssText='grid-column:1/-1;padding:12px;border:1px solid #4779a8;border-radius:12px;background:rgba(35,65,95,.28)';
+     brainCard.innerHTML='<b>🧠 مغز پیش‌بینی '+symbol+'</b><div style="margin-top:7px">'+esc(brain.label||brain.state||'در انتظار')+' · جهت: '+esc(brain.direction||'WAIT')+' · توافق: '+Math.round(Number(brain.agreement||0)*100)+'%</div><small>'+((brain.reasons||[]).map(esc).join(' · '))+'</small><div class="history-meta">این درصد فقط میزان توافق موتورهاست، نه احتمال برد.</div>';
+     results.appendChild(brainCard);
+    }
    for(const horizon of ['SCALP','SWING','MULTI_DAY','REVERSAL']){
     const sig=(analysis.signals||[]).find(x=>x.engine===horizon);
     const card=document.createElement('article');card.style.cssText='padding:12px;border:1px solid #64748b55;border-radius:12px;background:rgba(20,35,55,.35)';
@@ -664,7 +671,7 @@ if(eliaV3Button)eliaV3Button.addEventListener('click',async()=>{
 </script>
 <section id="eliaV3Panel" style="margin:18px auto;padding:16px;max-width:1100px;border:1px solid #4779a8;border-radius:16px;background:rgba(35,65,95,.18)">
  <div style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap">
-  <div><h2 style="margin:0 0 6px">موتور پیشرفته Elia V3</h2><small>چهار موتور مستقل: اسکالپ · سوئینگ · چندروزه · برگشت روند + مغز اجماع پیش‌بینی</small></div>
+  <div><h2 style="margin:0 0 6px">موتور پیشرفته Elia V4</h2><small>چهار موتور مستقل: اسکالپ · سوئینگ · چندروزه · برگشت روند + مغز اجماع پیش‌بینی</small></div>
   <button id="eliaV3Run" type="button" class="primary">تحلیل با موتور جدید</button>
  </div>
  <div id="eliaV3Status" style="margin-top:12px">برای اجرای تحلیل جدید، دکمه را بزنید.</div>
