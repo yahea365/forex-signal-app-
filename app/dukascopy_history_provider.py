@@ -31,6 +31,31 @@ def _decode_day(payload: bytes, day_start_ms: int) -> list[tuple[int,float]]:
         out.append((day_start_ms+ms, (ask+bid)/(2.0*POINT)))
     return out
 
+def _continuous_m15_tail(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return only the latest uninterrupted sequence of valid real M15 candles."""
+    parsed = {}
+    for row in rows or []:
+        try:
+            ts = int(row.get("ts", row.get("timestamp")))
+            o, h, l, c = (float(row[k]) for k in ("open", "high", "low", "close"))
+            if ts > 0 and min(o, h, l, c) > 0 and h >= max(o, l, c) and l <= min(o, h, c):
+                parsed[ts] = {"ts": ts, "open": o, "high": h, "low": l, "close": c, "complete": True}
+        except (TypeError, ValueError, KeyError, AttributeError, OverflowError):
+            continue
+    ordered = [parsed[k] for k in sorted(parsed)]
+    tail = []
+    for row in reversed(ordered):
+        if tail:
+            gap = tail[-1]["ts"] - row["ts"]
+            old = datetime.fromtimestamp(row["ts"] / 1000, tz=timezone.utc)
+            new = datetime.fromtimestamp(tail[-1]["ts"] / 1000, tz=timezone.utc)
+            weekend = old.weekday() == 4 and new.weekday() == 6 and 36 * 3600000 <= gap <= 72 * 3600000
+            if abs(gap - 900000) > 2000 and not weekend:
+                break
+        tail.append(row)
+    return list(reversed(tail))
+
+
 def _aggregate(ticks: list[tuple[int,float]], timeframe_ms: int, now_ms: int) -> list[dict[str,Any]]:
     buckets={}
     for ts,price in ticks:
@@ -74,18 +99,7 @@ def fetch_dukascopy_m15(*, days: int=14, now_ms: int|None=None,
                 day+=timedelta(days=1)
             ticks.sort(key=lambda x:x[0])
             bars=_aggregate(ticks,900_000,now_ms)
-            # Retain only the latest uninterrupted M15 sequence, allowing normal FX weekend closure.
-            tail=[]
-            for row in reversed(bars):
-                if tail:
-                    gap=tail[-1]["ts"]-row["ts"]
-                    old=datetime.fromtimestamp(row["ts"]/1000,tz=timezone.utc)
-                    new=datetime.fromtimestamp(tail[-1]["ts"]/1000,tz=timezone.utc)
-                    weekend=(old.weekday()==4 and new.weekday()==6 and 36*3600000<=gap<=72*3600000)
-                    if abs(gap-900000)>2000 and not weekend:
-                        break
-                tail.append(row)
-            result[symbol]=list(reversed(tail))
+            result[symbol] = _continuous_m15_tail(bars)
     finally:
         if owns:
             http.close()
@@ -137,9 +151,8 @@ def fetch_yahoo_m15(*, now_ms: int|None=None, client: Any|None=None) -> dict[str
                 if ts+900000>now_ms: continue
                 bars.append({"ts":ts,"open":o,"high":h,"low":l,"close":c,"complete":True})
             bars.sort(key=lambda x:x["ts"])
-            result[symbol]=bars[-900:]
-            if len(result[symbol])<520:
-                raise ValueError(f"Yahoo history insufficient for {symbol}: {len(result[symbol])} M15 bars")
+            # Keep partial pair data so the caller can supplement only that pair.
+            result[symbol] = bars[-1200:]
     finally:
         if owns: http.close()
     return result
