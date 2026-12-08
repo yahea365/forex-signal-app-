@@ -1,0 +1,92 @@
+"""Dukascopy historical tick downloader and closed M15 candle builder.
+
+Uses Dukascopy's public daily .bi5 files; no API key and no synthetic bars.
+Only closed candles are returned. This module is read-only and never places orders.
+"""
+from __future__ import annotations
+from datetime import datetime, timedelta, timezone
+import lzma, struct, time
+from typing import Any
+import httpx
+
+BASE = "https://datafeed.dukascopy.com/datafeed"
+SYMBOLS = ("EURUSD", "GBPUSD")
+RECORD = struct.Struct(">IIIff")
+POINT = 100000
+
+def _daily_url(symbol: str, day: datetime) -> str:
+    return f"{BASE}/{symbol}/{day.year}/{day.month-1:02d}/{day.day:02d}_ticks.bi5"
+
+def _decode_day(payload: bytes, day_start_ms: int) -> list[tuple[int,float]]:
+    if not payload:
+        return []
+    raw = lzma.decompress(payload)
+    if len(raw) % RECORD.size:
+        raise ValueError("invalid Dukascopy BI5 record length")
+    out=[]
+    for offset in range(0,len(raw),RECORD.size):
+        ms,ask,bid,_av,_bv=RECORD.unpack_from(raw,offset)
+        if ask <= 0 or bid <= 0 or ask < bid:
+            continue
+        out.append((day_start_ms+ms, (ask+bid)/(2.0*POINT)))
+    return out
+
+def _aggregate(ticks: list[tuple[int,float]], timeframe_ms: int, now_ms: int) -> list[dict[str,Any]]:
+    buckets={}
+    for ts,price in ticks:
+        start=(ts//timeframe_ms)*timeframe_ms
+        if start+timeframe_ms>now_ms:
+            continue
+        b=buckets.get(start)
+        if b is None:
+            buckets[start]=[price,price,price,price]
+        else:
+            b[1]=max(b[1],price); b[2]=min(b[2],price); b[3]=price
+    return [{"ts":ts,"open":v[0],"high":v[1],"low":v[2],"close":v[3],"complete":True}
+            for ts,v in sorted(buckets.items())]
+
+def fetch_dukascopy_m15(*, days: int=14, now_ms: int|None=None,
+                         client: Any|None=None) -> dict[str,list[dict[str,Any]]]:
+    """Fetch up to 14 calendar days of ticks and compile real closed M15 bars."""
+    if days < 7 or days > 30:
+        raise ValueError("days must be between 7 and 30")
+    now_ms=int(time.time()*1000) if now_ms is None else int(now_ms)
+    end=datetime.fromtimestamp(now_ms/1000,tz=timezone.utc).date()
+    start=end-timedelta(days=days)
+    owns=client is None
+    http=client or httpx.Client(timeout=20.0,follow_redirects=True)
+    result={}
+    try:
+        for symbol in SYMBOLS:
+            ticks=[]
+            day=start
+            while day<=end:
+                dt=datetime(day.year,day.month,day.day,tzinfo=timezone.utc)
+                try:
+                    response=http.get(_daily_url(symbol,dt))
+                    if response.status_code==200 and response.content:
+                        ticks.extend(_decode_day(response.content,int(dt.timestamp()*1000)))
+                    elif response.status_code not in (404,410):
+                        response.raise_for_status()
+                except (httpx.TimeoutException,httpx.NetworkError):
+                    # A missing day is not fabricated; remaining days still get a chance.
+                    pass
+                day+=timedelta(days=1)
+            ticks.sort(key=lambda x:x[0])
+            bars=_aggregate(ticks,900_000,now_ms)
+            # Retain only the latest uninterrupted M15 sequence, allowing normal FX weekend closure.
+            tail=[]
+            for row in reversed(bars):
+                if tail:
+                    gap=tail[-1]["ts"]-row["ts"]
+                    old=datetime.fromtimestamp(row["ts"]/1000,tz=timezone.utc)
+                    new=datetime.fromtimestamp(tail[-1]["ts"]/1000,tz=timezone.utc)
+                    weekend=(old.weekday()==4 and new.weekday()==6 and 36*3600000<=gap<=72*3600000)
+                    if abs(gap-900000)>2000 and not weekend:
+                        break
+                tail.append(row)
+            result[symbol]=list(reversed(tail))
+    finally:
+        if owns:
+            http.close()
+    return result
