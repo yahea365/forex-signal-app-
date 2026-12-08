@@ -12,7 +12,7 @@ import android.os.Build;
 import android.provider.Settings;
 
 public final class NewsAlertReceiver extends BroadcastReceiver {
-    private static final String CHANNEL_ID = "elia_trade_news_alerts_v2";
+    private static final String CHANNEL_ID = "elia_trade_news_alerts_v3";
 
     @Override public void onReceive(Context context, Intent intent) {
         if (intent == null) return;
@@ -22,9 +22,10 @@ public final class NewsAlertReceiver extends BroadcastReceiver {
         NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager == null) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.getNotificationChannel(CHANNEL_ID) == null) {
-            NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "هشدار صوتی اخبار مهم Elia Trade", NotificationManager.IMPORTANCE_HIGH);
+            NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "هشدار صوتی و متنی اخبار مهم Elia Trade", NotificationManager.IMPORTANCE_HIGH);
             channel.setDescription("هشدارهای ۸ ساعت، ۱ ساعت و ۳۰ دقیقه قبل از اخبار مهم");
             channel.enableVibration(true);
+            channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
             channel.setSound(Settings.System.DEFAULT_NOTIFICATION_URI,
                 new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
@@ -38,7 +39,8 @@ public final class NewsAlertReceiver extends BroadcastReceiver {
             .setContentText(body == null ? "هشدار خبر اقتصادی مهم" : body)
             .setStyle(new Notification.BigTextStyle().bigText(body == null ? "هشدار خبر اقتصادی مهم" : body))
             .setAutoCancel(true).setDefaults(Notification.DEFAULT_SOUND | Notification.DEFAULT_VIBRATE)
-            .setPriority(Notification.PRIORITY_HIGH);
+            .setVisibility(Notification.VISIBILITY_PUBLIC).setCategory(Notification.CATEGORY_EVENT)
+            .setTicker("IMPORTANT NEWS – HIGH TRADING RISK").setPriority(Notification.PRIORITY_HIGH);
         manager.notify(id, builder.build());
     }
 }
