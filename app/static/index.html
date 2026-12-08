@@ -779,5 +779,7 @@ if(predictiveButton)predictiveButton.addEventListener('click',async()=>{
  }catch(e){status.textContent='اجرای موتور ممکن نشد: '+e.message}
  finally{predictiveButton.disabled=false}
 });
+// Keep the calibration ledger advancing from fresh M15 snapshots while the authenticated app is foregrounded.
+setInterval(()=>{if(document.visibilityState!=='visible'||!localStorage.getItem('fx_access_token'))return;for(const id of ['eliaForecastRun','eliaPredictiveAIRun']){const button=document.getElementById(id);if(button&&!button.disabled)button.click()}},15*60*1000);
 </script>
 </body></html>
