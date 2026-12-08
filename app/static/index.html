@@ -45,7 +45,7 @@ body{transition:background .3s ease}
 body[data-screen-theme="home"]{--screen-accent:#56e0b0;--screen-glow:rgba(48,190,154,.18)}
 body[data-screen-theme="charts"]{--screen-accent:#62b7ff;--screen-glow:rgba(45,133,224,.19)}
 body[data-screen-theme="resistance"]{--screen-accent:#bd9aff;--screen-glow:rgba(141,95,214,.19)}
-body[data-screen-theme="news"]{--screen-accent:#ffbf69;--screen-glow:rgba(214,139,49,.18)}\nbody[data-screen-theme="forecast"]{--screen-accent:#65dfb2;--screen-glow:rgba(49,180,139,.2)}
+body[data-screen-theme="news"]{--screen-accent:#ffbf69;--screen-glow:rgba(214,139,49,.18)}\nbody[data-screen-theme="forecast"]{--screen-accent:#65dfb2;--screen-glow:rgba(49,180,139,.2)}\nbody[data-screen-theme="predictive-ai"]{--screen-accent:#9b9aff;--screen-glow:rgba(121,112,235,.22)}
 body[data-screen-theme="status"]{--screen-accent:#55d9e8;--screen-glow:rgba(39,160,181,.18)}
 body[data-screen-theme="account"]{--screen-accent:#f28dbb;--screen-glow:rgba(190,83,133,.18)}
 body{background-image:radial-gradient(ellipse at 12% -8%,var(--screen-glow),transparent 40%),radial-gradient(ellipse at 100% 20%,rgba(82,73,154,.14),transparent 36%),linear-gradient(155deg,#091626 0%,#07101d 58%,#0b1727 100%)}
@@ -160,7 +160,7 @@ body[data-screen-theme="account"] .login-panel{border-color:rgba(242,141,187,.3)
 <body><main class="wrap">
 <header class="top"><div class="brand-lockup"><span class="brand-emblem" aria-hidden="true"><svg viewBox="0 0 48 48"><defs><linearGradient id="eliaMark" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#70e7c2"/><stop offset="1" stop-color="#65aaff"/></linearGradient></defs><path d="M24 3 43 14v20L24 45 5 34V14z" fill="#102b40" stroke="url(#eliaMark)" stroke-width="1.8"/><path d="M13 29V19l7-5 7 4v11m-14-6 7 4 14-9M20 14v16m7-12v12" fill="none" stroke="url(#eliaMark)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div><div class="brand">Elia Trade</div><div class="sub">هوشمندی بازار · تحلیل و هشدار حرفه‌ای</div></div></div><div class="pill" id="connection">API: بررسی نشده</div></header>
 <section class="panel" id="pwaTools" style="margin-top:14px"><div class="actions"><button class="btn secondary" id="installApp" hidden>نصب روی گوشی</button><button class="btn secondary" id="updateApp" hidden>به‌روزرسانی برنامه</button></div><div class="history-meta" id="pwaStatus" aria-live="polite">وضعیت نصب و به‌روزرسانی برنامه بررسی می‌شود.</div></section>
-<nav class="screen-nav" aria-label="بخش‌های برنامه"><button type="button" data-screen-tab="home" class="active">خانه</button><button type="button" data-screen-tab="signals">🎯 سیگنال‌ها</button><button type="button" data-screen-tab="forecast">🔭 پیش‌بینی آینده</button><button type="button" data-screen-tab="charts">📈 نمودارها</button><button type="button" data-screen-tab="resistance">📐 حمایت و مقاومت</button><button type="button" data-screen-tab="news">📰 اخبار</button><button type="button" data-screen-tab="dxy">💵 شاخص دلار</button><button type="button" data-screen-tab="signal-history">📚 تاریخچه سیگنال</button><button type="button" data-screen-tab="scan-history">🕘 تاریخچه اسکن</button><button type="button" data-screen-tab="status">📡 وضعیت داده</button><button type="button" data-screen-tab="account">👤 حساب کاربری</button></nav>
+<nav class="screen-nav" aria-label="بخش‌های برنامه"><button type="button" data-screen-tab="home" class="active">خانه</button><button type="button" data-screen-tab="signals">🎯 سیگنال‌ها</button><button type="button" data-screen-tab="forecast">🔭 پیش‌بینی آماری</button><button type="button" data-screen-tab="predictive-ai">🧠 هوش پیش‌بینی</button><button type="button" data-screen-tab="charts">📈 نمودارها</button><button type="button" data-screen-tab="resistance">📐 حمایت و مقاومت</button><button type="button" data-screen-tab="news">📰 اخبار</button><button type="button" data-screen-tab="dxy">💵 شاخص دلار</button><button type="button" data-screen-tab="signal-history">📚 تاریخچه سیگنال</button><button type="button" data-screen-tab="scan-history">🕘 تاریخچه اسکن</button><button type="button" data-screen-tab="status">📡 وضعیت داده</button><button type="button" data-screen-tab="account">👤 حساب کاربری</button></nav>
 <section class="info" id="offlineBackendNotice" role="status" style="display:none;margin-top:14px;border-color:#a97932;color:#ffd98a">این نسخه در حالت پیش‌نمایش آفلاین است؛ چون سرور Backend هنوز راه‌اندازی نشده، تحلیل زنده، ورود و سیگنال معتبر در دسترس نیست. تا اتصال به سرور، هیچ سیگنالی نمایش داده نمی‌شود.</section>
 <section class="login-panel" id="loginPanel" data-screen="account" style="display:block"><strong>ورود یا ایجاد حساب</strong><p class="history-meta">نام کاربری و گذرواژه را وارد کنید. برای حساب تازه، گذرواژه حداقل ۱۲ نویسه باشد.</p><input id="loginUser" autocomplete="username" placeholder="نام کاربری (۳ تا ۳۲ نویسه)"><div class="password-wrap"><input id="loginPass" type="password" autocomplete="current-password" placeholder="گذرواژه"><button type="button" class="password-toggle" data-password-target="loginPass" aria-label="نمایش گذرواژه" aria-pressed="false" title="نمایش گذرواژه">◉</button></div><div class="actions"><button class="btn start" id="loginBtn">ورود</button><button type="button" class="btn secondary" id="registerBtn" aria-label="ایجاد حساب کاربری">ایجاد حساب</button></div><button type="button" class="credential-save" id="savePasswordBtn" aria-label="ذخیره گذرواژه در مدیر رمز گوشی"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5zM12 14v3"/></svg><span>ذخیره گذرواژه در گوشی</span></button><div class="history-meta" id="loginStatus"></div></section>
 <section class="login-panel" id="accountPanel" data-screen="account"><div><strong>حساب کاربری</strong><span class="history-meta" id="accountIdentity"></span></div><h3 class="section">تغییر نام کاربری</h3><input id="newUsername" autocomplete="username" placeholder="نام کاربری جدید"><div class="password-wrap"><input id="usernameCurrentPassword" type="password" autocomplete="current-password" placeholder="گذرواژه فعلی برای تأیید"><button type="button" class="password-toggle" data-password-target="usernameCurrentPassword" aria-label="نمایش گذرواژه" aria-pressed="false" title="نمایش گذرواژه">◉</button></div><button class="btn secondary" id="changeUsernameBtn">تغییر نام کاربری</button><h3 class="section">تغییر گذرواژه</h3><div class="password-wrap"><input id="currentPassword" type="password" autocomplete="current-password" placeholder="گذرواژه فعلی"><button type="button" class="password-toggle" data-password-target="currentPassword" aria-label="نمایش گذرواژه" aria-pressed="false" title="نمایش گذرواژه">◉</button></div><div class="password-wrap"><input id="newPassword" type="password" autocomplete="new-password" placeholder="گذرواژه جدید (حداقل ۱۲ نویسه)"><button type="button" class="password-toggle" data-password-target="newPassword" aria-label="نمایش گذرواژه" aria-pressed="false" title="نمایش گذرواژه">◉</button></div><button class="btn secondary" id="changePasswordBtn">تغییر گذرواژه</button><div class="history-meta" id="accountStatus"></div><section id="adminPanel" style="display:none"><h3 class="section">مدیریت کاربران</h3><div id="adminUsers" class="history-meta">در حال دریافت فهرست حساب‌ها…</div></section><div class="actions"><button class="btn stop" id="logoutBtn">خروج از حساب</button></div></section>
@@ -209,6 +209,19 @@ body[data-screen-theme="account"] .login-panel{border-color:rgba(242,141,187,.3)
   <button id="eliaForecastRun" type="button" class="btn secondary" style="margin-top:12px">محاسبه پیش‌بینی ۶ ساعته تا ۳۰ روزه</button>
   <div id="eliaForecastStatus" class="history-meta" style="margin-top:10px">هنوز محاسبه‌ای انجام نشده است.</div>
   <small class="history-meta">درصدها احتمال مدل هستند، نه احتمال برد معامله. تا کالیبراسیون walk-forward نباید مبنای ورود باشند.</small>
+ <section class="panel" id="eliaPredictiveAIPanel" data-screen="predictive-ai" style="margin-top:16px;border-color:#8178dc">
+  <h2 class="section" style="margin-top:0">🧠 Elia Predictive AI · مغز مستقل پیش‌بینی</h2>
+  <p class="history-meta">این موتور جدا از چهار موتور سیگنال و پیش‌بینی آماری قبلی کار می‌کند و سه وظیفه دارد: تشخیص احتمال جهت پیش از حرکت، هشدار زودهنگام برگشت، و سکوت هنگام عدم‌قطعیت.</p>
+  <div class="grid" style="margin-top:12px">
+   <article class="card"><h3>↗ تشخیص جهت</h3><div class="tag">صعود / نزول / خنثی</div><div class="reason">مدل احتمالاتی در افق‌های ۳۰ دقیقه، ۴ ساعت و ۲۴ ساعت.</div></article>
+   <article class="card"><h3>↩ هشدار برگشت</h3><div class="tag">ریسک تغییر جهت</div><div class="reason">بررسی ضعف مومنتوم، RSI، امتداد روند و سایه کندل‌ها.</div></article>
+   <article class="card"><h3>⏸ سکوت هوشمند</h3><div class="tag">عدم صدور پیش‌بینی</div><div class="reason">اگر اطمینان یا نتیجه آزمون زمانی کافی نباشد، خروجی نامطمئن اعلام می‌شود.</div></article>
+  </div>
+  <div id="eliaPredictiveAIResults" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-top:12px"><div class="empty">برای اجرای موتور مستقل، دکمه زیر را بزنید.</div></div>
+  <button id="eliaPredictiveAIRun" type="button" class="btn secondary" style="margin-top:12px">اجرای هوش پیش‌بینی مستقل</button>
+  <div id="eliaPredictiveAIStatus" class="history-meta" style="margin-top:10px">هنوز اجرا نشده است.</div>
+  <small class="history-meta">مدل فعلاً پژوهشی و غیرکالیبره است؛ هشدار برگشت تخمینی است. تا ثبت و ارزیابی زنده، مبنای ورود به معامله نیست. هیچ معامله‌ای خودکار اجرا نمی‌شود.</small>
+ </section>
  </section>
  <div class="home-disclaimer">ELIA TRADE · ابزار تحلیل و هشدار است؛ هیچ معامله‌ای به‌صورت خودکار انجام نمی‌دهد.</div>
 </section>
@@ -294,7 +307,7 @@ $('changePasswordBtn').onclick=async()=>{try{const result=await api('/api/auth/c
 $('adminUsers').onclick=async event=>{const toggle=event.target.closest('[data-user-toggle]'),reset=event.target.closest('[data-user-password]'),remove=event.target.closest('[data-user-delete]');try{if(toggle){const username=toggle.dataset.userToggle;await api('/api/admin/users/'+encodeURIComponent(username)+'/enabled','PATCH',{enabled:toggle.dataset.enabled==='true'})}else if(reset){const username=reset.dataset.userPassword,newPassword=prompt('گذرواژه جدید (حداقل ۱۲ نویسه) برای '+username+':');if(newPassword===null)return;await api('/api/admin/users/'+encodeURIComponent(username)+'/password','PUT',{new_password:newPassword})}else if(remove){if(!confirm('این حساب حذف شود؟'))return;await api('/api/admin/users/'+encodeURIComponent(remove.dataset.userDelete),'DELETE')}else return;await loadAdminUsers()}catch(e){$('adminUsers').textContent=e.message}};
 $('logoutBtn').onclick=async()=>{let serverRevoked=false,logoutError='';try{try{await api('/api/scan/stop','POST')}catch(scanError){}await api('/api/auth/logout','POST');serverRevoked=true}catch(e){logoutError=e.message}finally{localStorage.removeItem('fx_access_token');accountLoadedToken='';window.setEliaAuthGate?.(false);$('accountPanel').style.display='none';$('loginPanel').style.display='block';$('loginStatus').textContent=serverRevoked?'خروج موفق بود؛ نشست در سرور نیز باطل شد.':('توکن از این مرورگر پاک شد، اما ابطال نشست در سرور تأیید نشد.'+(logoutError?' '+logoutError:''))}};
 
-function showAppScreen(name){const valid=['home','signals','forecast','scan-history','signal-history','charts','resistance','news','dxy','status','account'].includes(name)?name:'home';document.body.dataset.screenTheme=valid;document.querySelectorAll('[data-screen]').forEach(el=>{el.hidden=el.dataset.screen!==valid});document.querySelectorAll('[data-screen-tab]').forEach(btn=>{const on=btn.dataset.screenTab===valid;btn.classList.toggle('active',on);btn.setAttribute('aria-current',on?'page':'false');if(on&&valid!=='home')btn.scrollIntoView({behavior:'smooth',block:'nearest',inline:'center'})});try{localStorage.setItem('fx_active_screen',valid)}catch{}if(valid==='charts')loadBothCharts().catch(()=>{});if(valid==='scan-history'||valid==='signal-history')refreshHistory(true).catch(()=>{});if(valid==='resistance')loadMarketStructure().catch(()=>{});if((valid==='news'||valid==='dxy'||valid==='home')&&window.loadMacroNews)window.loadMacroNews().then(()=>{if(valid==='home')syncHomeNewsPreview()}).catch(()=>{});if(valid==='home')refreshHomeChart()}
+function showAppScreen(name){const valid=['home','signals','forecast','predictive-ai','scan-history','signal-history','charts','resistance','news','dxy','status','account'].includes(name)?name:'home';document.body.dataset.screenTheme=valid;document.querySelectorAll('[data-screen]').forEach(el=>{el.hidden=el.dataset.screen!==valid});document.querySelectorAll('[data-screen-tab]').forEach(btn=>{const on=btn.dataset.screenTab===valid;btn.classList.toggle('active',on);btn.setAttribute('aria-current',on?'page':'false');if(on&&valid!=='home')btn.scrollIntoView({behavior:'smooth',block:'nearest',inline:'center'})});try{localStorage.setItem('fx_active_screen',valid)}catch{}if(valid==='charts')loadBothCharts().catch(()=>{});if(valid==='scan-history'||valid==='signal-history')refreshHistory(true).catch(()=>{});if(valid==='resistance')loadMarketStructure().catch(()=>{});if((valid==='news'||valid==='dxy'||valid==='home')&&window.loadMacroNews)window.loadMacroNews().then(()=>{if(valid==='home')syncHomeNewsPreview()}).catch(()=>{});if(valid==='home')refreshHomeChart()}
 document.querySelectorAll('[data-screen-tab]').forEach(btn=>btn.addEventListener('click',()=>showAppScreen(btn.dataset.screenTab)));showAppScreen(localStorage.getItem('fx_active_screen')||'home');
 function syncHomeNewsPreview(){const src=$('macroNewsList'),dst=$('homeNewsPreview');if(src&&dst)dst.innerHTML=src.innerHTML||'<div class="empty">خبر مهمی در داده فعلی ثبت نشده است.</div>';const meta=$('macroNewsMeta');if(meta)$('homeNewsMeta').textContent=meta.textContent;const dxy=$('dxyStatus');if(dxy)$('homeDxyPreview').textContent=dxy.textContent;}
 let homeChartLastLoad=0;function refreshHomeChart(force=false){if(!localStorage.getItem('fx_access_token'))return;if(!force&&Date.now()-homeChartLastLoad<45000)return;homeChartLastLoad=Date.now();loadOneChart('EURUSD','M15','homeMiniChart','homeChartMeta').catch(()=>{});}
@@ -733,6 +746,38 @@ if(forecastButton)forecastButton.addEventListener('click',async()=>{
   status.textContent='موتور: '+esc(data.engine||'Forecast v1')+' · کالیبراسیون: انجام نشده · خروجی پژوهشی.';
  }catch(e){status.textContent='پیش‌بینی دریافت نشد: '+e.message}
  finally{forecastButton.disabled=false}
+});
+
+const predictiveButton=document.getElementById('eliaPredictiveAIRun');
+if(predictiveButton)predictiveButton.addEventListener('click',async()=>{
+ const status=document.getElementById('eliaPredictiveAIStatus'),results=document.getElementById('eliaPredictiveAIResults');
+ predictiveButton.disabled=true;status.textContent='در حال آموزش مدل‌ها و آزمون زمانی روی داده‌های گذشته…';results.innerHTML='';
+ try{
+  const data=await api('/api/predictive-ai');
+  const labels={'30m':'۳۰ دقیقه','4h':'۴ ساعت','24h':'۲۴ ساعت'};
+  for(const symbol of ['EURUSD','GBPUSD']){
+   const item=data.symbols?.[symbol],card=document.createElement('article');
+   card.style.cssText='padding:13px;border:1px solid #8178dc66;border-radius:13px;background:rgba(25,27,57,.28)';
+   if(!item||item.state==='WAIT'){
+    card.innerHTML='<b>'+symbol+'</b><div class="wait">فعلاً پیش‌بینی صادر نمی‌شود.</div><small>'+esc(item?.reason||'داده کافی یا تازه موجود نیست.')+'</small>';
+   }else{
+    const reversal=Number(item.reversal_risk_pct||0);
+    let html='<b>'+symbol+'</b><div class="history-meta">ریسک هشدار برگشت: <strong style="color:'+(reversal>=60?'#ff9b9b':'#f1cf78')+'">'+reversal+'٪</strong> · '+item.bars_used+' کندل</div>';
+    for(const key of ['30m','4h','24h']){
+     const h=item.horizons?.[key];if(!h)continue;
+     if(h.state!=='PREDICTION'){
+      html+='<div style="border-top:1px solid #64748b55;padding-top:8px;margin-top:8px"><b>'+labels[key]+'</b><div class="wait">⏸ سکوت هوشمند</div><small>'+esc(h.reason||'عدم‌قطعیت بالا')+'</small></div>';continue;
+     }
+     const dirs={UP:'صعودی',DOWN:'نزولی',FLAT:'خنثی'},colors={UP:'#42d9a1',DOWN:'#ff8797',FLAT:'#f1cf78'};
+     html+='<div style="border-top:1px solid #64748b55;padding-top:8px;margin-top:8px"><b>'+labels[key]+' · <span style="color:'+colors[h.direction]+'">'+dirs[h.direction]+'</span></b><br><small>احتمال مدل: صعود '+h.probability_up_pct+'٪ · نزول '+h.probability_down_pct+'٪ · خنثی '+h.probability_flat_pct+'٪</small><br><small>دامنه نوسان برآوردی: ±'+h.range_estimate_pct_1sigma+'٪</small><br><small>آزمون زمانی: '+h.validation_accuracy_pct+'٪ در برابر خط‌پایه '+h.validation_baseline_pct+'٪</small></div>';
+    }
+    card.innerHTML=html;
+   }
+   results.appendChild(card);
+  }
+  status.textContent='موتور مستقل: '+esc(data.engine||'Predictive AI')+' · احتمال‌ها کالیبره نشده‌اند · اجرای معامله: غیرفعال.';
+ }catch(e){status.textContent='اجرای موتور ممکن نشد: '+e.message}
+ finally{predictiveButton.disabled=false}
 });
 </script>
 </body></html>
