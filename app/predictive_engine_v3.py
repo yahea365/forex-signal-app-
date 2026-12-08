@@ -2,7 +2,8 @@
 
 Separates move readiness, directional forecast, regime, entry trigger and risk
 geometry. Scores are heuristic ranks, NOT calibrated probabilities. Closed bars
-only; no broker execution or production integration.
+only; no broker execution or production integration. The comparison adapter
+validates timestamps and completeness before calling this module.
 """
 from __future__ import annotations
 from math import isfinite
