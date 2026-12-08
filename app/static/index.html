@@ -202,6 +202,14 @@ body[data-screen-theme="account"] .login-panel{border-color:rgba(242,141,187,.3)
   <div id="eliaV3Status" class="history-meta" style="margin-top:10px">تحلیل هنوز اجرا نشده است.</div>
   <small class="history-meta">امتیاز و درصد توافق، احتمال آماری برد نیستند. هیچ معامله‌ای خودکار اجرا نمی‌شود.</small>
  </section>
+ <section class="panel" id="eliaForecastPanel" data-screen="home" style="margin-top:16px;border-color:#3b987e">
+  <h2 class="section" style="margin-top:0">🔭 پیش‌بینی احتمالاتی آینده بازار</h2>
+  <p class="history-meta">افق‌های ۶ ساعت تا ۳۰ روز؛ شبیه‌سازی آماری مسیرها با داده M15، نوسان EWMA و رژیم بازار. خروجی پژوهشی و غیرکالیبره است.</p>
+  <div id="eliaForecastResults" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;margin-top:12px"><div class="empty">برای دریافت پیش‌بینی، ابتدا تحلیل بازار را اجرا کنید.</div></div>
+  <button id="eliaForecastRun" type="button" class="btn secondary" style="margin-top:12px">محاسبه پیش‌بینی ۶ ساعته تا ۳۰ روزه</button>
+  <div id="eliaForecastStatus" class="history-meta" style="margin-top:10px">هنوز محاسبه‌ای انجام نشده است.</div>
+  <small class="history-meta">درصدها احتمال مدل هستند، نه احتمال برد معامله. تا کالیبراسیون walk-forward نباید مبنای ورود باشند.</small>
+ </section>
  <div class="home-disclaimer">ELIA TRADE · ابزار تحلیل و هشدار است؛ هیچ معامله‌ای به‌صورت خودکار انجام نمی‌دهد.</div>
 </section>
 
@@ -697,6 +705,34 @@ if(eliaV3Button)eliaV3Button.addEventListener('click',async()=>{
  }catch(e){status.textContent='تحلیل انجام نشد: '+e.message}
  finally{eliaV3Button.disabled=false}
 });
+});
+const forecastButton=document.getElementById('eliaForecastRun');
+if(forecastButton)forecastButton.addEventListener('click',async()=>{
+ const status=document.getElementById('eliaForecastStatus'),results=document.getElementById('eliaForecastResults');
+ forecastButton.disabled=true;status.textContent='در حال شبیه‌سازی مسیرهای احتمالی بازار…';results.innerHTML='';
+ try{
+  const data=await api('/api/forecast');
+  const labels={'6h':'۶ ساعت','24h':'۲۴ ساعت','3d':'۳ روز','7d':'۷ روز','14d':'۱۴ روز','30d':'۳۰ روز'};
+  for(const symbol of ['EURUSD','GBPUSD']){
+   const item=data.symbols?.[symbol],card=document.createElement('article');
+   card.style.cssText='padding:12px;border:1px solid #64748b55;border-radius:12px;background:rgba(20,35,55,.35)';
+   if(!item||item.state!=='FORECAST_AVAILABLE'){
+    card.innerHTML='<b>'+symbol+'</b><div class="wait" style="margin-top:8px">فعلاً پیش‌بینی ممکن نیست.</div><small>'+esc(item?.reason||'داده کافی یا تازه در دسترس نیست.')+'</small>';
+   }else{
+    let html='<b>'+symbol+' · قیمت مبنا '+Number(item.last_close).toFixed(5)+'</b><div class="history-meta">رژیم: '+esc(item.regime?.state||'نامشخص')+' · کندل معتبر: '+item.bars_used+'</div>';
+    for(const key of ['6h','24h','3d','7d','14d','30d']){
+     const h=item.horizons?.[key];if(!h)continue;
+     const dir=h.direction==='BULLISH'?'صعودی':h.direction==='BEARISH'?'نزولی':'خنثی';
+     const color=h.direction==='BULLISH'?'#38c78b':h.direction==='BEARISH'?'#f08b8b':'#e6c46a';
+     html+='<div style="border-top:1px solid #64748b55;padding-top:7px;margin-top:7px"><b>'+labels[key]+' · <span style="color:'+color+'">'+dir+'</span></b><br><small>احتمال مدل: صعود '+h.model_probability_up_pct+'٪ · نزول '+h.model_probability_down_pct+'٪ · خنثی '+h.model_probability_flat_pct+'٪</small><br><small>میانه: '+Number(h.median_price).toFixed(5)+' · بازه ۸۰٪: '+h.price_interval_80.map(x=>Number(x).toFixed(5)).join(' تا ')+'</small></div>';
+    }
+    card.innerHTML=html;
+   }
+   results.appendChild(card);
+  }
+  status.textContent='موتور: '+esc(data.engine||'Forecast v1')+' · کالیبراسیون: انجام نشده · خروجی پژوهشی.';
+ }catch(e){status.textContent='پیش‌بینی دریافت نشد: '+e.message}
+ finally{forecastButton.disabled=false}
 });
 </script>
 </body></html>
