@@ -77,6 +77,7 @@ def analyze(payload: dict[str, Any]) -> dict[str, Any]:
     elif mode == 'SCALP':
         # Countertrend scalps remain possible, but opposing higher frames are
         # reflected in the score and must clear the minimum quality threshold.
+        pass
     sr = context['structure']
     support_zones = sr.get('support_zones') or []
     resistance_zones = sr.get('resistance_zones') or []
