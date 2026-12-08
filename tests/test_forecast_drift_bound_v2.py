@@ -1,5 +1,5 @@
 import unittest
-from probabilistic_forecast_v1 import _bootstrap, _ewma_vol
+from app.probabilistic_forecast_v1 import _bootstrap, _ewma_vol
 
 class ForecastDriftBoundTests(unittest.TestCase):
     def test_uncalibrated_drift_cannot_dominate_long_horizon(self):
