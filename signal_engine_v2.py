@@ -75,9 +75,8 @@ def analyze(payload: dict[str, Any]) -> dict[str, Any]:
         if ((side == 'SELL' and rsi_value <= 35) or (side == 'BUY' and rsi_value >= 65)):
             return _wait('مومنتوم سوئینگ به ناحیه فرسودگی نزدیک شده؛ از ورود دیرهنگام خودداری شود') | {'market_context': context}
     elif mode == 'SCALP':
-        opposing = sum(1 for tf in ('H1', 'H4') if trends.get(tf) in ('BUY', 'SELL') and trends.get(tf) != side)
-        if opposing == 2:
-            return _wait('هر دو تایم‌فریم بالاتر خلاف جهت اسکالپ هستند؛ ورود مسدود شد') | {'market_context': context}
+        # Countertrend scalps remain possible, but opposing higher frames are
+        # reflected in the score and must clear the minimum quality threshold.
     sr = context['structure']
     support_zones = sr.get('support_zones') or []
     resistance_zones = sr.get('resistance_zones') or []
@@ -173,7 +172,7 @@ def analyze(payload: dict[str, Any]) -> dict[str, Any]:
         result['warnings'] = result.get('warnings', []) + ['بازپس‌گیری ناحیه حمایت/مقاومت هنوز کامل نیست؛ ورود ریسک زمانی بیشتری دارد']
     higher_tf_conflicts = sum(1 for tf, value in (result.get('trends') or {}).items()
                                if tf in ('H1', 'H4', 'D1') and value in ('BUY', 'SELL') and value != side)
-    if mode == 'SCALP' and higher_tf_conflicts == 1:
+    if mode == 'SCALP' and higher_tf_conflicts:
         score_penalty += 6
     if score_penalty:
         result['score'] = max(0, int(result.get('score',70))-score_penalty)
