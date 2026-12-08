@@ -21,7 +21,7 @@ def test_signal_event_is_deduplicated_but_every_scan_is_recorded(tmp_path, monke
 
 
 def test_same_setup_is_not_duplicated_when_live_quote_moves(tmp_path, monkeypatch):
-    import app.audit_store as store
+    import audit_store as store
     monkeypatch.setenv("FX_APP_DB_PATH", str(tmp_path / "signals.sqlite3"))
     first = {"generated_at_ms": 1000, "strategy_version": "signal-engine-v2.1",
              "summary": {"signals": 1, "waiting": 3},
