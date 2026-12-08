@@ -25,3 +25,21 @@ def test_market_regime_detects_clean_directional_move():
 def test_market_regime_requires_enough_closed_bars():
     bars = [Bar(str(i), 1.0, 1.001, 0.999, 1.0) for i in range(20)]
     assert market_regime(bars)["state"] == "UNKNOWN"
+
+from app.elia_ai_engine_v3 import _adx, _rsi
+
+def test_wilder_rsi_handles_monotonic_and_flat_series():
+    up = [Bar(str(i), 1+i*0.001, 1.001+i*0.001,
+               0.999+i*0.001, 1+i*0.001) for i in range(40)]
+    flat = [Bar(str(i), 1.0, 1.001, 0.999, 1.0) for i in range(40)]
+    assert _rsi(up) == 100.0
+    assert _rsi(flat) == 50.0
+
+def test_wilder_adx_is_high_for_clean_directional_market():
+    up = [Bar(str(i), 1+i*0.001, 1.001+i*0.001,
+              0.999+i*0.001, 1+i*0.001) for i in range(60)]
+    assert _adx(up) > 20.0
+
+def test_wilder_adx_is_zero_when_history_is_too_short():
+    bars = [Bar(str(i), 1.0, 1.001, 0.999, 1.0) for i in range(20)]
+    assert _adx(bars) == 0.0
