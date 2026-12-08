@@ -177,10 +177,16 @@ def elia_predictive_engine_v3(timeframes: Mapping[str,Sequence[Any]], spreads: M
         if opp and swing["status"]=="ENTRY_READY":
             swing["status"]="EARLY"; swing["is_entry_signal"]=False
             swing["reasons"].append("HIGHER_TIMEFRAME_CONFLICT_REQUIRES_SMALLER_OR_LATER_ENTRY")
-    multi_bias="BUY" if h4["bias"]=="BUY" and d1["bias"]=="BUY" else "SELL" if h4["bias"]=="SELL" and d1["bias"]=="SELL" else "NEUTRAL"
+    context_ready = h4.get("status") != "WAIT" and d1.get("status") != "WAIT"
+    multi_bias = ("BUY" if h4["bias"] == "BUY" and d1["bias"] == "BUY"
+                  else "SELL" if h4["bias"] == "SELL" and d1["bias"] == "SELL"
+                  else "NEUTRAL") if context_ready else "WAIT"
+    multi_status = ("FORECAST_UP" if multi_bias == "BUY"
+                    else "FORECAST_DOWN" if multi_bias == "SELL"
+                    else "SCENARIOS_MIXED") if context_ready else "WAIT"
+    multi_score = round((h4.get("directional_score", 0.0) + d1.get("directional_score", 0.0)) / 2, 3) if context_ready else 0.0
     multi={"horizon":"MULTIDAY_2_5D","bias":multi_bias,
-           "status":"FORECAST_UP" if multi_bias=="BUY" else "FORECAST_DOWN" if multi_bias=="SELL" else "SCENARIOS_MIXED",
-           "score":round((h4["directional_score"]+d1["directional_score"])/2,3),
+           "status":multi_status,"score":multi_score,
            "is_entry_signal":False,"probability_claim":False,
            "H4":h4,"D1":d1}
     # Compact blue source marker, shared by all three forecast horizons.
