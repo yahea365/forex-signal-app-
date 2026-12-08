@@ -177,6 +177,7 @@ def scalp(s: MarketSnapshot) -> Optional[Signal]:
     ok,blocked=_quality(s)
     if not ok or not _valid_bars(s.m5) or not _valid_bars(s.m15): return None
     bars=s.m5; last=bars[-1]; prev=bars[-2]
+    regime5,regime15=market_regime(s.m5),market_regime(s.m15)
     atr=_atr(bars)
     if atr<=0: return None
     rsi=_rsi(bars)
@@ -189,6 +190,8 @@ def scalp(s: MarketSnapshot) -> Optional[Signal]:
     sell_impulse=last.close<prev.low and last.close<last.open and 28<=rsi<=58
     buy_score=(2.0 if buy_sweep else 0)+(1.5 if buy_impulse else 0)+(1 if 35<=rsi<=62 else 0)
     sell_score=(2.0 if sell_sweep else 0)+(1.5 if sell_impulse else 0)+(1 if 38<=rsi<=65 else 0)
+    if regime5["state"]=="RANGE" and not (buy_sweep or sell_sweep): return None
+    if regime15["state"]=="RANGE" and not (buy_sweep or sell_sweep): return None
     if max(buy_score,sell_score)<2.5 or abs(buy_score-sell_score)<0.5: return None
     direction="BUY" if buy_score>sell_score else "SELL"
     score=max(buy_score,sell_score)
@@ -204,6 +207,9 @@ def scalp(s: MarketSnapshot) -> Optional[Signal]:
     why=["ستاپ محلی M5؛ روند بزرگ‌تر شرط اجباری نیست",
          "شناسایی sweep/reclaim یا شکست شتاب‌دار محلی",
          f"RSI محلی={rsi:.1f}",f"هزینه تقریبی={_cost_pips(s):.2f} پیپ"]
+    why.append(f"رژیم M5/M15={regime5['state']}/{regime15['state']}؛ ADX={regime5['adx']}/{regime15['adx']}")
+    if s.dxy_bias is not None and ((direction=="BUY" and s.dxy_bias>0.5) or (direction=="SELL" and s.dxy_bias< -0.5)):
+        why.append("جهت DXY با معامله ناسازگار است؛ سیگنال با احتیاط ارزیابی شود")
     if aligned is False: why.append("معامله خلاف روند H1 است؛ به‌دلیل ساختار محلی رد نشده")
     return Signal(s.symbol,"SCALP",direction,entry,sl,[tp],60,score,
                   "نیازمند اعتبارسنجی" if score<4 else "ستاپ قوی‌تر؛ نه احتمال برد",
@@ -215,7 +221,10 @@ def swing(s: MarketSnapshot) -> Optional[Signal]:
     ok,_=_quality(s)
     if not ok or not _valid_bars(s.h1) or not _valid_bars(s.h4): return None
     t1,t4=_trend(s.h1),_trend(s.h4)
+    r1,r4=market_regime(s.h1),market_regime(s.h4)
     if not t1 or t1!=t4: return None
+    if r1["state"]=="RANGE" or r4["state"]=="RANGE": return None
+    if r1["kama"] not in (0,t1) or r4["kama"] not in (0,t4): return None
     bars=s.h1; atr=_atr(bars); rsi=_rsi(bars)
     # Avoid late entries at exhaustion extremes.
     if (t1>0 and rsi>76) or (t1<0 and rsi<24): return None
@@ -232,7 +241,10 @@ def multi_day(s: MarketSnapshot) -> Optional[Signal]:
     ok,_=_quality(s)
     if not ok or not _valid_bars(s.h4) or not _valid_bars(s.d1): return None
     h4,d1=_trend(s.h4),_trend(s.d1)
+    r4,rd=market_regime(s.h4),market_regime(s.d1)
     if not h4 or h4!=d1: return None
+    if r4["state"]=="RANGE" or rd["state"]=="RANGE": return None
+    if rd["kama"] not in (0,d1): return None
     bars=s.d1; atr=_atr(bars); rsi=_rsi(bars)
     if (h4>0 and rsi>78) or (h4<0 and rsi<22): return None
     d="BUY" if h4>0 else "SELL"; entry=s.ask if h4>0 else s.bid
