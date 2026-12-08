@@ -3,12 +3,13 @@ from app.elia_predictive_ai_v1 import predictive_ai_snapshot, predict_symbol
 
 def make_snapshot(n=700):
     bars={}
+    base_ts=int(time.time()*1000)-900000
     for symbol,start in (("EURUSD",1.08),("GBPUSD",1.27)):
         rows=[]; p=start
         for i in range(n):
             change=(0.000025 if (i//35)%2==0 else -0.00002) + (0.00004 if i%7<3 else -0.00003)
             o=p;c=p+change
-            rows.append({"ts":int(time.time()*1000)-900000*(n-i),"open":o,
+            rows.append({"ts":base_ts-900000*(n-i-1),"open":o,
                          "high":max(o,c)+0.00008,"low":min(o,c)-0.00008,"close":c})
             p=c
         bars[symbol]={"M15":rows}
