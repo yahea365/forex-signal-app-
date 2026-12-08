@@ -11,7 +11,7 @@ def bars_from_closes(closes):
 def test_sweep_requires_closed_bar_reclaim_and_excludes_signal_bar_from_level():
     data = bars_from_closes([1.1000 + i * 0.0001 for i in range(35)])
     prior_low = min(x.low for x in data[-21:-1])
-    last = Bar(time="last", open=1.1000, high=1.1008,
+    last = Bar(time="last", open=prior_low + 0.0001, high=prior_low + 0.0008,
                low=prior_low - 0.0005, close=prior_low + 0.0002)
     result = liquidity_sweep(data[:-1] + [last], lookback=20)
     assert result["bias"] == "BUY"
