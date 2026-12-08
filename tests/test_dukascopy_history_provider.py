@@ -40,3 +40,39 @@ def test_yahoo_chart_adapter_builds_closed_real_m15_rows():
     assert len(result["EURUSD"])==600
     assert len(result["GBPUSD"])==600
     assert result["EURUSD"][-1]["complete"] is True
+
+
+def test_continuous_tail_keeps_real_rows_and_stops_at_intraday_gap():
+    from app.dukascopy_history_provider import _continuous_m15_tail
+    base = int(datetime(2026, 12, 7, 8, 0, tzinfo=timezone.utc).timestamp() * 1000)
+    rows = []
+    for i in range(600):
+        ts = base + i * 900000
+        if i >= 550:
+            ts += 2 * 900000  # a real missing-data gap; never fabricate the missing bars
+        price = 1.08 + i * 0.000001
+        rows.append({"ts": ts, "open": price, "high": price + .0001,
+                     "low": price - .0001, "close": price})
+    tail = _continuous_m15_tail(rows)
+    assert len(tail) == 50
+    assert tail[0]["ts"] == rows[550]["ts"]
+    assert tail[-1]["ts"] == rows[-1]["ts"]
+
+
+def test_yahoo_history_partial_pair_does_not_discard_other_pair():
+    import time
+    from app.dukascopy_history_provider import fetch_yahoo_m15
+    now = int(time.time() * 1000)
+    stamps = [(now - 20 * 900000 + i * 900000) // 1000 for i in range(20)]
+    values = [1.08 + i * .000001 for i in range(20)]
+    payload = {"chart": {"result": [{"timestamp": stamps, "indicators": {"quote": [{
+        "open": values, "high": [v + .0001 for v in values],
+        "low": [v - .0001 for v in values], "close": values}]}}]}}
+    class PartialClient:
+        def get(self, url, **kwargs):
+            if "GBPUSD" in url:
+                raise __import__("httpx").HTTPError("simulated GBP feed outage")
+            return FakeResponse(payload)
+    result = fetch_yahoo_m15(now_ms=now, client=PartialClient())
+    assert len(result["EURUSD"]) == 20
+    assert result["GBPUSD"] == []
