@@ -636,7 +636,7 @@ $('installApp').onclick=async()=>{if(!deferredInstallPrompt){$('pwaStatus').text
 window.addEventListener('appinstalled',()=>{$('installApp').hidden=true;$('pwaStatus').textContent='برنامه روی این دستگاه نصب شد.'});
 if(!nativeShell&&'serviceWorker'in navigator){if(!androidBridge){navigator.serviceWorker.register('/sw.js').then(reg=>{const showUpdate=()=>{if(reg.waiting&&navigator.serviceWorker.controller){$('updateApp').hidden=false;$('pwaStatus').textContent='نسخه تازه برنامه آماده است؛ برای اعمال آن به‌روزرسانی کنید.'}};showUpdate();reg.addEventListener('updatefound',()=>{const installing=reg.installing;if(!installing)return;installing.addEventListener('statechange',()=>{if(installing.state==='installed'&&navigator.serviceWorker.controller)showUpdate()})});$('updateApp').onclick=()=>{if(reg.waiting)reg.waiting.postMessage({type:'SKIP_WAITING'});$('updateApp').disabled=true;$('pwaStatus').textContent='در حال به‌روزرسانی برنامه…'};}).catch(e=>{$('pwaStatus').textContent='امکان ثبت Service Worker فراهم نشد؛ نصب آفلاین در دسترس نیست.';console.warn('PWA worker unavailable',e)});navigator.serviceWorker.addEventListener('controllerchange',()=>{if(workerReloading)return;workerReloading=true;location.reload()})}}else if(!nativeShell){$('pwaStatus').textContent='این مرورگر از Service Worker پشتیبانی نمی‌کند؛ نصب PWA ممکن نیست.'}
 
-const eliaV3Button=document.getElementById('eliaV3Run');
+document.addEventListener('DOMContentLoaded',()=>{\nconst eliaV3Button=document.getElementById('eliaV3Run');
 if(eliaV3Button)eliaV3Button.addEventListener('click',async()=>{
  const status=document.getElementById('eliaV3Status'),results=document.getElementById('eliaV3Results');
  eliaV3Button.disabled=true;status.textContent='در حال تحلیل داده‌های معتبر بازار با موتور V3…';results.innerHTML='';
@@ -656,7 +656,7 @@ if(eliaV3Button)eliaV3Button.addEventListener('click',async()=>{
  }catch(e){status.textContent='تحلیل انجام نشد: '+e.message}
  finally{eliaV3Button.disabled=false}
 });
-</script>
+});\n</script>
 <section id="eliaV3Panel" style="margin:18px auto;padding:16px;max-width:1100px;border:1px solid #4779a8;border-radius:16px;background:rgba(35,65,95,.18)">
  <div style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap">
   <div><h2 style="margin:0 0 6px">موتور پیشرفته Elia V3</h2><small>سه موتور مستقل: اسکالپ · سوئینگ · پیش‌بینی چندروزه</small></div>
