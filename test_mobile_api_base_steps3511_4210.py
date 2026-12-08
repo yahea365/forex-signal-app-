@@ -85,7 +85,7 @@ def test_static_runtime_assets_are_served_by_fastapi():
 
 def test_safety_contract_remains_analysis_only():
     source = (ROOT / "app/static/index.html").read_text(encoding="utf-8")
-    assert "هیچ سفارشی ارسال نمی‌کند" in source
+    assert "هیچ معامله‌ای به‌صورت خودکار انجام نمی‌دهد" in source
     assert "orders_sent" not in source or "orders_sent = 0" in source
 
 
