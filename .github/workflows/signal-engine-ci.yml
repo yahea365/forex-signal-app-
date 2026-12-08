@@ -13,6 +13,24 @@ on:
       - "test_signal_engine_v2_gates.py"
       - "test_signal_service_v1.py"
       - "tests/test_audit_store.py"
+      - "app/forecast_features_v1.py"
+      - "app/forecast_features_v2.py"
+      - "app/market_path_v3.py"
+      - "app/pre_move_watch_v1.py"
+      - "app/sweep_break_trigger_v1.py"
+      - "app/elia_indicator_v1.py"
+      - "app/elia_indicator_v2.py"
+      - "app/scenario_forecast_v1.py"
+      - "app/predictive_engine_v3.py"
+      - "tests/test_forecast_features_v1.py"
+      - "tests/test_forecast_features_v2.py"
+      - "tests/test_market_path_v3.py"
+      - "tests/test_pre_move_watch_v1.py"
+      - "tests/test_sweep_break_trigger_v1.py"
+      - "tests/test_elia_indicator_v1.py"
+      - "tests/test_elia_indicator_v2.py"
+      - "tests/test_scenario_forecast_v1.py"
+      - "tests/test_predictive_engine_v3.py"
       - ".github/workflows/signal-engine-ci.yml"
   workflow_dispatch:
 
@@ -38,3 +56,9 @@ jobs:
         run: python -m py_compile signal_engine_v1.py signal_engine_v2.py signal_service_v1.py app/audit_store.py
       - name: Run signal engine regression suite
         run: python -m pytest -q test_signal_engine_v2.py test_signal_engine_v2_gates.py test_signal_service_v1.py tests/test_audit_store.py
+      - name: Compile ELIA research modules
+        run: |
+          python -m py_compile app/forecast_features_v1.py app/forecast_features_v2.py app/market_path_v3.py app/pre_move_watch_v1.py app/sweep_break_trigger_v1.py app/elia_indicator_v1.py app/elia_indicator_v2.py app/scenario_forecast_v1.py app/predictive_engine_v3.py
+      - name: Run ELIA research regression suite
+        run: |
+          python -m pytest -q tests/test_forecast_features_v1.py tests/test_forecast_features_v2.py tests/test_market_path_v3.py tests/test_pre_move_watch_v1.py tests/test_sweep_break_trigger_v1.py tests/test_elia_indicator_v1.py tests/test_elia_indicator_v2.py tests/test_scenario_forecast_v1.py tests/test_predictive_engine_v3.py
