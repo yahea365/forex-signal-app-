@@ -50,16 +50,21 @@ def _closed_frames(symbol_bars: Any, now_ms: int) -> tuple[dict[str, list], dict
     return valid, errors
 
 
-def _v3_result(frames: dict[str, list], quote: Any) -> dict[str, Any]:
+def _v3_result(frames: dict[str, list], quote: Any, now_ms: int) -> dict[str, Any]:
     if not isinstance(quote, dict):
         return {"scalp": _wait("قیمت زنده برای کنترل هزینه در دسترس نیست", "ELIA_V3"),
                 "swing": _wait("قیمت زنده برای کنترل هزینه در دسترس نیست", "ELIA_V3"),
                 "multi_day": _wait("داده چندروزه موجود نیست", "ELIA_V3")}
     try:
         bid, ask = float(quote["bid"]), float(quote["ask"])
+        qts = quote["ts"]
+        source = quote.get("source")
+        if (not isinstance(qts, int) or isinstance(qts, bool)
+                or qts > now_ms or now_ms - qts > 30_000
+                or not isinstance(source, str) or not source.strip()
+                or bid <= 0 or ask < bid):
+            raise ValueError("invalid or stale quote")
         spread = ask - bid
-        if bid <= 0 or ask < bid:
-            raise ValueError("invalid quote")
     except (KeyError, TypeError, ValueError):
         return {"scalp": _wait("قیمت Bid/Ask نامعتبر است", "ELIA_V3"),
                 "swing": _wait("قیمت Bid/Ask نامعتبر است", "ELIA_V3"),
@@ -119,7 +124,7 @@ def compare_snapshot(snapshot: dict[str, Any], now_ms: int) -> dict[str, Any]:
             output[symbol][mode]["ENGINE_V1"] = v1
             output[symbol][mode]["ENGINE_V2"] = v2
 
-        v3 = _v3_result(frames, quote)
+        v3 = _v3_result(frames, quote, now_ms)
         output[symbol]["SCALP"]["ELIA_V3"] = v3["scalp"]
         output[symbol]["SWING"]["ELIA_V3"] = v3["swing"]
         output[symbol]["MULTI_DAY"]["ELIA_V3"] = v3["multi_day"]
