@@ -235,11 +235,11 @@ body[data-screen-theme="account"] .login-panel{border-color:rgba(242,141,187,.3)
 </section>
 <h2 class="section" data-screen="status">وضعیت اتصال تأمین‌کنندگان داده</h2><div class="info" id="providerInfo" data-screen="status">در حال بررسی تنظیمات و اتصال منابع…</div><h2 class="section" data-screen="status">سلامت داده و آمادگی بازار</h2><div class="info" id="dataInfo" data-screen="status">در حال دریافت وضعیت منابع…</div><h2 class="section" data-screen="status">چک‌لیست آمادگی تحویل</h2><div class="info" id="releaseInfo" aria-live="polite" data-screen="status">در حال بررسی موانع انتشار…</div>
 <h2 class="section" data-screen="home">تنظیمات اعلان</h2><section class="panel" id="settingsPanel" data-screen="home"><div class="settings-grid">
-<div class="setting"><label><input id="alertsEnabled" type="checkbox"> اعلان سیگنال فعال باشد</label></div><div class="setting"><label><input id="newsAlertsEnabled" type="checkbox" checked> هشدار صوتی اخبار مهم (۸ ساعت، ۱ ساعت، ۳۰ دقیقه و ۵ دقیقه قبل)</label></div>
+<div class="setting"><label><input id="alertsEnabled" type="checkbox"> اعلان سیگنال فعال باشد</label></div><div class="setting"><label><input id="newsAlertsEnabled" type="checkbox" checked> هشدار صوتی و متنی اخبار مهم (۸ ساعت، ۱ ساعت و ۳۰ دقیقه قبل؛ روی صفحه و قفل گوشی)</label></div>
 <div class="setting"><label>حداقل امتیاز آزمایشی <input id="minScore" type="number" min="0" max="100" step="1"></label></div>
 <div class="setting"><label><input id="symEUR" type="checkbox"> EUR/USD</label></div><div class="setting"><label><input id="symGBP" type="checkbox"> GBP/USD</label></div>
 <div class="setting"><label><input id="modeScalp" type="checkbox"> اسکالپ</label></div><div class="setting"><label><input id="modeSwing" type="checkbox"> سوئینگ</label></div>
-</div><div class="actions"><button class="btn secondary" id="saveSettings">ذخیره تنظیمات اعلان</button><button class="btn secondary" id="notify">اجازه اعلان مرورگر</button><button class="btn secondary" id="testNativeNotification" hidden>آزمایش اعلان بومی گوشی</button></div><div class="history-meta" id="settingsStatus">تنظیمات اعلان فقط روی همین دستگاه ذخیره می‌شود. در نسخه اندروید، هشدارهای High تا ۸ روز آینده روی گوشی زمان‌بندی می‌شوند و پس از بستن برنامه هم اعلان می‌دهند؛ در نسخه مرورگری، برنامه باید باز باشد.</div></section>
+</div><div class="actions"><button class="btn secondary" id="saveSettings">ذخیره تنظیمات اعلان</button><button class="btn secondary" id="notify">اجازه اعلان مرورگر</button><button class="btn secondary" id="testNativeNotification" hidden>آزمایش اعلان بومی گوشی</button></div><div class="history-meta" id="settingsStatus">تنظیمات اعلان فقط روی همین دستگاه ذخیره می‌شود. در نسخه اندروید، سه هشدار خبر پراثر در ۸ ساعت، ۱ ساعت و ۳۰ دقیقه قبل زمان‌بندی می‌شوند؛ با صدای اعلان و متن انگلیسی/فارسی حتی پس از بستن برنامه و روی صفحه قفل گوشی نمایش داده می‌شوند. ساعت خبرها بر اساس زمان ایران است. در نسخه مرورگری، برنامه باید باز باشد.</div></section>
 <h2 class="section" data-screen="home">بازبینی روزانه سیگنال‌ها</h2><section class="panel" id="dailyAuditPanel" data-screen="home"><div class="history-meta" id="dailyAuditStatus">گزارش روزانه پس از شروع تحلیل ساخته می‌شود.</div><div class="actions"><button class="btn secondary" id="shareDailyAudit">کپی / اشتراک گزارش برای اصلاح</button></div></section>
 <h2 class="section" data-screen="scan-history">تاریخچه اسکن‌ها</h2><section class="panel" id="scanHistory" data-screen="scan-history"><div class="empty">هنوز سابقه‌ای ثبت نشده است.</div></section>
 <h2 class="section" data-screen="signal-history">تاریخچه سیگنال‌ها</h2><section class="panel" id="signalHistory" data-screen="signal-history"><div class="empty">هنوز سیگنالی ثبت نشده است.</div></section>
@@ -549,8 +549,8 @@ document.addEventListener('pointerdown',unlockNewsAudio,{once:true});document.ad
 function playNewsAlarm(){try{const c=window._fxNewsAudio;if(!c)return;[0,0.28,0.56].forEach((delay)=>{const osc=c.createOscillator(),gain=c.createGain();osc.type='sine';osc.frequency.value=880;gain.gain.setValueAtTime(0.0001,c.currentTime+delay);gain.gain.exponentialRampToValueAtTime(0.22,c.currentTime+delay+0.025);gain.gain.exponentialRampToValueAtTime(0.0001,c.currentTime+delay+0.19);osc.connect(gain);gain.connect(c.destination);osc.start(c.currentTime+delay);osc.stop(c.currentTime+delay+0.2)})}catch(e){}}
 function sendHighImpactAlert(event,lead){
  const name=String(event.name||'High-impact economic release'),currency=String(event.currency||'');
- const title='⚠️ ریسک معامله بالاست · '+currency;
- const body=name+' · '+lead+' مانده تا انتشار خبر مهم. فعلاً از ورود عجولانه خودداری کنید.';
+ const title='IMPORTANT NEWS – HIGH TRADING RISK';
+ const body='خبر مهم اقتصادی؛ ریسک معامله بالاست\n'+name+' · '+currency+'\n'+lead+' مانده تا انتشار خبر. فعلاً از ورود عجولانه خودداری کنید.';
  playNewsAlarm();try{if(navigator.vibrate)navigator.vibrate([250,120,250])}catch(e){}
  const bridge=window.FXAndroidBridge;
  try{if(bridge&&bridge.hasNotificationPermission())bridge.showNotification(title,body);else if('Notification'in window&&Notification.permission==='granted')new Notification(title,{body,tag:'fx-news-'+event._alertKey+'-'+lead})}catch(e){console.warn('news notification failed',e)}
@@ -558,7 +558,7 @@ function sendHighImpactAlert(event,lead){
 function scheduleNativeNewsAlerts(events){
  const bridge=window.FXAndroidBridge;if(!bridge||typeof bridge.scheduleNotification!=='function')return new Set();
  if(getSettings().newsAlertsEnabled===false){let keys=[];try{keys=JSON.parse(localStorage.getItem('fx_scheduled_news_alerts')||'[]')}catch(e){}if(typeof bridge.cancelScheduledNotification==='function')keys.forEach(k=>{try{bridge.cancelScheduledNotification(k)}catch(e){}});try{localStorage.removeItem('fx_scheduled_news_alerts')}catch(e){}return new Set();}
- const now=Date.now(),scheduled=new Set(),windows=[{ms:8*60*60_000,label:'۸ ساعت'},{ms:60*60_000,label:'۱ ساعت'},{ms:30*60_000,label:'۳۰ دقیقه'},{ms:5*60_000,label:'۵ دقیقه'}];
+ const now=Date.now(),scheduled=new Set(),windows=[{ms:8*60*60_000,label:'۸ ساعت'},{ms:60*60_000,label:'۱ ساعت'},{ms:30*60_000,label:'۳۰ دقیقه'}];
  let persisted;try{persisted=new Set(JSON.parse(localStorage.getItem('fx_scheduled_news_alerts')||'[]'))}catch{persisted=new Set()}
  for(const event of events){
   if(String(event.impact||'').toLowerCase()!=='high'||!Number.isFinite(Number(event.event_at_ms))||event.status==='cancelled')continue;
@@ -566,8 +566,8 @@ function scheduleNativeNewsAlerts(events){
   for(const lead of windows){
    const fireAt=at-lead.ms;if(fireAt<=now+30_000)continue;
    const key=String(event._alertKey||[event.currency,event.name,at].join('|'))+'|'+lead.label;
-   const title='⚠️ ریسک معامله بالاست · '+String(event.currency||'');
-   const body=String(event.name||'خبر اقتصادی مهم')+' · '+lead.label+' مانده تا انتشار خبر. فعلاً از ورود عجولانه خودداری کنید.';
+   const title='IMPORTANT NEWS – HIGH TRADING RISK';
+   const body='خبر مهم اقتصادی؛ ریسک معامله بالاست\n'+String(event.name||'خبر اقتصادی مهم')+' · '+String(event.currency||'')+'\n'+lead.label+' مانده تا انتشار خبر. فعلاً از ورود عجولانه خودداری کنید.';
    try{if(bridge.scheduleNotification(fireAt,title,body,key)){scheduled.add(key);persisted.add(key)}}catch(e){console.warn('native news scheduling failed',e)}
   }
  }
@@ -579,11 +579,11 @@ function checkHighImpactAlerts(events,nativeScheduled=new Set()){
  let seen,scheduled;
  try{seen=new Set(JSON.parse(localStorage.getItem('fx_seen_news_alerts')||'[]'))}catch{seen=new Set()}
  try{scheduled=new Set(JSON.parse(localStorage.getItem('fx_scheduled_news_alerts')||'[]'))}catch{scheduled=new Set()}
- const now=Date.now(),windows=[{ms:8*60*60_000,label:'۸ ساعت'},{ms:60*60_000,label:'۱ ساعت'},{ms:30*60_000,label:'۳۰ دقیقه'},{ms:5*60_000,label:'۵ دقیقه'}];
+ const now=Date.now(),windows=[{ms:8*60*60_000,label:'۸ ساعت'},{ms:60*60_000,label:'۱ ساعت'},{ms:30*60_000,label:'۳۰ دقیقه'}];
  for(const event of events){
   if(String(event.impact||'').toLowerCase()!=='high'||!Number.isFinite(Number(event.event_at_ms))||event.status==='cancelled')continue;
   const left=Number(event.event_at_ms)-now;if(left<=0||left>8*60*60_000)continue;
-  let stage=null;if(left<=5*60_000)stage=windows[3];else if(left<=30*60_000&&left>30*60_000-6*60_000)stage=windows[2];else if(left<=60*60_000&&left>60*60_000-6*60_000)stage=windows[1];else if(left<=8*60*60_000&&left>8*60*60_000-6*60_000)stage=windows[0];
+  let stage=null;if(left<=30*60_000&&left>30*60_000-6*60_000)stage=windows[2];else if(left<=60*60_000&&left>60*60_000-6*60_000)stage=windows[1];else if(left<=8*60*60_000&&left>8*60*60_000-6*60_000)stage=windows[0];
   if(!stage)continue;
   const key=String(event._alertKey||[event.currency,event.name,event.event_at_ms].join('|'))+'|'+stage.label;
   if(seen.has(key)||nativeScheduled.has(key)||scheduled.has(key))continue;
