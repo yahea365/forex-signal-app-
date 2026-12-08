@@ -286,6 +286,25 @@ class SnapshotBody(BaseModel):
     news: dict[str, Any]
     bars: dict[str, Any]
 
+@app.get("/api/forecast/data-status")
+def forecast_data_status():
+    """Expose the real historical candle count and ingestion lifecycle for both forecast engines."""
+    with _lock:
+        snapshot = _state.get("snapshot")
+        history = snapshot.get("forecast_history", {}) if isinstance(snapshot, dict) else {}
+        bars = snapshot.get("bars", {}) if isinstance(snapshot, dict) else {}
+        counts = {symbol: len(((bars.get(symbol) or {}).get("M15") or []))
+                  for symbol in ("EURUSD", "GBPUSD")}
+    with _dukascopy_guard:
+        running = bool(_dukascopy_thread and _dukascopy_thread.is_alive())
+    return {"source": history.get("source", "Dukascopy"),
+            "status": history.get("status", "DOWNLOADING" if running else "NOT_STARTED"),
+            "updated_at": history.get("updated_at"),
+            "bars_m15": counts, "worker_running": running,
+            "minimum_statistical": 160, "minimum_predictive_ai": 520,
+            "execution_enabled": False}
+
+
 @app.get("/api/forecast")
 def multi_horizon_forecast():
     """Independent research-only 6h-to-30d forecast from current and persisted real candles."""
