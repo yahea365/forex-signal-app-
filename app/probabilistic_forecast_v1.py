@@ -39,7 +39,7 @@ def _drift(rs):
     for k,s in windows.items(): est[k]=(sum(s)/len(s))*(len(s)/(len(s)+160.0))
     w={"short":.45,"medium":.35,"long":.20}
     return sum(est[k]*w[k] for k in w),est
-def _bootstrap(rs,drift,vol,steps,seed,n=2500):
+def _bootstrap(rs,drift,vol,steps,seed,n=1000):
     rng=random.Random(seed); sample=rs[-min(1000,len(rs)):]
     if len(sample)<30:return []
     avg=sum(sample)/len(sample); centered=[x-avg for x in sample]
