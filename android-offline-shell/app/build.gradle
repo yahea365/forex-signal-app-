@@ -18,6 +18,7 @@ android {
         targetSdk 35
         versionCode 4
         versionName '0.3.1'
+        // v0.3.1 adds the final two-minute high-impact economic-news warning.
         buildConfigField 'String', 'FX_API_BASE_URL', '"'+onlineApiBaseUrl.replace('\\', '\\\\').replace('"', '\\"')+'"'
     }
 
