@@ -27,6 +27,7 @@ from elia_predictive_ai_v1 import predictive_ai_snapshot  # noqa: E402
 from dukascopy_history_provider import fetch_dukascopy_m15, fetch_yahoo_m15  # noqa: E402
 from forecast_data_store import save_forecast_candles, load_forecast_candles  # noqa: E402
 from forecast_recommendations import statistical_recommendation, ai_recommendation  # noqa: E402
+from forecast_calibration import record_and_resolve  # noqa: E402
 from signal_engine_v2 import swing_risk_monitor  # noqa: E402
 from signal_engine_v1 import validate_bars, DataError  # noqa: E402
 from audit_store import record_scan, get_signal_history, get_scan_history, get_daily_signal_audit  # noqa: E402
@@ -317,6 +318,7 @@ def multi_horizon_forecast():
     with _lock:
         snapshot = _state.get("snapshot")
     result = forecast_snapshot(snapshot)
+    result = record_and_resolve("statistical", result, snapshot)
     for item in (result.get("symbols") or {}).values():
         for horizon in (item.get("horizons") or {}).values():
             horizon["recommendation"] = statistical_recommendation(horizon)
@@ -332,6 +334,7 @@ def independent_predictive_ai():
     with _lock:
         snapshot = _state.get("snapshot")
     result = predictive_ai_snapshot(snapshot)
+    result = record_and_resolve("predictive_ai", result, snapshot)
     for item in (result.get("symbols") or {}).values():
         reversal = item.get("reversal_risk_pct", 100)
         for horizon in (item.get("horizons") or {}).values():
