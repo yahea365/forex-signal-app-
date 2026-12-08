@@ -16,3 +16,27 @@ def test_aggregate_returns_only_closed_candles():
     assert bars[0]["high"]==1.1
     assert bars[0]["close"]==1.1
     assert bars[0]["complete"] is True
+
+import time
+from app.dukascopy_history_provider import fetch_yahoo_m15
+
+class FakeResponse:
+    def __init__(self,payload): self.payload=payload
+    def raise_for_status(self): return None
+    def json(self): return self.payload
+
+class FakeClient:
+    def __init__(self,payload): self.payload=payload
+    def get(self,*args,**kwargs): return FakeResponse(self.payload)
+
+def test_yahoo_chart_adapter_builds_closed_real_m15_rows():
+    now=int(time.time()*1000)
+    stamps=[(now-600*900000+i*900000)//1000 for i in range(600)]
+    values=[1.08+i*0.000001 for i in range(600)]
+    payload={"chart":{"result":[{"timestamp":stamps,"indicators":{"quote":[{
+        "open":values,"high":[v+0.0001 for v in values],
+        "low":[v-0.0001 for v in values],"close":values}]}}]}}
+    result=fetch_yahoo_m15(now_ms=now,client=FakeClient(payload))
+    assert len(result["EURUSD"])==600
+    assert len(result["GBPUSD"])==600
+    assert result["EURUSD"][-1]["complete"] is True
