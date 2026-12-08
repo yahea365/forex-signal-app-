@@ -626,6 +626,8 @@ def start_forecast_data_services() -> None:
         _accept_dukascopy_candles(cached)
     _start_dukascopy_history()
     _start_tiingo_stream()
+    _start_dxy_refresh()
+    _start_finance_calendar_refresh()
 
 def _accept_tiingo_quote(symbol: str, quote: dict[str, Any]) -> None:
     """Merge a fresh stream quote into the latest snapshot without inventing context."""
