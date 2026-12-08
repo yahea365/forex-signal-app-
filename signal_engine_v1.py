@@ -109,7 +109,7 @@ def indicators(rows):
     av,dx=atr_adx(rows)
     return {"ema20":e20[-1],"ema50":e50[-1],"rsi":rv[-1],"atr":av[-1],"adx":dx[-1],"close":closes[-1],"prev_close":closes[-2]}
 
-def dxy_supports_pair_fn(side: str, dxy: str) -> bool:
+def _dxy_supports_pair(side: str, dxy: str) -> bool:
     """DXY strength supports EURUSD/GBPUSD weakness, and vice versa."""
     return side in ('BUY', 'SELL') and dxy in ('BUY', 'SELL') and dxy != side
 
@@ -195,7 +195,7 @@ def analyze(payload: dict) -> dict:
     sl_dist=1.5*atr
     sl=entry-sl_dist if side=='BUY' else entry+sl_dist
     targets=[entry+(side_sign*sl_dist*r) for r in (1,2,3) for side_sign in ([1] if side=='BUY' else [-1])]
-    # DXY is inversely related to EURUSD/GBPUSD: only an opposite DXY trend supports the pair signal. A same-direction DXY trend is a conflict and must never earn a score bonus.\n    dxy_supports_pair = dxy_supports_pair_fn(side, dxy)\n    score=70 + (8 if x['adx']>=25 else 0) + (5 if abs(x['rsi']-50)>=5 else 0) + (5 if dxy_supports_pair else 0)
+    # DXY is inversely related to EURUSD/GBPUSD: only an opposite DXY trend supports the pair signal. A same-direction DXY trend is a conflict and must never earn a score bonus.\n    dxy_supports_pair = _dxy_supports_pair(side, dxy)\n    score=70 + (8 if x['adx']>=25 else 0) + (5 if abs(x['rsi']-50)>=5 else 0) + (5 if dxy_supports_pair else 0)
     score=min(score,88)
     if score<70: return _wait("امتیاز فنی به حداقل پایه 70 نرسید")
     return {"status":"SIGNAL","symbol":symbol,"mode":mode,"side":side,"entry":round(entry,5),"stop_loss":round(sl,5),
