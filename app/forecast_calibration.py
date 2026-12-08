@@ -1,0 +1,219 @@
+"""Online forecast calibration ledger and fail-closed probability calibration.
+
+Forecasts are recorded once per engine/symbol/horizon/origin candle. Outcomes are
+resolved only after the target horizon has elapsed using subsequent real M15 bars.
+Temperature scaling is enabled only after a sufficiently large, class-diverse
+out-of-sample ledger exists. No trade execution is performed.
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import sqlite3
+from pathlib import Path
+from datetime import datetime, timezone
+
+STEPS = {
+    "30m": 2, "4h": 16, "24h": 96,
+    "6h": 24, "3d": 288, "7d": 672, "14d": 1344, "30d": 2880,
+}
+MIN_CALIBRATION_SAMPLES = 100
+MIN_PER_CLASS = 15
+TEMPERATURES = (0.55, 0.7, 0.85, 1.0, 1.2, 1.5, 1.8, 2.2, 2.8, 3.5)
+
+
+def _db_path():
+    configured = os.environ.get("FX_FORECAST_DB_PATH", "").strip() or os.environ.get("FX_APP_DB_PATH", "").strip()
+    return Path(configured).expanduser() if configured else Path(__file__).resolve().parents[1] / "data" / "fx_app_history.sqlite3"
+
+
+def _connect():
+    path = _db_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(path, timeout=10)
+    con.execute("""CREATE TABLE IF NOT EXISTS forecast_calibration_ledger (
+        engine TEXT NOT NULL, symbol TEXT NOT NULL, horizon TEXT NOT NULL,
+        origin_ts INTEGER NOT NULL, target_ts INTEGER NOT NULL, origin_close REAL NOT NULL,
+        flat_threshold REAL NOT NULL, probabilities TEXT NOT NULL, outcome INTEGER,
+        resolved_ts INTEGER, created_at TEXT NOT NULL,
+        PRIMARY KEY(engine,symbol,horizon,origin_ts))""")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_calibration_pending ON forecast_calibration_ledger(outcome,target_ts)")
+    return con
+
+
+def _bars(snapshot, symbol):
+    raw = (((snapshot or {}).get("bars") or {}).get(symbol) or {}).get("M15") or []
+    rows = {}
+    for item in raw:
+        try:
+            ts = int(item.get("ts", item.get("timestamp")))
+            close = float(item["close"])
+            high, low = float(item["high"]), float(item["low"])
+            if ts > 0 and close > 0 and high >= close >= low:
+                rows[ts] = (close, high, low)
+        except (TypeError, ValueError, KeyError, AttributeError):
+            continue
+    return sorted((ts, *v) for ts, v in rows.items())
+
+
+def _classify(origin_close, future_close, threshold):
+    move = future_close / origin_close - 1.0
+    return 2 if move > threshold else (0 if move < -threshold else 1)
+
+
+def _softmax_temperature(probs, temperature):
+    logits = [math.log(max(1e-8, min(1.0, p))) / temperature for p in probs]
+    peak = max(logits)
+    exps = [math.exp(x - peak) for x in logits]
+    total = sum(exps) or 1.0
+    return [x / total for x in exps]
+
+
+def _metrics(records, temperature=1.0):
+    if not records:
+        return None
+    brier = 0.0
+    logloss = 0.0
+    correct = 0
+    bins = [{"n": 0, "confidence": 0.0, "accuracy": 0.0} for _ in range(10)]
+    class_counts = [0, 0, 0]
+    for probs, actual in records:
+        p = _softmax_temperature(probs, temperature)
+        class_counts[actual] += 1
+        pred = max(range(3), key=lambda k: p[k])
+        correct += pred == actual
+        brier += sum((p[k] - (1.0 if k == actual else 0.0)) ** 2 for k in range(3)) / 3.0
+        logloss -= math.log(max(1e-8, p[actual]))
+        conf = max(p); idx = min(9, int(conf * 10))
+        bins[idx]["n"] += 1
+        bins[idx]["confidence"] += conf
+        bins[idx]["accuracy"] += float(pred == actual)
+    n = len(records)
+    reliability = []
+    ece = 0.0
+    for i, b in enumerate(bins):
+        if not b["n"]:
+            continue
+        confidence = b["confidence"] / b["n"]
+        accuracy = b["accuracy"] / b["n"]
+        ece += b["n"] / n * abs(confidence - accuracy)
+        reliability.append({"bin": f"{i/10:.1f}-{(i+1)/10:.1f}", "count": b["n"],
+                            "confidence_pct": round(confidence * 100, 1),
+                            "accuracy_pct": round(accuracy * 100, 1)})
+    return {"samples": n, "class_counts": class_counts,
+            "accuracy_pct": round(correct / n * 100, 2),
+            "brier_score": round(brier / n, 5), "log_loss": round(logloss / n, 5),
+            "ece_pct": round(ece * 100, 2), "reliability_bins": reliability}
+
+
+def _fit_temperature(records):
+    best_t, best_loss = 1.0, float("inf")
+    for t in TEMPERATURES:
+        loss = _metrics(records, t)["log_loss"]
+        if loss < best_loss:
+            best_t, best_loss = t, loss
+    return best_t
+
+
+def _series(snapshot, symbol):
+    return _bars(snapshot, symbol)
+
+
+def record_and_resolve(engine, result, snapshot):
+    """Persist fresh predictions, resolve mature outcomes, and attach calibration."""
+    report = {}
+    for symbol, item in (result.get("symbols") or {}).items():
+        rows = _series(snapshot, symbol)
+        if not rows:
+            continue
+        by_ts = {r[0]: r for r in rows}
+        # Resolve only forecasts with an observed candle at/after their target.
+        with _connect() as con:
+            pending = con.execute(
+                "SELECT engine,symbol,horizon,origin_ts,target_ts,origin_close,flat_threshold,probabilities "
+                "FROM forecast_calibration_ledger WHERE engine=? AND symbol=? AND outcome IS NULL",
+                (engine, symbol)).fetchall()
+            for e, sym, hor, origin_ts, target_ts, origin_close, threshold, raw_probs in pending:
+                future = next((r for r in rows if r[0] >= target_ts), None)
+                if future is None or future[0] - target_ts > 2 * 900000:
+                    continue
+                actual = _classify(origin_close, future[1], threshold)
+                con.execute("""UPDATE forecast_calibration_ledger SET outcome=?,resolved_ts=?
+                    WHERE engine=? AND symbol=? AND horizon=? AND origin_ts=? AND outcome IS NULL""",
+                    (actual, future[0], e, sym, hor, origin_ts))
+            origin_ts = int(item.get("as_of_ms") or rows[-1][0])
+            origin = by_ts.get(origin_ts) or rows[-1]
+            close = float(item.get("last_close") or origin[1])
+            ranges = [(r[2] - r[3]) / r[1] for r in rows[-20:] if r[1] > 0]
+            atr = sum(ranges) / len(ranges) if ranges else 0.0001
+            for horizon, payload in (item.get("horizons") or {}).items():
+                steps = STEPS.get(horizon)
+                if not steps:
+                    continue
+                if engine == "statistical":
+                    probs = [float(payload.get("model_probability_down_pct", 0)),
+                             float(payload.get("model_probability_flat_pct", 0)),
+                             float(payload.get("model_probability_up_pct", 0))]
+                else:
+                    probs = [float(payload.get("probability_down_pct", 0)),
+                             float(payload.get("probability_flat_pct", 0)),
+                             float(payload.get("probability_up_pct", 0))]
+                if any(not math.isfinite(x) or x < 0 for x in probs) or sum(probs) <= 0:
+                    continue
+                total = sum(probs); probs = [x / total for x in probs]
+                con.execute("""INSERT OR IGNORE INTO forecast_calibration_ledger
+                    (engine,symbol,horizon,origin_ts,target_ts,origin_close,flat_threshold,probabilities,created_at)
+                    VALUES(?,?,?,?,?,?,?,?,?)""",
+                    (engine, symbol, horizon, origin_ts, origin_ts + steps * 900000,
+                     close, max(atr * math.sqrt(steps) * 0.12, 0.00004),
+                     json.dumps(probs, separators=(",", ":")), datetime.now(timezone.utc).isoformat()))
+            for horizon, payload in (item.get("horizons") or {}).items():
+                rows_eval = con.execute("""SELECT probabilities,outcome FROM forecast_calibration_ledger
+                    WHERE engine=? AND symbol=? AND horizon=? AND outcome IS NOT NULL
+                    ORDER BY origin_ts DESC LIMIT 2000""", (engine, symbol, horizon)).fetchall()
+                eval_records = [(json.loads(p), int(y)) for p, y in reversed(rows_eval)]
+                counts = [sum(1 for _, y in eval_records if y == k) for k in range(3)]
+                status = "COLLECTING"
+                temp = 1.0
+                metrics_before = _metrics(eval_records)
+                metrics_after = metrics_before
+                if len(eval_records) >= MIN_CALIBRATION_SAMPLES and min(counts) >= MIN_PER_CLASS:
+                    # Fit on the older 80%; report metrics on the newer untouched 20%.
+                    split = max(1, int(len(eval_records) * 0.8))
+                    fit_records, test_records = eval_records[:split], eval_records[split:]
+                    fit_counts = [sum(1 for _, y in fit_records if y == k) for k in range(3)]
+                    if len(test_records) >= 20 and min(fit_counts) >= MIN_PER_CLASS:
+                        temp = _fit_temperature(fit_records)
+                        metrics_after = _metrics(test_records, temp)
+                        status = "CALIBRATED" if metrics_after else "COLLECTING"
+                        if status == "CALIBRATED":
+                            if engine == "statistical":
+                                raw = [float(payload.get("model_probability_down_pct", 0)),
+                                       float(payload.get("model_probability_flat_pct", 0)),
+                                       float(payload.get("model_probability_up_pct", 0))]
+                                keys = ("model_probability_down_pct", "model_probability_flat_pct", "model_probability_up_pct")
+                            else:
+                                raw = [float(payload.get("probability_down_pct", 0)),
+                                       float(payload.get("probability_flat_pct", 0)),
+                                       float(payload.get("probability_up_pct", 0))]
+                                keys = ("probability_down_pct", "probability_flat_pct", "probability_up_pct")
+                            total = sum(raw) or 1.0
+                            calibrated = _softmax_temperature([x / total for x in raw], temp)
+                            for key, value in zip(keys, calibrated):
+                                payload[key] = round(value * 100, 1)
+                payload["calibration"] = status
+                payload["calibration_samples"] = len(eval_records)
+                payload["calibration_class_counts"] = counts
+                payload["calibration_temperature"] = round(temp, 3) if status == "CALIBRATED" else None
+                payload["calibration_metrics"] = metrics_after
+                payload["calibration_note"] = (
+                    "کالیبراسیون دمایی با داده‌های پیش‌بینی ثبت‌شده و آزمون زمانی مستقل انجام شده است."
+                    if status == "CALIBRATED" else
+                    f"در حال جمع‌آوری پیش‌بینی‌های زنده و نتیجه واقعی؛ برای کالیبراسیون حداقل {MIN_CALIBRATION_SAMPLES} نمونه و پوشش هر سه کلاس لازم است.")
+                report[horizon] = {"status": status, "samples": len(eval_records), "class_counts": counts}
+    result["calibration_engine"] = "online_temperature_scaling_v1"
+    result["calibration_status"] = "CALIBRATED" if report and all(v["status"] == "CALIBRATED" for v in report.values()) else "COLLECTING"
+    result["calibration_report"] = report
+    result["execution_enabled"] = False
+    return result
