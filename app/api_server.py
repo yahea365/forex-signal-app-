@@ -337,7 +337,7 @@ def independent_predictive_ai():
         for horizon in (item.get("horizons") or {}).values():
             horizon["recommendation"] = ai_recommendation(horizon, reversal)
     result["source_snapshot_available"] = isinstance(snapshot, dict)
-    result["history_source"] = "Dukascopy historical ticks -> closed M15 OHLC"
+    result["history_source"] = ((_state.get("snapshot") or {}).get("forecast_history") or {}).get("source", "historical FX feed")
     result["execution_enabled"] = False
     return result
 
