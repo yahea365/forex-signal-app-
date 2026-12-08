@@ -33,8 +33,5 @@ export FX_DEPLOYMENT_ALLOWED="false"
 export FX_APP_DB_PATH="${FX_APP_DB_PATH:-/data/fx_app_history.sqlite3}"
 export FX_THROTTLE_DB_PATH="${FX_THROTTLE_DB_PATH:-/data/fx_rate_limits.sqlite3}"
 
-exec uvicorn app.api_server:app \
-  --host 0.0.0.0 \
-  --port "${PORT:-8765}" \
-  --proxy-headers \
-  --forwarded-allow-ips "*"
+# Repair ownership on the runtime-mounted volume, then drop privileges.
+exec python scripts/cloud_start.py
