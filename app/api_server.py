@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock, Thread, Event
 from typing import Any
+import copy
 import json
 import sys
 import time
@@ -281,6 +282,163 @@ _state: dict[str, Any] = {
     "last_scan_error_count": 0,
 }
 
+# Forecast calculations are CPU-heavy. Keep the last valid result in memory and
+# refresh both engines in one background worker; HTTP requests must never train
+# models or run Monte Carlo simulations synchronously.
+_FORECAST_CACHE_LOCK = RLock()
+_FORECAST_REFRESH_THREAD: Thread | None = None
+_FORECAST_REFRESH_AGAIN = False
+_FORECAST_CACHE: dict[str, dict[str, Any]] = {
+    "statistical": {"data": None, "signature": None, "generated_at_ms": None,
+                    "running": False, "state": "IDLE", "reason": None},
+    "predictive_ai": {"data": None, "signature": None, "generated_at_ms": None,
+                      "running": False, "state": "IDLE", "reason": None},
+}
+
+
+def _forecast_signature(snapshot: dict[str, Any] | None) -> tuple:
+    bars = (snapshot or {}).get("bars") or {}
+    return tuple((symbol, max((int(row.get("ts", row.get("timestamp", 0)) or 0)
+                               for row in ((bars.get(symbol) or {}).get("M15") or [])
+                               if isinstance(row, dict)), default=0))
+                 for symbol in ("EURUSD", "GBPUSD"))
+
+
+def _forecast_result_valid(engine: str, result: dict[str, Any]) -> bool:
+    symbols = result.get("symbols") or {}
+    if engine == "statistical":
+        return any(isinstance(item, dict) and item.get("state") == "FORECAST_AVAILABLE"
+                   and bool(item.get("horizons")) for item in symbols.values())
+    # The AI may deliberately abstain on direction while still returning its
+    # tested horizon states and reversal-risk diagnostics from real 520+ bars.
+    return any(isinstance(item, dict) and int(item.get("bars_used") or 0) >= 520
+               and isinstance(item.get("horizons"), dict) and bool(item.get("horizons"))
+               for item in symbols.values())
+
+
+def _forecast_refresh_worker() -> None:
+    global _FORECAST_REFRESH_THREAD, _FORECAST_REFRESH_AGAIN
+    while True:
+        with _lock:
+            snapshot = copy.deepcopy(_state.get("snapshot"))
+        signature = _forecast_signature(snapshot)
+        if not isinstance(snapshot, dict) or not any(ts for _, ts in signature):
+            with _FORECAST_CACHE_LOCK:
+                for slot in _FORECAST_CACHE.values():
+                    slot["running"] = False
+                    slot["state"] = "WAITING_FOR_MARKET_DATA"
+                    slot["reason"] = "داده تاریخی M15 هنوز دریافت نشده است."
+                _FORECAST_REFRESH_THREAD = None
+            return
+
+        history = (snapshot.get("forecast_history") or {}).get("source", "historical FX feed")
+        for engine, calculate in (("statistical", forecast_snapshot),
+                                  ("predictive_ai", predictive_ai_snapshot)):
+            try:
+                result = calculate(snapshot)
+                try:
+                    result = record_and_resolve(engine, result, snapshot)
+                except Exception as calibration_error:
+                    # Calibration storage failure must not discard a valid raw forecast.
+                    result["calibration_status"] = "COLLECTING"
+                    result["calibration_storage_error"] = type(calibration_error).__name__
+                for item in (result.get("symbols") or {}).values():
+                    if engine == "statistical":
+                        for horizon in (item.get("horizons") or {}).values():
+                            horizon["recommendation"] = statistical_recommendation(horizon)
+                    else:
+                        reversal = item.get("reversal_risk_pct", 100)
+                        for horizon in (item.get("horizons") or {}).values():
+                            horizon["recommendation"] = ai_recommendation(horizon, reversal)
+                result["source_snapshot_available"] = True
+                result["history_source"] = history
+                result["execution_enabled"] = False
+                result["generated_at_ms"] = int(time.time() * 1000)
+                valid = _forecast_result_valid(engine, result)
+                with _FORECAST_CACHE_LOCK:
+                    slot = _FORECAST_CACHE[engine]
+                    slot["running"] = False
+                    slot["signature"] = signature
+                    slot["last_attempt_at_ms"] = result["generated_at_ms"]
+                    if valid:
+                        slot["data"] = result
+                        slot["generated_at_ms"] = result["generated_at_ms"]
+                        slot["state"] = "READY"
+                        slot["reason"] = None
+                    else:
+                        # Keep the last valid forecast; a WAIT/SILENCE refresh
+                        # is status information, not a reason to erase the chart.
+                        slot["state"] = "STALE" if slot.get("data") else "WAITING_FOR_VALID_DATA"
+                        slot["reason"] = result.get("reason") or "مدل هنوز داده کافی یا پیش‌بینی معتبر ندارد."
+            except Exception as exc:
+                with _FORECAST_CACHE_LOCK:
+                    slot = _FORECAST_CACHE[engine]
+                    slot["running"] = False
+                    slot["state"] = "STALE" if slot.get("data") else "ERROR"
+                    slot["reason"] = type(exc).__name__
+                print("Forecast engine " + engine + " failed: " + type(exc).__name__)
+
+        with _FORECAST_CACHE_LOCK:
+            if _FORECAST_REFRESH_AGAIN:
+                _FORECAST_REFRESH_AGAIN = False
+                for slot in _FORECAST_CACHE.values():
+                    slot["running"] = True
+                continue
+            _FORECAST_REFRESH_THREAD = None
+            return
+
+
+def _schedule_forecast_refresh(force: bool = False) -> None:
+    global _FORECAST_REFRESH_THREAD, _FORECAST_REFRESH_AGAIN
+    with _lock:
+        snapshot = copy.deepcopy(_state.get("snapshot"))
+    if not isinstance(snapshot, dict):
+        return
+    signature = _forecast_signature(snapshot)
+    if not any(ts for _, ts in signature):
+        return
+    with _FORECAST_CACHE_LOCK:
+        if _FORECAST_REFRESH_THREAD is not None and _FORECAST_REFRESH_THREAD.is_alive():
+            if force or any(slot.get("signature") != signature for slot in _FORECAST_CACHE.values()):
+                _FORECAST_REFRESH_AGAIN = True
+            return
+        needs_refresh = force or any(slot.get("data") is None or slot.get("signature") != signature
+                                     for slot in _FORECAST_CACHE.values())
+        if not needs_refresh:
+            return
+        for slot in _FORECAST_CACHE.values():
+            slot["running"] = True
+            slot["state"] = "COMPUTING"
+            slot["reason"] = None
+        _FORECAST_REFRESH_AGAIN = False
+        _FORECAST_REFRESH_THREAD = Thread(target=_forecast_refresh_worker,
+                                          name="fx-forecast-model-refresh", daemon=True)
+        _FORECAST_REFRESH_THREAD.start()
+
+
+def _forecast_api_payload(engine: str) -> dict[str, Any]:
+    _schedule_forecast_refresh()
+    with _lock:
+        snapshot = _state.get("snapshot")
+        signature = _forecast_signature(snapshot if isinstance(snapshot, dict) else None)
+    with _FORECAST_CACHE_LOCK:
+        slot = copy.deepcopy(_FORECAST_CACHE[engine])
+    data = slot.get("data")
+    if isinstance(data, dict):
+        data["refresh_in_progress"] = bool(slot.get("running"))
+        data["cache_state"] = slot.get("state")
+        data["cache_is_stale"] = slot.get("signature") != signature
+        data["cache_reason"] = slot.get("reason")
+        data["execution_enabled"] = False
+        return data
+    model_name = "probabilistic-forecast-v1.0" if engine == "statistical" else "elia-predictive-ai-v1.0"
+    return {"engine": model_name, "state": "COMPUTING" if slot.get("running") else "WAIT",
+            "symbols": {}, "refresh_in_progress": bool(slot.get("running")),
+            "cache_state": slot.get("state"), "cache_reason": slot.get("reason") or
+            "داده دریافت شده؛ موتور در پس‌زمینه در حال محاسبه پیش‌بینی است.",
+            "execution_enabled": False}
+
+
 class SnapshotBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     quotes: dict[str, Any]
@@ -307,42 +465,27 @@ def forecast_data_status():
             "last_error": provider_state.get("last_error"),
             "provider_bars_m15": provider_state.get("bars", {}),
             "bars_m15": counts, "worker_running": running,
+            "forecast_engines": {name: {"state": slot.get("state"),
+                "generated_at_ms": slot.get("generated_at_ms"),
+                "refresh_in_progress": slot.get("running"),
+                "has_last_valid_result": isinstance(slot.get("data"), dict)}
+                for name, slot in _FORECAST_CACHE.items()},
             "minimum_statistical": 160, "minimum_predictive_ai": 520,
             "execution_enabled": False}
 
 
 @app.get("/api/forecast")
 def multi_horizon_forecast():
-    """Independent research-only 6h-to-30d forecast from current and persisted real candles."""
+    """Return the last valid statistical forecast immediately; compute updates in background."""
     _start_dukascopy_history()
-    with _lock:
-        snapshot = _state.get("snapshot")
-    result = forecast_snapshot(snapshot)
-    result = record_and_resolve("statistical", result, snapshot)
-    for item in (result.get("symbols") or {}).values():
-        for horizon in (item.get("horizons") or {}).values():
-            horizon["recommendation"] = statistical_recommendation(horizon)
-    result["source_snapshot_available"] = isinstance(snapshot, dict)
-    result["history_source"] = ((_state.get("snapshot") or {}).get("forecast_history") or {}).get("source", "historical FX feed")
-    result["execution_enabled"] = False
-    return result
+    return _forecast_api_payload("statistical")
+
 
 @app.get("/api/predictive-ai")
 def independent_predictive_ai():
-    """Independent research-only direction/reversal/abstention engine; uses purged chronological validation and never executes trades."""
+    """Return the last valid predictive-AI result immediately; never train synchronously in a request."""
     _start_dukascopy_history()
-    with _lock:
-        snapshot = _state.get("snapshot")
-    result = predictive_ai_snapshot(snapshot)
-    result = record_and_resolve("predictive_ai", result, snapshot)
-    for item in (result.get("symbols") or {}).values():
-        reversal = item.get("reversal_risk_pct", 100)
-        for horizon in (item.get("horizons") or {}).values():
-            horizon["recommendation"] = ai_recommendation(horizon, reversal)
-    result["source_snapshot_available"] = isinstance(snapshot, dict)
-    result["history_source"] = ((_state.get("snapshot") or {}).get("forecast_history") or {}).get("source", "historical FX feed")
-    result["execution_enabled"] = False
-    return result
+    return _forecast_api_payload("predictive_ai")
 
 @app.get("/api/candles/integrity")
 def candle_integrity_status():
@@ -581,6 +724,7 @@ def _accept_dukascopy_candles(candles: dict[str, list[dict[str, Any]]], source: 
             "updated_at": datetime.now(timezone.utc).isoformat(),
             "bars": {s: len(rows) for s, rows in candles.items()}}
         _state["snapshot"] = snapshot
+    _schedule_forecast_refresh()
 
 def _dukascopy_history_worker(stop_event: Event) -> None:
     while not stop_event.is_set():
@@ -691,6 +835,7 @@ def _accept_tiingo_candles(candles: dict[str, dict[str, list[dict[str, Any]]]]) 
             "note": "Tiingo FX candles only; DXY/news status is maintained by independent providers.",
         }
         _state["snapshot"] = snapshot
+    _schedule_forecast_refresh()
 
 
 def _start_tiingo_stream() -> str:
