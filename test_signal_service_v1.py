@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 from signal_service_v1 import analyze_one, scan
 
 NOW = 2_000_000_000_000
@@ -78,7 +79,13 @@ class SignalServiceTests(unittest.TestCase):
         p = base_snapshot()
         p["news"]["events"] = [{"currency":"USD", "impact":"high",
             "event_at_ms":NOW-10*60_000, "name":"US CPI"}]
-        result = analyze_one("EURUSD", "SCALP", p, NOW)
+        with patch("signal_service_v1.signal_engine_v2.analyze",
+                   return_value={"status":"SIGNAL", "score":71}) as engine:
+            result = analyze_one("EURUSD", "SCALP", p, NOW)
+        self.assertEqual(result["status"], "SIGNAL")
+        self.assertEqual(result["score"], 71)
+        engine_payload = engine.call_args.args[0]
+        self.assertNotIn("news_research_context", engine_payload)
         overlay = result["news_research_context"]
         self.assertEqual(overlay["state"], "AVAILABLE")
         self.assertFalse(overlay["affects_signal_score"])
