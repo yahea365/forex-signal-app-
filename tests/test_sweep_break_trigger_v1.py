@@ -34,7 +34,7 @@ def test_same_bar_cannot_be_sweep_and_trigger():
 def test_confirmed_sweep_then_later_break_triggers_buy():
     data = [(1.0, 1.01, 0.99, 1.0) for _ in range(30)]
     data[10] = (1.0, 1.005, 0.98, 0.995)  # pivot low
-    data[22] = (1.0, 1.005, 0.97, 0.995)  # later sweep and reclaim
+    data[22] = (0.99, 1.005, 0.97, 0.995)  # later sweep and reclaim
     data[-1] = (1.01, 1.04, 1.005, 1.03)  # later close through structure
     result = sweep_break_trigger(bars(data), left=2, right=2, atr_period=5)
     assert result["state"] == "BULLISH_SBT_CONFIRMED"
