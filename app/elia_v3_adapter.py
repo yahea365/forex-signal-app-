@@ -4,7 +4,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
-from elia_ai_engine_v3 import Bar, MarketSnapshot, analyze
+try:\n    from elia_ai_engine_v3 import Bar, MarketSnapshot, analyze\nexcept ImportError:  # package-style test/import\n    from .elia_ai_engine_v3 import Bar, MarketSnapshot, analyze
 from signal_engine_v1 import validate_bars, DataError
 from market_context_gate_v1 import validate_dxy_context, evaluate_news_context
 
