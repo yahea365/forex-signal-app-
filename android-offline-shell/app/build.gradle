@@ -16,9 +16,9 @@ android {
         applicationId 'app.forex.signal.analyst'
         minSdk 26
         targetSdk 35
-        versionCode 4
-        versionName '0.3.1'
-        // v0.3.1 adds the final two-minute high-impact economic-news warning.
+        versionCode 5
+        versionName '0.3.2'
+        // v0.3.2 keeps the latest valid statistical and AI forecasts visible during background refresh.
         buildConfigField 'String', 'FX_API_BASE_URL', '"'+onlineApiBaseUrl.replace('\\', '\\\\').replace('"', '\\"')+'"'
     }
 
