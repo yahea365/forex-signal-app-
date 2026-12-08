@@ -28,6 +28,7 @@ def _wait(reason: str, engine: str) -> dict[str, Any]:
         "status": "WAIT",
         "side": "WAIT",
         "is_entry_signal": False,
+        "live_entry_authorized": False,
         "reason": reason,
         "engine": engine,
         **BADGES[engine],
