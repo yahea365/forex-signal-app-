@@ -43,3 +43,14 @@ def test_wilder_adx_is_high_for_clean_directional_market():
 def test_wilder_adx_is_zero_when_history_is_too_short():
     bars = [Bar(str(i), 1.0, 1.001, 0.999, 1.0) for i in range(20)]
     assert _adx(bars) == 0.0
+
+
+def test_v4_adapter_exposes_four_engines_and_predictive_brain():
+    result = run_v3({"quotes": {}, "bars": {}, "dxy": {}, "news": {}})
+    assert result["engine_version"] == "v4.0"
+    assert result["summary"]["waiting"] == 8
+    for symbol in ("EURUSD", "GBPUSD"):
+        analysis = result["symbols"][symbol]
+        assert "predictive_brain" in analysis
+        assert analysis["predictive_brain"]["direction"] == "WAIT"
+        assert analysis["predictive_brain"]["probability"] is None

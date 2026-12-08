@@ -1422,6 +1422,7 @@ def daily_signal_audit():
     return get_daily_signal_audit()
 
 
+@app.post("/api/ai-engine/v4/scan")
 @app.post("/api/ai-engine/v3/scan")
 def scan_v3_now():
     """Run the independent V3 scalp/swing/multi-day engines on the current audited snapshot."""
@@ -1431,7 +1432,7 @@ def scan_v3_now():
     audit_symbols = {}
     for symbol, analysis in (result.get("symbols") or {}).items():
         modes = {}
-        for horizon in ("SCALP", "SWING", "MULTI_DAY"):
+        for horizon in ("SCALP", "SWING", "MULTI_DAY", "REVERSAL"):
             signal = next((x for x in analysis.get("signals", []) if x.get("engine") == horizon), None)
             modes[horizon] = {
                 "status": "SIGNAL" if signal else "WAIT",
@@ -1446,7 +1447,7 @@ def scan_v3_now():
         audit_symbols[symbol] = modes
     audit_payload = {
         "generated_at_ms": int(time.time() * 1000),
-        "strategy_version": "signal-engine-v3.0",
+        "strategy_version": "signal-engine-v4.0",
         "summary": result.get("summary", {"signals": 0, "waiting": 6}),
         "symbols": audit_symbols,
         "execution_enabled": False,
@@ -1454,7 +1455,7 @@ def scan_v3_now():
     }
     recorded_at = datetime.now(timezone.utc).isoformat()
     saved = record_scan(audit_payload, recorded_at)
-    result["audit"] = {**saved, "strategy_version": "signal-engine-v3.0"}
+    result["audit"] = {**saved, "strategy_version": "signal-engine-v4.0"}
     return result
 
 if __name__ == "__main__":

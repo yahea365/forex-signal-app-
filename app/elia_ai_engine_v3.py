@@ -10,7 +10,7 @@ from math import isfinite
 from datetime import datetime, timezone
 
 Direction = Literal["BUY", "SELL", "WAIT"]
-Horizon = Literal["SCALP", "SWING", "MULTI_DAY"]
+Horizon = Literal["SCALP", "SWING", "MULTI_DAY", "REVERSAL"]
 
 @dataclass(frozen=True)
 class Bar:
@@ -301,6 +301,65 @@ def multi_day(s: MarketSnapshot) -> Optional[Signal]:
         "ابطال ساختار D1 یا لمس SL","تغییر رژیم/شکست سطح کلیدی در جهت مخالف",
         _cost_pips(s))
 
+
+def reversal(s: MarketSnapshot) -> Optional[Signal]:
+    """Fourth engine: M15 liquidity sweep, reclaim and rejection wick."""
+    ok, _ = _quality(s)
+    if not ok or not _valid_bars(s.m15) or not _valid_bars(s.h1):
+        return None
+    bars = s.m15
+    last = bars[-1]
+    atr = _atr(bars)
+    if not isfinite(atr) or atr <= 0:
+        return None
+    rsi = _rsi(bars)
+    recent = bars[-9:-1]
+    if len(recent) < 7:
+        return None
+    prior_low = min(x.low for x in recent)
+    prior_high = max(x.high for x in recent)
+    candle_range = max(last.high - last.low, _pip(s.symbol))
+    lower_wick = min(last.open, last.close) - last.low
+    upper_wick = last.high - max(last.open, last.close)
+    buy = last.low < prior_low and last.close > prior_low and last.close > last.open and lower_wick / candle_range >= 0.30 and rsi <= 48
+    sell = last.high > prior_high and last.close < prior_high and last.close < last.open and upper_wick / candle_range >= 0.30 and rsi >= 52
+    if buy == sell:
+        return None
+    direction = "BUY" if buy else "SELL"
+    entry = s.ask if buy else s.bid
+    sl_distance = max(1.35 * atr, _pip(s.symbol) * 7)
+    tp_distance = max(1.55 * atr, _pip(s.symbol) * 8)
+    stop = entry - sl_distance if buy else entry + sl_distance
+    target = entry + tp_distance if buy else entry - tp_distance
+    h1_trend = _trend(s.h1)
+    aligned = (h1_trend == 1 if buy else h1_trend == -1) if h1_trend else None
+    return Signal(s.symbol, "REVERSAL", direction, entry, stop, [target], 240, 3.0,
+        "ستاپ برگشت؛ امتیاز احتمال برد نیست", aligned,
+        ["موتور چهارم: sweep/reclaim در M15", f"RSI M15={rsi:.1f}", "رد قیمت با سایه کندل تأیید شد"],
+        "بازگشت و بسته‌شدن قیمت بیرون محدوده sweep یا لمس حد ضرر",
+        "در صورت شکست پایدار سوی مخالف، سناریوی ادامه روند بررسی می‌شود", _cost_pips(s))
+
+
+def predictive_brain(signals: Sequence[Signal], blocked: Optional[list[str]] = None) -> dict:
+    """Transparent agreement layer; scores are never represented as probabilities."""
+    if blocked:
+        return {"state":"BLOCKED","direction":"WAIT","agreement":0.0,"probability":None,
+                "label":"داده نامعتبر؛ پیش‌بینی مسدود شد","reasons":blocked}
+    if not signals:
+        return {"state":"WAIT","direction":"WAIT","agreement":0.0,"probability":None,
+                "label":"هیچ موتور مستقلی ستاپ معتبر ندارد","reasons":["برای جلوگیری از پیش‌بینی ساختگی، فعلاً انتظار."]}
+    buy = [x for x in signals if x.direction == "BUY"]
+    sell = [x for x in signals if x.direction == "SELL"]
+    side = "BUY" if len(buy) > len(sell) else "SELL" if len(sell) > len(buy) else "WAIT"
+    agreement = max(len(buy), len(sell)) / len(signals)
+    consensus = side != "WAIT" and max(len(buy), len(sell)) >= 2 and agreement >= 0.66
+    return {"state":"CONSENSUS" if consensus else "MIXED",
+            "direction":side if consensus else "WAIT","agreement":round(agreement,3),
+            "probability":None,
+            "label":"هم‌جهتی چند موتور؛ نه احتمال برد" if consensus else "اختلاف موتورها؛ انتظار برای تأیید",
+            "reasons":[f"{x.engine}: {x.direction} · امتیاز {x.score:g}" for x in signals],
+            "next_step":"سناریوی مخالف و سطوح ابطال را پیش از هر تصمیم بررسی کنید."}
+
 def analyst_overlay(s: MarketSnapshot, forecast: Optional[AnalystForecast]) -> dict:
     """Keep the assistant/LLM view independent; never silently blend it into signal scores."""
     if forecast is None:
@@ -313,11 +372,12 @@ def analyze(s: MarketSnapshot, analyst: Optional[AnalystForecast]=None) -> dict:
     ok,blocked=_quality(s)
     if not ok:
         return {"symbol":s.symbol,"market_status":"WAIT","blocked_reasons":blocked,
-                "signals":[],"analyst_forecast":analyst_overlay(s,analyst)}
-    signals=[x for x in (scalp(s),swing(s),multi_day(s)) if x is not None]
+                "signals":[],"predictive_brain":predictive_brain([], blocked),"analyst_forecast":analyst_overlay(s,analyst)}
+    signals=[x for x in (scalp(s),swing(s),multi_day(s),reversal(s)) if x is not None]
     return {"symbol":s.symbol,"as_of":datetime.now(timezone.utc).isoformat(),
             "market_status":"SIGNALS" if signals else "WAIT",
             "signals":[asdict(x) for x in signals],
+            "predictive_brain":predictive_brain(signals),
             "market_regime":{"M5":market_regime(s.m5),"M15":market_regime(s.m15),"H1":market_regime(s.h1),"H4":market_regime(s.h4),"D1":market_regime(s.d1)},
             "analyst_forecast":analyst_overlay(s,analyst),
             "execution_enabled":False,
