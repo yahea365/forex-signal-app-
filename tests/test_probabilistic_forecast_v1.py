@@ -1,4 +1,4 @@
-from app.probabilistic_forecast_v1 import forecast_snapshot, forecast_symbol
+import time\nfrom app.probabilistic_forecast_v1 import forecast_snapshot, forecast_symbol
 
 def make_snapshot(n=260):
     bars={}
@@ -7,7 +7,7 @@ def make_snapshot(n=260):
         for i in range(n):
             change=.000035+(.00002 if i%9<5 else -.000018)
             o=p;c=p+change
-            rows.append({"ts":1800000000000+i*900000,"open":o,"high":max(o,c)+.00008,
+            rows.append({"ts":int(time.time()*1000)-900000*(n-i),"open":o,"high":max(o,c)+.00008,
                          "low":min(o,c)-.00008,"close":c});p=c
         bars[symbol]={"M15":rows}
     return {"bars":bars,"dxy":{"trend":"UNKNOWN"},"news":{"status":"UNKNOWN"}}
