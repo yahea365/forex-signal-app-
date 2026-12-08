@@ -105,6 +105,23 @@ class SignalEngineV2GateTests(unittest.TestCase):
         self.assertEqual(r['status'], 'WAIT')
         self.assertIn('ساختار بازار', r['reason'])
 
+    def test_too_tight_pivot_stop_falls_back_to_atr_stop(self):
+        with patch.object(engine, 'analyze_v1', return_value=dict(BASE_SIGNAL)), \
+             patch.object(engine, 'validate_bars', return_value=ROWS), \
+             patch.object(engine, 'macd_state', return_value={'state': 'BUY'}), \
+             patch.object(engine, 'market_structure', return_value={
+                 'state': 'BULLISH', 'support': None, 'resistance': None,
+                 'support_zones': [], 'resistance_zones': [],
+                 'pivot_highs': [], 'pivot_lows': []
+             }), \
+             patch.object(engine, 'false_breakout', return_value={'detected': False, 'direction': None}), \
+             patch.object(engine, '_pivots', return_value=([], [(len(ROWS)-4, 1.0993)])):
+            r = engine.analyze({'mode': 'SCALP', 'now_ms': 9_999_999,
+                                'bars': {'M15': ROWS, 'M5': ROWS}})
+        self.assertEqual(r['status'], 'SIGNAL')
+        self.assertEqual(r['stop_loss'], BASE_SIGNAL['stop_loss'])
+        self.assertEqual(r['market_context']['pivot_points']['stop_reference'], 'ATR_FALLBACK')
+
     def test_strong_opposing_m5_momentum_blocks_scalp(self):
         with patch.object(engine, 'analyze_v1', return_value=dict(BASE_SIGNAL)), \
              patch.object(engine, 'validate_bars', return_value=ROWS), \
