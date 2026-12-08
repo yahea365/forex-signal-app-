@@ -130,11 +130,13 @@ def fetch_yahoo_m15(*, now_ms: int|None=None, client: Any|None=None) -> dict[str
                 except (httpx.HTTPError,ValueError) as exc:
                     last_error=type(exc).__name__
             if payload is None:
-                raise RuntimeError(f"Yahoo chart unavailable for {symbol}: {last_error or 'no response'}")
+                result[symbol] = []
+                continue
             chart=payload.get("chart") if isinstance(payload,dict) else None
             entries=(chart or {}).get("result") if isinstance(chart,dict) else None
             if not isinstance(entries,list) or not entries:
-                raise ValueError(f"Yahoo returned no chart rows for {symbol}")
+                result[symbol] = []
+                continue
             item=entries[0]
             timestamps=item.get("timestamp") or []
             quote=(((item.get("indicators") or {}).get("quote") or [{}])[0])
