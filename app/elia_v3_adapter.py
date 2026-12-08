@@ -60,8 +60,25 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
             result["predictive_brain"]={"state":"BLOCKED","direction":"WAIT","agreement":0.0,
                 "probability":None,"label":"زمینه DXY/اخبار معتبر نیست؛ پیش‌بینی مسدود شد",
                 "reasons":blockers}
+        # Fundamental/macro context is shown explicitly per signal. It is
+        # informational and never manufactures a trade or overrides the
+        # technical setup; the fail-closed DXY/news validity gates remain intact.
+        for sig in result.get("signals", []):
+            direction = sig.get("direction")
+            dxy_aligned = None
+            if dxy_ok and direction in ("BUY", "SELL"):
+                dxy_aligned = ((direction == "BUY" and dxy_bias > 0) or
+                               (direction == "SELL" and dxy_bias < 0)) if dxy_bias else None
+            sig["fundamental_context"] = {
+                "dxy_trend": dxy_trend if dxy_ok else "UNKNOWN",
+                "dxy_alignment": dxy_aligned,
+                "calendar_status": news_state.get("status", "unknown"),
+                "calendar_source": news.get("source") if news_ok else None,
+                "role": "context_only_not_a_trade_vote"
+            }
         result["context"]={"dxy_ready":dxy_ok,"dxy_reason":dxy_reason,
                            "news_ready":news_ok,"news_state":news_state,
+                           "fundamental_context_ready":bool(dxy_ok and news_ok),
                            "quote_age_seconds":round(age,1),"price_source":q.get("source")}
         out[symbol]=result
     signals=sum(len(x.get("signals",[])) for x in out.values())
