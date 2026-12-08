@@ -21,6 +21,7 @@ APP_DIR = Path(__file__).resolve().parent
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 from signal_service_v1 import scan as run_scan  # noqa: E402
+from signal_service_v2 import scan_v3 as run_scan_v3  # noqa: E402
 from signal_engine_v2 import swing_risk_monitor  # noqa: E402
 from signal_engine_v1 import validate_bars, DataError  # noqa: E402
 from audit_store import record_scan, get_signal_history, get_scan_history, get_daily_signal_audit  # noqa: E402
@@ -1239,10 +1240,24 @@ def _run_gated_scan(snapshot: dict[str, Any] | None) -> dict[str, Any]:
                 "reason": "ممیزی یکپارچگی کندل‌ها کامل یا معتبر نیست.",
             } for mode in ("SCALP", "SWING")} for symbol in ("EURUSD", "GBPUSD")},
             "summary": {"signals": 0, "waiting": 4},
+            "comparison_v3": {
+                "generated_at_ms": now_ms,
+                "strategy_version": "signal-engine-v3.0-experimental",
+                "execution_enabled": False,
+                "symbols": {symbol: {mode: {
+                    "status": "WAIT",
+                    "message": "فعلاً وارد معامله نشو",
+                    "reason": "دروازه یکپارچگی داده اجازه تحلیل موتور ۳ را نداد.",
+                    "strategy_version": "signal-engine-v3.0-experimental",
+                    "comparison_status": "V3_WAIT",
+                } for mode in ("SCALP", "SWING")} for symbol in ("EURUSD", "GBPUSD")},
+                "summary": {"signals": 0, "waiting": 4},
+            },
             "candle_integrity": gate,
         }
         return result
     result = run_scan(snapshot)
+    result["comparison_v3"] = run_scan_v3(snapshot, now_ms=now_ms)
     result["swing_alerts"] = swing_risk_monitor(snapshot, result, now_ms=now_ms)
     result["candle_integrity"] = gate
     result["execution_enabled"] = False
@@ -1255,7 +1270,7 @@ def _scan_and_store(snapshot: dict[str, Any]) -> dict[str, Any]:
     recorded_at = datetime.now(timezone.utc).isoformat()
     saved = record_scan(result, recorded_at)
     daily_audit = get_daily_signal_audit()
-    result["audit"] = {**saved, "strategy_version": "signal-engine-v2.1", "daily_signal_audit": {"date": daily_audit["audit_date_utc"], "status": daily_audit["status"], "reviewed_signals": daily_audit["reviewed_signals"], "finding_count": daily_audit["finding_count"]}}
+    result["audit"] = {**saved, "strategy_version": "signal-engine-v2.1 + v3-shadow", "daily_signal_audit": {"date": daily_audit["audit_date_utc"], "status": daily_audit["status"], "reviewed_signals": daily_audit["reviewed_signals"], "finding_count": daily_audit["finding_count"]}}
     with _lock:
         _state["last_scan"] = result
         _state["updated_at"] = recorded_at
@@ -1393,7 +1408,7 @@ def scan_now():
     result = _run_gated_scan(snapshot)
     recorded_at = datetime.now(timezone.utc).isoformat()
     saved = record_scan(result, recorded_at)
-    result["audit"] = {**saved, "strategy_version": "signal-engine-v2.1"}
+    result["audit"] = {**saved, "strategy_version": "signal-engine-v2.1 + v3-shadow"}
     with _lock:
         _state["last_scan"] = result
         _state["updated_at"] = recorded_at
