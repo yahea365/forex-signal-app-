@@ -224,6 +224,17 @@ def walk_forward_evaluate(x, y, meta, horizon_bars: int,
             result["pred"].extend(pred.tolist())
             result["proba"].extend(proba.tolist())
             result["meta"].extend([meta[i] for i in test_idx])
+        # Transparent one-feature momentum benchmark: normalized 8-bar drift.
+        # This is intentionally simple and does not use a fitted model.
+        momentum_pred = np.where(x[test_idx, 6] > 0.20, 1,
+                                 np.where(x[test_idx, 6] < -0.20, -1, 0)).astype(int)
+        momentum_proba = np.full((len(test_idx), 3), 0.10, dtype=float)
+        momentum_proba[np.arange(len(test_idx)), [LABELS.index(int(v)) for v in momentum_pred]] = 0.80
+        momentum = all_results.setdefault("simple_momentum", {"y": [], "pred": [], "proba": [], "meta": []})
+        momentum["y"].extend(y[test_idx].tolist())
+        momentum["pred"].extend(momentum_pred.tolist())
+        momentum["proba"].extend(momentum_proba.tolist())
+        momentum["meta"].extend([meta[i] for i in test_idx])
     summary = {}
     for name, result in all_results.items():
         yy = np.asarray(result["y"], dtype=int)
