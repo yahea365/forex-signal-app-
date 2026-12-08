@@ -635,4 +635,35 @@ window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();def
 $('installApp').onclick=async()=>{if(!deferredInstallPrompt){$('pwaStatus').textContent='از منوی مرورگر گزینه Add to Home Screen یا Install app را انتخاب کنید.';return}deferredInstallPrompt.prompt();const choice=await deferredInstallPrompt.userChoice;deferredInstallPrompt=null;$('installApp').hidden=true;$('pwaStatus').textContent=choice?.outcome==='accepted'?'درخواست نصب پذیرفته شد.':'نصب فعلاً انجام نشد؛ هر زمان خواستید از منوی مرورگر اقدام کنید.'};
 window.addEventListener('appinstalled',()=>{$('installApp').hidden=true;$('pwaStatus').textContent='برنامه روی این دستگاه نصب شد.'});
 if(!nativeShell&&'serviceWorker'in navigator){if(!androidBridge){navigator.serviceWorker.register('/sw.js').then(reg=>{const showUpdate=()=>{if(reg.waiting&&navigator.serviceWorker.controller){$('updateApp').hidden=false;$('pwaStatus').textContent='نسخه تازه برنامه آماده است؛ برای اعمال آن به‌روزرسانی کنید.'}};showUpdate();reg.addEventListener('updatefound',()=>{const installing=reg.installing;if(!installing)return;installing.addEventListener('statechange',()=>{if(installing.state==='installed'&&navigator.serviceWorker.controller)showUpdate()})});$('updateApp').onclick=()=>{if(reg.waiting)reg.waiting.postMessage({type:'SKIP_WAITING'});$('updateApp').disabled=true;$('pwaStatus').textContent='در حال به‌روزرسانی برنامه…'};}).catch(e=>{$('pwaStatus').textContent='امکان ثبت Service Worker فراهم نشد؛ نصب آفلاین در دسترس نیست.';console.warn('PWA worker unavailable',e)});navigator.serviceWorker.addEventListener('controllerchange',()=>{if(workerReloading)return;workerReloading=true;location.reload()})}}else if(!nativeShell){$('pwaStatus').textContent='این مرورگر از Service Worker پشتیبانی نمی‌کند؛ نصب PWA ممکن نیست.'}
-</script></body></html>
+
+const eliaV3Button=document.getElementById('eliaV3Run');
+if(eliaV3Button)eliaV3Button.addEventListener('click',async()=>{
+ const status=document.getElementById('eliaV3Status'),results=document.getElementById('eliaV3Results');
+ eliaV3Button.disabled=true;status.textContent='در حال تحلیل داده‌های معتبر بازار با موتور V3…';results.innerHTML='';
+ try{
+  const data=await api('/api/ai-engine/v3/scan','POST');
+  status.textContent='وضعیت: '+(data.status==='SIGNALS'?'سیگنال/سیگنال‌ها تولید شد':'فعلاً شرایط ورود مناسب نیست')+' · تعداد سیگنال: '+(data.summary?.signals??0)+' · نسخه '+(data.engine_version||'V3');
+  for(const [symbol,analysis] of Object.entries(data.symbols||{})){
+   for(const horizon of ['SCALP','SWING','MULTI_DAY']){
+    const sig=(analysis.signals||[]).find(x=>x.engine===horizon);
+    const card=document.createElement('article');card.style.cssText='padding:12px;border:1px solid #64748b55;border-radius:12px;background:rgba(20,35,55,.35)';
+    const title={SCALP:'اسکالپ (۵ تا ۶۰ دقیقه)',SWING:'سوئینگ (تا ۱ روز)',MULTI_DAY:'چندروزه (۲ تا ۵ روز)'}[horizon];
+    card.innerHTML='<b>'+symbol+' · '+title+'</b><div style="margin-top:8px">'+(sig?('<strong style="color:'+(sig.direction==='BUY'?'#38c78b':'#f08b8b')+'">'+(sig.direction==='BUY'?'خرید':'فروش')+'</strong><br>ورود: '+Number(sig.entry).toFixed(5)+'<br>حد ضرر: '+(sig.stop_loss==null?'—':Number(sig.stop_loss).toFixed(5))+'<br>اهداف: '+(sig.take_profits||[]).map(x=>Number(x).toFixed(5)).join(' / ')+'<br>امتیاز فنی: '+sig.score+'<br>اعتبار: '+(sig.confidence_label||'نیازمند آزمون')+'<br><small>'+((sig.rationale||[]).map(esc).join(' · '))+'</small>'):'<span style="opacity:.75">فعلاً سیگنال معتبر ندارد.</span>')+'</div>';
+    results.appendChild(card);
+   }
+  }
+  if(!Object.keys(data.symbols||{}).length)status.textContent+=' · '+(data.reason||'ابتدا داده بازار باید دریافت شود.');
+ }catch(e){status.textContent='تحلیل انجام نشد: '+e.message}
+ finally{eliaV3Button.disabled=false}
+});
+</script>
+<section id="eliaV3Panel" style="margin:18px auto;padding:16px;max-width:1100px;border:1px solid #4779a8;border-radius:16px;background:rgba(35,65,95,.18)">
+ <div style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap">
+  <div><h2 style="margin:0 0 6px">موتور پیشرفته Elia V3</h2><small>سه موتور مستقل: اسکالپ · سوئینگ · پیش‌بینی چندروزه</small></div>
+  <button id="eliaV3Run" type="button" class="primary">تحلیل با موتور جدید</button>
+ </div>
+ <div id="eliaV3Status" style="margin-top:12px">برای اجرای تحلیل جدید، دکمه را بزنید.</div>
+ <div id="eliaV3Results" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:12px"></div>
+ <small style="display:block;margin-top:10px;opacity:.8">تحلیل مستقل GPT تا اتصال امن کلید API فعال نیست. امتیازها احتمال برد نیستند. هیچ معامله‌ای خودکار اجرا نمی‌شود.</small>
+</section>
+</body></html>
