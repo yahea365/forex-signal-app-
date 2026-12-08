@@ -24,6 +24,9 @@ from signal_service_v1 import scan as run_scan  # noqa: E402
 from elia_v3_adapter import run_v3  # noqa: E402
 from probabilistic_forecast_v1 import forecast_snapshot  # noqa: E402
 from elia_predictive_ai_v1 import predictive_ai_snapshot  # noqa: E402
+from dukascopy_history_provider import fetch_dukascopy_m15  # noqa: E402
+from forecast_data_store import save_forecast_candles, load_forecast_candles  # noqa: E402
+from forecast_recommendations import statistical_recommendation, ai_recommendation  # noqa: E402
 from signal_engine_v2 import swing_risk_monitor  # noqa: E402
 from signal_engine_v1 import validate_bars, DataError  # noqa: E402
 from audit_store import record_scan, get_signal_history, get_scan_history, get_daily_signal_audit  # noqa: E402
@@ -260,6 +263,10 @@ _market_context_lock = RLock()
 _dxy_refresh_thread: Thread | None = None
 _last_dxy_refresh_started_ms = 0
 DXY_REVALIDATION_INTERVAL_MS = 5 * 60_000
+_dukascopy_thread: Thread | None = None
+_dukascopy_stop = Event()
+_dukascopy_guard = RLock()
+DUKASCOPY_REFRESH_SECONDS = 900
 
 _state: dict[str, Any] = {
     "active": False,
@@ -281,21 +288,32 @@ class SnapshotBody(BaseModel):
 
 @app.get("/api/forecast")
 def multi_horizon_forecast():
-    """Independent research-only 6h-to-30d forecast from the latest validated snapshot."""
+    """Independent research-only 6h-to-30d forecast from current and persisted real candles."""
+    _start_dukascopy_history()
     with _lock:
         snapshot = _state.get("snapshot")
     result = forecast_snapshot(snapshot)
+    for item in (result.get("symbols") or {}).values():
+        for horizon in (item.get("horizons") or {}).values():
+            horizon["recommendation"] = statistical_recommendation(horizon)
     result["source_snapshot_available"] = isinstance(snapshot, dict)
+    result["history_source"] = "Dukascopy historical ticks -> closed M15 OHLC"
     result["execution_enabled"] = False
     return result
 
 @app.get("/api/predictive-ai")
 def independent_predictive_ai():
     """Independent research-only direction/reversal/abstention engine; uses purged chronological validation and never executes trades."""
+    _start_dukascopy_history()
     with _lock:
         snapshot = _state.get("snapshot")
     result = predictive_ai_snapshot(snapshot)
+    for item in (result.get("symbols") or {}).values():
+        reversal = item.get("reversal_risk_pct", 100)
+        for horizon in (item.get("horizons") or {}).values():
+            horizon["recommendation"] = ai_recommendation(horizon, reversal)
     result["source_snapshot_available"] = isinstance(snapshot, dict)
+    result["history_source"] = "Dukascopy historical ticks -> closed M15 OHLC"
     result["execution_enabled"] = False
     return result
 
@@ -513,6 +531,62 @@ def _start_finance_calendar_refresh() -> str:
         _news_refresh_thread.start()
     return "درخواست بررسی تقویم اقتصادی در پس‌زمینه آغاز شد؛ تا تأیید کامل داده‌ها، فیلتر خبر مسدود می‌ماند."
 
+
+def _accept_dukascopy_candles(candles: dict[str, list[dict[str, Any]]]) -> None:
+    """Merge validated historical M15 candles and persist them for restart recovery."""
+    try:
+        save_forecast_candles(candles)
+    except Exception:
+        pass
+    with _lock:
+        snapshot = _state.get("snapshot")
+        if not isinstance(snapshot, dict):
+            snapshot = {"quotes": {}, "dxy": {"trend": "UNKNOWN", "ts": None, "source": None},
+                        "news": {"status": "unknown", "checked_at": None, "source": None}, "bars": {}}
+        bars = snapshot.setdefault("bars", {})
+        for symbol, rows in (candles or {}).items():
+            current = (bars.get(symbol) or {}).get("M15", [])
+            merged = {int(r.get("ts", 0)): dict(r) for r in current if isinstance(r, dict)}
+            for row in rows:
+                merged[int(row["ts"])] = dict(row)
+            bars.setdefault(symbol, {})["M15"] = [merged[k] for k in sorted(merged)][-1800:]
+        snapshot["forecast_history"] = {"source": "Dukascopy", "status": "received",
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+            "bars": {s: len(rows) for s, rows in candles.items()}}
+        _state["snapshot"] = snapshot
+
+def _dukascopy_history_worker(stop_event: Event) -> None:
+    while not stop_event.is_set():
+        try:
+            candles = fetch_dukascopy_m15(days=14)
+            if any(len(candles.get(s, [])) >= 160 for s in ("EURUSD", "GBPUSD")):
+                _accept_dukascopy_candles(candles)
+        except Exception as exc:
+            with _lock:
+                snapshot = _state.get("snapshot")
+                if isinstance(snapshot, dict):
+                    snapshot["forecast_history_error"] = type(exc).__name__
+        stop_event.wait(DUKASCOPY_REFRESH_SECONDS)
+
+def _start_dukascopy_history() -> str:
+    global _dukascopy_thread
+    with _dukascopy_guard:
+        if _dukascopy_thread is not None and _dukascopy_thread.is_alive():
+            return "Dukascopy history worker is running."
+        _dukascopy_stop.clear()
+        _dukascopy_thread = Thread(target=_dukascopy_history_worker, args=(_dukascopy_stop,),
+                                   name="fx-dukascopy-history", daemon=True)
+        _dukascopy_thread.start()
+    return "Dukascopy history worker started."
+
+@app.on_event("startup")
+def start_forecast_data_services() -> None:
+    """Start independent forecast ingestion even when the signal scanner is stopped."""
+    cached = load_forecast_candles()
+    if cached:
+        _accept_dukascopy_candles(cached)
+    _start_dukascopy_history()
+    _start_tiingo_stream()
 
 def _accept_tiingo_quote(symbol: str, quote: dict[str, Any]) -> None:
     """Merge a fresh stream quote into the latest snapshot without inventing context."""
