@@ -2,6 +2,7 @@
 from __future__ import annotations
 from math import exp, log, sqrt
 import time
+from datetime import datetime, timezone
 
 MODEL_VERSION = "elia-predictive-ai-v1.0"
 HORIZONS = {"30m": 2, "4h": 16, "24h": 96}
@@ -72,8 +73,22 @@ def _rows(snapshot, symbol):
     # Use the latest uninterrupted M15 run. Weekend/session gaps are not bridged.
     tail=[]
     for item in reversed(ordered):
-        if tail and tail[-1][0]-item[0] != 900000:
-            break
+        if tail:
+            newer_ts = tail[-1][0]
+            older_ts = item[0]
+            gap_ms = newer_ts - older_ts
+            # Provider timestamps may differ by a few milliseconds. Permit a
+            # small tolerance, but never silently bridge an intraday outage.
+            near_m15 = abs(gap_ms - 900000) <= 2000
+            older_dt = datetime.fromtimestamp(older_ts / 1000, tz=timezone.utc)
+            newer_dt = datetime.fromtimestamp(newer_ts / 1000, tz=timezone.utc)
+            # FX market weekend closure: Friday close to Sunday reopen only.
+            weekend_reopen = (
+                older_dt.weekday() == 4 and newer_dt.weekday() == 6
+                and 36 * 3600000 <= gap_ms <= 72 * 3600000
+            )
+            if not (near_m15 or weekend_reopen):
+                break
         tail.append(item)
     tail.reverse()
     return [x[1] for x in tail],[x[0] for x in tail]
