@@ -1255,7 +1255,7 @@ def _scan_and_store(snapshot: dict[str, Any]) -> dict[str, Any]:
     recorded_at = datetime.now(timezone.utc).isoformat()
     saved = record_scan(result, recorded_at)
     daily_audit = get_daily_signal_audit()
-    result["audit"] = {**saved, "strategy_version": "signal-engine-v2", "daily_signal_audit": {"date": daily_audit["audit_date_utc"], "status": daily_audit["status"], "reviewed_signals": daily_audit["reviewed_signals"], "finding_count": daily_audit["finding_count"]}}
+    result["audit"] = {**saved, "strategy_version": "signal-engine-v2.1", "daily_signal_audit": {"date": daily_audit["audit_date_utc"], "status": daily_audit["status"], "reviewed_signals": daily_audit["reviewed_signals"], "finding_count": daily_audit["finding_count"]}}
     with _lock:
         _state["last_scan"] = result
         _state["updated_at"] = recorded_at
@@ -1393,7 +1393,7 @@ def scan_now():
     result = _run_gated_scan(snapshot)
     recorded_at = datetime.now(timezone.utc).isoformat()
     saved = record_scan(result, recorded_at)
-    result["audit"] = {**saved, "strategy_version": "signal-engine-v2"}
+    result["audit"] = {**saved, "strategy_version": "signal-engine-v2.1"}
     with _lock:
         _state["last_scan"] = result
         _state["updated_at"] = recorded_at

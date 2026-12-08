@@ -18,3 +18,23 @@ def test_signal_event_is_deduplicated_but_every_scan_is_recorded(tmp_path, monke
     assert second['new_signal_events'] == 0
     assert get_signal_history()['count'] == 1
     assert get_scan_history()['count'] == 2
+
+
+def test_same_setup_is_not_duplicated_when_live_quote_moves(tmp_path, monkeypatch):
+    import app.audit_store as store
+    monkeypatch.setenv("FX_APP_DB_PATH", str(tmp_path / "signals.sqlite3"))
+    first = {"generated_at_ms": 1000, "strategy_version": "signal-engine-v2.1",
+             "summary": {"signals": 1, "waiting": 3},
+             "symbols": {"EURUSD": {"SCALP": {
+                 "status": "SIGNAL", "signal_id": "EURUSD:SCALP:BUY:900000",
+                 "side": "BUY", "score": 80, "entry": 1.1000,
+                 "stop_loss": 1.0985, "take_profits": [1.1015, 1.1030, 1.1045]}}}}
+    second = {"generated_at_ms": 2000, "strategy_version": "signal-engine-v2.1",
+              "summary": {"signals": 1, "waiting": 3},
+              "symbols": {"EURUSD": {"SCALP": {
+                  "status": "SIGNAL", "signal_id": "EURUSD:SCALP:BUY:900000",
+                  "side": "BUY", "score": 80, "entry": 1.1002,
+                  "stop_loss": 1.0987, "take_profits": [1.1017, 1.1032, 1.1047]}}}}
+    assert store.record_scan(first, "2026-12-08T10:00:00+00:00")["new_signal_events"] == 1
+    assert store.record_scan(second, "2026-12-08T10:01:00+00:00")["new_signal_events"] == 0
+    assert store.get_signal_history()["count"] == 1

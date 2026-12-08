@@ -111,5 +111,41 @@ class SignalEngineV2GateTests(unittest.TestCase):
         self.assertEqual(r['status'], 'WAIT')
         self.assertIn('ساختار بازار', r['reason'])
 
+    def test_signal_id_is_stable_for_same_closed_execution_candle(self):
+        r = self.run_gated()
+        self.assertEqual(r['status'], 'SIGNAL')
+        self.assertEqual(r['signal_id'], 'EURUSD:SCALP:BUY:149')
+        self.assertEqual(r['signal_candle_ts_ms'], 149)
+
+    def test_swing_requires_h4_and_d1_alignment(self):
+        sig = dict(BASE_SIGNAL, mode='SWING', trends={'H4': 'BUY', 'D1': 'SELL'})
+        with patch.object(engine, 'analyze_v1', return_value=sig), \
+             patch.object(engine, 'validate_bars', return_value=ROWS), \
+             patch.object(engine, 'macd_state', return_value={'state': 'BUY'}), \
+             patch.object(engine, 'market_structure', return_value={
+                 'state': 'BULLISH', 'support': None, 'resistance': None,
+                 'support_zones': [], 'resistance_zones': []}), \
+             patch.object(engine, 'false_breakout', return_value={'detected': False, 'direction': None}):
+            r = engine.analyze({'mode': 'SWING', 'symbol': 'EURUSD', 'now_ms': 9_999_999,
+                                'bars': {'H1': ROWS}})
+        self.assertEqual(r['status'], 'WAIT')
+        self.assertIn('H4 و D1', r['reason'])
+
+    def test_swing_blocks_exhausted_sell_momentum(self):
+        sig = dict(BASE_SIGNAL, mode='SWING', side='SELL',
+                   trends={'H4': 'SELL', 'D1': 'SELL'},
+                   indicators={'ATR': 0.0010, 'RSI': 34})
+        with patch.object(engine, 'analyze_v1', return_value=sig), \
+             patch.object(engine, 'validate_bars', return_value=ROWS), \
+             patch.object(engine, 'macd_state', return_value={'state': 'SELL'}), \
+             patch.object(engine, 'market_structure', return_value={
+                 'state': 'BEARISH', 'support': None, 'resistance': None,
+                 'support_zones': [], 'resistance_zones': []}), \
+             patch.object(engine, 'false_breakout', return_value={'detected': False, 'direction': None}):
+            r = engine.analyze({'mode': 'SWING', 'symbol': 'EURUSD', 'now_ms': 9_999_999,
+                                'bars': {'H1': ROWS}})
+        self.assertEqual(r['status'], 'WAIT')
+        self.assertIn('فرسودگی', r['reason'])
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
