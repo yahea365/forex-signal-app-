@@ -3,7 +3,7 @@ name: Build Elia Trade Android APKs
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, research-v3-predictive-engine]
     paths:
       - 'android-offline-shell/**'
       - 'app/static/**'
@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
-      FX_ANDROID_API_BASE_URL: ${{ secrets.FX_ANDROID_API_BASE_URL || 'https://elia-trade-production-2bbc5907.up.railway.app' }}
+      FX_ANDROID_API_BASE_URL: ${{ secrets.FX_ANDROID_API_BASE_URL || 'https://elia-trade-comparison-production.up.railway.app' }}
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
