@@ -146,9 +146,12 @@ def _direction_model(rows, horizon):
     if len(xs)<180:
         return None
     split=max(120,int(len(xs)*0.78))
-    if len(xs)-split<35:
+    # Purge the overlap window: training labels whose future horizon reaches
+    # into the validation period must not be used to fit the validation model.
+    train_end=split-horizon
+    if train_end<120 or len(xs)-split<35:
         return None
-    validation_model=_fit_softmax(xs[:split],ys[:split],steps=300)
+    validation_model=_fit_softmax(xs[:train_end],ys[:train_end],steps=300)
     val_pred=[_predict(validation_model,x) for x in xs[split:]]
     val_acc=sum(max(range(3),key=lambda k:p[k])==y for p,y in zip(val_pred,ys[split:]))/len(ys[split:])
     counts=[ys[split:].count(k) for k in range(3)]
