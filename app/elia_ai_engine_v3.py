@@ -117,6 +117,61 @@ def _quality(s: MarketSnapshot) -> tuple[bool,list[str]]:
     if _cost_pips(s)>2.5: why.append("اسپرد بیش از سقف محافظه‌کارانه ۲.۵ پیپ")
     return not why,why
 
+
+def _choppiness(bars: Sequence[Bar], period: int = 14) -> float:
+    """Choppiness Index: high values indicate range conditions."""
+    if len(bars) < period + 1: return 50.0
+    rows = bars[-(period + 1):]
+    tr = [max(b.high-b.low, abs(b.high-rows[i-1].close), abs(b.low-rows[i-1].close))
+          for i,b in enumerate(rows) if i > 0]
+    span = max(b.high for b in rows[1:]) - min(b.low for b in rows[1:])
+    if span <= 0: return 100.0
+    from math import log10
+    return max(0.0, min(100.0, 100.0*log10(sum(tr)/span)/log10(period)))
+
+def _adx(bars: Sequence[Bar], period: int = 14) -> float:
+    if len(bars) < period + 2: return 0.0
+    rows=bars[-(period+1):]; plus=[]; minus=[]; trs=[]
+    for a,b in zip(rows,rows[1:]):
+        up,down=b.high-a.high,a.low-b.low
+        plus.append(max(up,0.0) if up>down else 0.0)
+        minus.append(max(down,0.0) if down>up else 0.0)
+        trs.append(max(b.high-b.low,abs(b.high-a.close),abs(b.low-a.close)))
+    total=sum(trs)
+    if total<=0: return 0.0
+    pdi,mdi=100*sum(plus)/total,100*sum(minus)/total
+    return 100*abs(pdi-mdi)/max(pdi+mdi,1e-9)
+
+def _efficiency_ratio(bars: Sequence[Bar], period: int = 10) -> float:
+    if len(bars)<period+1: return 0.0
+    c=[b.close for b in bars[-(period+1):]]
+    noise=sum(abs(c[i]-c[i-1]) for i in range(1,len(c)))
+    return abs(c[-1]-c[0])/noise if noise>0 else 0.0
+
+def _kama_state(bars: Sequence[Bar]) -> int:
+    """Adaptive KAMA slope direction; 1 up, -1 down, 0 neutral."""
+    if len(bars)<30: return 0
+    c=[b.close for b in bars]; kama=c[0]; values=[kama]
+    for i in range(1,len(c)):
+        start=max(0,i-10); change=abs(c[i]-c[start])
+        noise=sum(abs(c[j]-c[j-1]) for j in range(start+1,i+1))
+        er=change/noise if noise>0 else 0.0
+        sc=(er*(2/3-2/31)+2/31)**2
+        kama += sc*(c[i]-kama); values.append(kama)
+    delta=values[-1]-values[-5]; scale=max(_atr(bars,14),1e-12)
+    return 1 if delta>scale*0.08 else (-1 if delta< -scale*0.08 else 0)
+
+def market_regime(bars: Sequence[Bar]) -> dict:
+    if not _valid_bars(bars,30):
+        return {"state":"UNKNOWN","adx":0.0,"chop":50.0,"efficiency":0.0,"kama":0}
+    adx,chop,er=_adx(bars),_choppiness(bars),_efficiency_ratio(bars)
+    kama=_kama_state(bars)
+    if chop>=61.8 or (adx<16 and er<0.22): state="RANGE"
+    elif adx>=22 and kama!=0 and er>=0.25: state="TREND_UP" if kama>0 else "TREND_DOWN"
+    else: state="TRANSITION"
+    return {"state":state,"adx":round(adx,1),"chop":round(chop,1),
+            "efficiency":round(er,2),"kama":kama}
+
 def scalp(s: MarketSnapshot) -> Optional[Signal]:
     """Counter-trend is allowed. Only local M5/M15 setup determines direction."""
     ok,blocked=_quality(s)
@@ -210,6 +265,7 @@ def analyze(s: MarketSnapshot, analyst: Optional[AnalystForecast]=None) -> dict:
     return {"symbol":s.symbol,"as_of":datetime.now(timezone.utc).isoformat(),
             "market_status":"SIGNALS" if signals else "WAIT",
             "signals":[asdict(x) for x in signals],
+            "market_regime":{"M5":market_regime(s.m5),"M15":market_regime(s.m15),"H1":market_regime(s.h1),"H4":market_regime(s.h4),"D1":market_regime(s.d1)},
             "analyst_forecast":analyst_overlay(s,analyst),
             "execution_enabled":False,
             "disclaimer":"Heuristic scores are not calibrated probabilities; validate with walk-forward tests."}
