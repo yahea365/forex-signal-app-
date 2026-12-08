@@ -7,7 +7,7 @@ COPY . .
 RUN useradd --system --uid 10001 --create-home fxapp \
  && mkdir -p /data \
  && chown -R fxapp:fxapp /srv/fx /data
-USER fxapp
+USER root
 ENV FX_APP_DB_PATH=/data/fx_app_history.sqlite3
 EXPOSE 8765
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
