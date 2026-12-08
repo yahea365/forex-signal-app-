@@ -226,16 +226,19 @@ def scalp(s: MarketSnapshot) -> Optional[Signal]:
     sell_impulse=last.close<prev.low and last.close<last.open and 28<=rsi<=58
     buy_score=(2.0 if buy_sweep else 0)+(1.5 if buy_impulse else 0)+(1 if 35<=rsi<=62 else 0)
     sell_score=(2.0 if sell_sweep else 0)+(1.5 if sell_impulse else 0)+(1 if 38<=rsi<=65 else 0)
-    if regime5["state"]=="RANGE" and not (buy_sweep or sell_sweep): return None
-    if regime15["state"]=="RANGE" and not (buy_sweep or sell_sweep): return None
+    # A single ranging timeframe is not an automatic veto; a sweep/reclaim
+    # remains valid in a range. Only a fully ranging, non-sweep setup is blocked.
+    if regime5["state"]=="RANGE" and regime15["state"]=="RANGE" and not (buy_sweep or sell_sweep): return None
     if max(buy_score,sell_score)<2.5 or abs(buy_score-sell_score)<0.5: return None
     direction="BUY" if buy_score>sell_score else "SELL"
     score=max(buy_score,sell_score)
     entry=(s.ask if direction=="BUY" else s.bid)
-    # Keep target/SL constrained to a sub-hour trade; no large trend filter.
-    sl_dist=max(atr*1.05, _pip(s.symbol)*4)
-    tp_dist=max(atr*0.9, _pip(s.symbol)*3)
-    if tp_dist <= _cost_pips(s)*_pip(s.symbol)*2.2: return None
+    # Preserve a positive net reward/risk after spread: target >= 1.15R
+    # and comfortably larger than transaction cost.
+    sl_dist=max(atr*1.0, _pip(s.symbol)*4)
+    tp_dist=max(atr*1.15, _pip(s.symbol)*4.5, sl_dist*1.15,
+                _cost_pips(s)*_pip(s.symbol)*2.5)
+    if tp_dist <= _cost_pips(s)*_pip(s.symbol)*2.5: return None
     sl=entry-sl_dist if direction=="BUY" else entry+sl_dist
     tp=entry+tp_dist if direction=="BUY" else entry-tp_dist
     macro=_trend(s.h1) if _valid_bars(s.h1) else 0
@@ -254,27 +257,45 @@ def scalp(s: MarketSnapshot) -> Optional[Signal]:
                   _cost_pips(s))
 
 def swing(s: MarketSnapshot) -> Optional[Signal]:
+    """H4 sets the swing bias; H1 supplies the entry trigger; D1 is context only."""
     ok,_=_quality(s)
     if not ok or not _valid_bars(s.h1) or not _valid_bars(s.h4): return None
-    t1,t4=_trend(s.h1),_trend(s.h4)
+    h1_trend,h4_trend=_trend(s.h1),_trend(s.h4)
     r1,r4=market_regime(s.h1),market_regime(s.h4)
-    if not t1 or t1!=t4: return None
-    if r1["state"]=="RANGE" or r4["state"]=="RANGE": return None
-    if r1["kama"] not in (0,t1) or r4["kama"] not in (0,t4): return None
-    bars=s.h1; atr=_atr(bars); rsi=_rsi(bars)
+    # H4 is the primary direction. H1 may be neutral during a pullback,
+    # but a clear H1 trend against H4 remains a hard conflict.
+    if h4_trend==0 or h1_trend==-h4_trend: return None
+    if r4["state"]=="RANGE" or r4["kama"] not in (0,h4_trend): return None
+    if r1["kama"] not in (0,h4_trend): return None
+    bars=s.h1
+    last,previous=bars[-1],bars[-2]
+    h1_breakout=(last.close>last.open and last.close>previous.high) if h4_trend>0 else (last.close<last.open and last.close<previous.low)
+    # A neutral H1 is acceptable only after a closed-candle trigger.
+    if h1_trend==0 and not h1_breakout: return None
+    if r1["state"]=="RANGE" and not h1_breakout: return None
+    atr=_atr(bars); rsi=_rsi(bars)
     extension=_extension_atr(bars)
     vol_ratio=_volatility_ratio(bars)
-    # Avoid late entries at exhaustion extremes and stretched prices.
-    if (t1>0 and rsi>76) or (t1<0 and rsi<24): return None
+    if atr<=0: return None
+    # Retain exhaustion protection, especially against late oversold SELLs.
+    if (h4_trend>0 and rsi>76) or (h4_trend<0 and rsi<24): return None
     if extension>2.0 or vol_ratio>2.8: return None
-    last=bars[-1]; entry=s.ask if t1>0 else s.bid
+    entry=s.ask if h4_trend>0 else s.bid
     sl_dist=max(1.8*atr,_pip(s.symbol)*12)
     tp_dist=max(2.4*atr,_pip(s.symbol)*18)
-    d="BUY" if t1>0 else "SELL"
-    return Signal(s.symbol,"SWING",d,entry,entry-sl_dist if t1>0 else entry+sl_dist,
-        [entry+tp_dist if t1>0 else entry-tp_dist],1440,3.0,"نیازمند آزمون زنده",
-        True,["هم‌جهتی روند H1 و H4",f"RSI وایلدر H1={rsi:.1f}",f"فاصله از EMA20={extension:.2f} ATR",f"نسبت نوسان={vol_ratio:.2f}","فیلتر جلوگیری از ورود دیرهنگام"],
-        "شکست ساختار H4 یا لمس حد ضرر","تغییر رژیم به رنج/خلاف جهت",_cost_pips(s))
+    d="BUY" if h4_trend>0 else "SELL"
+    d1_trend=_trend(s.d1) if _valid_bars(s.d1) else 0
+    aligned=(d1_trend==h4_trend) if d1_trend else None
+    reasons=["جهت اصلی سوئینگ از H4 تعیین شد؛ H1 برای ماشه ورود استفاده شد",
+             f"RSI وایلدر H1={rsi:.1f}",f"فاصله از EMA20={extension:.2f} ATR",
+             f"نسبت نوسان={vol_ratio:.2f}","فیلتر جلوگیری از ورود دیرهنگام",
+             "حد ضرر و هدف بر پایه ATR با نسبت سود به زیان مناسب"]
+    if h1_trend==0: reasons.append("H1 خنثی بود؛ کندل بسته‌شده شکست/بازپس‌گیری ورود را تأیید کرد")
+    if d1_trend and d1_trend!=h4_trend: reasons.append("D1 خلاف جهت H4 است؛ هشدار زمینه‌ای، نه رد خودکار سیگنال")
+    return Signal(s.symbol,"SWING",d,entry,entry-sl_dist if h4_trend>0 else entry+sl_dist,
+        [entry+tp_dist if h4_trend>0 else entry-tp_dist],1440,3.0,"نیازمند آزمون زنده",
+        aligned,reasons,"شکست ساختار H4 یا لمس حد ضرر",
+        "تغییر رژیم به رنج/خلاف جهت",_cost_pips(s))
 
 def multi_day(s: MarketSnapshot) -> Optional[Signal]:
     ok,_=_quality(s)
