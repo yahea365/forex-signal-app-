@@ -11,6 +11,7 @@ import time
 import math
 import signal_engine_v2
 from market_context_gate_v1 import validate_dxy_context, evaluate_news_context
+from news_signal_context_v1 import build_news_signal_context
 
 MAX_QUOTE_AGE_MS = 30_000
 MAX_DXY_AGE_MS = 60 * 60_000
@@ -90,6 +91,9 @@ def analyze_one(symbol: str, mode: str, snapshot: dict[str, Any], now_ms: int | 
         "dxy": snapshot["dxy"]["source"],
         "news": snapshot["news"]["source"],
     }
+    result["news_research_context"] = build_news_signal_context(
+        snapshot.get("news"), symbol, snapshot.get("bars", {}).get(symbol), now_ms
+    )
     result["disclaimer"] = "امتیاز فنی، احتمال آماری برد نیست؛ این خروجی توصیه تضمین‌شده یا سفارش معاملاتی نیست."
     return result
 

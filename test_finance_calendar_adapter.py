@@ -90,6 +90,20 @@ class FinanceCalendarAdapterTests(unittest.TestCase):
         self.assertIsNone(result["events"][0]["event_at_ms"])
         self.assertFalse(evaluate_news_context(result, "EURUSD", NOW)[0])
 
+    def test_optional_actual_forecast_fields_are_preserved_with_publication_time(self):
+        row = {"id":"cpi", "name":"CPI", "country":"US", "impact":"high",
+               "date":"2026-12-05", "release_at_utc":"2026-12-05T12:10:00Z",
+               "actual":3.4, "forecast":3.1, "previous":3.0,
+               "actual_published_at_utc":"2026-12-05T12:10:03Z",
+               "currency_bias":"positive"}
+        event = self.adapt(payload([row]))["events"][0]
+        self.assertEqual(event["actual"], 3.4)
+        self.assertEqual(event["forecast"], 3.1)
+        self.assertEqual(event["previous"], 3.0)
+        self.assertEqual(event["actual_published_at_ms"],
+                         int(datetime(2026, 12, 5, 12, 10, 3, tzinfo=timezone.utc).timestamp()*1000))
+        self.assertEqual(event["currency_bias"], "positive")
+
     def test_unsupported_pair_fails_closed(self):
         result = self.adapt(payload(), "USDJPY")
         self.assertEqual(result["status"], "unknown")

@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 from signal_service_v1 import analyze_one, scan
 
 NOW = 2_000_000_000_000
@@ -73,6 +74,23 @@ class SignalServiceTests(unittest.TestCase):
     def test_excessive_spread_waits_at_gateway(self):
         p=base_snapshot(); p["quotes"]["EURUSD"]["ask"] = 1.10020
         self.assertIn("اسپرد", analyze_one("EURUSD", "SCALP", p, NOW)["reason"])
+
+    def test_news_research_overlay_is_attached_but_explicitly_non_decisional(self):
+        p = base_snapshot()
+        p["news"]["events"] = [{"currency":"USD", "impact":"high",
+            "event_at_ms":NOW-10*60_000, "name":"US CPI"}]
+        with patch("signal_service_v1.signal_engine_v2.analyze",
+                   return_value={"status":"SIGNAL", "score":71}) as engine:
+            result = analyze_one("EURUSD", "SCALP", p, NOW)
+        self.assertEqual(result["status"], "SIGNAL")
+        self.assertEqual(result["score"], 71)
+        engine_payload = engine.call_args.args[0]
+        self.assertNotIn("news_research_context", engine_payload)
+        overlay = result["news_research_context"]
+        self.assertEqual(overlay["state"], "AVAILABLE")
+        self.assertFalse(overlay["affects_signal_score"])
+        self.assertFalse(overlay["creates_trade_direction"])
+        self.assertEqual(overlay["events"][0]["currency"], "USD")
 
     def test_scan_always_returns_four_independent_results_and_no_execution(self):
         r=scan(base_snapshot(), NOW)
