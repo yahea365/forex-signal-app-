@@ -423,7 +423,15 @@ def predict_from_trained_artifacts(snapshot: dict[str,Any], symbol: str, cycle: 
                 output["models"]["xgboost"]={"DOWN":float(probs[0]),"FLAT":float(probs[1]),"UP":float(probs[2])}
             except Exception as exc:
                 output["model_errors"]["xgboost"]=type(exc).__name__
-        if not output["models"]: output["state"]="NO_USABLE_MODEL_ARTIFACT"
+        usable=[v for v in output["models"].values()
+                if isinstance(v,dict) and all(k in v for k in ("DOWN","FLAT","UP"))]
+        if len(usable)==2:
+            output["ensemble"]={k:(usable[0][k]+usable[1][k])/2
+                                for k in ("DOWN","FLAT","UP")}
+            output["ensemble"]["weights"]="equal_research_only"
+            output["ensemble"]["trade_vote"]=False
+        if not usable: output["state"]="NO_USABLE_MODEL_ARTIFACT"
+        output["macro_context_used"]=False
         return output
     except Exception as exc:
         return {"state":"ARTIFACT_READ_FAILED","reason":type(exc).__name__,"trade_vote":False}
