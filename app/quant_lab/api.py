@@ -22,6 +22,7 @@ if str(APP_DIR) not in sys.path:
 
 from .engine import forecast_snapshot, MODEL_VERSION
 from .forward_ledger import record_forecast, resolve_forecast, ledger_metrics
+from .predictive_models import predict_from_trained_artifacts
 
 app = FastAPI(title="ELIA QUANT Research API", version=MODEL_VERSION,
               description="Independent research forecasts only; no trading or broker execution.")
@@ -37,6 +38,12 @@ class LedgerRecordRequest(BaseModel):
 
 class LedgerResolveRequest(BaseModel):
     outcome_return: float
+
+
+class ModelPredictRequest(BaseModel):
+    snapshot: dict[str, Any] = Field(default_factory=dict)
+    symbol: str
+    cycle: str
 
 
 @app.post("/api/quant/eight-core")
@@ -108,3 +115,18 @@ def ledger_resolve(forecast_id: str, request: LedgerResolveRequest,
 def ledger_get_metrics(x_elia_ledger_key: str | None = Header(default=None)) -> dict[str, Any]:
     _authorize_ledger(x_elia_ledger_key)
     return ledger_metrics()
+
+
+@app.post("/api/quant/models/predict")
+def trained_model_predict(request: ModelPredictRequest) -> dict[str, Any]:
+    """Run reviewed offline model artifacts as research-only probability outputs."""
+    model_dir=os.environ.get("ELIA_QUANT_MODEL_DIR")
+    if not model_dir:
+        raise HTTPException(status_code=503,detail="No reviewed model artifact directory configured")
+    if request.symbol not in ("EURUSD","GBPUSD") or request.cycle not in ("SCALP","SWING","MULTI_DAY"):
+        raise HTTPException(status_code=422,detail="Unsupported symbol or cycle")
+    result=predict_from_trained_artifacts(request.snapshot,request.symbol,
+                                          request.cycle,model_dir)
+    if result.get("state") in ("ARTIFACT_READ_FAILED","MODEL_NOT_FOUND"):
+        raise HTTPException(status_code=503,detail=result.get("state"))
+    return result
