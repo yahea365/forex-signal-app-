@@ -1860,10 +1860,28 @@ def daily_signal_audit():
 @app.post("/api/ai-engine/v4/scan")
 @app.post("/api/ai-engine/v3/scan")
 def scan_v3_now():
-    """Run the independent V3 scalp/swing/multi-day engines on the current audited snapshot."""
+    """Run the independent V3 engines; ensure quote/news/DXY workers are started first."""
+    # The dashboard's direct v4 scan route must not silently analyze an empty
+    # in-memory snapshot. Start the same providers used by the normal scan flow.
+    # Workers are idempotent and populate the snapshot asynchronously.
+    try:
+        provider_start = _start_tiingo_stream()
+    except Exception as exc:
+        provider_start = "جریان قیمت شروع نشد: " + type(exc).__name__
+    try:
+        news_start = _start_finance_calendar_refresh()
+    except Exception as exc:
+        news_start = "تقویم خبر شروع نشد: " + type(exc).__name__
+    try:
+        dxy_start = _start_dxy_refresh()
+    except Exception as exc:
+        dxy_start = "منبع DXY شروع نشد: " + type(exc).__name__
     with _lock:
         snapshot = _state.get("snapshot")
     result = run_v3(snapshot)
+    result["provider_startup"] = {"prices": provider_start, "news": news_start, "dxy": dxy_start}
+    if not isinstance(snapshot, dict):
+        result["operator_diagnostic"] = "هنوز snapshot قیمت دریافت نشده است؛ جریان داده تازه راه‌اندازی شد. پس از ورود قیمت و کندل معتبر دوباره تحلیل می‌شود."
     audit_symbols = {}
     for symbol, analysis in (result.get("symbols") or {}).items():
         modes = {}
