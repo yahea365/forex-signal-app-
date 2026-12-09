@@ -350,7 +350,9 @@ def review_signal_outcomes(snapshot: dict[str, Any] | None,
             except (TypeError, ValueError):
                 continue
             target_hits = list(state.get("target_hits") or [])
-            status = str(state.get("status") or row["status"] or "WAITING_ENTRY")
+            stored_status = str(state.get("status") or row["status"] or "WAITING_ENTRY")
+            status = (str(state.get("pre_warning_status") or "ACTIVE")
+                      if stored_status == "REVERSAL_WARNING" else stored_status)
             last_checked = int(state.get("last_checked_ms") or signal_ts)
             for candle in candles if isinstance(candles, list) else []:
                 try:
@@ -427,6 +429,10 @@ def review_signal_outcomes(snapshot: dict[str, Any] | None,
                 status = state.pop("pre_warning_status", "ACTIVE")
                 state.pop("reversal_warning_at_ms", None)
                 state["terminal_reason"] = None
+            if status in {"STOP_LOSS", "STOP_AFTER_TP1", "STOP_AFTER_TP2", "TP3_HIT", "EXPIRED"}:
+                state["risk_alert"] = None
+                state.pop("pre_warning_status", None)
+                state.pop("reversal_warning_at_ms", None)
             if status in {"STOP_LOSS", "STOP_AFTER_TP1", "STOP_AFTER_TP2"}:
                 state["terminal_reason"] = "حد ضرر لمس شده است؛ این رکورد نتیجه تحلیلی است، نه اجرای بروکر."
             elif status == "TP3_HIT":
