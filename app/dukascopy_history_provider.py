@@ -93,8 +93,15 @@ def fetch_dukascopy_m15(*, days: int=14, now_ms: int|None=None,
                         ticks.extend(_decode_day(response.content,int(dt.timestamp()*1000)))
                     elif response.status_code not in (404,410):
                         response.raise_for_status()
-                except (httpx.TimeoutException,httpx.NetworkError):
-                    # A missing day is not fabricated; remaining days still get a chance.
+                except httpx.HTTPStatusError as exc:
+                    # One denied/rate-limited daily file must not abort the
+                    # remaining days or prevent the other currency pair loading.
+                    status = exc.response.status_code if exc.response is not None else 0
+                    print(f"Dukascopy {symbol} {day.isoformat()} HTTP {status}; day skipped")
+                except (httpx.TimeoutException, httpx.NetworkError, lzma.LZMAError,
+                        ValueError, struct.error):
+                    # Missing, transient, or malformed daily files are skipped;
+                    # real candles from other days are still retained.
                     pass
                 day+=timedelta(days=1)
             ticks.sort(key=lambda x:x[0])
