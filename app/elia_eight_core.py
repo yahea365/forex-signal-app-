@@ -62,6 +62,11 @@ def attach_eight_core(
     except (TypeError, ValueError):
         now_ms = 0
     rates_context = snapshot.get('rate_differentials') or {}
+    try:
+        from quant_lab.predictive_models import build_cycle_features, model_readiness
+    except ImportError:
+        from .quant_lab.predictive_models import build_cycle_features, model_readiness
+    predictive_architecture = model_readiness()
     for symbol, result in symbols.items():
         stats_symbol = (statistical.get("symbols") or {}).get(symbol) or {
             "state": "WAIT", "calibration": "NOT_CALIBRATED",
@@ -167,9 +172,13 @@ def attach_eight_core(
         except Exception as exc:
             price_attractors = {"state": "UNKNOWN", "reason": type(exc).__name__}
         ensemble = build_ensemble(stats_symbol, ai_symbol, "24h")
+        cycle_features = {
+            cycle: build_cycle_features(snapshot, symbol, cycle)
+            for cycle in ("SCALP", "SWING", "MULTI_DAY")
+        }
 
         result["eight_core"] = {
-            "version": "elia-eight-core-v1.1",
+            "version": "elia-eight-core-v1.2",
             "core_count": 8,
             "connected_core_count": 8,
             "ready_core_count": ready_core_count,
@@ -184,6 +193,8 @@ def attach_eight_core(
                 "research_ensemble_24h": ensemble,
                 "rate_differential_context": pair_rates,
                 "repeated_price_zones": price_attractors,
+                "three_cycle_model_features": cycle_features,
+                "predictive_model_architecture": predictive_architecture,
                 "research_model_24h_agreement": model_agreement,
                 "research_model_sides": {"statistical": stat_side, "predictive_ai": ai_side},
                 "technical_signal_alignment": technical_alignment,
