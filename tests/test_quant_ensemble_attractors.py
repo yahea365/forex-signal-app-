@@ -23,3 +23,7 @@ def test_attractor_diagnostic_is_explicitly_heuristic():
     out=detect_price_attractors(rows)
     assert out["state"]=="AVAILABLE"
     assert "اکتشافی" in out["warning"]
+
+def test_ensemble_abstains_when_one_model_has_no_distribution():
+    a={"horizons":{"24h":{"probabilities":{"DOWN":.2,"FLAT":.3,"UP":.5}}}}
+    assert build_ensemble(a,{})["state"]=="INSUFFICIENT_MODELS"
