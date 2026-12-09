@@ -163,7 +163,7 @@ def _parse_closes(snapshot, symbol, timeframe):
                 )
             else:
                 session_gap = (
-                    older_dt.weekday() == 4 and newer_dt.weekday() == 6
+                    older_dt.weekday() == 4 and newer_dt.weekday() in (6, 0)
                     and 36 * 3_600_000 <= gap <= 72 * 3_600_000
                 )
             if not (near_interval or session_gap):
