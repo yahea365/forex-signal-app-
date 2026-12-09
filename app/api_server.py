@@ -23,7 +23,8 @@ APP_DIR = Path(__file__).resolve().parent
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 from signal_service_v1 import scan as run_scan  # noqa: E402
-from elia_v3_adapter import run_v3  # noqa: E402
+from elia_v3_adapter import run_v3, _news_effect_overlay  # noqa: E402
+from news_signal_context_v1 import build_news_signal_context  # noqa: E402
 from probabilistic_forecast_v1 import forecast_snapshot  # noqa: E402
 from elia_predictive_ai_v1 import predictive_ai_snapshot  # noqa: E402
 from dukascopy_history_provider import fetch_dukascopy_m15, fetch_yahoo_m15, _continuous_m15_tail  # noqa: E402
@@ -1552,6 +1553,33 @@ def market_structure_data(symbol: str = "EURUSD", timeframe: str = "H1"):
     except (DataError, TypeError, ValueError, KeyError) as exc:
         return {"valid": False, "symbol": symbol, "timeframe": timeframe,
                 "message": f"کندل معتبر برای تحلیل ساختار موجود نیست: {str(exc)[:140]}"}
+
+@app.get("/api/news/effect-overlay")
+def news_effect_overlay_status():
+    """Lightweight five-second poll for the verified five-minute post-release effect banner."""
+    with _lock:
+        snapshot = copy.deepcopy(_state.get("snapshot"))
+    now_ms = int(time.time() * 1000)
+    if not isinstance(snapshot, dict):
+        return {"generated_at_ms": now_ms, "overlays": {}, "state": "UNAVAILABLE"}
+    news = snapshot.get("news") if isinstance(snapshot.get("news"), dict) else {}
+    bars_root = snapshot.get("bars") if isinstance(snapshot.get("bars"), dict) else {}
+    overlays = {}
+    for pair in ("EURUSD", "GBPUSD"):
+        symbol_bars = bars_root.get(pair) if isinstance(bars_root.get(pair), dict) else {}
+        context = build_news_signal_context(news, pair, symbol_bars, now_ms)
+        candidates = [event for event in context.get("events", [])
+                      if event.get("impact") == "high"
+                      and event.get("actual_forecast_available") is True
+                      and isinstance(event.get("event_at_ms"), int)]
+        candidates.sort(key=lambda event: event["event_at_ms"], reverse=True)
+        overlays[pair] = (_news_effect_overlay(candidates[0], pair, now_ms)
+                          if candidates else {"active": False, "state": "NO_VERIFIED_RELEASE",
+                                              "effect": "UNKNOWN"})
+    return {"generated_at_ms": now_ms, "overlays": overlays,
+            "state": "ACTIVE" if any(x.get("active") for x in overlays.values()) else "INACTIVE",
+            "execution_enabled": False}
+
 
 @app.get("/api/readiness")
 def readiness():
