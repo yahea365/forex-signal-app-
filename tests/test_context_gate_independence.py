@@ -63,10 +63,12 @@ def test_countertrend_pullback_signal_is_retained_but_flagged():
         dxy_bias=1.0, news_bias=1.0, news_reaction_bias=1.0,
         data_age_seconds=1.0,
     )
-    _apply_macro_context([signal], snapshot)
+    kept, rejected = _apply_macro_context([signal], snapshot)
     assert signal.direction == "SELL"
     assert signal.macro_alignment_score == -1.0
     assert signal.score < 3.0
+    assert kept == [signal]
+    assert rejected == []
     assert any("اصلاح کوتاه‌مدت" in reason for reason in signal.rationale)
 
 

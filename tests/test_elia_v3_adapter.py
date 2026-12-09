@@ -151,7 +151,7 @@ def test_wait_diagnostics_expose_each_technical_core_gate():
     assert "lower_wick_ratio" in diagnostic["REVERSAL"]["facts"]
 
 
-def test_macro_opposition_below_final_score_floor_turns_signal_into_wait(monkeypatch):
+def test_macro_opposition_warns_but_does_not_veto_valid_technical_signal(monkeypatch):
     import app.elia_ai_engine_v3 as engine
     signal = Signal(
         symbol="EURUSD", engine="SCALP", direction="BUY", score=2.5, entry=1.1000,
@@ -174,9 +174,10 @@ def test_macro_opposition_below_final_score_floor_turns_signal_into_wait(monkeyp
     monkeypatch.setattr(engine, "analyst_overlay", lambda *_args, **_kwargs: {})
     market = MarketSnapshot(symbol="EURUSD", bid=1.1, ask=1.10005, dxy_bias=-1.0)
     result = analyze(market)
-    assert result["signals"] == []
+    assert len(result["signals"]) == 1
+    assert result["signals"][0]["direction"] == "BUY"
+    assert result["signals"][0]["score"] == 2.15
     diagnostic = result["engine_diagnostics"]["SCALP"]
-    assert diagnostic["status"] == "WAIT"
-    assert diagnostic["facts"]["base_score"] == 2.5
-    assert diagnostic["facts"]["macro_alignment_score"] == -1.0
-    assert diagnostic["facts"]["final_score"] == 2.15
+    assert diagnostic["status"] == "SIGNAL"
+    assert any("ستاپ فنی مستقل حفظ شد" in reason
+               for reason in result["signals"][0]["rationale"])

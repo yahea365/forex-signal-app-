@@ -696,7 +696,7 @@ MIN_FINAL_SIGNAL_SCORE = 2.5
 
 
 def _apply_macro_context(signals: Sequence[Signal], s: MarketSnapshot) -> tuple[list[Signal], list[Signal]]:
-    """Score macro context, then reject setups that fall below the final score floor."""
+    """Apply macro context as a bounded strength adjustment, never as a technical-entry veto."""
     kept = list(signals)
     rejected = []
     components = []
@@ -741,10 +741,9 @@ def _apply_macro_context(signals: Sequence[Signal], s: MarketSnapshot) -> tuple[
             signal.rationale.append(f"رویداد اخیر: {s.news_event_name}؛ سن رویداد: {age}.")
         if signal.score < MIN_FINAL_SIGNAL_SCORE:
             signal.rationale.append(
-                f"امتیاز نهایی پس از زمینه کلان {signal.score:.2f} کمتر از حداقل {MIN_FINAL_SIGNAL_SCORE:.2f} است؛ سیگنال صادر نشد."
+                f"زمینه کلان امتیاز نمایشی را به {signal.score:.2f} کاهش داد؛ "
+                "ستاپ فنی مستقل حفظ شد و زمینه مخالف فقط به‌صورت هشدار نمایش داده می‌شود."
             )
-            rejected.append(signal)
-            kept.remove(signal)
     return kept, rejected
 
 def analyze(s: MarketSnapshot, analyst: Optional[AnalystForecast]=None) -> dict:
