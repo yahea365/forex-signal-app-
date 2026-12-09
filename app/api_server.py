@@ -1575,6 +1575,17 @@ def _scan_and_store(snapshot: dict[str, Any]) -> dict[str, Any]:
     saved = record_scan(result, recorded_at)
     with _lock:
         current_snapshot = _state.get("snapshot")
+    with _FORECAST_CACHE_LOCK:
+        predictive_data = copy.deepcopy(_FORECAST_CACHE["predictive_ai"].get("data"))
+    if isinstance(predictive_data, dict):
+        result["research_forecasts"] = {
+            "predictive_ai_by_symbol": {
+                symbol: {"reversal_risk_pct": item.get("reversal_risk_pct"),
+                         "reversal_method": item.get("reversal_method")}
+                for symbol, item in (predictive_data.get("symbols") or {}).items()
+                if isinstance(item, dict)
+            }
+        }
     result["outcome_review"] = review_signal_outcomes(current_snapshot, result)
     daily_audit = get_daily_signal_audit()
     result["audit"] = {**saved, "strategy_version": "signal-engine-v2.1", "daily_signal_audit": {"date": daily_audit["audit_date_utc"], "status": daily_audit["status"], "reviewed_signals": daily_audit["reviewed_signals"], "finding_count": daily_audit["finding_count"]}}
