@@ -50,3 +50,18 @@ def test_long_horizons_do_not_extrapolate_m15_history():
     assert result["horizons"]["7d"]["timeframe"] == "H4"
     assert result["horizons"]["30d"]["state"] == "WAIT"
     assert result["horizons"]["30d"]["bars_required"] == 180
+
+
+
+def test_dxy_usd_strength_adjusts_eurusd_gbpusd_forecast_in_expected_direction():
+    bullish_usd = make_snapshot()
+    bullish_usd["dxy"] = {"status": "valid", "trend": "BULLISH"}
+    bearish_usd = make_snapshot()
+    bearish_usd["dxy"] = {"status": "valid", "trend": "BEARISH"}
+
+    strong = forecast_symbol(bullish_usd, "EURUSD")
+    weak = forecast_symbol(bearish_usd, "EURUSD")
+    assert strong["dxy_context"]["effect_on_eur_gbp"] == "BEARISH"
+    assert weak["dxy_context"]["effect_on_eur_gbp"] == "BULLISH"
+    assert strong["horizons"]["6h"]["dxy_adjustment_per_bar"] < 0
+    assert weak["horizons"]["6h"]["dxy_adjustment_per_bar"] > 0
