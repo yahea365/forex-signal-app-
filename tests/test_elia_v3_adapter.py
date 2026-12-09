@@ -13,7 +13,7 @@ def test_v3_empty_snapshot_has_no_signals():
     assert set(result["symbols"]) == {"EURUSD", "GBPUSD"}
     assert all(not x["signals"] for x in result["symbols"].values())
 
-from app.elia_ai_engine_v3 import Bar, market_regime
+from app.elia_ai_engine_v3 import Bar, MarketSnapshot, _engine_diagnostics, market_regime
 
 def test_market_regime_detects_clean_directional_move():
     bars = [Bar(str(i), 1.0+i*0.001, 1.001+i*0.001,
