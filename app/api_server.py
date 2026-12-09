@@ -1746,7 +1746,10 @@ def _shadow_scan_worker(stop_event: Event) -> None:
                                 "signal_id": item.get("signal_id"),
                             })
                         else:
-                            wait_reasons[symbol][mode] = str(item.get("reason") or "شرایط ورود کامل نیست.")[:220]
+                            wait_reasons[symbol][mode] = {
+                                "reason": str(item.get("reason") or "شرایط ورود کامل نیست.")[:220],
+                                "facts": item.get("facts") or {},
+                            }
                 bars = snapshot.get("bars") or {}
                 bar_counts = {
                     symbol: {tf: len((bars.get(symbol) or {}).get(tf) or [])
