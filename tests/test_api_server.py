@@ -26,15 +26,15 @@ def test_user_can_start_and_stop():
     assert client.post('/api/scan/start').json()['active'] is True
     assert client.post('/api/scan/stop').json()['active'] is False
 
-def test_no_feed_fails_closed_for_all_four_panels():
+def test_no_feed_fails_closed_for_all_eight_technical_evaluations():
     client.post('/api/scan/start')
     r=client.post('/api/scan/now')
     assert r.status_code == 200
     j=r.json()
     assert j['execution_enabled'] is False
-    assert j['summary'] == {'signals': 0, 'waiting': 4}
+    assert j['summary'] == {'signals': 0, 'waiting': 8}
     for symbol in ('EURUSD','GBPUSD'):
-        for mode in ('SCALP','SWING'):
+        for mode in ('SCALP','SWING','MULTI_DAY','REVERSAL'):
             assert j['symbols'][symbol][mode]['status'] == 'WAIT'
 
 def test_snapshot_validation_shape():
