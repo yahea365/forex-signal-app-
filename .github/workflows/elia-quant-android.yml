@@ -1,0 +1,181 @@
+name: Build ELIA QUANT Android APKs
+
+on:
+  push:
+    branches: [elia-quant-independent]
+    paths:
+      - "app/quant_lab/api.py"
+      - "app/quant_lab/predictive_models.py"
+      - "app/quant_lab/mobile/**"
+      - "android-offline-shell/**"
+      - "scripts/generate_native_runtime_config.py"
+      - "scripts/audit_native_bundle.py"
+      - "scripts/audit_android_apk.py"
+      - "scripts/audit_android_offline_shell.py"
+      - ".github/workflows/elia-quant-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: elia-quant-android-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-quant-apks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ELIA_QUANT_ANDROID_API_BASE_URL: ${{ secrets.ELIA_QUANT_ANDROID_API_BASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android SDK components
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Prepare ELIA QUANT offline assets and audit
+        run: |
+          python - <<'PY'
+          import json, os, shutil, sys
+          from pathlib import Path
+          root=Path.cwd()
+          sys.path.insert(0,str(root/"scripts"))
+          from generate_native_runtime_config import generate
+          from audit_native_bundle import audit_bundle
+          source=root/"app/quant_lab/mobile"
+          staging=root/"build/elia-quant-mobile-src"
+          if staging.exists(): shutil.rmtree(staging)
+          staging.mkdir(parents=True)
+          shutil.copy2(source/"index.html",staging/"index.html")
+          for item in (source/"static").iterdir():
+              if item.is_file(): shutil.copy2(item,staging/item.name)
+          env=dict(os.environ)
+          env.update({"FX_ANDROID_APP_ID":"app.elia.quant",
+                      "FX_ANDROID_APP_NAME":"ELIA QUANT",
+                      "FX_NATIVE_OFFLINE_SHELL":"true",
+                      "FX_NATIVE_API_BASE_URL":"",
+                      "FX_ALLOWED_ORIGINS":"capacitor://localhost"})
+          result=generate(root/"build/native/runtime-config.js",env,source_dir=staging)
+          print(json.dumps(result,ensure_ascii=False,indent=2))
+          if not result.get("written"): raise SystemExit("Quant asset generation failed")
+          audit=audit_bundle(root/"build/native/www",root/"build/native/elia-quant-offline.sha256.json")
+          print(json.dumps(audit,ensure_ascii=False,indent=2))
+          if not audit.get("ok"): raise SystemExit("Quant offline bundle audit failed")
+          destination=root/"android-offline-shell/app/src/main/assets/www"
+          if destination.exists(): shutil.rmtree(destination)
+          shutil.copytree(root/"build/native/www",destination)
+          index=destination/"index.html"
+          html=index.read_text(encoding="utf-8")
+          html=html.replace('href="/static/','href="static/').replace('src="/static/','src="static/')
+          index.write_text(html,encoding="utf-8")
+          PY
+          python scripts/audit_android_offline_shell.py
+
+      - name: Build ELIA QUANT offline preview APK
+        working-directory: android-offline-shell
+        run: |
+          gradle --no-daemon assembleOfflineDebug \
+            -PfxApplicationId=app.elia.quant \
+            -PfxAppName="ELIA QUANT" \
+            -PfxVersionCode=1 -PfxVersionName=1.0.0
+
+      - name: Audit offline APK and checksum
+        run: |
+          python scripts/audit_android_apk.py \
+            android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk \
+            --app-id app.elia.quant.debug --sdk "$ANDROID_SDK_ROOT"
+          sha256sum android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk \
+            > android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk.sha256
+
+      - name: Upload ELIA QUANT offline APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: elia-quant-android-offline-apk
+          path: |
+            android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk
+            android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Generate online web assets
+        if: ${{ env.ELIA_QUANT_ANDROID_API_BASE_URL != '' }}
+        env:
+          FX_NATIVE_API_BASE_URL: ${{ env.ELIA_QUANT_ANDROID_API_BASE_URL }}
+          FX_NATIVE_OFFLINE_SHELL: "false"
+          FX_ALLOWED_ORIGINS: capacitor://localhost
+        run: |
+          python - <<'PY'
+          import json, os, shutil, sys
+          from pathlib import Path
+          root=Path.cwd()
+          sys.path.insert(0,str(root/"scripts"))
+          from generate_native_runtime_config import generate
+          from audit_native_bundle import audit_bundle
+          source=root/"app/quant_lab/mobile"; staging=root/"build/elia-quant-mobile-src"
+          if staging.exists(): shutil.rmtree(staging)
+          staging.mkdir(parents=True)
+          shutil.copy2(source/"index.html",staging/"index.html")
+          for item in (source/"static").iterdir():
+              if item.is_file(): shutil.copy2(item,staging/item.name)
+          env=dict(os.environ)
+          env.update({"FX_ANDROID_APP_ID":"app.elia.quant","FX_ANDROID_APP_NAME":"ELIA QUANT",
+                      "FX_NATIVE_OFFLINE_SHELL":"false","FX_ALLOWED_ORIGINS":"capacitor://localhost"})
+          result=generate(root/"build/native/quant-online-runtime-config.js",env,source_dir=staging)
+          print(json.dumps(result,ensure_ascii=False,indent=2))
+          if not result.get("written"): raise SystemExit("Online Quant runtime config failed")
+          runtime=(root/"build/native/www/static/runtime-config.js").read_text(encoding="utf-8")
+          if '"apiBaseUrl": "https://' not in runtime or '"offlineMode": true' in runtime:
+              raise SystemExit("Online Quant APK must contain a real HTTPS API origin")
+          audit=audit_bundle(root/"build/native/www",root/"build/native/elia-quant-online.sha256.json")
+          if not audit.get("ok"): raise SystemExit(json.dumps(audit,ensure_ascii=False))
+          destination=root/"android-offline-shell/app/src/main/assets/www"
+          if destination.exists(): shutil.rmtree(destination)
+          shutil.copytree(root/"build/native/www",destination)
+          index=destination/"index.html"
+          html=index.read_text(encoding="utf-8")
+          html=html.replace('href="/static/','href="static/').replace('src="/static/','src="static/')
+          index.write_text(html,encoding="utf-8")
+          PY
+
+      - name: Build online APK only with configured Quant HTTPS backend
+        if: ${{ env.ELIA_QUANT_ANDROID_API_BASE_URL != '' }}
+        working-directory: android-offline-shell
+        run: |
+          gradle --no-daemon assembleOnlineDebug \
+            -PfxApplicationId=app.elia.quant \
+            -PfxAppName="ELIA QUANT" \
+            -PfxVersionCode=1 -PfxVersionName=1.0.0 \
+            -PfxApiBaseUrl="$ELIA_QUANT_ANDROID_API_BASE_URL"
+
+      - name: Audit online APK and checksum
+        if: ${{ env.ELIA_QUANT_ANDROID_API_BASE_URL != '' }}
+        run: |
+          python scripts/audit_android_apk.py \
+            android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk \
+            --app-id app.elia.quant.debug --sdk "$ANDROID_SDK_ROOT"
+          sha256sum android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk \
+            > android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk.sha256
+
+      - name: Upload ELIA QUANT online APK
+        if: ${{ env.ELIA_QUANT_ANDROID_API_BASE_URL != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: elia-quant-android-online-apk
+          path: |
+            android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk
+            android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
