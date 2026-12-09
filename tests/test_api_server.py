@@ -472,3 +472,29 @@ def test_run_gated_scan_preserves_signal_rationale_and_fundamental_context(monke
     assert item["rationale"] == signal["rationale"]
     assert item["fundamental_context"]["dxy_alignment"] is True
     assert item["market_context"]["calendar_status"] == "caution"
+
+
+def test_news_effect_overlay_endpoint_only_activates_after_verified_m5_reaction():
+    now = int(time.time() * 1000)
+    event_at = now - 7 * 60_000
+    published = now - 6 * 60_000
+    api_server._state["snapshot"] = {
+        "quotes": {}, "dxy": {},
+        "news": {"events": [{
+            "currency": "USD", "impact": "high", "name": "US CPI",
+            "event_at_ms": event_at, "actual": 3.4, "forecast": 3.1,
+            "actual_published_at_ms": published,
+        }]},
+        "bars": {"EURUSD": {"M5": [
+            {"ts": now - 11 * 60_000, "close": 1.1000, "complete": True},
+            {"ts": now - 6 * 60_000, "close": 1.0998, "complete": True},
+        ]}, "GBPUSD": {"M5": []}},
+    }
+    result = api_server.news_effect_overlay_status()
+    overlay = result["overlays"]["EURUSD"]
+    assert result["state"] == "ACTIVE"
+    assert overlay["active"] is True
+    assert overlay["currency"] == "USD"
+    assert overlay["effect"] == "STRENGTHENING"
+    assert overlay["expires_at_ms"] - overlay["confirmed_at_ms"] == 5 * 60_000
+    assert result["execution_enabled"] is False
