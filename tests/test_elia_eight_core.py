@@ -33,7 +33,8 @@ def test_eight_core_attaches_all_eight_without_turning_research_into_votes(monke
     assert len(panel["cores"]) == 8
     assert panel["research_forecasts_vote"] is False
     assert panel["macro_and_news_vote"] is False
-    assert panel["execution_enabled"] is False\n    assert 0 <= panel["ready_core_count"] <= 8
+    assert panel["execution_enabled"] is False
+    assert 0 <= panel["ready_core_count"] <= 8
     assert symbols["EURUSD"]["research_forecasts"]["probabilistic"]["calibration"] == "NOT_CALIBRATED"
 
 
