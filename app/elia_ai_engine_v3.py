@@ -257,46 +257,85 @@ def scalp(s: MarketSnapshot) -> Optional[Signal]:
                   "اگر قیمت سطح sweep را پس بگیرد/بشکند، سناریوی مخالف بررسی شود",
                   _cost_pips(s))
 
+def _pullback_reclaim(bars: Sequence[Bar], direction: int) -> tuple[bool, dict]:
+    """Require an H1 retracement into EMA20 followed by a closed-bar reclaim.
+
+    direction=1 for BUY in an H4 uptrend; -1 for SELL in an H4 downtrend.
+    A breakout without a prior pullback is intentionally not an entry trigger.
+    """
+    if direction not in (-1, 1) or len(bars) < 30:
+        return False, {"reason": "INSUFFICIENT_BARS"}
+    atr = _atr(bars, 14)
+    ema20 = _ema_value(bars, 20)
+    if atr <= 0 or ema20 <= 0:
+        return False, {"reason": "ATR_OR_EMA_UNAVAILABLE"}
+    last, prev = bars[-1], bars[-2]
+    recent = bars[-6:-1]
+    span = max(last.high - last.low, 1e-12)
+    lower_wick = min(last.open, last.close) - last.low
+    upper_wick = last.high - max(last.open, last.close)
+    close_location = (last.close - last.low) / span
+    if direction > 0:
+        touched = min(x.low for x in recent) <= ema20 + 0.45 * atr
+        reclaimed = last.close >= ema20 - 0.15 * atr
+        trigger = (last.close > last.open and
+                   (last.close > prev.high or
+                    (last.close > prev.close and lower_wick / span >= 0.25 and close_location >= 0.65)))
+    else:
+        touched = max(x.high for x in recent) >= ema20 - 0.45 * atr
+        reclaimed = last.close <= ema20 + 0.15 * atr
+        trigger = (last.close < last.open and
+                   (last.close < prev.low or
+                    (last.close < prev.close and upper_wick / span >= 0.25 and close_location <= 0.35)))
+    ok = bool(touched and reclaimed and trigger)
+    return ok, {
+        "ema20": round(ema20, 8), "atr": round(atr, 8),
+        "distance_to_ema20_atr": round((last.close - ema20) / atr, 3),
+        "pullback_zone_touched": bool(touched),
+        "closed_candle_reclaim": bool(reclaimed),
+        "rejection_or_structure_trigger": bool(trigger),
+        "reason": "PULLBACK_RECLAIM_CONFIRMED" if ok else "WAIT_FOR_PULLBACK_RECLAIM",
+    }
+
+
 def swing(s: MarketSnapshot) -> Optional[Signal]:
-    """H4 sets the swing bias; H1 supplies the entry trigger; D1 is context only."""
+    """H4 sets direction; H1 must pull back to EMA20 and reclaim on a closed bar."""
     ok,_=_quality(s)
     if not ok or not _valid_bars(s.h1) or not _valid_bars(s.h4): return None
-    h1_trend,h4_trend=_trend(s.h1),_trend(s.h4)
-    r1,r4=market_regime(s.h1),market_regime(s.h4)
-    # H4 is the primary direction. H1 may be neutral during a pullback,
-    # but a clear H1 trend against H4 remains a hard conflict.
-    if h4_trend==0 or h1_trend==-h4_trend: return None
+    h4_trend=_trend(s.h4)
+    if h4_trend==0: return None
+    r4=market_regime(s.h4)
     if r4["state"]=="RANGE" or r4["kama"] not in (0,h4_trend): return None
-    if r1["kama"] not in (0,h4_trend): return None
     bars=s.h1
-    last,previous=bars[-1],bars[-2]
-    h1_breakout=(last.close>last.open and last.close>previous.high) if h4_trend>0 else (last.close<last.open and last.close<previous.low)
-    # A neutral H1 is acceptable only after a closed-candle trigger.
-    if h1_trend==0 and not h1_breakout: return None
-    if r1["state"]=="RANGE" and not h1_breakout: return None
+    pullback_ok,pullback_detail=_pullback_reclaim(bars,h4_trend)
+    if not pullback_ok: return None
     atr=_atr(bars); rsi=_rsi(bars)
     extension=_extension_atr(bars)
     vol_ratio=_volatility_ratio(bars)
     if atr<=0: return None
-    # Retain exhaustion protection, especially against late oversold SELLs.
-    if (h4_trend>0 and rsi>76) or (h4_trend<0 and rsi<24): return None
+    # Block late entries into exhaustion, especially selling an already
+    # oversold market or buying an already overbought extension.
+    if (h4_trend<0 and rsi<30) or (h4_trend>0 and rsi>70): return None
     if extension>2.0 or vol_ratio>2.8: return None
     entry=s.ask if h4_trend>0 else s.bid
     sl_dist=max(1.8*atr,_pip(s.symbol)*12)
-    tp_dist=max(2.4*atr,_pip(s.symbol)*18)
+    tp_dist=max(2.4*atr,1.35*sl_dist,_pip(s.symbol)*18,
+                _cost_pips(s)*_pip(s.symbol)*3.0)
     d="BUY" if h4_trend>0 else "SELL"
     d1_trend=_trend(s.d1) if _valid_bars(s.d1) else 0
     aligned=(d1_trend==h4_trend) if d1_trend else None
-    reasons=["جهت اصلی سوئینگ از H4 تعیین شد؛ H1 برای ماشه ورود استفاده شد",
+    reasons=["جهت اصلی سوئینگ از H4 تعیین شد؛ ورود فقط پس از پولبک H1",
+             "بازگشت قیمت به ناحیه EMA20 و تأیید کندل بسته‌شده الزامی بود",
              f"RSI وایلدر H1={rsi:.1f}",f"فاصله از EMA20={extension:.2f} ATR",
-             f"نسبت نوسان={vol_ratio:.2f}","فیلتر جلوگیری از ورود دیرهنگام",
-             "حد ضرر و هدف بر پایه ATR با نسبت سود به زیان مناسب"]
-    if h1_trend==0: reasons.append("H1 خنثی بود؛ کندل بسته‌شده شکست/بازپس‌گیری ورود را تأیید کرد")
+             f"نسبت نوسان={vol_ratio:.2f}",
+             f"جزئیات پولبک: {pullback_detail}",
+             "فیلتر فرسودگی: فروش زیر RSI 30 و خرید بالای RSI 70 ممنوع",
+             "حد ضرر و هدف بر پایه ATR، با لحاظ حداقل حاشیه هزینه"]
     if d1_trend and d1_trend!=h4_trend: reasons.append("D1 خلاف جهت H4 است؛ هشدار زمینه‌ای، نه رد خودکار سیگنال")
     return Signal(s.symbol,"SWING",d,entry,entry-sl_dist if h4_trend>0 else entry+sl_dist,
         [entry+tp_dist if h4_trend>0 else entry-tp_dist],1440,3.0,"نیازمند آزمون زنده",
         aligned,reasons,"شکست ساختار H4 یا لمس حد ضرر",
-        "تغییر رژیم به رنج/خلاف جهت",_cost_pips(s))
+        "اگر پولبک عمیق‌تر شود یا H4 تغییر رژیم دهد، سناریو باطل است",_cost_pips(s))
 
 def multi_day(s: MarketSnapshot) -> Optional[Signal]:
     ok,_=_quality(s)
