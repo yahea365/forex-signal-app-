@@ -400,3 +400,9 @@ def test_main_scan_uses_independent_eight_core_even_when_global_audit_waits(monk
     assert result["candle_integrity"]["analysis_permitted"] is False
     assert result["candle_integrity_is_global_veto"] is False
     assert result["execution_enabled"] is False
+
+
+def test_position_risk_guardian_status_is_advisory_only():
+    r = client.get('/api/position-risk/status')
+    assert r.status_code == 200
+    assert r.json()['execution_enabled'] is False
