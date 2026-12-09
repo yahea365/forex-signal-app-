@@ -1,0 +1,149 @@
+"""Optional research model toolkit for three independent FX horizons.
+
+No trained weights are bundled. Training is chronological and explicitly
+separate from live inference. PyTorch/XGBoost are optional dependencies.
+"""
+from __future__ import annotations
+from math import isfinite
+from typing import Any
+
+CYCLE_CONFIG = {
+    "SCALP": {"timeframe": "M5", "lookback": 96, "horizon_bars": 3},
+    "SWING": {"timeframe": "H1", "lookback": 120, "horizon_bars": 8},
+    "MULTI_DAY": {"timeframe": "D1", "lookback": 90, "horizon_bars": 5},
+}
+FEATURE_NAMES = ("return_1", "return_3", "range_pct", "body_pct", "rsi14",
+                 "atr14_pct", "ema_gap_12_26", "momentum_10", "volume_change",
+                 "dxy_context", "rate_spread_pp", "news_surprise")
+
+
+def _safe(v: Any, default: float = 0.0) -> float:
+    try:
+        x=float(v)
+        return x if isfinite(x) else default
+    except (TypeError,ValueError,OverflowError):
+        return default
+
+
+def _rsi(closes: list[float], period: int=14) -> float:
+    if len(closes)<period+1: return 50.0
+    diffs=[closes[i]-closes[i-1] for i in range(len(closes)-period,len(closes))]
+    gains=sum(max(x,0) for x in diffs)/period
+    losses=sum(max(-x,0) for x in diffs)/period
+    if losses==0: return 100.0 if gains else 50.0
+    return 100.0-100.0/(1.0+gains/losses)
+
+
+def _ema(values: list[float], period: int) -> float:
+    if not values: return 0.0
+    alpha=2.0/(period+1)
+    result=values[0]
+    for x in values[1:]: result=alpha*x+(1-alpha)*result
+    return result
+
+
+def build_cycle_features(snapshot: dict[str,Any], symbol: str, cycle: str) -> dict[str,Any]:
+    cfg=CYCLE_CONFIG.get(cycle)
+    if not cfg: return {"state":"UNAVAILABLE","reason":"چرخه ناشناخته"}
+    rows=(((snapshot.get("bars") or {}).get(symbol) or {}).get(cfg["timeframe"]) or [])
+    if not isinstance(rows,list): rows=[]
+    clean=[]
+    for r in rows:
+        if not isinstance(r,dict): continue
+        try:
+            o,h,l,c=(_safe(r[k],float("nan")) for k in ("open","high","low","close"))
+            if all(isfinite(x) and x>0 for x in (o,h,l,c)) and h>=max(o,l,c) and l<=min(o,h,c):
+                clean.append((o,h,l,c,_safe(r.get("volume"))))
+        except (KeyError,TypeError): continue
+    clean=clean[-cfg["lookback"]:]
+    if len(clean)<30:
+        return {"state":"WAIT","cycle":cycle,"timeframe":cfg["timeframe"],
+                "usable_bars":len(clean),"required_bars":30}
+    closes=[r[3] for r in clean]; last=closes[-1]
+    returns=[closes[i]/closes[i-1]-1 for i in range(1,len(closes))]
+    ranges=[(r[1]-r[2])/r[3] for r in clean]
+    bodies=[(r[3]-r[0])/r[3] for r in clean]
+    avg_range=sum(ranges[-14:])/min(14,len(ranges))
+    vol=clean[-1][4]/max(sum(r[4] for r in clean[-21:-1])/max(1,len(clean[-21:-1])),1e-12) if clean[-1][4]>0 else 0
+    rate_ctx=(snapshot.get("rate_differentials") or {}).get(symbol) or {}
+    dxy=_safe((snapshot.get("dxy") or {}).get("normalized_strength"))
+    news_rows=((snapshot.get("news") or {}).get("events") or [])
+    # Only already-published surprises with an explicit pair bias are exposed.
+    surprise=0.0
+    for e in news_rows:
+        if isinstance(e,dict) and e.get("pair_bias") in ("positive","negative"):
+            surprise += _safe(e.get("raw_surprise")) * (1 if e["pair_bias"]=="positive" else -1)
+    feat=[returns[-1],sum(returns[-3:]),ranges[-1],bodies[-1],_rsi(closes),
+          avg_range,(_ema(closes[-60:],12)-_ema(closes[-60:],26))/last,
+          closes[-1]/closes[-min(11,len(closes))]-1,vol,dxy,
+          _safe(rate_ctx.get("spread_percentage_points")),surprise]
+    if not all(isfinite(x) for x in feat):
+        return {"state":"WAIT","cycle":cycle,"reason":"ویژگی غیرمعتبر"}
+    return {"state":"FEATURES_READY","cycle":cycle,"timeframe":cfg["timeframe"],
+            "horizon_bars":cfg["horizon_bars"],"feature_names":list(FEATURE_NAMES),
+            "features":[round(x,10) for x in feat],"latest_close":last,
+            "usable_bars":len(clean),"model_status":"NOT_TRAINED",
+            "warning":"ویژگی‌سازی آماده است؛ تا آموزش walk-forward و ثبت وزن‌ها پیش‌بینی مدل فعال نیست."}
+
+
+def chronological_split(X: Any, y: Any, train_fraction: float=.70, validation_fraction: float=.15):
+    """No shuffle: return train/validation/test partitions in time order."""
+    n=len(X)
+    a=int(n*train_fraction); b=int(n*(train_fraction+validation_fraction))
+    if n<40 or not (0<a<b<n): raise ValueError("insufficient chronological samples")
+    return (X[:a],y[:a]),(X[a:b],y[a:b]),(X[b:],y[b:])
+
+
+def train_xgboost_chronological(X: Any, y: Any) -> dict[str,Any]:
+    """Train optional XGBoost baseline with chronological holdout; no random split."""
+    (Xtr,ytr),(Xv,yv),(Xt,yt)=chronological_split(X,y)
+    try:
+        from xgboost import XGBClassifier
+    except ImportError:
+        return {"state":"DEPENDENCY_MISSING","dependency":"xgboost","trained":False}
+    model=XGBClassifier(n_estimators=250,max_depth=3,learning_rate=.03,
+                        subsample=.8,colsample_bytree=.8,objective="multi:softprob",
+                        eval_metric="mlogloss",random_state=17)
+    model.fit(Xtr,ytr,eval_set=[(Xv,yv)],verbose=False)
+    pred=model.predict(Xt)
+    accuracy=float(sum(int(a)==int(b) for a,b in zip(pred,yt))/len(yt))
+    return {"state":"TRAINED_RESEARCH_ONLY","trained":True,"model":model,
+            "chronological_test_accuracy":round(accuracy,4),
+            "test_samples":len(yt),"shuffle":False,
+            "warning":"نتیجه یک تقسیم زمانی است؛ برای ادعای عملکرد، walk-forward و هزینه معامله لازم است."}
+
+
+try:
+    import torch
+    from torch import nn
+    class CNNBiLSTM(nn.Module):
+        """CNN-BiLSTM sequence classifier; requires externally prepared sequences."""
+        def __init__(self, feature_count: int=len(FEATURE_NAMES), hidden_size: int=48, classes: int=3):
+            super().__init__()
+            self.conv=nn.Sequential(nn.Conv1d(feature_count,32,3,padding=1),nn.ReLU(),
+                                    nn.Conv1d(32,32,3,padding=1),nn.ReLU())
+            self.lstm=nn.LSTM(32,hidden_size,batch_first=True,bidirectional=True)
+            self.head=nn.Sequential(nn.Linear(hidden_size*2,64),nn.ReLU(),nn.Dropout(.2),
+                                    nn.Linear(64,classes))
+        def forward(self,x):
+            x=self.conv(x.transpose(1,2)).transpose(1,2)
+            out,_=self.lstm(x)
+            return self.head(out[:,-1,:])
+except ImportError:
+    class CNNBiLSTM:
+        def __init__(self,*args,**kwargs):
+            raise RuntimeError("PyTorch نصب نیست؛ معماری CNN-BiLSTM فقط تعریف پژوهشی است.")
+
+def model_readiness() -> dict[str,Any]:
+    try:
+        import torch
+        torch_ready=True
+    except ImportError: torch_ready=False
+    try:
+        import xgboost
+        xgb_ready=True
+    except ImportError: xgb_ready=False
+    return {"state":"ARCHITECTURES_DEFINED_NOT_TRAINED",
+            "cycles":CYCLE_CONFIG,"cnn_bilstm_dependency_available":torch_ready,
+            "xgboost_dependency_available":xgb_ready,"trained_weights_available":False,
+            "note":"هیچ مدل آموزش‌دیده یا وزن آماده‌ای در مخزن ادعا نمی‌شود."}
