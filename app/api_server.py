@@ -1601,6 +1601,7 @@ def _run_gated_scan(snapshot: dict[str, Any] | None) -> dict[str, Any]:
                 "reason": "؛ ".join(diagnostic.get("reasons") or []) or (
                     "ستاپ معتبر تشکیل شد." if signal else "شرایط ورود هنوز کامل نیست."
                 ),
+                "diagnostic_facts": diagnostic.get("facts") or {},
                 "reasons": (signal or {}).get("rationale") or diagnostic.get("reasons") or [],
                 "warnings": [],
                 "spread_pips": (signal or {}).get("cost_pips"),
