@@ -757,7 +757,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 const eliaV3Button=document.getElementById('eliaV3Run');
 if(eliaV3Button)eliaV3Button.addEventListener('click',async()=>{
  const status=document.getElementById('eliaV3Status'),engineResults=document.getElementById('eliaV3Results'),brainResults=document.getElementById('eliaBrainResults');
- eliaV3Button.disabled=true;status.textContent='در حال تحلیل داده‌های معتبر بازار با چهار موتور مستقل…';engineResults.innerHTML='';brainResults.innerHTML='';
+ eliaV3Button.disabled=true;status.textContent='در حال تحلیل داده‌های معتبر بازار با هشت هسته یکپارچه…';engineResults.innerHTML='';brainResults.innerHTML='';const coreTarget=document.getElementById('eliaEightCoreResults');if(coreTarget)coreTarget.innerHTML='';
  try{
   const data=await api('/api/ai-engine/v4/scan','POST');
   status.textContent='وضعیت: '+(data.status==='SIGNALS'?'سیگنال/سیگنال‌ها تولید شد':'فعلاً شرایط ورود مناسب نیست')+' · تعداد سیگنال: '+(data.summary?.signals??0)+' · نسخه '+(data.engine_version||'V3');
@@ -770,9 +770,9 @@ if(eliaV3Button)eliaV3Button.addEventListener('click',async()=>{
      const readyCount=(panel.cores||[]).filter(core=>['SIGNAL','AVAILABLE','READY','CLEAR'].includes(String(core.status||'').toUpperCase())).length;
      const integrated=document.getElementById('eliaCoreIntegrated');if(integrated)integrated.textContent=(panel.connected_core_count||0)+' از ۸';
      const ready=document.getElementById('eliaCoreReady');if(ready)ready.textContent=readyCount+' از ۸';
-     const dedicated=document.getElementById('eliaEightCoreResults');if(dedicated){const copy=coreCard.cloneNode(true);dedicated.appendChild(copy);}
      coreCard.innerHTML='<b>🧩 سامانه هشت‌هسته‌ای · '+esc(symbol)+'</b><div class="history-meta">اتصال '+esc(panel.connected_core_count||0)+' از ۸ · پیش‌بینی پژوهشی و زمینه کلان در رأی سیگنال دخالت ندارند.</div>'+coreRows+'<div class="history-meta">'+esc(panel.policy||'فقط موتورهای فنی ستاپ می‌سازند؛ اجرای خودکار غیرفعال است.')+'</div>';
      brainResults.appendChild(coreCard);
+     const dedicated=document.getElementById('eliaEightCoreResults');if(dedicated){const copy=coreCard.cloneNode(true);dedicated.appendChild(copy);}
     }
     if(analysis.predictive_brain){
      const brain=analysis.predictive_brain;
