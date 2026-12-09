@@ -68,3 +68,15 @@ For durable deployment, configure `ELIA_QUANT_LEDGER_DB` to a persistent mounted
 Implemented as research code: eight-core orchestration, two existing forecast engines, ensemble overlay, DXY/news validation, nonlinear diagnostics, yield-differential validator, price-zone heuristic, three-cycle feature engineering, supervised sequence dataset builder, optional CNN-BiLSTM/XGBoost training utilities, and forward ledger/API.
 
 Still not complete: live yield provider, live DXY/news provider reliability audit, trained and versioned CNN-BiLSTM/XGBoost artifacts, repeated walk-forward evaluation, automatic outcome resolver, durable deployed database, paired live snapshot comparison, and deployment/APK packaging.
+
+
+## Offline training runner (new)
+
+`tools/train_quant_models.py` and `.github/workflows/elia-quant-train.yml` define a reproducible CPU training job over the committed BID history:
+- SCALP uses M15 (the available long-span intraday history; no M5 history is present in this repository snapshot).
+- SWING uses the available H1 history.
+- MULTI_DAY uses the available D1 history.
+- The job trains CNN-BiLSTM and XGBoost research candidates, performs repeated purged expanding-window XGBoost evaluation, and stores model files plus a JSON report as a 30-day GitHub Actions artifact.
+- Historical macro/news values are intentionally neutralized because timestamp-aligned DXY, 2Y yield and event histories are not bundled. This avoids copying today's context into past training rows.
+- The committed history is BID OHLC; therefore these results are directional research diagnostics, not cost-adjusted trading-performance evidence. ASK/spread/slippage must be supplied before any profitability claim.
+- Training artifacts are not committed, not automatically loaded by the live engine, and do not vote on signals. They must pass review, calibration, and separate forward paper evaluation before any activation.
