@@ -14,8 +14,8 @@ try:
     from elia_predictive_ai_v1 import predictive_ai_snapshot
 except ImportError:
     from .forward_math_candle_engine_v1 import analyze_forward_math_candles, forecast_first_passage
-    from ..market_context_v1 import market_structure, false_breakout
-    from ..market_context_gate_v1 import validate_dxy_context, evaluate_news_context
+    from market_context_v1 import market_structure, false_breakout
+    from market_context_gate_v1 import validate_dxy_context, evaluate_news_context
     from .probabilistic_forecast_v1 import forecast_snapshot
     from .elia_predictive_ai_v1 import predictive_ai_snapshot
 
