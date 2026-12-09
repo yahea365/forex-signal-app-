@@ -6,8 +6,31 @@ from datetime import datetime, timezone
 
 MODEL_VERSION = "elia-predictive-ai-v1.0"
 HORIZONS = {"30m": 2, "4h": 16, "24h": 96}
-MIN_BARS = 520
+MIN_TRAIN_SAMPLES = 180
+MIN_BARS = 246
 CLASSES = ("DOWN", "FLAT", "UP")
+
+def _minimum_rows_for_horizon(horizon: int) -> int:
+    """Minimum continuous bars for the purged chronological holdout.
+
+    Requires >=180 labelled examples, >=120 pre-validation training examples
+    after purging the horizon overlap, and >=35 validation examples.
+    """
+    labelled = MIN_TRAIN_SAMPLES
+    while labelled < 10000:
+        split = max(120, int(labelled * 0.78))
+        train_end = split - int(horizon)
+        validation_count = labelled - split
+        if train_end >= 120 and validation_count >= 35:
+            return 64 + int(horizon) + labelled
+        labelled += 1
+    raise ValueError("horizon requires an unsupported amount of history")
+
+
+MIN_BARS_BY_HORIZON = {
+    label: _minimum_rows_for_horizon(steps) for label, steps in HORIZONS.items()
+}
+MIN_BARS = min(MIN_BARS_BY_HORIZON.values())
 
 
 def _sigmoid(x):
@@ -188,23 +211,46 @@ def _volatility_range(rows,horizon):
 
 def predict_symbol(snapshot,symbol):
     rows,stamps=_rows(snapshot,symbol)
-    if len(rows)<MIN_BARS:
-        return {"symbol":symbol,"state":"WAIT","reason":f"برای آموزش و آزمون زمانی حداقل {MIN_BARS} کندل پیوسته M15 لازم است.",
-                "bars_used":len(rows),"horizons":{},"execution_enabled":False}
+    # Bound CPU cost while retaining a substantial recent chronological sample.
+    # Do this before checking horizon requirements so the requirements match
+    # the actual data used to train and validate the model.
+    if len(rows) > 900:
+        rows, stamps = rows[-900:], stamps[-900:]
+    horizon_readiness = {
+        label: {
+            "bars_used": len(rows),
+            "bars_required": required,
+            "ready": len(rows) >= required,
+        }
+        for label, required in MIN_BARS_BY_HORIZON.items()
+    }
+    if not rows:
+        return {"symbol":symbol,"state":"WAIT","reason":"هیچ کندل پیوسته M15 معتبر موجود نیست.",
+                "bars_used":0,"horizons":{},"horizon_readiness":horizon_readiness,
+                "execution_enabled":False}
     age=int(time.time()*1000)-stamps[-1]
     if age < -300000 or age > 3600000:
         return {"symbol":symbol,"state":"WAIT","reason":"آخرین کندل قدیمی یا زمان آن نامعتبر است.",
-                "bars_used":len(rows),"horizons":{},"execution_enabled":False}
-    # Bound CPU cost while retaining a substantial recent chronological sample.
-    # The latest 900 M15 bars cover roughly nine trading days.
-    if len(rows) > 900:
-        rows, stamps = rows[-900:], stamps[-900:]
-    reversal,rev_details=_reversal_probability(rows)
+                "bars_used":len(rows),"horizons":{},"horizon_readiness":horizon_readiness,
+                "execution_enabled":False}
+
+    reversal,rev_details=_reversal_probability(rows) if len(rows)>=120 else (None,{})
     out={}
+    eligible_count=0
     for label,horizon in HORIZONS.items():
+        required=MIN_BARS_BY_HORIZON[label]
+        if len(rows)<required:
+            out[label]={
+                "state":"WAIT",
+                "reason":f"تاریخچه پیوسته کافی نیست: {len(rows)} از {required} کندل M15 لازم است.",
+                "bars_used":len(rows),"bars_required":required,
+            }
+            continue
+        eligible_count+=1
         fitted=_direction_model(rows,horizon)
         if not fitted:
-            out[label]={"state":"WAIT","reason":"نمونه کافی برای آموزش و آزمون خارج‌ازنمونه وجود ندارد."}
+            out[label]={"state":"WAIT","reason":"نمونه کافی برای آموزش و آزمون زمانیِ پاک‌سازی‌شده وجود ندارد.",
+                        "bars_used":len(rows),"bars_required":required}
             continue
         model,val_acc,baseline,n=fitted
         p=_predict(model,_features(rows,len(rows)-1))
@@ -218,12 +264,20 @@ def predict_symbol(snapshot,symbol):
           "direction":direction,"probability_down_pct":round(p[0]*100,1),
           "probability_flat_pct":round(p[1]*100,1),"probability_up_pct":round(p[2]*100,1),
           "validation_accuracy_pct":round(val_acc*100,1),"validation_baseline_pct":round(baseline*100,1),
-          "training_samples":n,"range_estimate_pct_1sigma":round(_volatility_range(rows,horizon),3),
+          "training_samples":n,"bars_required":required,
+          "range_estimate_pct_1sigma":round(_volatility_range(rows,horizon),3),
           "reason":"مدل از آستانه اطمینان و خط‌پایه آزمون عبور کرد." if reliable else "بازار نامطمئن است یا مدل در آزمون زمانی برتری کافی نداشته؛ سیگنال صادر نمی‌شود.",
           "calibration":"UNCALIBRATED"}
-    return {"symbol":symbol,"state":"AVAILABLE" if any(v.get("state")=="PREDICTION" for v in out.values()) else "SILENCE",
-      "bars_used":len(rows),"as_of_ms":stamps[-1],"reversal_risk_pct":round(reversal*100,1),
-      "reversal_method":"heuristic_early_warning_uncalibrated","reversal_inputs":rev_details,
+    has_prediction=any(v.get("state")=="PREDICTION" for v in out.values())
+    state="AVAILABLE" if has_prediction else ("SILENCE" if eligible_count else "WAIT")
+    reason=("حداقل یک افق از آزمون زمانی عبور کرد." if has_prediction else
+            "داده کافی برای هیچ افق پیش‌بینی وجود ندارد." if not eligible_count else
+            "داده کافی است، اما مدل در آزمون زمانی مزیت قابل اتکا نشان نداد.")
+    return {"symbol":symbol,"state":state,"reason":reason,
+      "bars_used":len(rows),"as_of_ms":stamps[-1],"horizon_readiness":horizon_readiness,
+      "reversal_risk_pct":round(reversal*100,1) if reversal is not None else None,
+      "reversal_method":"heuristic_early_warning_uncalibrated",
+      "reversal_is_calibrated_probability":False,"reversal_inputs":rev_details,
       "horizons":out,"execution_enabled":False}
 
 
