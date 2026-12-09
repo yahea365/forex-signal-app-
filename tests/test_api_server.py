@@ -138,7 +138,7 @@ def test_readiness_uses_strict_dxy_and_calendar_contract():
     assert j['symbols']['GBPUSD']['news_ready'] is True
 
 
-def test_readiness_blocks_pair_with_high_impact_news():
+def test_readiness_keeps_pair_news_ready_during_high_impact_caution():
     import time
     now = int(time.time() * 1000)
     api_server._state["snapshot"] = {
@@ -153,9 +153,10 @@ def test_readiness_blocks_pair_with_high_impact_news():
         "bars": {},
     }
     j = client.get('/api/readiness').json()
-    assert j['symbols']['EURUSD']['news_ready'] is False
-    assert j['symbols']['GBPUSD']['news_ready'] is False
-    assert 'محدوده ممنوعیت' in j['symbols']['EURUSD']['news_reason']
+    assert j['symbols']['EURUSD']['news_ready'] is True
+    assert j['symbols']['GBPUSD']['news_ready'] is True
+    assert j['symbols']['EURUSD']['news_state']['status'] == 'caution'
+    assert 'قفل زمانی ندارد' in j['symbols']['EURUSD']['news_reason']
 
 def test_news_provider_status_does_not_claim_connection_without_key(monkeypatch):
     monkeypatch.delenv('FC_API_KEY', raising=False)
