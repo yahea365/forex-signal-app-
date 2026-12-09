@@ -366,7 +366,7 @@ def swing(s: MarketSnapshot) -> Optional[Signal]:
     vol_ratio=_volatility_ratio(bars)
     if atr<=0: return None
     # Retain exhaustion protection, especially against late oversold SELLs.
-    if (h4_trend>0 and rsi>76) or (h4_trend<0 and rsi<24): return None
+    if (swing_direction>0 and rsi>76) or (swing_direction<0 and rsi<24): return None
     if extension>2.0 or vol_ratio>2.8: return None
     entry=s.ask if swing_direction>0 else s.bid
     sl_dist=max(1.8*atr,_pip(s.symbol)*12)
@@ -374,14 +374,14 @@ def swing(s: MarketSnapshot) -> Optional[Signal]:
     d="BUY" if swing_direction>0 else "SELL"
     d1_trend=_trend(s.d1) if _valid_bars(s.d1) else 0
     aligned=(d1_trend==swing_direction) if d1_trend else None
-    reasons=["جهت اصلی سوئینگ از H4 تعیین شد؛ H1 برای ماشه ورود استفاده شد",
+    reasons=["جهت سوئینگ از H4 یا زمینه تأییدشده پس از خبر تعیین شد؛ H1/M15 ماشه ورود را می‌سازند",
              f"RSI وایلدر H1={rsi:.1f}",f"فاصله از EMA20={extension:.2f} ATR",
              f"نسبت نوسان={vol_ratio:.2f}","فیلتر جلوگیری از ورود دیرهنگام",
              "حد ضرر و هدف بر پایه ATR با نسبت سود به زیان مناسب"]
     if macro_override: reasons.append("جهت پس از خبر با DXY، غافلگیری واقعی و اولین کندل کامل M5 هم‌سو بود؛ M15 ماشه ادامه حرکت را تأیید کرد")
     if h1_countertrend: reasons.append("H1 در پولبک خلاف جهت سوئینگ بود؛ شکست کندل بسته‌شده M15 بازگشت به جهت اصلی را تأیید کرد")
     elif h1_trend==0: reasons.append("H1 خنثی بود؛ کندل بسته‌شده شکست/بازپس‌گیری ورود را تأیید کرد")
-    if d1_trend and d1_trend!=h4_trend: reasons.append("D1 خلاف جهت H4 است؛ هشدار زمینه‌ای، نه رد خودکار سیگنال")
+    if d1_trend and d1_trend!=swing_direction: reasons.append("D1 خلاف جهت سوئینگ است؛ هشدار زمینه‌ای، نه رد خودکار سیگنال")
     return Signal(s.symbol,"SWING",d,entry,entry-sl_dist if swing_direction>0 else entry+sl_dist,
         [entry+tp_dist if swing_direction>0 else entry-tp_dist],1440,3.0,"نیازمند آزمون زنده",
         aligned,reasons,"شکست ساختار H4 یا لمس حد ضرر",
