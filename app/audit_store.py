@@ -393,6 +393,37 @@ def review_signal_outcomes(snapshot: dict[str, Any] | None,
                     status = "TP2_HIT"
                 elif len(target_hits) >= 1:
                     status = "TP1_HIT"
+            # Attach a quote-side mark and clearly labelled analytical P/L.
+            # BUY exits are marked at bid; SELL exits are marked at ask.
+            quote = quotes.get(symbol, {}) if isinstance(quotes, dict) else {}
+            try:
+                bid, ask = float(quote["bid"]), float(quote["ask"])
+                quote_ts = int(quote["ts"])
+                quote_age = max(0.0, (now_ms - quote_ts) / 1000.0)
+                if 0 < bid < ask and quote_age <= 90:
+                    mark = bid if side == "BUY" else ask
+                    pip = 0.01 if symbol.endswith("JPY") else 0.0001
+                    floating_pips = ((mark - entry) if side == "BUY" else (entry - mark)) / pip
+                    state["last_price"] = mark
+                    state["last_price_at_ms"] = quote_ts
+                    state["last_price_age_seconds"] = round(quote_age, 1)
+                    state["last_price_status"] = "FRESH"
+                    if status in {"ACTIVE", "TP1_HIT", "TP2_HIT", "REVERSAL_WARNING"}:
+                        state["floating_pnl_pips_estimate"] = round(floating_pips, 1)
+                    else:
+                        state["floating_pnl_pips_estimate"] = None
+                else:
+                    state["last_price_status"] = "STALE_OR_INVALID"
+                    state["floating_pnl_pips_estimate"] = None
+            except (KeyError, TypeError, ValueError, OverflowError):
+                state["last_price_status"] = "UNAVAILABLE"
+                state["floating_pnl_pips_estimate"] = None
+            if status in {"STOP_LOSS", "TP3_HIT"}:
+                exit_level = stop if status == "STOP_LOSS" else (targets[2] if len(targets) >= 3 else None)
+                if exit_level is not None:
+                    pip = 0.01 if symbol.endswith("JPY") else 0.0001
+                    state["estimated_terminal_pnl_pips"] = round(
+                        ((float(exit_level) - entry) if side == "BUY" else (entry - float(exit_level))) / pip, 1)
             state["status"] = status
             state["target_hits"] = target_hits
             state["last_checked_ms"] = last_checked
