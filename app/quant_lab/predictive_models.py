@@ -8,7 +8,7 @@ from math import isfinite
 from typing import Any
 
 CYCLE_CONFIG = {
-    "SCALP": {"timeframe": "M5", "lookback": 96, "horizon_bars": 3},
+    "SCALP": {"timeframe": "M15", "lookback": 96, "horizon_bars": 3},
     "SWING": {"timeframe": "H1", "lookback": 120, "horizon_bars": 8},
     "MULTI_DAY": {"timeframe": "D1", "lookback": 90, "horizon_bars": 5},
 }
@@ -96,7 +96,7 @@ def build_cycle_features(snapshot: dict[str,Any], symbol: str, cycle: str) -> di
 
 
 def build_supervised_dataset(snapshot: dict[str,Any], symbol: str, cycle: str,
-                             sequence_length: int=24) -> dict[str,Any]:
+                             sequence_length: int=24, sample_stride: int=1) -> dict[str,Any]:
     """Build ordered rolling sequences and future-return labels without lookahead.
 
     Labels are DOWN/FLAT/UP classes encoded as 0/1/2. Flat threshold is one
@@ -121,7 +121,8 @@ def build_supervised_dataset(snapshot: dict[str,Any], symbol: str, cycle: str,
     training_snapshot.pop("news",None)
     horizon=cfg["horizon_bars"]
     start=max(40,sequence_length)
-    for end in range(start,len(clean)-horizon):
+    stride=max(1,int(sample_stride))
+    for end in range(start,len(clean)-horizon,stride):
         partial=dict(training_snapshot)
         partial["bars"]={**(training_snapshot.get("bars") or {}),
                          symbol:{**(((training_snapshot.get("bars") or {}).get(symbol) or {})),
@@ -152,6 +153,7 @@ def build_supervised_dataset(snapshot: dict[str,Any], symbol: str, cycle: str,
     return {"state":"DATASET_READY" if len(X)>=40 else "INSUFFICIENT_SAMPLES",
             "X":X,"y":y,"endpoints":endpoints,"samples":len(X),
             "feature_count":len(FEATURE_NAMES),"sequence_length":sequence_length,
+            "sample_stride":stride,"macro_history_policy":"NEUTRALIZED_UNTIL_TIMESTAMP_ALIGNED_HISTORY",
             "class_map":{"DOWN":0,"FLAT":1,"UP":2},
             "warning":"برچسب‌ها با کندل‌های آینده ساخته می‌شوند؛ تقسیم زمانی باید قبل از آموزش رعایت شود."}
 
@@ -294,6 +296,7 @@ def train_cnn_bilstm_chronological(X: Any, y: Any, epochs: int=25,
     except ImportError:
         return {"state":"DEPENDENCY_MISSING","dependency":"torch","trained":False}
     try:
+        torch.manual_seed(17)
         (Xtr,ytr),(Xv,yv),(Xt,yt)=chronological_split(X,y,purge_gap=3)
         tx=torch.tensor(Xtr,dtype=torch.float32); ty=torch.tensor(ytr,dtype=torch.long)
         vx=torch.tensor(Xv,dtype=torch.float32); vy=torch.tensor(yv,dtype=torch.long)
