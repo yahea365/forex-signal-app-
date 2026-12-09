@@ -154,9 +154,11 @@ def test_wait_diagnostics_expose_each_technical_core_gate():
 def test_macro_opposition_below_final_score_floor_turns_signal_into_wait(monkeypatch):
     import app.elia_ai_engine_v3 as engine
     signal = Signal(
-        engine="SCALP", direction="BUY", score=2.5, entry=1.1000,
-        stop_loss=1.0990, take_profits=[1.1015], confidence_label="test",
-        reason="local scalp trigger", risk_reward=1.5, cost_pips=0.5,
+        symbol="EURUSD", engine="SCALP", direction="BUY", score=2.5, entry=1.1000,
+        stop_loss=1.0990, take_profits=[1.1015], expires_minutes=15,
+        confidence_label="test", aligned_with_macro_trend=False,
+        rationale=["local scalp trigger"], invalidation="test",
+        alternative_scenario="test", cost_pips=0.5,
     )
     monkeypatch.setattr(engine, "_quality", lambda _s: (True, []))
     monkeypatch.setattr(engine, "scalp", lambda _s: signal)
