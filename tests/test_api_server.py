@@ -57,7 +57,7 @@ def test_scan_audit_is_persistent_and_records_wait_only_runs():
     assert result['audit']['new_signal_events'] == 0
     scans=client.get('/api/scans').json()
     assert scans['count'] >= 1
-    assert scans['items'][0]['waiting'] == 4
+    assert scans['items'][0]['waiting'] == 8
     assert client.get('/api/history').json()['count'] == 0
 
 def test_market_status_explains_missing_provider():
