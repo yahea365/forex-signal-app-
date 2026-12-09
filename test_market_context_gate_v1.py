@@ -36,16 +36,19 @@ class MarketContextGateTests(unittest.TestCase):
         n=self.valid_news(); n['coverage_end_ms']=NOW+2*60*60_000
         self.assertFalse(evaluate_news_context(n, 'EURUSD', NOW)[0])
 
-    def test_high_impact_pre_window_blocks(self):
+    def test_high_impact_pre_window_is_caution_not_block(self):
         n=self.valid_news(); n['events']=[{"currency":"USD", "impact":"high",
             "event_at_ms":NOW+20*60_000, "name":"NFP"}]
         ok, reason, state=evaluate_news_context(n, 'GBPUSD', NOW)
-        self.assertFalse(ok); self.assertEqual(state['status'], 'blocked')
+        self.assertTrue(ok); self.assertEqual(state['status'], 'caution')
+        self.assertIn("قفل زمانی ندارد", reason)
 
-    def test_high_impact_post_window_blocks(self):
+    def test_high_impact_post_window_is_caution_not_block(self):
         n=self.valid_news(); n['events']=[{"currency":"EUR", "impact":"high",
             "event_at_ms":NOW-10*60_000, "name":"ECB"}]
-        self.assertFalse(evaluate_news_context(n, 'EURUSD', NOW)[0])
+        ok, reason, state=evaluate_news_context(n, 'EURUSD', NOW)
+        self.assertTrue(ok); self.assertEqual(state['status'], 'caution')
+        self.assertIn("قفل زمانی ندارد", reason)
 
     def test_old_high_impact_event_does_not_block(self):
         n=self.valid_news(); n['events']=[{"currency":"USD", "impact":"high",
