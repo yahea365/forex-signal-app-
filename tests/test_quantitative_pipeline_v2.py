@@ -3,7 +3,7 @@ import time
 import httpx
 
 from app.dukascopy_history_provider import fetch_dukascopy_m15
-from app.elia_predictive_ai_v1 import _minimum_rows_for_horizon, predict_symbol
+from app.elia_predictive_ai_v1 import _minimum_rows_for_horizon, predict_symbol, predictive_ai_snapshot
 
 
 def _snapshot(count: int):
@@ -45,6 +45,12 @@ def test_partial_history_reports_exact_missing_bars_instead_of_empty_horizons():
     assert result["horizons"]["30m"]["state"] == "WAIT"
     assert result["horizons"]["30m"]["bars_required"] == 246
 
+
+
+def test_top_level_predictive_ai_reports_wait_when_both_pairs_lack_history():
+    result = predictive_ai_snapshot(_snapshot(243))
+    assert result["state"] == "WAIT"
+    assert "تاریخچه" in result["reason"]
 
 def test_shorter_horizons_can_be_evaluated_without_waiting_for_longest_horizon():
     result = predict_symbol(_snapshot(300), "EURUSD")
