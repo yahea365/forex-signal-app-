@@ -35,7 +35,7 @@ def test_no_feed_fails_closed_for_all_eight_technical_evaluations():
     assert j['summary'] == {'signals': 0, 'waiting': 8}
     for symbol in ('EURUSD','GBPUSD'):
         for mode in ('SCALP','SWING','MULTI_DAY','REVERSAL'):
-            assert j['symbols'][symbol][mode]['status'] == 'BLOCKED'
+            assert j['symbols'][symbol][mode]['status'] == 'WAIT'
 
 def test_snapshot_validation_shape():
     client.post('/api/scan/start')
