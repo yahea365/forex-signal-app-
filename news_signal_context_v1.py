@@ -146,11 +146,13 @@ def build_news_signal_context(news: Any, pair: str, bars_by_timeframe: Any, now_
             if PAIR_CURRENCIES[pair][currency] < 0 and pair_bias in ("positive", "negative"):
                 pair_bias = "negative" if pair_bias == "positive" else "positive"
 
+        reaction_anchor = released_at if actual_valid else event_at
         summaries.append({
             "name": str(event.get("name") or "رویداد اقتصادی")[:120],
             "currency": currency,
             "impact": event.get("impact") if event.get("impact") in ("high", "medium", "low") else "unknown",
             "event_at_ms": event_at,
+            "actual_published_at_ms": released_at if actual_valid else None,
             "actual_forecast_available": actual_valid,
             "raw_surprise": round(actual - forecast, 8) if actual_valid else None,
             "previous": previous,
@@ -158,7 +160,7 @@ def build_news_signal_context(news: Any, pair: str, bars_by_timeframe: Any, now_
             "currency_bias_source": bias_source,
             "economic_semantics": semantic,
             "pair_bias": pair_bias,
-            "reaction": _closed_m5_reaction(m5, event_at, now_ms, PIP_SIZE[pair]),
+            "reaction": _closed_m5_reaction(m5, reaction_anchor, now_ms, PIP_SIZE[pair]),
         })
     base["events"] = summaries
     base["state"] = "AVAILABLE" if summaries else "NO_RELEASED_EVENTS"
