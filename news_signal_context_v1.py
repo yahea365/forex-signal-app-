@@ -66,7 +66,7 @@ def build_news_signal_context(news: Any, pair: str, bars_by_timeframe: Any, now_
         "creates_trade_direction": False,
         "pair": pair,
         "events": [],
-        "note": "اطلاعات خبر در حالت پژوهشی است و امتیاز یا جهت سیگنال را تغییر نمی‌دهد.",
+        "note": "اثر خبر فقط پس از اعتبارسنجی Actual/Forecast، معنای اقتصادی رویداد و اولین کندل کامل M5 می‌تواند زمینه و امتیاز ستاپ فنی را تقویت یا تضعیف کند؛ به‌تنهایی سیگنال نمی‌سازد.",
     }
     if pair not in PAIR_CURRENCIES or not isinstance(news, dict):
         base["state"] = "UNAVAILABLE"
