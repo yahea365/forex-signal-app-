@@ -16,7 +16,7 @@ permissions:
 
 concurrency:
   group: elia-quant-offline-training
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   train:
