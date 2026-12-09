@@ -4,5 +4,6 @@ WORKDIR /srv/elia-quant
 COPY requirements-app.txt ./requirements-app.txt
 RUN pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir -r requirements-app.txt
 COPY app ./app
+COPY signal_engine_v1.py market_context_gate_v1.py news_signal_context_v1.py ./
 EXPOSE 8000
 CMD ["uvicorn", "app.quant_lab.api:app", "--host", "0.0.0.0", "--port", "8000"]
