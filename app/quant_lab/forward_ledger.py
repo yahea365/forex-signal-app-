@@ -1,6 +1,6 @@
 """SQLite forward-prediction ledger for auditable out-of-sample evaluation."""
 from __future__ import annotations
-import os, sqlite3, json, time, uuid
+import os, sqlite3, json, time, uuid, math
 from pathlib import Path
 from typing import Any
 
@@ -25,17 +25,19 @@ def record_forecast(payload: dict[str,Any], path: str|None=None) -> dict[str,Any
         symbol=str(payload["symbol"]).upper(); cycle=str(payload["cycle"]).upper()
         horizon=str(payload["horizon"]); price=float(payload["reference_price"])
         probs=payload["probabilities"]; created=int(payload.get("created_ms") or time.time()*1000)
-        if symbol not in ("EURUSD","GBPUSD") or cycle not in ("SCALP","SWING","MULTI_DAY") or price<=0: raise ValueError()
+        if symbol not in ("EURUSD","GBPUSD") or cycle not in ("SCALP","SWING","MULTI_DAY") or not math.isfinite(price) or price<=0: raise ValueError()
         if not isinstance(probs,dict) or set(probs)!={"DOWN","FLAT","UP"}: raise ValueError()
         p={k:float(probs[k]) for k in probs}
-        if any(v<0 or v>1 for v in p.values()) or abs(sum(p.values())-1)>0.02: raise ValueError()
+        if any(not math.isfinite(v) or v<0 or v>1 for v in p.values()) or abs(sum(p.values())-1)>0.02: raise ValueError()
+        spread=float(payload.get("spread_pips") or 0); slippage=float(payload.get("slippage_pips") or 0)
+        if not math.isfinite(spread) or not math.isfinite(slippage) or spread<0 or slippage<0: raise ValueError()
     except (KeyError,TypeError,ValueError,OverflowError):
         return {"state":"INVALID","reason":"ساختار پیش‌بینی یا احتمال‌ها معتبر نیست"}
     ident=str(uuid.uuid4())
     con=_connect(path)
     try:
         con.execute("INSERT INTO forecasts(id,created_ms,symbol,cycle,horizon,reference_price,probabilities_json,model_versions_json,spread_pips,slippage_pips) VALUES(?,?,?,?,?,?,?,?,?,?)",
-          (ident,created,symbol,cycle,horizon,price,json.dumps(p),json.dumps(payload.get("model_versions") or {}),payload.get("spread_pips"),payload.get("slippage_pips")))
+          (ident,created,symbol,cycle,horizon,price,json.dumps(p),json.dumps(payload.get("model_versions") or {}),spread,slippage))
         con.commit()
     finally: con.close()
     return {"state":"RECORDED","id":ident,"created_ms":created}
@@ -43,6 +45,7 @@ def record_forecast(payload: dict[str,Any], path: str|None=None) -> dict[str,Any
 def resolve_forecast(ident: str, outcome_return: float, path: str|None=None) -> dict[str,Any]:
     try: value=float(outcome_return)
     except (TypeError,ValueError): return {"state":"INVALID"}
+    if not math.isfinite(value): return {"state":"INVALID"}
     con=_connect(path)
     try:
         row=con.execute("SELECT symbol,spread_pips,slippage_pips FROM forecasts WHERE id=?",(ident,)).fetchone()
