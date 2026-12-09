@@ -61,6 +61,9 @@ def initialize() -> None:
             updated_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_signal_lifecycle_status ON signal_lifecycle(status);
+        INSERT OR IGNORE INTO signal_lifecycle(event_key,status,state_json,updated_at)
+        SELECT event_key,'WAITING_ENTRY','{"status":"WAITING_ENTRY","target_hits":[],"risk_alert":null}',recorded_at
+        FROM signal_events;
         """)
 
 
@@ -288,7 +291,7 @@ def _risk_review(signal: dict[str, Any], symbol_bars: dict[str, Any],
     except (TypeError, ValueError):
         forecast_risk = None
     risk_score = int(bool(saturated)) + int(len(reversals) >= 2) + int(forecast_risk is not None and forecast_risk >= 70)
-    if risk_score < 2:
+    if risk_score < 2 and not (forecast_risk is not None and forecast_risk >= 85):
         return None
     return {
         "type": "POSITION_REVERSAL_RISK",
