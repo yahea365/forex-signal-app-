@@ -1,0 +1,29 @@
+name: ELIA QUANT isolated CI
+
+on:
+  push:
+    branches: [elia-quant-independent]
+    paths:
+      - "app/quant_lab/**"
+      - "tests/test_quant_lab_engine.py"
+      - ".github/workflows/elia-quant-ci.yml"
+  pull_request:
+    branches: [elia-quant-independent]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install -r requirements-app.txt
+      - run: python -m compileall -q app/quant_lab
+      - run: python -m pytest -q tests/test_quant_lab_engine.py
