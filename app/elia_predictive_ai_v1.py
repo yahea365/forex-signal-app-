@@ -28,7 +28,7 @@ def _minimum_rows_for_horizon(horizon: int) -> int:
 
 
 MIN_BARS_BY_HORIZON = {
-    label: _minimum_rows_for_horizon(steps) for label, steps in HORIZONS.items()
+    label: _minimum_rows_for_horizon(steps) for label, (_, steps) in HORIZONS.items()
 }
 MIN_BARS = min(MIN_BARS_BY_HORIZON.values())
 
@@ -79,43 +79,48 @@ def _features(rows, i):
             upper_wick,lower_wick,(c-lows[-1])/candle_range-0.5]
 
 
-def _rows(snapshot, symbol):
-    raw = (((snapshot.get("bars") or {}).get(symbol) or {}).get("M15"))
+def _rows(snapshot, symbol, timeframe="M15"):
+    raw = (((snapshot.get("bars") or {}).get(symbol) or {}).get(timeframe))
     parsed = {}
     if not isinstance(raw, list):
+        return [], []
+    interval_ms = TIMEFRAME_MS.get(timeframe)
+    if not interval_ms:
         return [], []
     for r in raw:
         try:
             ts = int(r.get("ts", r.get("timestamp")))
-            o,h,l,c = (float(r[k]) for k in ("open","high","low","close"))
-            if ts > 0 and min(o,h,l,c)>0 and h>=max(o,l,c) and l<=min(o,h,c):
-                parsed[ts]=(o,h,l,c)
-        except (TypeError,ValueError,KeyError,OverflowError,AttributeError):
+            o, h, l, c = (float(r[k]) for k in ("open", "high", "low", "close"))
+            if ts > 0 and min(o, h, l, c) > 0 and h >= max(o, l, c) and l <= min(o, h, c):
+                parsed[ts] = (o, h, l, c)
+        except (TypeError, ValueError, KeyError, OverflowError, AttributeError):
             continue
-    ordered=sorted(parsed.items())
-    # Use the latest uninterrupted M15 run. Weekend/session gaps are not bridged.
-    tail=[]
+    ordered = sorted(parsed.items())
+    tail = []
     for item in reversed(ordered):
         if tail:
-            newer_ts = tail[-1][0]
-            older_ts = item[0]
+            newer_ts, older_ts = tail[-1][0], item[0]
             gap_ms = newer_ts - older_ts
-            # Provider timestamps may differ by a few milliseconds. Permit a
-            # small tolerance, but never silently bridge an intraday outage.
-            near_m15 = abs(gap_ms - 900000) <= 2000
             older_dt = datetime.fromtimestamp(older_ts / 1000, tz=timezone.utc)
             newer_dt = datetime.fromtimestamp(newer_ts / 1000, tz=timezone.utc)
-            # FX market weekend closure: Friday close to Sunday reopen only.
-            weekend_reopen = (
-                older_dt.weekday() == 4 and newer_dt.weekday() == 6
-                and 36 * 3600000 <= gap_ms <= 72 * 3600000
-            )
-            if not (near_m15 or weekend_reopen):
+            near_interval = abs(gap_ms - interval_ms) <= 2000
+            if timeframe == "M15":
+                session_gap = (
+                    older_dt.weekday() == 4 and newer_dt.weekday() == 6
+                    and 36 * 3600000 <= gap_ms <= 72 * 3600000
+                )
+            else:
+                # D1 data is a business-day series: allow Friday-to-Monday
+                # reopening and ordinary multi-day public-holiday closures.
+                session_gap = (
+                    older_dt.weekday() == 4 and newer_dt.weekday() in (0, 1)
+                    and 36 * 3600000 <= gap_ms <= 5 * 86400000
+                )
+            if not (near_interval or session_gap):
                 break
         tail.append(item)
     tail.reverse()
-    return [x[1] for x in tail],[x[0] for x in tail]
-
+    return [x[1] for x in tail], [x[0] for x in tail]
 
 def _label(rows, i, horizon):
     c=rows[i][3]
@@ -159,29 +164,29 @@ def _predict(model, x):
 
 
 def _direction_model(rows, horizon):
-    # Every training feature/label pair is constructed using only information
-    # available at its origin; the last chronological quarter is held out.
-    start=64
-    end=len(rows)-horizon
-    xs=[]; ys=[]
-    for i in range(start,end):
-        xs.append(_features(rows,i)); ys.append(_label(rows,i,horizon))
-    if len(xs)<180:
+    # Features use at most 32 past bars. Labels are created at their origin,
+    # and the last chronological segment is held out with horizon purging.
+    start = FEATURE_LOOKBACK
+    end = len(rows) - horizon
+    xs, ys = [], []
+    for i in range(start, end):
+        xs.append(_features(rows, i))
+        ys.append(_label(rows, i, horizon))
+    if len(xs) < MIN_TRAIN_SAMPLES:
         return None
-    split=max(120,int(len(xs)*0.78))
-    # Purge the overlap window: training labels whose future horizon reaches
-    # into the validation period must not be used to fit the validation model.
-    train_end=split-horizon
-    if train_end<120 or len(xs)-split<35:
+    split = max(MIN_TRAIN_END + horizon, int(len(xs) * 0.78))
+    train_end = split - horizon
+    validation_count = len(xs) - split
+    if train_end < MIN_TRAIN_END or validation_count < MIN_VALIDATION_SAMPLES:
         return None
-    validation_model=_fit_softmax(xs[:train_end],ys[:train_end],steps=120)
-    val_pred=[_predict(validation_model,x) for x in xs[split:]]
-    val_acc=sum(max(range(3),key=lambda k:p[k])==y for p,y in zip(val_pred,ys[split:]))/len(ys[split:])
-    counts=[ys[split:].count(k) for k in range(3)]
-    majority=max(counts)/len(ys[split:])
-    model=_fit_softmax(xs,ys)
-    return model,val_acc,majority,len(xs)
-
+    validation_model = _fit_softmax(xs[:train_end], ys[:train_end], steps=120)
+    val_pred = [_predict(validation_model, x) for x in xs[split:]]
+    val_acc = sum(max(range(3), key=lambda k: p[k]) == y
+                  for p, y in zip(val_pred, ys[split:])) / validation_count
+    counts = [ys[split:].count(k) for k in range(3)]
+    majority = max(counts) / validation_count
+    model = _fit_softmax(xs, ys)
+    return model, val_acc, majority, train_end, validation_count
 
 def _reversal_probability(rows):
     f=_features(rows,len(rows)-1)
@@ -209,77 +214,130 @@ def _volatility_range(rows,horizon):
     return max(0.0,atr*sqrt(horizon)*1.35*100.0)
 
 
-def predict_symbol(snapshot,symbol):
-    rows,stamps=_rows(snapshot,symbol)
-    # Bound CPU cost while retaining a substantial recent chronological sample.
-    # Do this before checking horizon requirements so the requirements match
-    # the actual data used to train and validate the model.
-    if len(rows) > 900:
-        rows, stamps = rows[-900:], stamps[-900:]
-    horizon_readiness = {
-        label: {
+def predict_symbol(snapshot, symbol):
+    data = {}
+    for timeframe in ("M15", "D1"):
+        rows, stamps = _rows(snapshot, symbol, timeframe)
+        if len(rows) > 900:
+            rows, stamps = rows[-900:], stamps[-900:]
+        data[timeframe] = (rows, stamps)
+
+    horizon_readiness = {}
+    for label, (timeframe, _steps) in HORIZONS.items():
+        rows, _stamps = data[timeframe]
+        required = MIN_BARS_BY_HORIZON[label]
+        horizon_readiness[label] = {
+            "timeframe": timeframe,
             "bars_used": len(rows),
             "bars_required": required,
             "ready": len(rows) >= required,
         }
-        for label, required in MIN_BARS_BY_HORIZON.items()
-    }
-    if not rows:
-        return {"symbol":symbol,"state":"WAIT","reason":"هیچ کندل پیوسته M15 معتبر موجود نیست.",
-                "bars_used":0,"horizons":{},"horizon_readiness":horizon_readiness,
-                "execution_enabled":False}
-    age=int(time.time()*1000)-stamps[-1]
-    if age < -300000 or age > 3600000:
-        return {"symbol":symbol,"state":"WAIT","reason":"آخرین کندل قدیمی یا زمان آن نامعتبر است.",
-                "bars_used":len(rows),"horizons":{},"horizon_readiness":horizon_readiness,
-                "execution_enabled":False}
 
-    reversal,rev_details=_reversal_probability(rows) if len(rows)>=120 else (None,{})
-    out={}
-    eligible_count=0
-    for label,horizon in HORIZONS.items():
-        required=MIN_BARS_BY_HORIZON[label]
-        if len(rows)<required:
-            out[label]={
-                "state":"WAIT",
-                "reason":f"تاریخچه پیوسته کافی نیست: {len(rows)} از {required} کندل M15 لازم است.",
-                "bars_used":len(rows),"bars_required":required,
+    m15_rows, m15_stamps = data["M15"]
+    d1_rows, d1_stamps = data["D1"]
+    if not m15_rows and not d1_rows:
+        return {"symbol": symbol, "state": "WAIT",
+                "reason": "هیچ کندل بسته M15 یا D1 معتبر موجود نیست.",
+                "bars_used": 0, "bars_used_by_timeframe": {"M15": 0, "D1": 0},
+                "horizons": {}, "horizon_readiness": horizon_readiness,
+                "execution_enabled": False}
+
+    now_ms = int(time.time() * 1000)
+    reversal, rev_details = _reversal_probability(m15_rows) if len(m15_rows) >= 120 else (None, {})
+    out = {}
+    eligible_count = 0
+
+    for label, (timeframe, horizon) in HORIZONS.items():
+        rows, stamps = data[timeframe]
+        required = MIN_BARS_BY_HORIZON[label]
+        interval_ms = TIMEFRAME_MS[timeframe]
+        if len(rows) < required:
+            out[label] = {
+                "state": "WAIT",
+                "timeframe": timeframe,
+                "reason": f"تاریخچه پیوسته {timeframe} کافی نیست: {len(rows)} از {required} کندل لازم است.",
+                "bars_used": len(rows), "bars_required": required,
             }
             continue
-        eligible_count+=1
-        fitted=_direction_model(rows,horizon)
-        if not fitted:
-            out[label]={"state":"WAIT","reason":"نمونه کافی برای آموزش و آزمون زمانیِ پاک‌سازی‌شده وجود ندارد.",
-                        "bars_used":len(rows),"bars_required":required}
-            continue
-        model,val_acc,baseline,n=fitted
-        p=_predict(model,_features(rows,len(rows)-1))
-        order=sorted(range(3),key=lambda k:p[k],reverse=True)
-        top=p[order[0]]
-        # Abstain when uncertainty is high or recent walk-forward validation
-        # fails to beat a simple majority-class baseline by a small margin.
-        reliable=(top>=0.48 and (val_acc>=baseline+0.015))
-        direction=CLASSES[order[0]] if reliable else "UNCERTAIN"
-        out[label]={"state":"PREDICTION" if reliable else "SILENCE",
-          "direction":direction,"probability_down_pct":round(p[0]*100,1),
-          "probability_flat_pct":round(p[1]*100,1),"probability_up_pct":round(p[2]*100,1),
-          "validation_accuracy_pct":round(val_acc*100,1),"validation_baseline_pct":round(baseline*100,1),
-          "training_samples":n,"bars_required":required,
-          "range_estimate_pct_1sigma":round(_volatility_range(rows,horizon),3),
-          "reason":"مدل از آستانه اطمینان و خط‌پایه آزمون عبور کرد." if reliable else "بازار نامطمئن است یا مدل در آزمون زمانی برتری کافی نداشته؛ سیگنال صادر نمی‌شود.",
-          "calibration":"UNCALIBRATED"}
-    has_prediction=any(v.get("state")=="PREDICTION" for v in out.values())
-    state="AVAILABLE" if has_prediction else ("SILENCE" if eligible_count else "WAIT")
-    reason=("حداقل یک افق از آزمون زمانی عبور کرد." if has_prediction else
-            "داده کافی برای هیچ افق پیش‌بینی وجود ندارد." if not eligible_count else
-            "داده کافی است، اما مدل در آزمون زمانی مزیت قابل اتکا نشان نداد.")
-    return {"symbol":symbol,"state":state,"reason":reason,
-      "bars_used":len(rows),"as_of_ms":stamps[-1],"horizon_readiness":horizon_readiness,
-      "reversal_risk_pct":round(reversal*100,1) if reversal is not None else None,
-      "reversal_method":"heuristic_early_warning_uncalibrated",
-      "reversal_is_calibrated_probability":False,"reversal_inputs":rev_details,
-      "horizons":out,"execution_enabled":False}
 
+        as_of_ms = stamps[-1] + interval_ms
+        age = now_ms - as_of_ms
+        max_age = 3600000 if timeframe == "M15" else 5 * 86400000
+        if age < -300000 or age > max_age:
+            out[label] = {
+                "state": "WAIT", "timeframe": timeframe,
+                "reason": f"آخرین کندل بسته {timeframe} قدیمی یا زمان آن نامعتبر است.",
+                "bars_used": len(rows), "bars_required": required,
+            }
+            continue
+
+        eligible_count += 1
+        fitted = _direction_model(rows, horizon)
+        if not fitted:
+            out[label] = {
+                "state": "WAIT", "timeframe": timeframe,
+                "reason": "نمونه کافی برای آموزش و آزمون زمانی پاک‌سازی‌شده وجود ندارد.",
+                "bars_used": len(rows), "bars_required": required,
+            }
+            continue
+
+        model, val_acc, baseline, train_n, validation_n = fitted
+        p = _predict(model, _features(rows, len(rows) - 1))
+        order = sorted(range(3), key=lambda k: p[k], reverse=True)
+        top = p[order[0]]
+        # Predictions are scenario outputs, not trade signals. Direction is
+        # named only when probability and purged holdout both clear a margin.
+        reliable = top >= 0.55 and val_acc >= baseline + 0.05
+        direction = CLASSES[order[0]] if reliable else "UNCERTAIN"
+        ranges = [(r[1] - r[2]) / r[3] for r in rows[-20:] if r[3] > 0]
+        atr = sum(ranges) / len(ranges) if ranges else 0.0001
+        flat_threshold = max(atr * sqrt(horizon) * 0.12, 0.00004)
+        out[label] = {
+            "state": "PREDICTION" if reliable else "SILENCE",
+            "timeframe": timeframe,
+            "direction": direction,
+            "probability_down_pct": round(p[0] * 100, 1),
+            "probability_flat_pct": round(p[1] * 100, 1),
+            "probability_up_pct": round(p[2] * 100, 1),
+            "validation_accuracy_pct": round(val_acc * 100, 1),
+            "validation_baseline_pct": round(baseline * 100, 1),
+            "training_samples": train_n,
+            "validation_samples": validation_n,
+            "labelled_samples": train_n + validation_n,
+            "bars_used": len(rows),
+            "bars_required": required,
+            "range_estimate_pct_1sigma": round(_volatility_range(rows, horizon), 3),
+            # Per-horizon origin metadata lets the calibration ledger resolve
+            # 24h D1 forecasts against the correct M15 outcome timestamp.
+            "as_of_ms": as_of_ms,
+            "last_close": rows[-1][3],
+            "flat_threshold": flat_threshold,
+            "reason": "مدل از آستانه اطمینان و آزمون زمانی عبور کرد." if reliable else
+                      "احتمال‌ها نمایش داده می‌شوند، اما مدل در آزمون زمانی مزیت کافی نداشت؛ توصیه معاملاتی صادر نمی‌شود.",
+            "calibration": "UNCALIBRATED",
+        }
+
+    has_prediction = any(v.get("state") == "PREDICTION" for v in out.values())
+    state = "AVAILABLE" if has_prediction else ("SILENCE" if eligible_count else "WAIT")
+    reason = ("حداقل یک افق از آزمون زمانی عبور کرد." if has_prediction else
+              "داده کافی برای هیچ افق پیش‌بینی وجود ندارد." if not eligible_count else
+              "داده کافی است؛ توزیع احتمالات موجود است، اما مدل در آزمون زمانی مزیت کافی نداشت.")
+    latest_as_of = max(
+        [m15_stamps[-1] + TIMEFRAME_MS["M15"]] if m15_stamps else []
+        + ([d1_stamps[-1] + TIMEFRAME_MS["D1"]] if d1_stamps else [])
+    )
+    return {
+        "symbol": symbol, "state": state, "reason": reason,
+        "bars_used": len(m15_rows),
+        "bars_used_by_timeframe": {"M15": len(m15_rows), "D1": len(d1_rows)},
+        "as_of_ms": latest_as_of,
+        "horizon_readiness": horizon_readiness,
+        "reversal_risk_pct": round(reversal * 100, 1) if reversal is not None else None,
+        "reversal_method": "heuristic_early_warning_uncalibrated",
+        "reversal_is_calibrated_probability": False,
+        "reversal_inputs": rev_details,
+        "horizons": out, "execution_enabled": False,
+    }
 
 def predictive_ai_snapshot(snapshot):
     if not isinstance(snapshot,dict):
