@@ -289,7 +289,7 @@ def predict_symbol(snapshot, symbol):
         direction = CLASSES[order[0]] if reliable else "UNCERTAIN"
         ranges = [(r[1] - r[2]) / r[3] for r in rows[-20:] if r[3] > 0]
         atr = sum(ranges) / len(ranges) if ranges else 0.0001
-        flat_threshold = max(atr * sqrt(horizon) * 0.12, 0.00004)
+        flat_threshold = rows[-1][3] * max(atr * sqrt(horizon) * 0.12, 0.00004)
         out[label] = {
             "state": "PREDICTION" if reliable else "SILENCE",
             "timeframe": timeframe,
