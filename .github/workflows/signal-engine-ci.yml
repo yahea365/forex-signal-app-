@@ -6,6 +6,9 @@ on:
     paths:
       - "app/elia_ai_engine_v3.py"
       - "app/elia_v3_adapter.py"
+      - "tests/test_elia_v3_adapter.py"
+      - "news_signal_context_v1.py"
+      - "test_news_signal_context_v1.py"
       - "tests/test_context_gate_independence.py"
       - "app/probabilistic_forecast_v1.py"
       - "app/elia_predictive_ai_v1.py"
