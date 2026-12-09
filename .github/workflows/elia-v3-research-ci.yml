@@ -5,6 +5,8 @@ on:
     branches: [research/elia-first-passage-model-v1]
     paths:
       - "app/first_passage_model_v1.py"
+      - "app/forecast_features_v1.py"
+      - "tests/test_forecast_features_v1.py"
       - "app/regime_shift_monitor_v1.py"
       - "app/elia_multi_engine_v1.py"
       - "app/static/index.html"
