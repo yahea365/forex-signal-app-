@@ -777,7 +777,8 @@ def analyze(s: MarketSnapshot, analyst: Optional[AnalystForecast]=None) -> dict:
             "facts": dict(signal.market_context or {}),
         }
     for signal in signals:
-        diagnostics[signal.engine] = {"status":"SIGNAL","reasons":["ستاپ فنی معتبر تشکیل شد."]}
+        signal.rationale.append("حالت ارزیابی زنده: آستانه‌ها موقتاً کمی بازتر شده‌اند؛ نتیجه هر سیگنال باید با قیمت واقعی و هزینه معامله ثبت و سنجیده شود.")
+        diagnostics[signal.engine] = {"status":"SIGNAL","reasons":["ستاپ فنی معتبر تشکیل شد؛ در حالت ارزیابی با آستانه‌های موقتاً بازتر."]}
     return {"symbol":s.symbol,"as_of":datetime.now(timezone.utc).isoformat(),
             "market_status":"SIGNALS" if signals else "WAIT",
             "signals":[asdict(x) for x in signals],
@@ -786,4 +787,5 @@ def analyze(s: MarketSnapshot, analyst: Optional[AnalystForecast]=None) -> dict:
             "market_regime":{"M5":market_regime(s.m5),"M15":market_regime(s.m15),"H1":market_regime(s.h1),"H4":market_regime(s.h4),"D1":market_regime(s.d1)},
             "analyst_forecast":analyst_overlay(s,analyst),
             "execution_enabled":False,
+            "evaluation_mode":{"active":True,"profile":"RELAXED_TRIAL_V1","started_at":"2026-12-09","note":"آستانه‌های سیگنال موقتاً بازتر شده‌اند تا نمونه کافی برای ارزیابی رو‌به‌جلو جمع شود؛ این تغییر به معنی افزایش احتمال برد نیست."},
             "disclaimer":"Heuristic scores are not calibrated probabilities; validate with walk-forward tests."}
