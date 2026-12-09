@@ -59,8 +59,11 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         # context warning and must not erase independent technical setups.
         event_minutes = None
         event_at_ms = news_state.get("event_at_ms") if isinstance(news_state, dict) else None
-        if news_state.get("status") == "blocked" and isinstance(event_at_ms, int):
-            event_minutes = int(round((event_at_ms - now_ms) / 60000))
+        if news_state.get("status") == "blocked":
+            # A confirmed high-impact event with no reliable clock (e.g. an
+            # all-day release) remains blocked conservatively for this scan.
+            event_minutes = (int(round((event_at_ms - now_ms) / 60000))
+                             if isinstance(event_at_ms, int) else 0)
         market = MarketSnapshot(symbol=symbol,bid=bid,ask=ask,
             m5=bars["M5"],m15=bars["M15"],h1=bars["H1"],h4=bars["H4"],d1=bars["D1"],
             dxy_bias=dxy_bias,news_risk=1.0 if not news_ok else 0.0,
@@ -88,7 +91,7 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
                 brain["label"]=(brain.get("label","") + " · زمینه کلان ناقص است؛ توافق فنی مستقل است").strip(" ·")
         # Fundamental/macro context is shown explicitly per signal. It is
         # informational and never manufactures a trade or overrides the
-        # technical setup; the fail-closed DXY/news validity gates remain intact.
+        # technical setup; DXY/news validity is reported independently; only a verified high-impact event blocks entry.
         for sig in result.get("signals", []):
             direction = sig.get("direction")
             dxy_aligned = None
