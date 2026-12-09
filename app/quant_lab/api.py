@@ -15,6 +15,28 @@ class SnapshotRequest(BaseModel):
     snapshot: dict[str, Any] = Field(default_factory=dict)
 
 
+@app.post("/api/quant/eight-core")
+def eight_core_analysis(request: SnapshotRequest) -> dict[str, Any]:
+    """Run the copied eight-core signal/research stack in this isolated service.
+
+    It consumes the same audited snapshot contract as ELIA TRADE, but remains
+    research-only here: no broker access, no orders, and no production writes.
+    """
+    try:
+        try:
+            from app.elia_v3_adapter import run_v3
+        except ImportError:
+            from elia_v3_adapter import run_v3
+        result = run_v3(request.snapshot)
+        result["service"] = "ELIA_QUANT"
+        result["comparison_mode"] = "SHADOW_ONLY"
+        result["execution_enabled"] = False
+        return result
+    except Exception as exc:
+        raise HTTPException(status_code=422,
+                            detail=f"Eight-core analysis unavailable: {type(exc).__name__}") from exc
+
+
 @app.get("/health")
 def health() -> dict[str, Any]:
     return {"status": "ok", "service": "elia-quant", "model_version": MODEL_VERSION,
