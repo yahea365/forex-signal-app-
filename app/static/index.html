@@ -225,7 +225,7 @@ body[data-theme="light-premium"] .theme-picker select{background:#fff;color:#172
  <div class="dashboard-shortcuts"><button type="button" data-jump-screen="signal-history">📚 تاریخچه سیگنال‌ها</button><button type="button" data-jump-screen="dxy">💵 شاخص دلار DXY</button><button type="button" data-jump-screen="news">📰 تقویم اخبار</button></div>
  <section class="panel" id="eliaBrainPanel" data-screen="home" style="margin-top:16px;border-color:#4779a8">
   <h2 class="section" style="margin-top:0">🧠 مغز هوشمند پیش‌بینی بازار</h2>
-  <p class="history-meta">جمع‌بندی مستقل جهت بازار برای EUR/USD و GBP/USD بر پایه چهار موتور؛ توافق موتورها احتمال برد نیست.</p>
+  <p class="history-meta">جمع‌بندی جهت بازار بر پایه چهار موتور فنی؛ اگر کمتر از دو موتور ستاپ مستقل بدهند، جهت اجماعی WAIT می‌ماند. سیگنال مستقل هر موتور جداگانه نمایش داده می‌شود و توافق، احتمال برد نیست.</p>
   <div id="eliaBrainResults" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-top:12px"><div class="empty">برای دریافت پیش‌بینی تازه، دکمه تحلیل را بزنید.</div></div>
   <button id="eliaV3Run" type="button" class="btn secondary" style="margin-top:12px">به‌روزرسانی مغز پیش‌بینی و چهار موتور</button>
   <div id="eliaV3Status" class="history-meta" style="margin-top:10px">تحلیل هنوز اجرا نشده است.</div>
@@ -839,7 +839,7 @@ if(eliaV3Button)eliaV3Button.addEventListener('click',async()=>{
      const panel=analysis.eight_core;
      const coreCard=document.createElement('article');
      coreCard.style.cssText='grid-column:1/-1;padding:13px;border:1px solid #42a98788;border-radius:13px;background:rgba(20,65,57,.22)';
-     const coreRows=(panel.cores||[]).map(core=>'<div class="row"><span>'+esc(core.name||core.id||'هسته')+'</span><b>'+esc(core.status||'WAIT')+'</b></div>').join('');
+     const coreRows=(panel.cores||[]).map(core=>{const detail=Array.isArray(core.details)?core.details.join(' · '):(core.reason||core.warning||'');return '<div class="row"><span>'+esc(core.name||core.id||'هسته')+'</span><b>'+esc(core.status||'WAIT')+'</b></div>'+(detail?'<div class="history-meta" style="margin:-3px 0 8px;line-height:1.7">'+esc(detail)+'</div>':'')}).join('');
      const readyCount=(panel.cores||[]).filter(core=>['SIGNAL','AVAILABLE','READY','CLEAR'].includes(String(core.status||'').toUpperCase())).length;
      const integrated=document.getElementById('eliaCoreIntegrated');if(integrated)integrated.textContent=(panel.connected_core_count||0)+' از ۸';
      const ready=document.getElementById('eliaCoreReady');if(ready)ready.textContent=readyCount+' از ۸';
@@ -851,7 +851,7 @@ if(eliaV3Button)eliaV3Button.addEventListener('click',async()=>{
      const brain=analysis.predictive_brain;
      const brainCard=document.createElement('article');
      brainCard.style.cssText='grid-column:1/-1;padding:12px;border:1px solid #4779a8;border-radius:12px;background:rgba(35,65,95,.28)';
-     const agreementText=(Number(brain.active_engine_count||0)<2?'قابل محاسبه نیست':Math.round(Number(brain.agreement||0)*100)+'%');brainCard.innerHTML='<b>🧠 مغز پیش‌بینی '+symbol+'</b><div style="margin-top:7px">'+esc(brain.label||brain.state||'در انتظار')+' · جهت: '+esc(brain.direction||'WAIT')+' · توافق: '+agreementText+'</div><small>'+((brain.reasons||[]).map(esc).join(' · '))+'</small><div class="history-meta">توافق فقط بین حداقل دو موتور فعال محاسبه می‌شود؛ احتمال برد نیست.</div>';
+     const agreementText=(Number(brain.active_engine_count||0)<2?'قابل محاسبه نیست':Math.round(Number(brain.agreement||0)*100)+'%');const activeCount=Number(brain.active_engine_count||0);const consensusNote=activeCount<2?'فقط '+activeCount+' موتور فنی ستاپ مستقل داده است؛ بنابراین جهت اجماعی WAIT می‌ماند. این با سیگنال مستقل یک موتور تناقض ندارد.':'اجماع فقط از موتورهای فنی دارای ستاپ مستقل محاسبه می‌شود.';brainCard.innerHTML='<b>🧠 مغز پیش‌بینی '+symbol+'</b><div style="margin-top:7px">'+esc(brain.label||brain.state||'در انتظار')+' · جهت اجماعی: '+esc(brain.direction||'WAIT')+' · توافق: '+agreementText+'</div><small>'+((brain.reasons||[]).map(esc).join(' · '))+'</small><div class="history-meta">'+consensusNote+' · توافق احتمال برد نیست.</div>';
      brainResults.appendChild(brainCard);
     }
    for(const horizon of ['SCALP','SWING','MULTI_DAY','REVERSAL']){
@@ -865,7 +865,7 @@ if(eliaV3Button)eliaV3Button.addEventListener('click',async()=>{
     const latestNews=newsEvents.length?newsEvents[newsEvents.length-1]:null;
     const newsText=latestNews?('<br>خبر منتشرشده: '+esc(latestNews.name)+' ('+esc(latestNews.currency)+') · اختلاف واقعی/پیش‌بینی: '+(latestNews.actual_forecast_available?Number(latestNews.raw_surprise).toFixed(3):'داده واقعی هنوز تأیید نشده')+' · واکنش بسته M5: '+(latestNews.reaction?.status==='measured'?Number(latestNews.reaction.change_pips).toFixed(1)+' پیپ':'در دسترس نیست')):'<br>خبر بنیادی منتشرشده و قابل تأیید: فعلاً ندارد';
     const waitText=diagnostic?((diagnostic.reasons||[]).map(esc).join(' · ')):'برای این موتور ستاپ معتبر تشکیل نشده است.';
-    card.innerHTML='<b>'+symbol+' · '+title+'</b><div style="margin-top:8px">'+(sig?('<strong style="color:'+(sig.direction==='BUY'?'#38c78b':'#f08b8b')+'">'+(sig.direction==='BUY'?'خرید':'فروش')+'</strong><br>ورود: '+Number(sig.entry).toFixed(5)+'<br>حد ضرر: '+(sig.stop_loss==null?'—':Number(sig.stop_loss).toFixed(5))+'<br>اهداف: '+(sig.take_profits||[]).map(x=>Number(x).toFixed(5)).join(' / ')+'<br>امتیاز فنی: '+sig.score+'<br>اعتبار: '+(sig.confidence_label||'نیازمند آزمون')+macroText+newsText+'<br><small>'+((sig.rationale||[]).map(esc).join(' · '))+'</small>'):'<span style="opacity:.75">فعلاً سیگنال معتبر ندارد.</span><br><small>'+waitText+'</small>')+'</div>';
+    card.innerHTML='<b>'+symbol+' · '+title+'</b><div style="margin-top:8px">'+(sig?('<strong style="color:'+(sig.direction==='BUY'?'#38c78b':'#f08b8b')+'">'+(sig.direction==='BUY'?'خرید':'فروش')+'</strong><br>ورود: '+Number(sig.entry).toFixed(5)+'<br>حد ضرر: '+(sig.stop_loss==null?'—':Number(sig.stop_loss).toFixed(5))+'<br>اهداف: '+(sig.take_profits||[]).map(x=>Number(x).toFixed(5)).join(' / ')+'<br>امتیاز فنی: '+sig.score+'<br>اعتبار: '+(sig.confidence_label||'نیازمند آزمون')+macroText+newsText+'<br><small>'+((sig.rationale||[]).map(esc).join(' · '))+'</small><div class="history-meta">این سیگنال مستقلِ همین موتور است؛ به‌تنهایی به معنی اجماع چهار موتور نیست.</div>'):'<span style="opacity:.75">فعلاً سیگنال معتبر ندارد.</span><br><small>'+waitText+'</small>')+'</div>';
     engineResults.appendChild(card);
    }
   }
