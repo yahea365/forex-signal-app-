@@ -54,3 +54,24 @@ def test_v4_adapter_exposes_four_engines_and_predictive_brain():
         assert "predictive_brain" in analysis
         assert analysis["predictive_brain"]["direction"] == "WAIT"
         assert analysis["predictive_brain"]["probability"] is None
+
+
+from app.elia_ai_engine_v3 import MarketSnapshot, _scalp_news_block_reason
+
+def test_scalp_guard_blocks_thirty_minutes_before_high_impact_news():
+    market = MarketSnapshot(symbol="EURUSD", bid=1.08, ask=1.0801, event_minutes=25)
+    assert "۳۰ دقیقه پیش" in _scalp_news_block_reason(market)
+
+def test_scalp_guard_blocks_immediate_post_release_window():
+    market = MarketSnapshot(symbol="GBPUSD", bid=1.27, ask=1.2701, event_minutes=-8)
+    assert "۱۵ دقیقه پس" in _scalp_news_block_reason(market)
+
+def test_scalp_guard_requires_closed_m5_reaction_and_dxy_after_release():
+    missing = MarketSnapshot(symbol="EURUSD", bid=1.08, ask=1.0801,
+                             news_event_age_minutes=32, dxy_bias=None,
+                             news_reaction_bias=1.0)
+    assert "جهت معتبر DXY" in _scalp_news_block_reason(missing)
+    confirmed = MarketSnapshot(symbol="EURUSD", bid=1.08, ask=1.0801,
+                               news_event_age_minutes=32, dxy_bias=-0.7,
+                               news_reaction_bias=1.0)
+    assert _scalp_news_block_reason(confirmed) is None
