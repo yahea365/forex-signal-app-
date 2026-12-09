@@ -56,22 +56,43 @@ def test_v4_adapter_exposes_four_engines_and_predictive_brain():
         assert analysis["predictive_brain"]["probability"] is None
 
 
-from app.elia_ai_engine_v3 import MarketSnapshot, _scalp_news_block_reason
+from app.elia_ai_engine_v3 import (
+    MarketSnapshot, Bar, _engine_diagnostics, _post_news_impulse_direction,
+)
 
-def test_scalp_guard_blocks_thirty_minutes_before_high_impact_news():
-    market = MarketSnapshot(symbol="EURUSD", bid=1.08, ask=1.0801, event_minutes=25)
-    assert "۳۰ دقیقه پیش" in _scalp_news_block_reason(market)
+def test_news_timing_never_blanket_blocks_scalp_diagnostics():
+    market = MarketSnapshot(symbol="EURUSD", bid=1.08, ask=1.0801,
+                            event_minutes=0, news_event_age_minutes=4,
+                            news_reaction_bias=None, dxy_bias=None)
+    diagnostic = _engine_diagnostics(market)
+    assert diagnostic["SCALP"]["status"] == "WAIT"
+    assert diagnostic["SCALP"]["status"] != "BLOCKED"
+    assert "زمانی" in diagnostic["SCALP"]["facts"]["required"]
 
-def test_scalp_guard_blocks_immediate_post_release_window():
-    market = MarketSnapshot(symbol="GBPUSD", bid=1.27, ask=1.2701, event_minutes=-8)
-    assert "۱۵ دقیقه پس" in _scalp_news_block_reason(market)
 
-def test_scalp_guard_requires_closed_m5_reaction_and_dxy_after_release():
-    missing = MarketSnapshot(symbol="EURUSD", bid=1.08, ask=1.0801,
-                             news_event_age_minutes=32, dxy_bias=None,
-                             news_reaction_bias=1.0)
-    assert "جهت معتبر DXY" in _scalp_news_block_reason(missing)
-    confirmed = MarketSnapshot(symbol="EURUSD", bid=1.08, ask=1.0801,
-                               news_event_age_minutes=32, dxy_bias=-0.7,
-                               news_reaction_bias=1.0)
-    assert _scalp_news_block_reason(confirmed) is None
+def test_verified_post_news_m15_impulse_direction_uses_closed_m5_reaction():
+    history = [
+        Bar(str(i), 1.1000, 1.1001, 1.0999, 1.1000)
+        for i in range(30)
+    ]
+    impulse = Bar("30", 1.1000, 1.10005, 1.09875, 1.0988)
+    market = MarketSnapshot(
+        symbol="EURUSD", bid=1.0988, ask=1.0989,
+        m15=history + [impulse], news_event_age_minutes=8,
+        news_reaction_bias=-1.0, news_event_name="US high impact release",
+    )
+    assert _post_news_impulse_direction(market) == -1
+
+
+def test_post_news_impulse_is_not_inferred_without_measured_reaction():
+    history = [
+        Bar(str(i), 1.1000, 1.1001, 1.0999, 1.1000)
+        for i in range(30)
+    ]
+    impulse = Bar("30", 1.1000, 1.10005, 1.09875, 1.0988)
+    market = MarketSnapshot(
+        symbol="EURUSD", bid=1.0988, ask=1.0989,
+        m15=history + [impulse], news_event_age_minutes=8,
+        news_reaction_bias=None, news_event_name="US high impact release",
+    )
+    assert _post_news_impulse_direction(market) == 0
