@@ -58,9 +58,10 @@ def _connect():
     columns = {row[1] for row in con.execute("PRAGMA table_info(forecast_calibration_ledger)")}
     if "timeframe" not in columns:
         con.execute("ALTER TABLE forecast_calibration_ledger ADD COLUMN timeframe TEXT NOT NULL DEFAULT 'M15'")
-    con.execute("UPDATE forecast_calibration_ledger SET timeframe='H4' WHERE engine='predictive_ai' AND horizon='24h'")
-    con.execute("UPDATE forecast_calibration_ledger SET timeframe='H1' WHERE engine='statistical' AND horizon='3d'")
-    con.execute("UPDATE forecast_calibration_ledger SET timeframe='H4' WHERE engine='statistical' AND horizon IN ('7d','14d','30d')")
+        # Migrate only pre-existing rows once; never overwrite native TF on new records.
+        con.execute("UPDATE forecast_calibration_ledger SET timeframe='H4' WHERE engine='predictive_ai' AND horizon='24h'")
+        con.execute("UPDATE forecast_calibration_ledger SET timeframe='H1' WHERE engine='statistical' AND horizon='3d'")
+        con.execute("UPDATE forecast_calibration_ledger SET timeframe='H4' WHERE engine='statistical' AND horizon IN ('7d','14d','30d')")
     con.execute("""CREATE TABLE IF NOT EXISTS forecast_market_bars (
         symbol TEXT NOT NULL, timeframe TEXT NOT NULL, ts INTEGER NOT NULL,
         close REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL,
