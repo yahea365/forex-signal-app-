@@ -11,6 +11,10 @@ except ImportError:  # package-style test/import
 from signal_engine_v1 import validate_bars, DataError
 from market_context_gate_v1 import validate_dxy_context, evaluate_news_context
 try:
+    from forward_math_candle_engine_v1 import analyze_multitimeframe_forward_math
+except ImportError:  # package-style test/import
+    from .forward_math_candle_engine_v1 import analyze_multitimeframe_forward_math
+try:
     from elia_eight_core import attach_eight_core
 except ImportError:
     from .elia_eight_core import attach_eight_core
@@ -57,6 +61,9 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
             dxy_bias=dxy_bias,news_risk=1.0 if not news_ok else 0.0,
             data_age_seconds=age,source=str(q.get("source","unknown")))
         result = analyze(market)
+        # Research-only forward math diagnostics: deliberately do not alter signals.
+        result["forward_math_research"] = analyze_multitimeframe_forward_math(
+            bars["M5"], bars["M15"], bars["H1"])
         # Attach timestamp-verified economic release surprises and measured
         # first closed M5 reaction as a shadow fundamental overlay. This does
         # not create direction or change the technical engine's score.
