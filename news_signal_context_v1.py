@@ -60,6 +60,41 @@ def _closed_m5_reaction(bars: Any, event_at_ms: int, now_ms: int, pip_size: floa
     }
 
 
+def _infer_currency_bias(event: dict[str, Any], actual: float | None,
+                         forecast: float | None) -> tuple[str, str]:
+    """Conservative event semantics; unknown indicators remain unclassified."""
+    if actual is None or forecast is None:
+        return "unavailable", "unavailable"
+    name = str(event.get("name") or "").lower()
+    # Higher values generally support near-term rate expectations for these
+    # releases; unemployment/claims are inverse. This is a semantic prior,
+    # never the final effect shown to users (M5 price reaction must confirm it).
+    higher_supports = (
+        "cpi", "consumer price", "inflation", "pce", "ppi", "producer price",
+        "gdp", "gross domestic", "retail sales", "nonfarm", "non-farm",
+        "employment change", "payroll", "average hourly earnings", "wage",
+        "pmi", "ism manufacturing", "ism services", "industrial production",
+        "interest rate", "policy rate", "cash rate",
+    )
+    higher_weakens = (
+        "unemployment rate", "jobless claims", "initial claims",
+        "continuing claims", "unemployment claims",
+    )
+    if any(token in name for token in higher_weakens):
+        higher_sign = -1
+        semantic = "inverse_labour_indicator"
+    elif any(token in name for token in higher_supports):
+        higher_sign = 1
+        semantic = "higher_is_rate_supportive"
+    else:
+        return "unavailable", "unmapped_indicator"
+    delta = actual - forecast
+    if abs(delta) <= max(1e-12, abs(forecast) * 1e-9):
+        return "neutral", semantic
+    currency_bias = "positive" if delta * higher_sign > 0 else "negative"
+    return currency_bias, semantic
+
+
 def build_news_signal_context(news: Any, pair: str, bars_by_timeframe: Any, now_ms: int) -> dict[str, Any]:
     """Return a compact, non-decisional event overlay for the signal response."""
     base = {
@@ -99,8 +134,12 @@ def build_news_signal_context(news: Any, pair: str, bars_by_timeframe: Any, now_
                         and isinstance(released_at, int) and not isinstance(released_at, bool)
                         and event_at <= released_at <= now_ms)
         bias = str(event.get("currency_bias", "")).strip().lower()
+        bias_source = "provider_explicit"
+        semantic = "provider_explicit"
         if bias not in VALID_BIASES:
-            bias = "unavailable"
+            bias, semantic = _infer_currency_bias(event, actual if actual_valid else None,
+                                                   forecast if actual_valid else None)
+            bias_source = "event_semantics" if bias in VALID_BIASES else "unavailable"
         pair_bias = "unavailable"
         if bias in VALID_BIASES:
             pair_bias = bias
@@ -116,6 +155,8 @@ def build_news_signal_context(news: Any, pair: str, bars_by_timeframe: Any, now_
             "raw_surprise": round(actual - forecast, 8) if actual_valid else None,
             "previous": previous,
             "currency_bias": bias,
+            "currency_bias_source": bias_source,
+            "economic_semantics": semantic,
             "pair_bias": pair_bias,
             "reaction": _closed_m5_reaction(m5, event_at, now_ms, PIP_SIZE[pair]),
         })
