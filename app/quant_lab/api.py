@@ -1,4 +1,8 @@
-"""Standalone ELIA QUANT research API; intentionally isolated from production ELIA routes."""
+"""Standalone ELIA QUANT research API; intentionally isolated from production ELIA routes.
+
+Ledger routes require X-Elia-Ledger-Key and durable deployments should mount the
+SQLite path configured by ELIA_QUANT_LEDGER_DB.
+"""
 from __future__ import annotations
 
 from fastapi import FastAPI, HTTPException, Header
