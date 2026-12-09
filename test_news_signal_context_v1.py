@@ -101,7 +101,7 @@ class NewsSignalContextTests(unittest.TestCase):
 
     def test_reaction_uses_actual_publication_time_not_scheduled_time(self):
         scheduled = NOW - 15*M5
-        published = NOW - 8*M5 + 1000
+        published = NOW - 2*M5 + 1000
         bars = [
             {"ts": NOW-4*M5, "close": 1.1000, "complete": True},
             {"ts": NOW-3*M5, "close": 1.1010, "complete": True},
