@@ -1,4 +1,5 @@
 # Optional research-only model dependencies; install only in a dedicated training environment.
 # Not required by the signal API or standard ELIA QUANT runtime.
 torch>=2.2,<3
-xgboost>=2.0,<4
+scikit-learn>=1.4,<2
+xgboost>=2.0,<3
