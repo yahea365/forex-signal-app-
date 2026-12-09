@@ -41,7 +41,9 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
     news = snapshot.get("news") if isinstance(snapshot.get("news"),dict) else {}
     dxy_ok, dxy_reason = validate_dxy_context(dxy, now_ms)
     dxy_trend = str(dxy.get("trend","")).upper()
-    dxy_bias = 1.0 if dxy_trend == "SELL" else (-1.0 if dxy_trend == "BUY" else 0.0) if dxy_ok else None
+    # Never derive a usable macro bias from an unvalidated/stale DXY payload.
+    dxy_bias = (1.0 if dxy_trend == "SELL" else
+                -1.0 if dxy_trend == "BUY" else 0.0) if dxy_ok else None
     out = {}
     for symbol in ("EURUSD","GBPUSD"):
         q = quotes.get(symbol) if isinstance(quotes.get(symbol),dict) else {}
