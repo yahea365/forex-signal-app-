@@ -340,7 +340,14 @@ body[data-theme="light-premium"] .theme-picker select{background:#fff;color:#172
 </section>
 <section class="panel" id="dailyAuditPanel" data-screen="home"><div class="history-meta" id="dailyAuditStatus">گزارش روزانه پس از شروع تحلیل ساخته می‌شود.</div><div class="actions"><button class="btn secondary" id="shareDailyAudit">کپی / اشتراک گزارش برای اصلاح</button></div></section>
 <h2 class="section" data-screen="signal-history">تاریخچه اسکن‌ها</h2><section class="panel" id="scanHistory" data-screen="signal-history"><div class="empty">هنوز سابقه‌ای ثبت نشده است.</div></section>
-<h2 class="section" data-screen="signal-history">تاریخچه سیگنال‌ها</h2><section class="panel" id="signalHistory" data-screen="signal-history"><div class="empty">هنوز سیگنالی ثبت نشده است.</div></section>
+<h2 class="section" data-screen="signal-history">تاریخچه سیگنال‌ها و ارزیابی نتیجه</h2>
+<section class="panel" data-screen="signal-history">
+ <div class="history-meta">Elia Trade پس از هر چرخه تحلیل، قیمت کندل‌های بسته‌شده را با ورود، سه هدف و حد ضرر هر سیگنال تطبیق می‌دهد. هشدار خطر برگشت برای سیگنال‌های روندی و سوئینگ نیز جداگانه بررسی می‌شود.</div>
+ <div class="actions"><button class="btn secondary" type="button" id="reviewSignalsNow">🔎 بررسی سیگنال‌ها اکنون</button></div>
+ <div class="history-meta" id="signalReviewStatus">بررسی خودکار با چرخه فعال تحلیل انجام می‌شود.</div>
+ <div id="signalReviewAlerts"></div>
+</section>
+<section class="panel" id="signalHistory" data-screen="signal-history"><div class="empty">هنوز سیگنالی ثبت نشده است.</div></section>
 <div class="footer">امتیازهای آزمایشی احتمال آماری برد نیستند. نسخه Android هشدارهای خبر مهم را روی گوشی زمان‌بندی می‌کند؛ پس از راه‌اندازی مجدد گوشی، برای زمان‌بندی دوباره برنامه را باز کنید. نسخه مرورگری برای هشدار باید باز بماند. برنامه هیچ معامله‌ای انجام نمی‌دهد و به رمز حساب بروکر نیاز ندارد.</div>
 </main>
 <script src="/static/runtime-config.js"></script>
@@ -465,6 +472,33 @@ $('shareDailyAudit').onclick=async()=>{
  const textReport=['ELIA TRADE · DAILY SIGNAL QA', 'UTC: '+r.audit_date_utc,'Reviewed: '+r.reviewed_signals,'Findings: '+r.finding_count,...(r.findings||[]).map(x=>[x.symbol,x.mode,x.side,x.problem].join(' | ')),r.limitation].join('\n');
  try{if(navigator.share){await navigator.share({title:'Elia Trade Daily Signal Audit',text:textReport})}else if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(textReport);$('dailyAuditStatus').textContent='گزارش کپی شد؛ آن را در گفت‌وگو با دستیار ارسال کنید.'}else{$('dailyAuditStatus').textContent=textReport}}catch(e){if(e.name!=='AbortError')$('dailyAuditStatus').textContent='اشتراک انجام نشد: '+e.message}
 };
+function notifyLifecycleAlerts(items){
+ const bridge=window.FXAndroidBridge,native=!!bridge,now=Date.now();
+ let seen={};try{seen=JSON.parse(localStorage.getItem('elia_lifecycle_alert_seen')||'{}')}catch(e){seen={}}
+ for(const item of items||[]){
+  const alert=item.lifecycle?.risk_alert;if(!alert)continue;
+  const key=String(item.event_key||[item.symbol,item.mode,item.side,item.recorded_at].join('|'));
+  if(seen[key])continue;
+  const title=(item.symbol==='EURUSD'?'EUR/USD':'GBP/USD')+' · هشدار خطر برگشت '+(item.mode==='MULTI_DAY'?'چندروزه':'سوئینگ');
+  const body=(item.side==='BUY'?'سیگنال خرید':'سیگنال فروش')+'؛ '+(alert.message||'نشانه‌های برگشت بازار دیده شده است. وضعیت را فوراً بررسی کنید.');
+  let sent=false;
+  try{if(native&&bridge.hasNotificationPermission())sent=bridge.showNotification(title,body)===true;else if(!native&&notifyPermission==='granted'){new Notification(title,{body,tag:'elia-risk-'+key});sent=true}}catch(e){console.warn('lifecycle risk alert failed',e)}
+  if(sent){seen[key]=now;playNewsAlarm()}
+ }
+ const entries=Object.entries(seen).filter(([,t])=>Number(t)>now-30*24*60*60*1000);
+ localStorage.setItem('elia_lifecycle_alert_seen',JSON.stringify(Object.fromEntries(entries)));
+}
+$('reviewSignalsNow').onclick=async()=>{
+ const button=$('reviewSignalsNow');button.disabled=true;button.textContent='در حال بررسی کندل‌ها…';
+ try{
+  const result=await api('/api/history/review','POST');
+  $('signalReviewStatus').textContent='بررسی انجام شد · سیگنال‌های بررسی‌شده: '+(result.reviewed??0)+' · به‌روزرسانی‌ها: '+(result.updated??0)+' · هشدارهای جدید: '+(result.alerts||[]).length;
+  if(!result.reviewed&&result.message)$('signalReviewStatus').textContent=result.message;
+  await refreshHistory(true);
+ }catch(e){$('signalReviewStatus').textContent='بررسی انجام نشد: '+e.message}
+ finally{button.disabled=false;button.textContent='🔎 بررسی سیگنال‌ها اکنون'}
+};
+
 async function refreshHistory(force=false){
  const now=Date.now();if(!localStorage.getItem('fx_access_token'))return;if(!force&&now-historyLoadedAt<25000)return;
  const readCache=(key)=>{try{const value=JSON.parse(localStorage.getItem(key)||'[]');return Array.isArray(value)?value:[]}catch{return []}};
@@ -478,7 +512,18 @@ async function refreshHistory(force=false){
   localStorage.setItem('elia_scan_history_cache_v1',JSON.stringify(scans));localStorage.setItem('elia_signal_history_cache_v1',JSON.stringify(signals));
  }catch(e){if(!scans.length&&!signals.length){$('scanHistory').innerHTML='<div class="empty">تاریخچه از سرور دریافت نشد: '+esc(e.message)+'</div>';$('signalHistory').innerHTML='<div class="empty">تاریخچه از سرور دریافت نشد: '+esc(e.message)+'</div>';return}}
  $('scanHistory').innerHTML=scans.length?scans.map(x=>'<div class="history-item"><div class="history-head"><span>اسکن #'+esc(x.id??'—')+'</span><span>'+Number(x.signals||0)+' سیگنال · '+Number(x.waiting||0)+' انتظار</span></div><div class="history-meta">'+fmtTime(x.recorded_at)+' · نسخه '+esc(x.strategy_version||'—')+'</div></div>').join(''):'<div class="empty">هنوز سابقه اسکن ثبت نشده است.</div>';
- $('signalHistory').innerHTML=signals.length?signals.map(x=>{const result=x.result||{},targets=(result.take_profits||result.targets||[]).map((v,i)=>'حد سود '+(i+1)+' '+esc(v)).join(' · ');return '<div class="history-item"><div class="history-head"><span>'+(x.symbol==='EURUSD'?'EUR/USD':'GBP/USD')+' · '+(x.mode==='SCALP'?'اسکالپ':'سوئینگ')+' · '+(x.side==='BUY'?'خرید':'فروش')+'</span><span>امتیاز '+esc(x.score??'—')+'</span></div><div>ورود '+esc(x.entry??'—')+' · <span style="color:var(--red)">حدضرر '+esc(x.stop_loss??'—')+'</span> · <span style="color:var(--green)">'+(targets||'اهداف ثبت‌نشده')+'</span></div><div class="history-meta">'+fmtTime(x.recorded_at)+' · '+(serverOk?'ثبت سرور + پشتیبان همین دستگاه':'نسخه پشتیبان همین دستگاه')+' · رکورد تحلیل است، نه معامله واقعی.</div></div>'}).join(''):'<div class="empty">هنوز سیگنالی ثبت نشده است.</div>';
+ $('signalHistory').innerHTML=signals.length?signals.map(x=>{
+  const result=x.result||{},life=x.lifecycle||{},targets=(result.take_profits||result.targets||[]).map((v,i)=>'حد سود '+(i+1)+' '+esc(v)).join(' · ');
+  const statusLabels={WAITING_ENTRY:'در انتظار لمس نقطه ورود',ACTIVE:'ورود تأیید شد · در جریان',TP1_HIT:'هدف اول لمس شد',TP2_HIT:'هدف دوم لمس شد',TP3_HIT:'هر سه هدف لمس شدند',STOP_LOSS:'حد ضرر فعال شد',STOP_AFTER_TP1:'حد ضرر پس از هدف اول',STOP_AFTER_TP2:'حد ضرر پس از هدف دوم',EXPIRED:'اعتبار سیگنال پایان یافت'};
+  const hits=(life.target_hits||[]).map(n=>'TP'+n).join('، ')||'هنوز هدفی لمس نشده';
+  const risk=life.risk_alert;
+  const modeNames={SCALP:'اسکالپ',SWING:'سوئینگ',MULTI_DAY:'چندروزه',REVERSAL:'برگشتی'};
+  const riskHtml=risk?'<div class="reason" style="border-right:3px solid var(--red);padding:8px;margin-top:8px">⚠️ '+esc(risk.title||'خطر برگشت')+' · '+esc(risk.message||'')+'<br>پیشنهاد: بررسی فوری و تصمیم دستی درباره بستن موقعیت؛ برنامه معامله را خودکار نمی‌بندد.</div>':'';
+  return '<div class="history-item"><div class="history-head"><span>'+(x.symbol==='EURUSD'?'EUR/USD':'GBP/USD')+' · '+(modeNames[x.mode]||esc(x.mode))+' · '+(x.side==='BUY'?'خرید':'فروش')+'</span><span>امتیاز '+esc(x.score??'—')+'</span></div><div>ورود '+esc(x.entry??'—')+' · <span style="color:var(--red)">حدضرر '+esc(x.stop_loss??'—')+'</span> · <span style="color:var(--green)">'+(targets||'اهداف ثبت‌نشده')+'</span></div><div class="history-meta">وضعیت: '+esc(statusLabels[life.status]||life.status||'در انتظار بررسی')+' · اهداف لمس‌شده: '+esc(hits)+' · آخرین بررسی: '+fmtTime(life.last_checked_at||life.updated_at)+'</div>'+riskHtml+'<div class="history-meta">'+fmtTime(x.recorded_at)+' · '+(serverOk?'ثبت سرور + پشتیبان همین دستگاه':'نسخه پشتیبان همین دستگاه')+' · ارزیابی بر اساس کندل بازار است، نه اجرای واقعی بروکر.</div></div>'
+ }).join(''):'<div class="empty">هنوز سیگنالی ثبت نشده است.</div>';
+ const alertItems=signals.filter(x=>x.lifecycle?.risk_alert);
+ $('signalReviewAlerts').innerHTML=alertItems.length?alertItems.map(x=>'<div class="reason" style="border-right:3px solid var(--red);padding:8px;margin:8px 0">⚠️ '+(x.symbol==='EURUSD'?'EUR/USD':'GBP/USD')+' · '+esc(x.mode)+' · '+esc(x.side)+'<br>'+esc(x.lifecycle.risk_alert.message||'خطر برگشت روند؛ بررسی فوری موقعیت لازم است.')+'</div>').join(''):'';
+ notifyLifecycleAlerts(signals);
 }
 
 function providerText(x){const labels={connected:'اتصال جریان Tiingo برقرار',configured_not_connected:'کلید تنظیم شده؛ اتصال هنوز تأیید نشده',missing_configuration:'کلید تنظیم نشده',data_cached:'داده دریافت شده و در حافظه موقت است',configured_not_verified:'کلید تنظیم شده؛ دریافت داده هنوز تأیید نشده'};const p=x?.providers||{};const base=['prices','dxy','news'].map(k=>{const v=p[k]||{};const name=k==='prices'?'جریان قیمت Tiingo':k==='dxy'?'شاخص دلار DXY':'تقویم اخبار';const fb=v.supplemental_fallback;const extra=k==='prices'&&fb?.started?` · BiQuote: ${fb.connected?'قیمت زنده متصل':'در حال اتصال'}`:k==='dxy'&&fb?.status==='received'?' · BiQuote: دریافت موفق':k==='news'&&v.supplemental?.forex_calendar?.status==='received'?' · تقویم تکمیلی BiQuote فعال':'';return `${name}: ${labels[v.state]||'نامشخص'} · پیکربندی: ${v.configured?'بله':'خیر'}${extra}`});const q=x?.quote_data||{};const qlabel={both_pairs_fresh:'قیمت هر دو جفت تازه و معتبر',one_pair_fresh:'فقط یک جفت قیمت تازه و معتبر دارد',no_fresh_quotes:'قیمت تازه و معتبر برای جفت‌ها موجود نیست'};const detail=Object.entries(q.symbols||{}).map(([s,v])=>`${s==='EURUSD'?'EUR/USD':'GBP/USD'} ${v.fresh_and_valid?'✓':'✕'} · سن ${v.age_ms==null?'—':Math.round(v.age_ms/1000)+' ثانیه'} · اسپرد ${v.spread_pips??'—'}`).join(' | ');return base.join(' | ')+' | کیفیت قیمت: '+(qlabel[q.state]||'نامشخص')+' | '+detail+' | '+(x?.message||'')}
