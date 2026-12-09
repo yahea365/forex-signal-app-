@@ -291,7 +291,7 @@ def scalp(s: MarketSnapshot) -> Optional[Signal]:
     # A single ranging timeframe is not an automatic veto; a sweep/reclaim
     # remains valid in a range. Only a fully ranging, non-sweep setup is blocked.
     if regime5["state"]=="RANGE" and regime15["state"]=="RANGE" and not (buy_sweep or sell_sweep): return None
-    if max(buy_score,sell_score)<2.5 or abs(buy_score-sell_score)<0.5: return None
+    if max(buy_score,sell_score)<2.0 or abs(buy_score-sell_score)<0.25: return None
     direction="BUY" if buy_score>sell_score else "SELL"
     score=max(buy_score,sell_score)
     post_news_impulse = _post_news_impulse_direction(s)
@@ -310,7 +310,7 @@ def scalp(s: MarketSnapshot) -> Optional[Signal]:
     # Reject only when transaction cost genuinely consumes too much of the
     # attainable target; do not make the target 3x spread and then test a
     # condition that can never be true.
-    if cost_ratio > 0.35: return None
+    if cost_ratio > 0.40: return None
     sl=entry-sl_dist if direction=="BUY" else entry+sl_dist
     tp=entry+tp_dist if direction=="BUY" else entry-tp_dist
     macro=_trend(s.h1) if _valid_bars(s.h1) else 0
@@ -389,7 +389,7 @@ def swing(s: MarketSnapshot) -> Optional[Signal]:
     if atr<=0: return None
     # Retain exhaustion protection, especially against late oversold SELLs.
     if (swing_direction>0 and rsi>76) or (swing_direction<0 and rsi<24): return None
-    if extension>2.0 or vol_ratio>2.8: return None
+    if extension>2.2 or vol_ratio>3.0: return None
     entry=s.ask if swing_direction>0 else s.bid
     sl_dist=max(1.8*atr,_pip(s.symbol)*12)
     tp_dist=max(2.4*atr,_pip(s.symbol)*18)
@@ -414,13 +414,15 @@ def multi_day(s: MarketSnapshot) -> Optional[Signal]:
     if not ok or not _valid_bars(s.h4) or not _valid_bars(s.d1): return None
     h4,d1=_trend(s.h4),_trend(s.d1)
     r4,rd=market_regime(s.h4),market_regime(s.d1)
-    if not h4 or h4!=d1: return None
-    if r4["state"]=="RANGE" or rd["state"]=="RANGE": return None
-    if rd["kama"] not in (0,d1): return None
+    if not h4: return None
+    d1_confirms = (d1 == h4) or (d1 == 0 and rd["kama"] == h4)
+    if not d1_confirms: return None
+    if r4["state"]=="RANGE" or (rd["state"]=="RANGE" and rd["kama"] != h4): return None
+    if rd["kama"] not in (0,h4): return None
     bars=s.d1; atr=_atr(bars); rsi=_rsi(bars)
     extension=_extension_atr(bars); vol_ratio=_volatility_ratio(bars)
-    if (h4>0 and rsi>78) or (h4<0 and rsi<22): return None
-    if extension>2.5 or vol_ratio>3.0: return None
+    if (h4>0 and rsi>80) or (h4<0 and rsi<20): return None
+    if extension>2.7 or vol_ratio>3.2: return None
     d="BUY" if h4>0 else "SELL"; entry=s.ask if h4>0 else s.bid
     # Adaptive targets: never hard-code 300 pips.
     # First target must not be below the structural stop distance.
@@ -552,13 +554,13 @@ def _engine_diagnostics(s: MarketSnapshot) -> dict:
             why.append("هر دو تایم‌فریم کوتاه در رنج‌اند و sweep/reclaim معتبر دیده نشد.")
         if not (sweep or impulse):
             why.append("شکست/بازپس‌گیری معتبر یا کندل شتاب‌دار در M5 تشکیل نشده است.")
-        if max(buy_score, sell_score) < 2.5:
+        if max(buy_score, sell_score) < 2.0:
             why.append(f"امتیاز بهترین سمت {max(buy_score, sell_score):.2f} کمتر از 2.50 است؛ RSI={rsi:.1f}.")
-        if abs(buy_score - sell_score) < 0.5:
+        if abs(buy_score - sell_score) < 0.25:
             why.append(f"اختلاف امتیاز خرید/فروش {abs(buy_score-sell_score):.2f} کمتر از 0.50 است.")
         if post_news_impulse and selected != expected_pullback:
             why.append(f"پس از حرکت شدید خبر، فقط پولبک {expected_pullback} مجاز است؛ ستاپ فعلی {selected} است.")
-        if cost_ratio > 0.35:
+        if cost_ratio > 0.40:
             why.append(f"هزینه معامله {cost_ratio*100:.1f}% فاصله هدف است؛ سقف مجاز 35%.")
         if not why:
             why.append("شرایط تشخیصی عبور کرده؛ علت باقی‌مانده باید در خروجی مستقیم موتور بررسی شود.")
@@ -613,8 +615,8 @@ def _engine_diagnostics(s: MarketSnapshot) -> dict:
         if atr <= 0: why.append("ATR تایم‌فریم H1 معتبر نیست.")
         if direction and ((direction > 0 and rsi > 76) or (direction < 0 and rsi < 24)):
             why.append("ورود به‌علت اشباع/فرسودگی شدید RSI مسدود شد.")
-        if extension > 2.0: why.append(f"امتداد قیمت {extension:.2f} ATR از EMA20 بیشتر از سقف 2.00 است.")
-        if vol_ratio > 2.8: why.append(f"نسبت نوسان {vol_ratio:.2f} از سقف 2.80 بیشتر است.")
+        if extension > 2.2: why.append(f"امتداد قیمت {extension:.2f} ATR از EMA20 بیشتر از سقف آزمایشی 2.20 است.")
+        if vol_ratio > 3.0: why.append(f"نسبت نوسان {vol_ratio:.2f} از سقف آزمایشی 3.00 بیشتر است.")
         if not why: why.append("همه شروط تشخیصی عبور کرده‌اند؛ خروجی مستقیم موتور باید بررسی شود.")
         out["SWING"] = {"status": "WAIT", "reasons": why, "facts": {
             "h1_trend": h1, "h4_trend": h4, "swing_direction": direction,
@@ -639,14 +641,15 @@ def _engine_diagnostics(s: MarketSnapshot) -> dict:
         atr, rsi = _atr(s.d1), _rsi(s.d1)
         extension, vol_ratio = _extension_atr(s.d1), _volatility_ratio(s.d1)
         why = []
-        if not h4 or h4 != d1: why.append("جهت H4 و D1 هم‌سو نیست.")
-        if r4["state"] == "RANGE" or rd["state"] == "RANGE":
-            why.append("حداقل یکی از تایم‌فریم‌های H4/D1 در رژیم رنج است.")
-        if rd["kama"] not in (0, d1): why.append("شیب KAMA در D1 با جهت روند هم‌سو نیست.")
-        if h4 and ((h4 > 0 and rsi > 78) or (h4 < 0 and rsi < 22)):
+        if not h4: why.append("جهت H4 خنثی است.")
+        elif d1 != h4 and not (d1 == 0 and rd["kama"] == h4): why.append("جهت D1 هنوز با H4/KAMA هم‌سو نشده است.")
+        if r4["state"] == "RANGE" or (rd["state"] == "RANGE" and rd["kama"] != h4):
+            why.append("رژیم H4 رنج است یا D1 رنج بدون تأیید KAMA دارد.")
+        if rd["kama"] not in (0, h4): why.append("شیب KAMA در D1 با جهت H4 هم‌سو نیست.")
+        if h4 and ((h4 > 0 and rsi > 80) or (h4 < 0 and rsi < 20)):
             why.append("RSI روزانه وارد ناحیه فرسودگی شده است.")
-        if extension > 2.5: why.append(f"امتداد D1 برابر {extension:.2f} ATR و بالاتر از سقف 2.50 است.")
-        if vol_ratio > 3.0: why.append(f"نسبت نوسان D1 برابر {vol_ratio:.2f} و بالاتر از سقف 3.00 است.")
+        if extension > 2.7: why.append(f"امتداد D1 برابر {extension:.2f} ATR و بالاتر از سقف آزمایشی 2.70 است.")
+        if vol_ratio > 3.2: why.append(f"نسبت نوسان D1 برابر {vol_ratio:.2f} و بالاتر از سقف آزمایشی 3.20 است.")
         if atr <= 0: why.append("ATR روزانه معتبر نیست.")
         if not why: why.append("همه شروط تشخیصی عبور کرده‌اند؛ خروجی مستقیم موتور باید بررسی شود.")
         out["MULTI_DAY"] = {"status": "WAIT", "reasons": why, "facts": {
