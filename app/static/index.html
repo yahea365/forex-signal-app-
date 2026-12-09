@@ -795,6 +795,19 @@ if(eliaV3Button)eliaV3Button.addEventListener('click',async()=>{
     card.innerHTML='<b>'+symbol+' · '+title+'</b><div style="margin-top:8px">'+(sig?('<strong style="color:'+(sig.direction==='BUY'?'#38c78b':'#f08b8b')+'">'+(sig.direction==='BUY'?'خرید':'فروش')+'</strong><br>ورود: '+Number(sig.entry).toFixed(5)+'<br>حد ضرر: '+(sig.stop_loss==null?'—':Number(sig.stop_loss).toFixed(5))+'<br>اهداف: '+(sig.take_profits||[]).map(x=>Number(x).toFixed(5)).join(' / ')+'<br>امتیاز فنی: '+sig.score+'<br>اعتبار: '+(sig.confidence_label||'نیازمند آزمون')+macroText+newsText+'<br><small>'+((sig.rationale||[]).map(esc).join(' · '))+'</small>'):'<span style="opacity:.75">فعلاً سیگنال معتبر ندارد.</span><br><small>'+waitText+'</small>')+'</div>';
     engineResults.appendChild(card);
    }
+   const fm=analysis.forward_math_research;
+   if(fm){
+    const researchCard=document.createElement("article");
+    researchCard.style.cssText="grid-column:1/-1;padding:12px;border:1px solid #65dfb288;border-radius:12px;background:rgba(20,65,57,.18)";
+    const tfRows=Object.entries(fm.timeframes||{}).map(([tf,v])=>{
+     const m=v.math||{},imp=v.impulse||{};
+     return "<div class=\"row\"><span>"+tf+" · "+esc(v.state||"UNKNOWN")+" · موج "+esc(imp.direction||"—")+"</span><small>شیب "+esc(m.slope_short_atr_per_bar??"—")+" · شتاب "+esc(m.acceleration_atr_per_bar2??"—")+" · فشار "+esc(m.pressure_integral??"—")+"</small></div>";
+    }).join("");
+    const fp=fm.first_passage_m5,fpRows=fp?.horizons||{};
+    const passage=["6","12","24"].filter(k=>fpRows[k]).map(k=>{const h=fpRows[k];return "<div class=\"row\"><span>"+k+" کندل M5</span><small>اول مانع بالا "+h.upper_first_pct+"٪ · اول مانع پایین "+h.lower_first_pct+"٪ · بدون برخورد "+h.neither_hit_pct+"٪</small></div>";}).join("");
+    researchCard.innerHTML="<b>🧮 موتور ریاضی آینده‌نگر و تشخیص پولبک · "+symbol+"</b><div class=\"history-meta\">وضعیت چندتایم‌فریمی: "+esc(fm.state||"نامشخص")+" · "+esc(fm.note||"")+"</div>"+tfRows+"<div class=\"history-meta\" style=\"margin-top:8px\">شبیه‌سازی First-Passage روی M5 · سناریوهای برخورد به موانع ±ATR</div>"+(passage||"<small>داده کافی برای شبیه‌سازی مسیر موجود نیست.</small>")+"<small class=\"history-meta\">فراوانی‌های شبیه‌سازی‌شده، احتمال کالیبره‌شده یا سیگنال خریدوفروش نیستند.</small>";
+    engineResults.appendChild(researchCard);
+   }
   }
   if(!Object.keys(data.symbols||{}).length)status.textContent+=' · '+(data.reason||'ابتدا داده بازار باید دریافت شود.');
  }catch(e){status.textContent='تحلیل انجام نشد: '+e.message}
