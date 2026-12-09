@@ -123,20 +123,15 @@ def build_supervised_dataset(snapshot: dict[str,Any], symbol: str, cycle: str,
     start=max(40,sequence_length)
     stride=max(1,int(sample_stride))
     for end in range(start,len(clean)-horizon,stride):
-        partial=dict(training_snapshot)
-        partial["bars"]={**(training_snapshot.get("bars") or {}),
-                         symbol:{**(((training_snapshot.get("bars") or {}).get(symbol) or {})),
-                                 cfg["timeframe"]:clean[:end+1]}}
-        sample=build_cycle_features(partial,symbol,cycle)
-        if sample.get("state")!="FEATURES_READY": continue
-        # Sequence features use progressively shorter prefixes ending at the
-        # sample timestamp; this preserves temporal order and excludes future bars.
+        # Each feature calculation only needs the most recent lookback window.
+        # Passing the full historical prefix here caused quadratic list copying.
         seq=[]
         for j in range(end-sequence_length+1,end+1):
             prefix=dict(training_snapshot)
+            prefix_bars=clean[max(0,j-cfg["lookback"]+1):j+1]
             prefix["bars"]={**(training_snapshot.get("bars") or {}),
                             symbol:{**(((training_snapshot.get("bars") or {}).get(symbol) or {})),
-                                    cfg["timeframe"]:clean[:j+1]}}
+                                    cfg["timeframe"]:prefix_bars}}
             f=build_cycle_features(prefix,symbol,cycle)
             if f.get("state")!="FEATURES_READY": break
             seq.append(f["features"])
