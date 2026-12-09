@@ -105,7 +105,7 @@ def main():
             xgb=train_xgboost_chronological(X,y,purge_gap=3)
             if xgb.get("trained"):
                 name=f"{symbol.lower()}_{cycle.lower()}_xgb.json"
-                xgb["model"].save_model(str(OUT/name))
+                xgb["model"].get_booster().save_model(str(OUT/name))
                 item["xgboost"]={k:v for k,v in xgb.items() if k not in ("model","scaler")}
                 item["xgboost"]["artifact"]=name
                 item["xgboost"]["scaler"]=xgb.get("scaler")
