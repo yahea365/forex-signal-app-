@@ -61,3 +61,18 @@ def test_down_impulse_followed_by_closed_bullish_reversal_is_confirmed_pullback(
     assert result["state"] == "PULLBACK_CONFIRMED"
     assert result["bias"] == "BUY"
     assert result["confirmation"]["closed_structure_break"] is True
+
+def test_first_passage_returns_future_barrier_scenarios_not_trade_signals():
+    from app.forward_math_candle_engine_v1 import forecast_first_passage
+    result = forecast_first_passage(make_bars(drift=0.00002), horizons=(6, 12), simulations=700)
+    assert result["state"] == "SCENARIO_ESTIMATE"
+    assert result["model_implied_not_calibrated"] is True
+    assert result["trade_signal"] is False
+    for horizon in ("6", "12"):
+        item = result["horizons"][horizon]
+        total = item["upper_first_pct"] + item["lower_first_pct"] + item["neither_hit_pct"]
+        assert 99.0 <= total <= 101.0
+
+def test_first_passage_fails_closed_on_short_history():
+    from app.forward_math_candle_engine_v1 import forecast_first_passage
+    assert forecast_first_passage(make_bars(40))["state"] == "UNKNOWN"
