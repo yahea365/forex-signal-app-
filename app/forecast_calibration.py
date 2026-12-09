@@ -16,9 +16,21 @@ from pathlib import Path
 from datetime import datetime, timezone
 
 STEPS = {
+    # Calendar-time equivalent in M15 bars; retained for target_ts metadata.
     "30m": 2, "4h": 16, "24h": 96,
     "6h": 24, "3d": 288, "7d": 672, "14d": 1344, "30d": 2880,
 }
+HORIZON_SPECS = {
+    "30m": {"M15": 2}, "4h": {"M15": 16},
+    "24h": {"M15": 96, "H4": 6},
+    "6h": {"M15": 24}, "3d": {"H1": 72},
+    "7d": {"H4": 42}, "14d": {"H4": 84}, "30d": {"H4": 180},
+}
+DEFAULT_TIMEFRAME = {
+    "30m": "M15", "4h": "M15", "24h": "H4",
+    "6h": "M15", "3d": "H1", "7d": "H4", "14d": "H4", "30d": "H4",
+}
+TIMEFRAME_MS = {"M15": 900_000, "H1": 3_600_000, "H4": 14_400_000, "D1": 86_400_000}
 MIN_CALIBRATION_SAMPLES = 100
 MIN_PER_CLASS = 15
 TEMPERATURES = (0.55, 0.7, 0.85, 1.0, 1.2, 1.5, 1.8, 2.2, 2.8, 3.5)
@@ -43,14 +55,26 @@ def _connect():
         resolved_ts INTEGER, created_at TEXT NOT NULL,
         PRIMARY KEY(engine,symbol,horizon,origin_ts))""")
     con.execute("CREATE INDEX IF NOT EXISTS idx_calibration_pending ON forecast_calibration_ledger(outcome,target_ts)")
+    columns = {row[1] for row in con.execute("PRAGMA table_info(forecast_calibration_ledger)")}
+    if "timeframe" not in columns:
+        con.execute("ALTER TABLE forecast_calibration_ledger ADD COLUMN timeframe TEXT NOT NULL DEFAULT 'M15'")
+    con.execute("UPDATE forecast_calibration_ledger SET timeframe='H4' WHERE engine='predictive_ai' AND horizon='24h'")
+    con.execute("UPDATE forecast_calibration_ledger SET timeframe='H1' WHERE engine='statistical' AND horizon='3d'")
+    con.execute("UPDATE forecast_calibration_ledger SET timeframe='H4' WHERE engine='statistical' AND horizon IN ('7d','14d','30d')")
+    con.execute("""CREATE TABLE IF NOT EXISTS forecast_market_bars (
+        symbol TEXT NOT NULL, timeframe TEXT NOT NULL, ts INTEGER NOT NULL,
+        close REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL,
+        PRIMARY KEY(symbol,timeframe,ts))""")
     return con
 
 
-def _bars(snapshot, symbol):
-    raw = (((snapshot or {}).get("bars") or {}).get(symbol) or {}).get("M15") or []
+def _bars(snapshot, symbol, timeframe="M15"):
+    raw = (((snapshot or {}).get("bars") or {}).get(symbol) or {}).get(timeframe) or []
     rows = {}
     for item in raw:
         try:
+            if item.get("complete") is False:
+                continue
             ts = int(item.get("ts", item.get("timestamp")))
             close = float(item["close"])
             high, low = float(item["high"]), float(item["low"])
@@ -62,8 +86,9 @@ def _bars(snapshot, symbol):
 
 
 def _classify(origin_close, future_close, threshold):
-    move = future_close / origin_close - 1.0
-    return 2 if move > threshold else (0 if move < -threshold else 1)
+    # Forecast modules publish flat_threshold in absolute price units.
+    move_price = future_close - origin_close
+    return 2 if move_price > threshold else (0 if move_price < -threshold else 1)
 
 
 def _softmax_temperature(probs, temperature):
@@ -125,30 +150,47 @@ def _series(snapshot, symbol):
 
 
 def record_and_resolve(engine, result, snapshot):
-    """Persist fresh predictions, resolve mature outcomes, and attach calibration."""
+    """Persist native-timeframe candles, resolve mature forecasts and calibrate."""
     report = {}
     for symbol, item in (result.get("symbols") or {}).items():
-        rows = _series(snapshot, symbol)
-        if not rows:
-            continue
-        by_ts = {r[0]: r for r in rows}
-        # Resolve only forecasts with an observed candle at/after their target.
         with closing(_connect()) as con:
+            for timeframe in TIMEFRAME_MS:
+                for ts, close, high, low in _bars(snapshot, symbol, timeframe):
+                    con.execute(
+                        "INSERT OR REPLACE INTO forecast_market_bars(symbol,timeframe,ts,close,high,low) VALUES(?,?,?,?,?,?)",
+                        (symbol, timeframe, ts, close, high, low),
+                    )
+                con.execute(
+                    """DELETE FROM forecast_market_bars
+                       WHERE symbol=? AND timeframe=? AND ts NOT IN
+                       (SELECT ts FROM forecast_market_bars WHERE symbol=? AND timeframe=?
+                        ORDER BY ts DESC LIMIT 10000)""",
+                    (symbol, timeframe, symbol, timeframe),
+                )
+
+            series_by_tf = {}
+            for timeframe in TIMEFRAME_MS:
+                series_by_tf[timeframe] = con.execute(
+                    "SELECT ts,close,high,low FROM forecast_market_bars WHERE symbol=? AND timeframe=? ORDER BY ts",
+                    (symbol, timeframe),
+                ).fetchall()
+            if not any(series_by_tf.values()):
+                continue
+
             pending = con.execute(
-                "SELECT engine,symbol,horizon,origin_ts,target_ts,origin_close,flat_threshold,probabilities "
+                "SELECT engine,symbol,horizon,origin_ts,target_ts,origin_close,flat_threshold,probabilities,timeframe "
                 "FROM forecast_calibration_ledger WHERE engine=? AND symbol=? AND outcome IS NULL",
                 (engine, symbol)).fetchall()
-            for e, sym, hor, origin_ts, target_ts, origin_close, threshold, raw_probs in pending:
-                steps = STEPS.get(hor)
-                if not steps:
+            for e, sym, hor, origin_ts, target_ts, origin_close, threshold, raw_probs, saved_tf in pending:
+                timeframe = saved_tf or DEFAULT_TIMEFRAME.get(hor, "M15")
+                native_steps = HORIZON_SPECS.get(hor, {}).get(timeframe)
+                rows = series_by_tf.get(timeframe, [])
+                if not native_steps or not rows:
                     continue
-                # Resolve by the number of actual closed M15 bars, not wall-clock
-                # seconds. This correctly carries a 24h forecast across weekends
-                # and market holidays without fabricating candles.
                 origin_index = next((i for i, row in enumerate(rows) if row[0] >= origin_ts), None)
                 if origin_index is None:
                     continue
-                future_index = origin_index + steps
+                future_index = origin_index + native_steps
                 if future_index >= len(rows):
                     continue
                 future = rows[future_index]
@@ -156,19 +198,20 @@ def record_and_resolve(engine, result, snapshot):
                 con.execute("""UPDATE forecast_calibration_ledger SET outcome=?,resolved_ts=?
                     WHERE engine=? AND symbol=? AND horizon=? AND origin_ts=? AND outcome IS NULL""",
                     (actual, future[0], e, sym, hor, origin_ts))
-            ranges = [(r[2] - r[3]) / r[1] for r in rows[-20:] if r[1] > 0]
-            atr = sum(ranges) / len(ranges) if ranges else 0.0001
+
             for horizon, payload in (item.get("horizons") or {}).items():
-                steps = STEPS.get(horizon)
-                if not steps:
+                timeframe = payload.get("timeframe") or DEFAULT_TIMEFRAME.get(horizon, "M15")
+                native_steps = HORIZON_SPECS.get(horizon, {}).get(timeframe)
+                rows = series_by_tf.get(timeframe, [])
+                if not native_steps or not rows:
                     continue
-                # Native-timeframe forecasts may have a different origin close
-                # from the M15 snapshot. Use per-horizon metadata when supplied.
                 origin_ts = int(payload.get("as_of_ms") or item.get("as_of_ms") or rows[-1][0])
-                origin = by_ts.get(origin_ts) or rows[-1]
+                origin = next((row for row in rows if row[0] >= origin_ts), rows[-1])
                 close = float(payload.get("last_close") or item.get("last_close") or origin[1])
+                ranges = [(row[2] - row[3]) / row[1] for row in rows[-20:] if row[1] > 0]
+                atr = sum(ranges) / len(ranges) if ranges else 0.0001
                 flat_threshold = float(payload.get("flat_threshold") or
-                                       max(atr * math.sqrt(steps) * 0.12, 0.00004))
+                                       close * max(atr * math.sqrt(native_steps) * 0.12, 0.00004))
                 if not math.isfinite(close) or close <= 0 or not math.isfinite(flat_threshold) or flat_threshold <= 0:
                     continue
                 if engine == "statistical":
@@ -183,11 +226,12 @@ def record_and_resolve(engine, result, snapshot):
                     continue
                 total = sum(probs); probs = [x / total for x in probs]
                 con.execute("""INSERT OR IGNORE INTO forecast_calibration_ledger
-                    (engine,symbol,horizon,origin_ts,target_ts,origin_close,flat_threshold,probabilities,created_at)
-                    VALUES(?,?,?,?,?,?,?,?,?)""",
-                    (engine, symbol, horizon, origin_ts, origin_ts + steps * 900000,
-                     close, flat_threshold,
-                     json.dumps(probs, separators=(",", ":")), datetime.now(timezone.utc).isoformat()))
+                    (engine,symbol,horizon,origin_ts,target_ts,origin_close,flat_threshold,probabilities,created_at,timeframe)
+                    VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                    (engine, symbol, horizon, origin_ts, origin_ts + STEPS[horizon] * 900000,
+                     close, flat_threshold, json.dumps(probs, separators=(",", ":")),
+                     datetime.now(timezone.utc).isoformat(), timeframe))
+
             for horizon, payload in (item.get("horizons") or {}).items():
                 rows_eval = con.execute("""SELECT probabilities,outcome FROM forecast_calibration_ledger
                     WHERE engine=? AND symbol=? AND horizon=? AND outcome IS NOT NULL
@@ -199,7 +243,6 @@ def record_and_resolve(engine, result, snapshot):
                 metrics_before = _metrics(eval_records)
                 metrics_after = metrics_before
                 if len(eval_records) >= MIN_CALIBRATION_SAMPLES and min(counts) >= MIN_PER_CLASS:
-                    # Fit on the older 80%; report metrics on the newer untouched 20%.
                     split = max(1, int(len(eval_records) * 0.8))
                     fit_records, test_records = eval_records[:split], eval_records[split:]
                     fit_counts = [sum(1 for _, y in fit_records if y == k) for k in range(3)]
@@ -233,7 +276,7 @@ def record_and_resolve(engine, result, snapshot):
                     f"در حال جمع‌آوری پیش‌بینی‌های زنده و نتیجه واقعی؛ برای کالیبراسیون حداقل {MIN_CALIBRATION_SAMPLES} نمونه و پوشش هر سه کلاس لازم است.")
                 report[f"{symbol}:{horizon}"] = {"status": status, "samples": len(eval_records), "class_counts": counts}
             con.commit()
-    result["calibration_engine"] = "online_temperature_scaling_v1"
+    result["calibration_engine"] = "online_temperature_scaling_v2_native_timeframe"
     result["calibration_status"] = "CALIBRATED" if report and all(v["status"] == "CALIBRATED" for v in report.values()) else "COLLECTING"
     result["calibration_report"] = report
     result["execution_enabled"] = False

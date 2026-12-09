@@ -13,8 +13,8 @@ MAX_DXY_AGE_MS = 60 * 60_000
 MAX_NEWS_AGE_MS = 5 * 60_000
 NEWS_COVERAGE_FUTURE_MS = 6 * 60 * 60_000
 NEWS_COVERAGE_PAST_MS = 15 * 60_000
-HIGH_IMPACT_PRE_MS = 30 * 60_000
-HIGH_IMPACT_POST_MS = 15 * 60_000
+HIGH_IMPACT_CONTEXT_PRE_MS = 30 * 60_000
+HIGH_IMPACT_CONTEXT_POST_MS = 15 * 60_000
 
 PAIR_CURRENCIES = {
     "EURUSD": {"EUR", "USD"},
@@ -59,10 +59,11 @@ def _event_time_ms(event: dict[str, Any]) -> int | None:
 
 
 def evaluate_news_context(news: Any, pair: str, now_ms: int) -> tuple[bool, str, dict[str, Any]]:
-    """Validate complete calendar coverage and apply conservative event blocks.
+    """Validate calendar integrity; high-impact timing is caution context, never a trade lock.
 
-    A missing/partial/truncated calendar never becomes a clear status. Events
-    with unknown impact or unknown clock in the current risk window fail closed.
+    Missing, partial, stale or truncated calendars fail closed as unavailable
+    context. A valid high-impact event in the near-release window is returned
+    as a caution overlay without blocking otherwise valid technical setups.
     """
     if pair not in PAIR_CURRENCIES:
         return False, "جفت‌ارز برای فیلتر اخبار پشتیبانی نمی‌شود", {"status": "unknown"}
@@ -89,6 +90,7 @@ def evaluate_news_context(news: Any, pair: str, now_ms: int) -> tuple[bool, str,
         return False, "فهرست رویدادهای اقتصادی موجود نیست", {"status": "unknown"}
 
     currencies = PAIR_CURRENCIES[pair]
+    caution_event = None
     for event in events:
         if not isinstance(event, dict):
             return False, "ساختار یکی از رویدادهای تقویم نامعتبر است", {"status": "unknown"}
@@ -110,7 +112,10 @@ def evaluate_news_context(news: Any, pair: str, now_ms: int) -> tuple[bool, str,
                     event_date = datetime.fromisoformat(date_text).date()
                     today_utc = datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc).date()
                     if event_date == today_utc:
-                        return False, "رویداد پراثر با ساعت نامشخص در همین روز وجود دارد", {"status": "blocked", "event": event.get("name")}
+                        caution_event = {"status": "caution", "event": event.get("name"),
+                                         "currency": currency, "impact": impact,
+                                         "event_at_ms": None,
+                                         "reason": "رویداد پراثر تمام‌روزه است و ساعت انتشار مشخص نیست."}
                 except ValueError:
                     return False, "تاریخ رویداد تمام‌روزه نامعتبر است", {"status": "unknown"}
             elif impact == "high":
@@ -119,10 +124,16 @@ def evaluate_news_context(news: Any, pair: str, now_ms: int) -> tuple[bool, str,
         if not (start <= event_at <= end):
             return False, "زمان یکی از رویدادها خارج از پوشش اعلام‌شده تقویم است", {"status": "unknown"}
         delta = event_at - now_ms
-        if impact == "high" and -HIGH_IMPACT_POST_MS <= delta <= HIGH_IMPACT_PRE_MS:
-            return False, "در محدوده ممنوعیت زمانی خبر پراثر هستیم", {
-                "status": "blocked", "event": event.get("name"), "currency": currency,
-                "impact": impact, "event_at_ms": event_at,
+        if (impact == "high"
+                and -HIGH_IMPACT_CONTEXT_POST_MS <= delta <= HIGH_IMPACT_CONTEXT_PRE_MS
+                and caution_event is None):
+            caution_event = {
+                "status": "caution", "event": event.get("name"),
+                "currency": currency, "impact": impact, "event_at_ms": event_at,
+                "minutes_until": round(delta / 60_000, 1),
+                "reason": "رویداد پراثر نزدیک است؛ فقط هشدار زمینه‌ای، بدون قفل زمانی.",
             }
 
-    return True, "تقویم کامل است و خبر پراثر در محدوده ممنوعیت شناسایی نشد", {"status": "clear"}
+    if caution_event:
+        return True, "تقویم معتبر است؛ رویداد پراثر فقط هشدار زمینه‌ای است و قفل زمانی ندارد", caution_event
+    return True, "تقویم کامل است و رویداد پراثر نزدیک شناسایی نشد", {"status": "clear"}

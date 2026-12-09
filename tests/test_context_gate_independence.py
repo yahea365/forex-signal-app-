@@ -75,3 +75,24 @@ def test_missing_macro_context_does_not_change_technical_score():
     _apply_macro_context([signal], _snapshot())
     assert signal.score == 3.0
     assert signal.macro_alignment_score is None
+
+
+from market_context_gate_v1 import evaluate_news_context
+
+def test_valid_high_impact_news_window_is_caution_not_blackout():
+    now = 2_000_000_000_000
+    for delta in (10 * 60_000, 0, -5 * 60_000):
+        news = {
+            "status": "clear", "source": "test-calendar",
+            "checked_at": now, "coverage_complete": True, "truncated": False,
+            "coverage_start_ms": now - 15 * 60_000,
+            "coverage_end_ms": now + 6 * 60 * 60_000,
+            "events": [{
+                "currency": "USD", "impact": "high", "event_at_ms": now + delta,
+                "name": "US high-impact release",
+            }],
+        }
+        ok, reason, state = evaluate_news_context(news, "EURUSD", now)
+        assert ok is True
+        assert state["status"] == "caution"
+        assert "قفل زمانی ندارد" in reason

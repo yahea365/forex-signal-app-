@@ -103,16 +103,21 @@ def _rows(snapshot, symbol, timeframe="M15"):
             older_dt = datetime.fromtimestamp(older_ts / 1000, tz=timezone.utc)
             newer_dt = datetime.fromtimestamp(newer_ts / 1000, tz=timezone.utc)
             near_interval = abs(gap_ms - interval_ms) <= 2000
-            if timeframe in ("M15", "H1", "H4"):
-                session_gap = (
-                    older_dt.weekday() == 4 and newer_dt.weekday() in (6, 0)
-                    and 36 * 3600000 <= gap_ms <= 72 * 3600000
-                )
-            else:
-                # H4 bars also reopen after the Friday-to-Sunday FX weekend gap.
+            if timeframe == "D1":
                 session_gap = (
                     older_dt.weekday() == 4 and newer_dt.weekday() in (0, 1)
                     and 36 * 3600000 <= gap_ms <= 5 * 86400000
+                )
+            elif timeframe == "H4":
+                # H4 data may reopen late on Sunday or after a long FX holiday.
+                session_gap = (
+                    older_dt.weekday() == 4 and newer_dt.weekday() in (6, 0, 1)
+                    and 36 * 3600000 <= gap_ms <= 5 * 86400000
+                )
+            else:
+                session_gap = (
+                    older_dt.weekday() == 4 and newer_dt.weekday() in (6, 0)
+                    and 36 * 3600000 <= gap_ms <= 72 * 3600000
                 )
             if not (near_interval or session_gap):
                 break

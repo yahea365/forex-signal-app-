@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 import httpx
 
 from app.dukascopy_history_provider import fetch_dukascopy_m15
-from app.elia_predictive_ai_v1 import _minimum_rows_for_horizon, predict_symbol, predictive_ai_snapshot
+from app.elia_predictive_ai_v1 import _minimum_rows_for_horizon, _rows, predict_symbol, predictive_ai_snapshot
 from app.forecast_calibration import record_and_resolve
 from biquote_fx_feed import BiQuoteFxFeed, CANDLE_LIMITS, FRAMES
 
@@ -192,6 +192,7 @@ def test_calibration_resolves_by_bar_count_across_weekend_gap(tmp_path, monkeypa
                         "probability_flat_pct": 30,
                         "probability_up_pct": 50,
                         "as_of_ms": origin_ts,
+                        "timeframe": "M15",
                         "last_close": 1.0,
                         "flat_threshold": 0.0001,
                     }
@@ -208,3 +209,55 @@ def test_calibration_resolves_by_bar_count_across_weekend_gap(tmp_path, monkeypa
     expected_index = 11 + 96
     assert row[0] == 2
     assert row[1] == m15[expected_index]["ts"]
+
+
+def test_h4_continuity_accepts_friday_to_monday_holiday_reopen():
+    friday = int(datetime(2026, 12, 4, 16, tzinfo=timezone.utc).timestamp() * 1000)
+    rows = []
+    for index in range(180):
+        ts = friday + index * 14_400_000
+        if index >= 1:
+            ts += 4 * 86_400_000
+        price = 1.08 + index * 0.00001
+        rows.append({"ts": ts, "open": price, "high": price + 0.0001,
+                     "low": price - 0.0001, "close": price + 0.00002})
+    parsed, stamps = _rows({"bars": {"EURUSD": {"H4": rows}}}, "EURUSD", "H4")
+    assert len(parsed) == 180
+    assert len(stamps) == 180
+
+
+def test_calibration_resolves_h4_horizon_from_h4_bars_not_short_m15_window(tmp_path, monkeypatch):
+    db_path = tmp_path / "native-h4-calibration.sqlite3"
+    monkeypatch.setenv("FX_APP_DB_PATH", str(db_path))
+    snapshot = _snapshot(20, 30)
+    h4 = snapshot["bars"]["EURUSD"]["H4"]
+    origin_ts = h4[-8]["ts"] + 14_400_000
+    result = {
+        "symbols": {
+            "EURUSD": {
+                "horizons": {
+                    "24h": {
+                        "timeframe": "H4", "probability_down_pct": 20,
+                        "probability_flat_pct": 20, "probability_up_pct": 60,
+                        "as_of_ms": origin_ts, "last_close": h4[-8]["close"],
+                        "flat_threshold": 0.00001,
+                    }
+                }
+            }
+        }
+    }
+    record_and_resolve("predictive_ai", result, snapshot)
+    record_and_resolve("predictive_ai", result, snapshot)
+    with sqlite3.connect(db_path) as con:
+        row = con.execute(
+            "SELECT outcome,resolved_ts FROM forecast_calibration_ledger WHERE horizon='24h'"
+        ).fetchone()
+    assert row is not None
+    assert row[0] == 2
+    assert row[1] == h4[-1]["ts"]
+
+
+def test_calibration_flat_threshold_uses_absolute_price_units():
+    from app.forecast_calibration import _classify
+    assert _classify(1.1000, 1.1005, 0.0011) == 1
+    assert _classify(1.1000, 1.1020, 0.0011) == 2
