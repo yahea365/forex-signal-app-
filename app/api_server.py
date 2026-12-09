@@ -1759,6 +1759,10 @@ def _shadow_forecast_summary() -> dict[str, Any]:
                 "state": item.get("state"),
                 "reason": item.get("reason"),
                 "reversal_risk_pct": item.get("reversal_risk_pct"),
+                "bars_used": item.get("bars_used"),
+                "bars_used_by_timeframe": item.get("bars_used_by_timeframe"),
+                "dxy_context": item.get("dxy_context"),
+                "news_context": item.get("news_context"),
                 "horizons": horizons,
             }
         summary[engine] = {
