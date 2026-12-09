@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#081523"><title>ELIA QUANT</title>
+<link rel="stylesheet" href="/static/quant.css">
+<script src="/static/runtime-config.js"></script>
+</head>
+<body>
+<div class="shell">
+<header class="top">
+ <div><div class="brand">ELIA <span>QUANT</span></div><div class="sub">سامانه مستقل پژوهش و تحلیل چندچرخه‌ای بازار ارز</div></div>
+ <div id="connection" class="pill bad">در حال بررسی اتصال…</div>
+</header>
+<section class="hero">
+ <h1>موتور پژوهشی هشت‌هسته‌ای</h1>
+ <p>اسکالپ، سوئینگ، چندروزه، برگشت روند، آمار و احتمال، هوش مصنوعی، DXY و اخبار اقتصادی. خروجی‌ها پژوهشی‌اند و هیچ معامله‌ای به‌صورت خودکار اجرا نمی‌شود.</p>
+ <div class="row wrap-actions"><button id="checkServer" class="btn secondary">بررسی سرور</button><button id="testNotification" class="btn secondary" onclick="testNativeNotification()">آزمایش اعلان</button></div>
+ <div class="small" id="buildMode">حالت برنامه: در حال خواندن تنظیمات</div>
+</section>
+<nav class="tabs">
+ <button class="active" data-tab="analysis">تحلیل بازار</button>
+ <button data-tab="models">مدل‌های هوشمند</button>
+ <button data-tab="ledger">دفتر ارزیابی</button>
+ <button data-tab="settings">تنظیمات و داده</button>
+</nav>
+<main>
+<section data-panel="analysis">
+ <div class="panel">
+  <h2>ورود داده بازار</h2>
+  <p class="muted">یک فایل JSON شامل کندل‌ها و زمینه بازار انتخاب کن. فرمت موردنیاز شامل EURUSD و GBPUSD با تایم‌فریم‌های M5/M15/H1/H4/D1 است.</p>
+  <div class="row"><input type="file" id="snapshotFile" accept=".json,application/json"><button id="loadFile" class="btn secondary">خواندن فایل</button></div>
+  <textarea id="snapshotInput" spellcheck="false" placeholder='{"bars":{"EURUSD":{"M5":[],"M15":[],"H1":[],"H4":[],"D1":[]},"GBPUSD":{"M5":[],"M15":[],"H1":[],"H4":[],"D1":[]}}}'></textarea>
+  <div class="row"><button id="runEight" class="btn primary">اجرای هشت هسته</button><button id="runForecast" class="btn secondary">پیش‌بینی احتمالاتی</button></div>
+  <div id="snapshotStatus" class="small">هنوز داده‌ای بارگذاری نشده است.</div>
+ </div>
+ <div class="grid two">
+  <article class="panel"><h3>EUR/USD</h3><div id="eurState" class="wait">در انتظار تحلیل</div><div id="eurDetail" class="detail">داده معتبر لازم است.</div></article>
+  <article class="panel"><h3>GBP/USD</h3><div id="gbpState" class="wait">در انتظار تحلیل</div><div id="gbpDetail" class="detail">داده معتبر لازم است.</div></article>
+ </div>
+ <div class="panel">
+  <h2>گزارش هشت هسته</h2>
+  <div id="eightCoreOutput" class="empty">پس از ارسال داده و اجرای تحلیل، گزارش هر هسته اینجا نمایش داده می‌شود.</div>
+ </div>
+ <div class="panel">
+  <h2>پیش‌بینی احتمالاتی و رژیم بازار</h2>
+  <div id="forecastOutput" class="empty">پیش‌بینی‌های ۶ ساعت تا ۳۰ روز پس از دریافت کندل کافی نمایش داده می‌شود.</div>
+ </div>
+</section>
+<section data-panel="models" hidden>
+ <div class="panel">
+  <h2>مدل‌های آموزش‌دیده</h2>
+  <p class="muted">خروجی CNN-BiLSTM و XGBoost فقط زمانی نمایش داده می‌شود که فایل وزن آموزش‌دیده در سرور قرار گرفته و بررسی شده باشد.</p>
+  <div class="row"><label>جفت‌ارز <select id="modelSymbol"><option value="EURUSD">EUR/USD</option><option value="GBPUSD">GBP/USD</option></select></label><label>چرخه <select id="modelCycle"><option value="SCALP">اسکالپ M15</option><option value="SWING">سوئینگ H1</option><option value="MULTI_DAY">چندروزه D1</option></select></label></div>
+  <button id="runModels" class="btn primary">اجرای مدل‌های آموزش‌دیده</button>
+  <div id="modelOutput" class="empty">وضعیت مدل‌ها هنوز بررسی نشده است.</div>
+ </div>
+ <div class="panel"><h2>آمادگی مدل‌ها</h2><div id="modelReadiness" class="empty">در حال بررسی…</div></div>
+</section>
+<section data-panel="ledger" hidden>
+ <div class="panel">
+  <h2>دفتر ثبت و ارزیابی پیش‌بینی‌ها</h2>
+  <p class="muted">این بخش خطای پیش‌بینی، Brier Score و هزینه‌های ثبت‌شده را گزارش می‌کند. مسیرهای دفتر ثبت به کلید مدیریتی سرور نیاز دارند.</p>
+  <button id="loadLedger" class="btn secondary">دریافت معیارها</button>
+  <div id="ledgerOutput" class="empty">معیارهای ثبت‌شده اینجا نمایش داده می‌شوند.</div>
+ </div>
+</section>
+<section data-panel="settings" hidden>
+ <div class="panel">
+  <h2>وضعیت سامانه</h2>
+  <div id="systemInfo" class="detail">هشت هسته، API مستقل و دسترسی به مدل‌ها بررسی نشده است.</div>
+  <h2>اتصال سرور</h2>
+  <p class="muted">نسخه آنلاین از مبدأ HTTPS سرور ELIA QUANT استفاده می‌کند. نسخه پیش‌نمایش آفلاین به بازار زنده متصل نیست.</p>
+  <div class="small" id="apiOrigin"></div>
+  <button id="healthAgain" class="btn secondary">بررسی مجدد اتصال</button>
+ </div>
+ <div class="panel">
+  <h2>ساختار ورودی snapshot</h2>
+  <button id="copyTemplate" class="btn secondary">نمایش قالب JSON</button>
+  <pre id="template" hidden></pre>
+ </div>
+</section>
+</main>
+<footer>ELIA QUANT · پژوهش مستقل · بدون اجرای خودکار معامله · احتمال‌ها تا زمان کالیبراسیون، احتمال برد نیستند.</footer>
+</div>
+<script src="/static/quant.js"></script>
+</body></html>
