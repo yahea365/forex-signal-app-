@@ -1707,11 +1707,13 @@ def _run_gated_scan(snapshot: dict[str, Any] | None) -> dict[str, Any]:
                 ),
                 "diagnostic_facts": diagnostic.get("facts") or {},
                 "reasons": (signal or {}).get("rationale") or diagnostic.get("reasons") or [],
+                "rationale": (signal or {}).get("rationale") or [],
+                "fundamental_context": (signal or {}).get("fundamental_context") or {},
                 "warnings": [],
                 "spread_pips": (signal or {}).get("cost_pips"),
                 "indicators": {},
                 "score_note": (signal or {}).get("confidence_label"),
-                "market_context": (signal or {}).get("market_context") or {},
+                "market_context": (signal or {}).get("market_context") or (signal or {}).get("fundamental_context") or {},
                 "data_sources": {
                     "quote": ((analysis.get("context") or {}).get("price_source") or "نامشخص"),
                     "DXY": ((analysis.get("context") or {}).get("dxy_reason") or "زمینه مستقل"),
@@ -1869,8 +1871,8 @@ def _shadow_scan_worker(stop_event: Event) -> None:
                                 "take_profits": item.get("take_profits") or [],
                                 "signal_id": item.get("signal_id"),
                                 "macro_alignment_score": item.get("macro_alignment_score"),
-                                "rationale": item.get("rationale") or [],
-                                "market_context": item.get("market_context") or {},
+                                "rationale": item.get("rationale") or item.get("reasons") or [],
+                                "market_context": item.get("market_context") or item.get("fundamental_context") or {},
                             })
                         else:
                             wait_reasons[symbol][mode] = {

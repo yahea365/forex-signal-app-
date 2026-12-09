@@ -441,3 +441,34 @@ def test_dxy_refresh_keeps_fresh_last_valid_value_on_provider_failure(monkeypatc
     assert updated["dxy"]["refresh_status"] == "cached_valid_fallback"
     assert updated["provider_status"]["dxy"] == "cached_valid"
     assert updated["dxy_candles"] == old_snapshot["dxy_candles"]
+
+
+def test_run_gated_scan_preserves_signal_rationale_and_fundamental_context(monkeypatch):
+    signal = {
+        "engine": "SCALP", "direction": "BUY", "score": 2.8,
+        "entry": 1.1000, "stop_loss": 1.0990, "take_profits": [1.1020],
+        "signal_id": "EURUSD:SCALP:BUY:12345", "signal_candle_ts_ms": 12345,
+        "rationale": ["DXY و واکنش خبر با جهت ستاپ هم‌سو هستند."],
+        "fundamental_context": {
+            "dxy_trend": "SELL", "dxy_alignment": True,
+            "calendar_status": "caution", "macro_alignment_score": 0.5,
+        },
+    }
+    fake_v3 = {
+        "symbols": {
+            "EURUSD": {
+                "signals": [signal],
+                "engine_diagnostics": {"SCALP": {"status": "SIGNAL", "reasons": []}},
+                "market_regime": {}, "predictive_brain": {}, "context": {}, "eight_core": {},
+            }
+        },
+        "eight_core": {},
+    }
+    monkeypatch.setattr(api_server, "run_v3", lambda _snapshot: fake_v3)
+    monkeypatch.setattr(api_server, "evaluate_scan_candle_gate", lambda *_args, **_kwargs: {})
+    monkeypatch.setattr(api_server, "swing_risk_monitor", lambda *_args, **_kwargs: [])
+    result = api_server._run_gated_scan({"bars": {}})
+    item = result["symbols"]["EURUSD"]["SCALP"]
+    assert item["rationale"] == signal["rationale"]
+    assert item["fundamental_context"]["dxy_alignment"] is True
+    assert item["market_context"]["calendar_status"] == "caution"
