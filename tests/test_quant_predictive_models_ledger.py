@@ -106,3 +106,22 @@ def test_classification_metrics_include_balanced_and_brier_scores():
     assert "balanced_accuracy" in m
     assert "multiclass_brier" in m
     assert len(m["confusion_matrix"])==3
+
+
+def test_model_artifacts_without_directional_validation_are_quarantined(tmp_path):
+    import json
+    from app.quant_lab.predictive_models import predict_from_trained_artifacts
+    report={"results":[{"symbol":"EURUSD","cycle":"SCALP",
+        "cnn_bilstm":{"trained":True,"artifact":"weak.pt","inference_eligible":False},
+        "xgboost":{"trained":False,"inference_eligible":False}}]}
+    (tmp_path/"training_report.json").write_text(json.dumps(report))
+    bars=[]
+    for i in range(70):
+        close=1.1+i*0.00001
+        bars.append({"open":close-0.00001,"high":close+0.00006,
+                     "low":close-0.00006,"close":close,"volume":0})
+    snap={"bars":{"EURUSD":{"M15":bars}}}
+    out=predict_from_trained_artifacts(snap,"EURUSD","SCALP",str(tmp_path))
+    assert out["state"]=="NO_RESEARCH_MODEL_PASSED_VALIDATION"
+    assert out["trade_vote"] is False
+    assert out["models"]=={}
