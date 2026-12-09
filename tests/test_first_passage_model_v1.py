@@ -40,3 +40,18 @@ def test_invalid_embargo_rejected():
     import pytest
     with pytest.raises(ValueError):
         first_passage_forecast(bars(),horizon_bars=12,embargo_bars=2)
+
+
+def test_historical_features_ignore_bars_after_feature_timestamp():
+    from app.first_passage_model_v1 import _features, _rows
+    data=bars(120)
+    end=90
+    before=_features(_rows(data),end)
+    # Append extreme future bars: a feature known at 'end' must not change.
+    future=list(data)
+    p=future[-1].close
+    for _ in range(10):
+        future.append(Bar(open=p,high=p+0.02,low=p-0.02,close=p+0.01))
+        p += 0.01
+    after=_features(_rows(future),end)
+    assert before==after
