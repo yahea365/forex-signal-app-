@@ -323,7 +323,7 @@ def review_signal_outcomes(snapshot: dict[str, Any] | None,
         rows = con.execute(
             "SELECT e.event_key,e.symbol,e.mode,e.side,e.entry,e.stop_loss,e.recorded_at,e.payload_json,"
             "l.status,l.state_json FROM signal_events e JOIN signal_lifecycle l ON l.event_key=e.event_key "
-            "WHERE l.status NOT IN ('TP3_HIT','STOP_LOSS','EXPIRED') ORDER BY e.id ASC"
+            "WHERE l.status NOT IN ('TP3_HIT','STOP_LOSS','STOP_AFTER_TP1','STOP_AFTER_TP2','EXPIRED') ORDER BY e.id ASC"
         ).fetchall()
         for row in rows:
             reviewed += 1
@@ -392,7 +392,15 @@ def review_signal_outcomes(snapshot: dict[str, Any] | None,
             except (TypeError, ValueError, AttributeError):
                 state["last_price"] = None
             age_minutes = max(0.0, (now_ms - recorded_ms) / 60000)
-            risk = _risk_review({"mode": mode, "side": side}, symbol_bars if isinstance(symbol_bars, dict) else {}, age_minutes, scan_result)
+            expiry_minutes = {"SCALP": 15, "SWING": 7 * 24 * 60, "MULTI_DAY": 21 * 24 * 60, "REVERSAL": 24 * 60}.get(mode, 7 * 24 * 60)
+            if status == "WAITING_ENTRY" and age_minutes > expiry_minutes:
+                status = "EXPIRED"
+                state["terminal_reason"] = "در بازه اعتبار سیگنال، نقطه ورود لمس نشد."
+            elif status == "ACTIVE" and age_minutes > expiry_minutes:
+                status = "EXPIRED"
+                state["terminal_reason"] = "افق زمانی سیگنال پایان یافت؛ نتیجه با قیمت بازار بسته نشد."
+            risk = (_risk_review({"mode": mode, "side": side}, symbol_bars if isinstance(symbol_bars, dict) else {}, age_minutes, scan_result)
+                    if status not in {"WAITING_ENTRY", "EXPIRED", "STOP_LOSS", "STOP_AFTER_TP1", "STOP_AFTER_TP2", "TP3_HIT"} else None)
             old_alert = state.get("risk_alert")
             if risk and not old_alert:
                 state["risk_alert"] = risk
