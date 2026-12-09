@@ -8,6 +8,11 @@ on:
       - "app/elia_v3_adapter.py"
       - "tests/test_context_gate_independence.py"
       - "app/probabilistic_forecast_v1.py"
+      - "app/elia_predictive_ai_v1.py"
+      - "app/dukascopy_history_provider.py"
+      - "app/regime_hmm_v1.py"
+      - "tests/test_quantitative_pipeline_v2.py"
+      - "tests/test_regime_hmm_v1.py"
       - "app/forecast_recommendations.py"
       - "tests/test_first_engine_relaxed.py"
       - "signal_engine_v1.py"
@@ -68,7 +73,7 @@ jobs:
         run: python -m pytest -q test_signal_engine_v2.py test_signal_engine_v2_gates.py test_signal_service_v1.py tests/test_audit_store.py tests/test_first_engine_relaxed.py
       - name: Compile active ELIA research and adapter modules
         run: |
-          python -m py_compile app/elia_ai_engine_v3.py app/elia_v3_adapter.py app/probabilistic_forecast_v1.py app/elia_predictive_ai_v1.py news_signal_context_v1.py
+          python -m py_compile app/elia_ai_engine_v3.py app/elia_v3_adapter.py app/probabilistic_forecast_v1.py app/elia_predictive_ai_v1.py app/dukascopy_history_provider.py app/regime_hmm_v1.py news_signal_context_v1.py
       - name: Run ELIA research regression suite
         run: |
-          python -m pytest -q tests/test_signal_quality_v2.py tests/test_forecast_drift_bound_v2.py tests/test_forecast_recommendation_calibration.py test_news_signal_context_v1.py tests/test_context_gate_independence.py tests/test_elia_v3_adapter.py tests/test_signal_lifecycle.py tests/test_audit_store.py
+          python -m pytest -q tests/test_signal_quality_v2.py tests/test_forecast_drift_bound_v2.py tests/test_forecast_recommendation_calibration.py test_news_signal_context_v1.py tests/test_context_gate_independence.py tests/test_elia_v3_adapter.py tests/test_signal_lifecycle.py tests/test_audit_store.py tests/test_quantitative_pipeline_v2.py tests/test_regime_hmm_v1.py
