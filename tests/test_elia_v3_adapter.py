@@ -57,7 +57,7 @@ def test_v4_adapter_exposes_four_engines_and_predictive_brain():
 
 
 from app.elia_ai_engine_v3 import (
-    MarketSnapshot, Bar, _engine_diagnostics, _post_news_impulse_direction,
+    MarketSnapshot, Bar, _engine_diagnostics, _post_news_impulse_direction, _pullback_resumption_trigger,
 )
 
 def test_news_timing_never_blanket_blocks_scalp_diagnostics():
@@ -96,3 +96,21 @@ def test_post_news_impulse_is_not_inferred_without_measured_reaction():
         news_reaction_bias=None, news_event_name="US high impact release",
     )
     assert _post_news_impulse_direction(market) == 0
+
+
+def test_swing_sell_can_resume_after_h1_bullish_pullback_when_m15_breaks_down():
+    bars = [
+        Bar(str(i), 1.1000, 1.1002, 1.0998, 1.1000)
+        for i in range(30)
+    ]
+    bars[-2] = Bar("28", 1.1000, 1.1002, 1.0998, 1.1001)
+    bars[-1] = Bar("29", 1.1000, 1.1001, 1.0995, 1.0996)
+    assert _pullback_resumption_trigger(bars, -1)
+
+
+def test_swing_does_not_resume_on_unconfirmed_m15_pullback():
+    bars = [
+        Bar(str(i), 1.1000, 1.1002, 1.0998, 1.1000)
+        for i in range(30)
+    ]
+    assert not _pullback_resumption_trigger(bars, -1)
