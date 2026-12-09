@@ -249,7 +249,7 @@ def _ema(values: list[float], period: int = 20) -> float | None:
     return value
 
 
-def _risk_review(signal: dict[str, Any], symbol_bars: dict[str, Any],
+def _risk_review(signal: dict[str, Any], symbol: str, symbol_bars: dict[str, Any],
                  age_minutes: float, scan_result: dict[str, Any]) -> dict[str, Any] | None:
     mode = str(signal.get("mode") or "").upper()
     if mode not in {"SWING", "MULTI_DAY"}:
@@ -284,7 +284,10 @@ def _risk_review(signal: dict[str, Any], symbol_bars: dict[str, Any],
             continue
     saturated = [x for x in checks if x["saturated"] and x["tf"] in ("H4", "D1")]
     reversals = [x for x in checks if x["reversal"]]
-    forecast = (scan_result.get("research_forecasts") or {}).get("predictive_ai") or {}
+    forecast_root = scan_result.get("research_forecasts") or {}
+    forecast = ((forecast_root.get("predictive_ai_by_symbol") or {}).get(symbol)
+                or forecast_root.get(symbol) or forecast_root.get("predictive_ai") or
+                ((scan_result.get("symbols") or {}).get(symbol) or {}).get("research_forecasts", {}).get("predictive_ai") or {})
     forecast_risk = forecast.get("reversal_risk_pct")
     try:
         forecast_risk = float(forecast_risk) if forecast_risk is not None else None
@@ -402,7 +405,7 @@ def review_signal_outcomes(snapshot: dict[str, Any] | None,
             elif status == "ACTIVE" and age_minutes > expiry_minutes:
                 status = "EXPIRED"
                 state["terminal_reason"] = "افق زمانی سیگنال پایان یافت؛ نتیجه با قیمت بازار بسته نشد."
-            risk = (_risk_review({"mode": mode, "side": side}, symbol_bars if isinstance(symbol_bars, dict) else {}, age_minutes, scan_result)
+            risk = (_risk_review({"mode": mode, "side": side}, symbol, symbol_bars if isinstance(symbol_bars, dict) else {}, age_minutes, scan_result)
                     if status not in {"WAITING_ENTRY", "EXPIRED", "STOP_LOSS", "STOP_AFTER_TP1", "STOP_AFTER_TP2", "TP3_HIT"} else None)
             old_alert = state.get("risk_alert")
             if risk and not old_alert:
