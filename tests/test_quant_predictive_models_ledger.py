@@ -6,7 +6,7 @@ def test_three_cycle_feature_builder():
     for i in range(80):
         c=1.1+i*0.00001
         bars.append({"open":c-0.00002,"high":c+0.00005,"low":c-0.00005,"close":c,"volume":100+i})
-    snap={"bars":{"EURUSD":{"M5":bars,"H1":bars,"D1":bars}}}
+    snap={"bars":{"EURUSD":{"M15":bars,"H1":bars,"D1":bars}}}
     for cycle in ("SCALP","SWING","MULTI_DAY"):
         out=build_cycle_features(snap,"EURUSD",cycle)
         assert out["state"]=="FEATURES_READY"
@@ -33,7 +33,7 @@ def test_supervised_dataset_is_chronological_and_labeled():
     for i in range(110):
         c=1.1+i*0.00002
         bars.append({"open":c-0.00001,"high":c+0.00008,"low":c-0.00008,"close":c,"volume":100+i})
-    snap={"bars":{"EURUSD":{"M5":bars}}}
+    snap={"bars":{"EURUSD":{"M15":bars}}}
     out=build_supervised_dataset(snap,"EURUSD","SCALP",sequence_length=12)
     assert out["samples"]>=40
     assert len(out["X"][0])==12
@@ -60,7 +60,7 @@ def test_historical_dataset_does_not_backfill_current_macro_context():
         close=1.1+i*0.00001
         bars.append({"open":close-0.00001,"high":close+0.00008,
                      "low":close-0.00008,"close":close,"volume":100+i})
-    snap={"bars":{"EURUSD":{"M5":bars}},
+    snap={"bars":{"EURUSD":{"M15":bars}},
           "dxy":{"trend":"BUY","source":"current-only"},
           "rate_differentials":{"US":{"yield_pct":4.2,"ts":9999999999999,"source":"x"}},
           "news":{"events":[{"pair_bias":"positive","raw_surprise":99}]}}
@@ -91,7 +91,7 @@ def test_news_context_contract_supplies_post_release_fields():
     news={"events":[{"name":"CPI","currency":"USD","impact":"high",
           "event_at_ms":event_at,"actual":3.2,"forecast":3.0,
           "actual_published_at_ms":event_at+1000,"currency_bias":"positive"}]}
-    out=build_news_signal_context(news,"EURUSD",{"M5":bars},now)
+    out=build_news_signal_context(news,"EURUSD",{"M15":bars},now)
     event=out["events"][0]
     assert event["actual_forecast_available"] is True
     assert event["pair_bias"]=="negative"
