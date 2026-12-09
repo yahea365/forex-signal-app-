@@ -52,7 +52,7 @@ $('recordForecasts').onclick=async()=>{
   const saved=ledgerIds();const created=[];
   for(const symbol of ['EURUSD','GBPUSD']){
    const item=((lastForecast.symbols||{})[symbol]||{});const h=(item.horizons||{})['24h'];
-   if(!h||!h.model_probability_down_pct===undefined)continue;
+   if(!h||h.model_probability_down_pct===undefined)continue;
    const q=((snapshot||{}).quotes||{})[symbol]||{};
    const bid=Number(q.bid),ask=Number(q.ask);
    if(!(bid>0&&ask>=bid))continue;
