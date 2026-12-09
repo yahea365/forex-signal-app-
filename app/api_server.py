@@ -1905,7 +1905,7 @@ def review_history_now():
         return {"reviewed": 0, "updated": 0, "alerts": [],
                 "message": "کندل‌ها از ممیزی سلامت عبور نکردند؛ نتیجه سیگنال‌ها فعلاً تغییر نمی‌کند.",
                 "candle_integrity": gate, "execution_enabled": False}
-    return review_signal_outcomes(snapshot, scan_result)
+    return _review_lifecycle_safely(snapshot, scan_result)
 
 @app.get("/api/position-risk/status")
 def position_risk_guardian_status():
