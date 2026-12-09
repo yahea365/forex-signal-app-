@@ -64,8 +64,12 @@ def _connect():
         con.execute("UPDATE forecast_calibration_ledger SET timeframe='H4' WHERE engine='statistical' AND horizon IN ('7d','14d','30d')")
     con.execute("""CREATE TABLE IF NOT EXISTS forecast_market_bars (
         symbol TEXT NOT NULL, timeframe TEXT NOT NULL, ts INTEGER NOT NULL,
-        close REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL,
+        open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL, close REAL NOT NULL,
         PRIMARY KEY(symbol,timeframe,ts))""")
+    bar_columns = {row[1] for row in con.execute("PRAGMA table_info(forecast_market_bars)")}
+    if "open" not in bar_columns:
+        con.execute("ALTER TABLE forecast_market_bars ADD COLUMN open REAL NOT NULL DEFAULT 0")
+        con.execute("UPDATE forecast_market_bars SET open=close WHERE open<=0")
     return con
 
 
@@ -78,12 +82,58 @@ def _bars(snapshot, symbol, timeframe="M15"):
                 continue
             ts = int(item.get("ts", item.get("timestamp")))
             close = float(item["close"])
+            open_price = float(item.get("open", close))
             high, low = float(item["high"]), float(item["low"])
-            if ts > 0 and close > 0 and high >= close >= low:
-                rows[ts] = (close, high, low)
+            if (ts > 0 and min(open_price, close) > 0
+                    and high >= max(open_price, close)
+                    and low <= min(open_price, close)):
+                rows[ts] = (open_price, high, low, close)
         except (TypeError, ValueError, KeyError, AttributeError):
             continue
     return sorted((ts, *v) for ts, v in rows.items())
+
+
+MODEL_HISTORY_LIMITS = {"M15": 1200, "H1": 1000, "H4": 500, "D1": 500}
+
+
+def merge_persisted_market_history(snapshot):
+    """Merge stored closed OHLC bars into a forecast-only snapshot."""
+    if not isinstance(snapshot, dict):
+        return {}
+    merged = dict(snapshot)
+    bars = dict(snapshot.get("bars") or {})
+    merged["bars"] = bars
+    with closing(_connect()) as con:
+        for symbol in ("EURUSD", "GBPUSD"):
+            symbol_bars = dict(bars.get(symbol) or {})
+            for timeframe, limit in MODEL_HISTORY_LIMITS.items():
+                by_ts = {}
+                for row in symbol_bars.get(timeframe) or []:
+                    try:
+                        if not isinstance(row, dict) or row.get("complete") is False:
+                            continue
+                        ts = int(row.get("ts", row.get("timestamp")))
+                        if ts > 0:
+                            by_ts[ts] = dict(row)
+                    except (TypeError, ValueError, AttributeError):
+                        continue
+                stored = con.execute(
+                    "SELECT ts,open,high,low,close FROM forecast_market_bars "
+                    "WHERE symbol=? AND timeframe=? ORDER BY ts DESC LIMIT ?",
+                    (symbol, timeframe, limit),
+                ).fetchall()
+                for ts, open_price, high, low, close in reversed(stored):
+                    if (open_price > 0 and close > 0
+                            and high >= max(open_price, close)
+                            and low <= min(open_price, close)):
+                        by_ts.setdefault(ts, {
+                            "ts": ts, "open": open_price, "high": high, "low": low,
+                            "close": close, "complete": True, "source": "forecast_market_history",
+                        })
+                rows = sorted(by_ts.values(), key=lambda row: int(row.get("ts", row.get("timestamp", 0))))
+                symbol_bars[timeframe] = rows[-limit:]
+            bars[symbol] = symbol_bars
+    return merged
 
 
 def _classify(origin_close, future_close, threshold):
@@ -156,10 +206,10 @@ def record_and_resolve(engine, result, snapshot):
     for symbol, item in (result.get("symbols") or {}).items():
         with closing(_connect()) as con:
             for timeframe in TIMEFRAME_MS:
-                for ts, close, high, low in _bars(snapshot, symbol, timeframe):
+                for ts, open_price, high, low, close in _bars(snapshot, symbol, timeframe):
                     con.execute(
-                        "INSERT OR REPLACE INTO forecast_market_bars(symbol,timeframe,ts,close,high,low) VALUES(?,?,?,?,?,?)",
-                        (symbol, timeframe, ts, close, high, low),
+                        "INSERT OR IGNORE INTO forecast_market_bars(symbol,timeframe,ts,open,high,low,close) VALUES(?,?,?,?,?,?,?)",
+                        (symbol, timeframe, ts, open_price, high, low, close),
                     )
                 con.execute(
                     """DELETE FROM forecast_market_bars
@@ -172,7 +222,7 @@ def record_and_resolve(engine, result, snapshot):
             series_by_tf = {}
             for timeframe in TIMEFRAME_MS:
                 series_by_tf[timeframe] = con.execute(
-                    "SELECT ts,close,high,low FROM forecast_market_bars WHERE symbol=? AND timeframe=? ORDER BY ts",
+                    "SELECT ts,open,high,low,close FROM forecast_market_bars WHERE symbol=? AND timeframe=? ORDER BY ts",
                     (symbol, timeframe),
                 ).fetchall()
             if not any(series_by_tf.values()):
@@ -195,7 +245,7 @@ def record_and_resolve(engine, result, snapshot):
                 if future_index >= len(rows):
                     continue
                 future = rows[future_index]
-                actual = _classify(origin_close, future[1], threshold)
+                actual = _classify(origin_close, future[4], threshold)
                 con.execute("""UPDATE forecast_calibration_ledger SET outcome=?,resolved_ts=?
                     WHERE engine=? AND symbol=? AND horizon=? AND origin_ts=? AND outcome IS NULL""",
                     (actual, future[0], e, sym, hor, origin_ts))
@@ -208,8 +258,8 @@ def record_and_resolve(engine, result, snapshot):
                     continue
                 origin_ts = int(payload.get("as_of_ms") or item.get("as_of_ms") or rows[-1][0])
                 origin = next((row for row in rows if row[0] >= origin_ts), rows[-1])
-                close = float(payload.get("last_close") or item.get("last_close") or origin[1])
-                ranges = [(row[2] - row[3]) / row[1] for row in rows[-20:] if row[1] > 0]
+                close = float(payload.get("last_close") or item.get("last_close") or origin[4])
+                ranges = [(row[2] - row[3]) / row[4] for row in rows[-20:] if row[4] > 0]
                 atr = sum(ranges) / len(ranges) if ranges else 0.0001
                 flat_threshold = float(payload.get("flat_threshold") or
                                        close * max(atr * math.sqrt(native_steps) * 0.12, 0.00004))

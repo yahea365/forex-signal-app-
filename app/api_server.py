@@ -29,7 +29,7 @@ from elia_predictive_ai_v1 import predictive_ai_snapshot  # noqa: E402
 from dukascopy_history_provider import fetch_dukascopy_m15, fetch_yahoo_m15, _continuous_m15_tail  # noqa: E402
 from forecast_data_store import save_forecast_candles, load_forecast_candles  # noqa: E402
 from forecast_recommendations import statistical_recommendation, ai_recommendation  # noqa: E402
-from forecast_calibration import record_and_resolve  # noqa: E402
+from forecast_calibration import merge_persisted_market_history, record_and_resolve  # noqa: E402
 from signal_engine_v2 import swing_risk_monitor  # noqa: E402
 from signal_engine_v1 import validate_bars, DataError  # noqa: E402
 from audit_store import record_scan, get_signal_history, get_scan_history, get_daily_signal_audit, review_signal_outcomes  # noqa: E402
@@ -382,12 +382,18 @@ def _forecast_refresh_worker() -> None:
             return
 
         history = (snapshot.get("forecast_history") or {}).get("source", "historical FX feed")
+        raw_snapshot = snapshot
+        try:
+            forecast_input = merge_persisted_market_history(raw_snapshot)
+        except Exception as history_error:
+            forecast_input = raw_snapshot
+            print("Forecast history merge failed: " + type(history_error).__name__)
         for engine, calculate in (("statistical", forecast_snapshot),
                                   ("predictive_ai", predictive_ai_snapshot)):
             try:
-                result = calculate(snapshot)
+                result = calculate(forecast_input)
                 try:
-                    result = record_and_resolve(engine, result, snapshot)
+                    result = record_and_resolve(engine, result, raw_snapshot)
                 except Exception as calibration_error:
                     # Calibration storage failure must not discard a valid raw forecast.
                     result["calibration_status"] = "COLLECTING"

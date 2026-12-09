@@ -6,7 +6,7 @@ import httpx
 
 from app.dukascopy_history_provider import fetch_dukascopy_m15
 from app.elia_predictive_ai_v1 import _minimum_rows_for_horizon, _rows, predict_symbol, predictive_ai_snapshot
-from app.forecast_calibration import record_and_resolve
+from app.forecast_calibration import merge_persisted_market_history, record_and_resolve
 from biquote_fx_feed import BiQuoteFxFeed, CANDLE_LIMITS, FRAMES
 
 
@@ -261,3 +261,26 @@ def test_calibration_flat_threshold_uses_absolute_price_units():
     from app.forecast_calibration import _classify
     assert _classify(1.1000, 1.1005, 0.0011) == 1
     assert _classify(1.1000, 1.1020, 0.0011) == 2
+
+
+def test_persisted_ohlc_history_extends_forecast_model_input(tmp_path, monkeypatch):
+    db_path = tmp_path / "forecast-model-history.sqlite3"
+    monkeypatch.setenv("FX_APP_DB_PATH", str(db_path))
+    full = _snapshot(20, 30)
+    empty_result = {"symbols": {"EURUSD": {"horizons": {}}}}
+    record_and_resolve("predictive_ai", empty_result, full)
+
+    short = {
+        "bars": {
+            "EURUSD": {
+                timeframe: rows[-5:]
+                for timeframe, rows in full["bars"]["EURUSD"].items()
+            }
+        }
+    }
+    merged = merge_persisted_market_history(short)
+    assert len(merged["bars"]["EURUSD"]["M15"]) == 20
+    assert len(merged["bars"]["EURUSD"]["H4"]) == 30
+    assert len(short["bars"]["EURUSD"]["M15"]) == 5
+    assert merged["bars"]["EURUSD"]["M15"][0]["open"] > 0
+    assert merged["bars"]["EURUSD"]["M15"][0]["complete"] is True

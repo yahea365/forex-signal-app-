@@ -30,9 +30,16 @@ def attach_eight_core(
         from .probabilistic_forecast_v1 import forecast_snapshot
         from .elia_predictive_ai_v1 import predictive_ai_snapshot
 
-    # Research models receive price history only. DXY/news are validated and
-    # displayed by separate context cores; they never become forecast votes.
-    forecast_input = dict(snapshot) if isinstance(snapshot, dict) else {}
+    # Research models receive accumulated closed OHLC history only. DXY/news
+    # remain separate context cores and never become forecast votes.
+    try:
+        from forecast_calibration import merge_persisted_market_history
+    except ImportError:
+        from .forecast_calibration import merge_persisted_market_history
+    try:
+        forecast_input = merge_persisted_market_history(snapshot)
+    except Exception:
+        forecast_input = dict(snapshot) if isinstance(snapshot, dict) else {}
     forecast_input.pop("dxy", None)
     forecast_input.pop("news", None)
     try:
