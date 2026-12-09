@@ -65,8 +65,17 @@ def build_cycle_features(snapshot: dict[str,Any], symbol: str, cycle: str) -> di
     bodies=[(r[3]-r[0])/r[3] for r in clean]
     avg_range=sum(ranges[-14:])/min(14,len(ranges))
     vol=clean[-1][4]/max(sum(r[4] for r in clean[-21:-1])/max(1,len(clean[-21:-1])),1e-12) if clean[-1][4]>0 else 0
-    rate_ctx=(snapshot.get("rate_differentials") or {}).get(symbol) or {}
-    dxy=_safe((snapshot.get("dxy") or {}).get("normalized_strength"))
+    rates=(snapshot.get("rate_differentials") or {})
+    rate_ctx={}
+    try:
+        from .ensemble_overlay import validate_rate_differentials
+        now_ms=int(snapshot.get("now_ms") or 0)
+        checked=validate_rate_differentials(rates,symbol,now_ms) if now_ms else {}
+        if checked.get("state")=="READY": rate_ctx=checked
+    except (ImportError,TypeError,ValueError): pass
+    dxy_ctx=snapshot.get("dxy") or {}
+    dxy_trend=str(dxy_ctx.get("trend","")).upper()
+    dxy=1.0 if dxy_trend=="BUY" else -1.0 if dxy_trend=="SELL" else 0.0
     news_rows=((snapshot.get("news") or {}).get("events") or [])
     # Only already-published surprises with an explicit pair bias are exposed.
     surprise=0.0
