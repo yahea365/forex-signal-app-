@@ -11,7 +11,7 @@ from math import exp, isfinite, log, sqrt
 from random import Random
 from typing import Any
 
-MODEL_VERSION = "elia-quant-v0.1.0"
+MODEL_VERSION = "elia-quant-v0.2.0"
 HORIZONS = {"30m": 2, "4h": 16, "24h": 96}
 MIN_BARS = 160
 MAX_GAP_MS = 20 * 60 * 1000
@@ -68,7 +68,7 @@ def _quantile(values: list[float], q: float) -> float:
 def _garch_forecast(rs: list[float]) -> dict[str, float]:
     """Constrained GARCH(1,1) variance recursion with conservative fixed parameters."""
     if len(rs) < 60:
-        return {"daily_sigma": 0.0, "alpha": 0.08, "beta": 0.90}
+        return {"per_bar_sigma": 0.0, "alpha": 0.08, "beta": 0.90}
     sample = rs[-500:]
     variance = sum(x*x for x in sample) / len(sample)
     alpha, beta = 0.08, 0.90
@@ -76,7 +76,7 @@ def _garch_forecast(rs: list[float]) -> dict[str, float]:
     v = variance
     for r in sample:
         v = omega + alpha * r*r + beta * v
-    return {"daily_sigma": sqrt(max(v, 1e-14)), "alpha": alpha, "beta": beta}
+    return {"per_bar_sigma": sqrt(max(v, 1e-14)), "alpha": alpha, "beta": beta}
 
 
 def _regime(rs: list[float]) -> dict[str, Any]:
@@ -106,7 +106,7 @@ def _forecast_horizon(rs: list[float], symbol: str, horizon: str, steps: int,
     # Shrink short-horizon drift heavily; FX drift is unstable.
     drift = sum(recent) / len(recent) if recent else 0.0
     drift *= len(recent) / (len(recent) + 240.0)
-    sigma = garch["daily_sigma"]
+    sigma = garch["per_bar_sigma"]
     sigma_h = sigma * sqrt(steps)
     drift = max(-0.20 * sigma_h, min(0.20 * sigma_h, drift * steps))
     seed_text = f"{symbol}|{horizon}|{len(rs)}|{rs[-1]:.12g}|{MODEL_VERSION}"
@@ -178,7 +178,7 @@ def forecast_symbol(snapshot: dict[str, Any], symbol: str) -> dict[str, Any]:
         "latest_bar_ts": latest_ts,
         "regime": regime,
         "volatility_model": {"type": "GARCH(1,1)-fixed-parameters",
-                             "daily_sigma": round(garch["daily_sigma"], 8),
+                             "per_m15_bar_sigma": round(garch["per_bar_sigma"], 8),
                              "alpha": garch["alpha"], "beta": garch["beta"]},
         "horizons": forecasts,
         "warning": "این احتمال‌ها آزمایشی و کالیبره‌نشده‌اند؛ سیگنال معاملاتی یا احتمال برد نیستند.",
