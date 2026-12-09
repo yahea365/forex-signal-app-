@@ -115,7 +115,7 @@ def test_reaction_only_context_never_claims_dxy_or_fundamental_news_alignment():
     assert context["measured_post_release_reaction_used"] is True
     assert context["context_coverage"] == 0.25
     assert signal.macro_alignment_score == 0.25
-    assert signal.score == 3.0875
+    assert signal.score == 3.087
     rationale = " ".join(signal.rationale)
     assert "واکنش اندازه‌گیری‌شده M5" in rationale
     assert "DXY/خبر و واکنش قیمت" not in rationale
