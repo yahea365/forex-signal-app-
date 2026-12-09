@@ -40,8 +40,12 @@ def attach_eight_core(
         predictive = {"state": "SILENCE", "error": type(exc).__name__, "symbols": {}}
 
     for symbol, result in symbols.items():
-        stats_symbol = (statistical.get("symbols") or {}).get(symbol, {})
-        ai_symbol = (predictive.get("symbols") or {}).get(symbol, {})
+        stats_symbol = (statistical.get("symbols") or {}).get(symbol) or {
+            "state": statistical.get("state", "WAIT"), "calibration": "NOT_CALIBRATED"
+        }
+        ai_symbol = (predictive.get("symbols") or {}).get(symbol) or {
+            "state": predictive.get("state", "SILENCE")
+        }
         news = news_context.get(symbol, {})
         signals = result.get("signals") or []
         diagnostics = result.get("engine_diagnostics") or {}
