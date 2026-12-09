@@ -20,3 +20,11 @@ def test_ledger_routes_are_registered_and_require_key(monkeypatch, tmp_path):
                        headers={"X-Elia-Ledger-Key":"test-secret"})
     assert metrics.status_code==200
     assert metrics.json()["recorded"]==1
+
+
+def test_model_inference_fails_closed_without_reviewed_artifacts(monkeypatch):
+    monkeypatch.delenv("ELIA_QUANT_MODEL_DIR",raising=False)
+    client=TestClient(app)
+    response=client.post("/api/quant/models/predict",json={
+        "snapshot":{},"symbol":"EURUSD","cycle":"SCALP"})
+    assert response.status_code==503
