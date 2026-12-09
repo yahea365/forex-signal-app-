@@ -1559,6 +1559,10 @@ def _run_gated_scan(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         "SCALP": "M5", "SWING": "H1", "MULTI_DAY": "H4", "REVERSAL": "M15"
     }
     audit_symbols: dict[str, dict[str, Any]] = {}
+    market_regimes: dict[str, Any] = {}
+    predictive_brains: dict[str, Any] = {}
+    market_contexts: dict[str, Any] = {}
+    eight_core_by_symbol: dict[str, Any] = {}
     for symbol, analysis in (v3.get("symbols") or {}).items():
         signals = analysis.get("signals") or []
         diagnostics = analysis.get("engine_diagnostics") or {}
@@ -1589,11 +1593,10 @@ def _run_gated_scan(snapshot: dict[str, Any] | None) -> dict[str, Any]:
                 "v3_signal": signal,
             }
         audit_symbols[symbol] = modes
-        modes["market_regime"] = analysis.get("market_regime") or {}
-        modes["predictive_brain"] = analysis.get("predictive_brain") or {}
-        modes["context"] = analysis.get("context") or {}
-        modes["engine_diagnostics"] = diagnostics
-        modes["eight_core"] = analysis.get("eight_core") or {}
+        market_regimes[symbol] = analysis.get("market_regime") or {}
+        predictive_brains[symbol] = analysis.get("predictive_brain") or {}
+        market_contexts[symbol] = analysis.get("context") or {}
+        eight_core_by_symbol[symbol] = analysis.get("eight_core") or {}
 
     signal_count = sum(
         1 for symbol in audit_symbols.values()
@@ -1607,6 +1610,14 @@ def _run_gated_scan(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         "symbols": audit_symbols,
         "summary": {"signals": signal_count, "waiting": 8 - signal_count},
         "eight_core": v3.get("eight_core") or {},
+        "eight_core_by_symbol": eight_core_by_symbol,
+        "market_regimes": market_regimes,
+        "predictive_brains": predictive_brains,
+        "market_contexts": market_contexts,
+        "engine_diagnostics": {
+            symbol: (analysis.get("engine_diagnostics") or {})
+            for symbol, analysis in (v3.get("symbols") or {}).items()
+        },
         "v3_result": v3,
         "candle_integrity": gate,
         "candle_integrity_is_global_veto": False,
