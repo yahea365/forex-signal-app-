@@ -210,7 +210,7 @@ def attach_eight_core(
         }
 
     return {
-        "version": "elia-eight-core-v1",
+        "version": "elia-eight-core-v1.2",
         "core_count": 8,
         "connected_core_count": 8,
         "ready_core_count": sum(1 for result in symbols.values() for core in (result.get("eight_core") or {}).get("cores", []) if str(core.get("status", "")).upper() in {"SIGNAL", "AVAILABLE", "READY", "CLEAR"}),
