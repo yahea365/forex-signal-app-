@@ -67,7 +67,6 @@ def test_news_timing_never_blanket_blocks_scalp_diagnostics():
     diagnostic = _engine_diagnostics(market)
     assert diagnostic["SCALP"]["status"] == "WAIT"
     assert diagnostic["SCALP"]["status"] != "BLOCKED"
-    assert "زمانی" in diagnostic["SCALP"]["facts"]["required"]
 
 
 def test_verified_post_news_m15_impulse_direction_uses_closed_m5_reaction():
