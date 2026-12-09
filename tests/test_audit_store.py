@@ -44,22 +44,24 @@ def test_same_setup_is_not_duplicated_when_live_quote_moves(tmp_path, monkeypatc
 def test_signal_lifecycle_ignores_forming_candles_and_resolves_closed_tp(tmp_path, monkeypatch):
     from audit_store import review_signal_outcomes
     monkeypatch.setenv("FX_APP_DB_PATH", str(tmp_path / "lifecycle.sqlite3"))
+    now_ms = int(time.time() * 1000)
+    signal_ts = now_ms - 300_000
     signal = {
-        "generated_at_ms": 1000,
+        "generated_at_ms": signal_ts,
         "summary": {"signals": 1, "waiting": 7},
         "symbols": {"EURUSD": {"SCALP": {
             "status": "SIGNAL", "signal_id": "paper-eurusd-scalp-1000",
-            "signal_candle_ts_ms": 1000, "side": "BUY", "score": 80,
+            "signal_candle_ts_ms": signal_ts, "side": "BUY", "score": 80,
             "entry": 1.1000, "stop_loss": 1.0980,
             "take_profits": [1.1020, 1.1040, 1.1060],
         }}},
     }
-    record_scan(signal, "2026-12-09T12:00:00+00:00")
+    record_scan(signal, datetime.fromtimestamp(signal_ts / 1000, tz=timezone.utc).isoformat())
     snapshot = {
         "bars": {"EURUSD": {"M5": [
-            {"ts": 1500, "open": 1.1000, "high": 1.1040, "low": 1.0990,
+            {"ts": signal_ts + 60_000, "open": 1.1000, "high": 1.1040, "low": 1.0990,
              "close": 1.1030, "complete": False},
-            {"ts": 2000, "open": 1.1000, "high": 1.1015, "low": 1.0995,
+            {"ts": signal_ts + 120_000, "open": 1.1000, "high": 1.1015, "low": 1.0995,
              "close": 1.1010, "complete": True},
         ]}},
         "quotes": {},
@@ -69,7 +71,7 @@ def test_signal_lifecycle_ignores_forming_candles_and_resolves_closed_tp(tmp_pat
     assert first["status"] == "ACTIVE"  # the forming candle's TP touch was ignored
 
     snapshot["bars"]["EURUSD"]["M5"].append(
-        {"ts": 3000, "open": 1.1010, "high": 1.1025, "low": 1.1005,
+        {"ts": signal_ts + 180_000, "open": 1.1010, "high": 1.1025, "low": 1.1005,
          "close": 1.1022, "complete": True}
     )
     review_signal_outcomes(snapshot)
