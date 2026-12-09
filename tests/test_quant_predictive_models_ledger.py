@@ -91,7 +91,7 @@ def test_news_context_contract_supplies_post_release_fields():
     news={"events":[{"name":"CPI","currency":"USD","impact":"high",
           "event_at_ms":event_at,"actual":3.2,"forecast":3.0,
           "actual_published_at_ms":event_at+1000,"currency_bias":"positive"}]}
-    out=build_news_signal_context(news,"EURUSD",{"M15":bars},now)
+    out=build_news_signal_context(news,"EURUSD",{"M5":bars},now)
     event=out["events"][0]
     assert event["actual_forecast_available"] is True
     assert event["pair_bias"]=="negative"
