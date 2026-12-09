@@ -1545,26 +1545,75 @@ def readiness():
 
 
 def _run_gated_scan(snapshot: dict[str, Any] | None) -> dict[str, Any]:
-    """Run strategy analysis only after the complete candle-integrity gate passes."""
+    """Run the four technical cores independently; the global candle audit is diagnostic only.
+
+    Each core validates only the timeframes it actually needs inside run_v3.
+    A missing H4/D1 series must not suppress a valid M5 scalp, and a bad
+    EURUSD series must not suppress an independently valid GBPUSD setup.
+    Invalid/stale quotes and candles still produce WAIT inside the engines.
+    """
     now_ms = int(time.time() * 1000)
     gate = evaluate_scan_candle_gate(snapshot, now_ms=now_ms)
-    if not gate["analysis_permitted"]:
-        result = {
-            "generated_at_ms": now_ms,
-            "execution_enabled": False,
-            "symbols": {symbol: {mode: {
-                "status": "WAIT",
-                "message": "فعلاً وارد معامله نشو",
-                "reason": "ممیزی یکپارچگی کندل‌ها کامل یا معتبر نیست.",
-            } for mode in ("SCALP", "SWING")} for symbol in ("EURUSD", "GBPUSD")},
-            "summary": {"signals": 0, "waiting": 4},
-            "candle_integrity": gate,
-        }
-        return result
-    result = run_scan(snapshot)
+    v3 = run_v3(snapshot)
+    timeframe_by_mode = {
+        "SCALP": "M5", "SWING": "H1", "MULTI_DAY": "H4", "REVERSAL": "M15"
+    }
+    audit_symbols: dict[str, dict[str, Any]] = {}
+    for symbol, analysis in (v3.get("symbols") or {}).items():
+        signals = analysis.get("signals") or []
+        diagnostics = analysis.get("engine_diagnostics") or {}
+        symbol_bars = (((snapshot or {}).get("bars") or {}).get(symbol) or {}) if isinstance(snapshot, dict) else {}
+        modes: dict[str, Any] = {}
+        for mode, timeframe in timeframe_by_mode.items():
+            signal = next((item for item in signals if item.get("engine") == mode), None)
+            diagnostic = diagnostics.get(mode) or {}
+            candle_ts = (signal or {}).get("signal_candle_ts_ms")
+            if not isinstance(candle_ts, int):
+                rows = symbol_bars.get(timeframe) or []
+                candle_ts = rows[-1].get("ts") if rows and isinstance(rows[-1], dict) else None
+            modes[mode] = {
+                "status": "SIGNAL" if signal else str(diagnostic.get("status") or "WAIT").upper(),
+                "side": (signal or {}).get("direction", "WAIT"),
+                "score": (signal or {}).get("score"),
+                "entry": (signal or {}).get("entry"),
+                "stop_loss": (signal or {}).get("stop_loss"),
+                "take_profits": (signal or {}).get("take_profits", []),
+                "signal_id": (signal or {}).get("signal_id") or (
+                    f"v3:{symbol}:{mode}:{candle_ts}" if candle_ts else None
+                ),
+                "signal_candle_ts_ms": candle_ts,
+                "reason": "؛ ".join(diagnostic.get("reasons") or []) or (
+                    "ستاپ معتبر تشکیل شد." if signal else "شرایط ورود هنوز کامل نیست."
+                ),
+                "reasons": diagnostic.get("reasons") or [],
+                "v3_signal": signal,
+            }
+        audit_symbols[symbol] = modes
+        modes["market_regime"] = analysis.get("market_regime") or {}
+        modes["predictive_brain"] = analysis.get("predictive_brain") or {}
+        modes["context"] = analysis.get("context") or {}
+        modes["engine_diagnostics"] = diagnostics
+        modes["eight_core"] = analysis.get("eight_core") or {}
+
+    signal_count = sum(
+        1 for symbol in audit_symbols.values()
+        for mode, item in symbol.items()
+        if mode in timeframe_by_mode and item.get("status") == "SIGNAL"
+    )
+    result = {
+        "generated_at_ms": now_ms,
+        "strategy_version": "elia-eight-core-v1",
+        "status": "SIGNALS" if signal_count else "WAIT",
+        "symbols": audit_symbols,
+        "summary": {"signals": signal_count, "waiting": 8 - signal_count},
+        "eight_core": v3.get("eight_core") or {},
+        "v3_result": v3,
+        "candle_integrity": gate,
+        "candle_integrity_is_global_veto": False,
+        "execution_enabled": False,
+        "note": "هر موتور فقط با داده معتبر تایم‌فریم موردنیاز خودش ارزیابی می‌شود؛ داده نامعتبر همچنان برای همان موتور WAIT می‌سازد.",
+    }
     result["swing_alerts"] = swing_risk_monitor(snapshot, result, now_ms=now_ms)
-    result["candle_integrity"] = gate
-    result["execution_enabled"] = False
     return result
 
 
@@ -1730,16 +1779,7 @@ def scan_now():
         if not _state["active"]:
             raise HTTPException(status_code=409, detail="ابتدا اسکن را فعال کنید.")
         snapshot = _state["snapshot"]
-    result = _run_gated_scan(snapshot)
-    recorded_at = datetime.now(timezone.utc).isoformat()
-    saved = record_scan(result, recorded_at)
-    result["audit"] = {**saved, "strategy_version": "signal-engine-v2.1"}
-    with _lock:
-        _state["last_scan"] = result
-        _state["updated_at"] = recorded_at
-        _state["last_scan_error"] = None
-        _state["last_scan_error_at"] = None
-    return result
+    return _scan_and_store(snapshot)
 
 @app.get("/api/results/latest")
 def latest():

@@ -352,3 +352,45 @@ def test_candles_endpoint_rejects_unsupported_symbol_or_timeframe():
     assert client.get('/api/candles?symbol=USDJPY&timeframe=M5').status_code == 400
     assert client.get('/api/candles?symbol=EURUSD&timeframe=M30').status_code == 400
 
+
+
+def test_main_scan_uses_independent_eight_core_even_when_global_audit_waits(monkeypatch):
+    import api_server
+
+    seen = []
+    monkeypatch.setattr(api_server, "evaluate_scan_candle_gate", lambda snapshot, now_ms: {
+        "status": "WAIT", "analysis_permitted": False,
+        "reason": "one unrelated timeframe is incomplete",
+    })
+    monkeypatch.setattr(api_server, "run_v3", lambda snapshot: {
+        "status": "SIGNALS",
+        "summary": {"signals": 1, "waiting": 7},
+        "eight_core": {"core_count": 8, "connected_core_count": 8},
+        "symbols": {
+            "EURUSD": {
+                "signals": [{"engine": "SCALP", "direction": "BUY", "entry": 1.1,
+                             "stop_loss": 1.099, "take_profits": [1.102],
+                             "signal_id": "EURUSD:SCALP:BUY:123",
+                             "signal_candle_ts_ms": 123}],
+                "engine_diagnostics": {"SWING": {"status": "WAIT", "reasons": ["H4 incomplete"]}},
+                "market_regime": {"M5": {"state": "TREND_UP"}},
+                "predictive_brain": {"state": "WAIT"},
+                "context": {},
+                "eight_core": {"core_count": 8},
+            },
+            "GBPUSD": {"signals": [], "engine_diagnostics": {}, "market_regime": {},
+                       "predictive_brain": {}, "context": {}, "eight_core": {}},
+        },
+    })
+    monkeypatch.setattr(api_server, "swing_risk_monitor", lambda snapshot, result, now_ms: [])
+    result = api_server._run_gated_scan({"bars": {}})
+    seen.append(result)
+
+    assert result["summary"] == {"signals": 1, "waiting": 7}
+    assert result["symbols"]["EURUSD"]["SCALP"]["status"] == "SIGNAL"
+    assert result["symbols"]["EURUSD"]["SCALP"]["signal_id"] == "EURUSD:SCALP:BUY:123"
+    assert result["symbols"]["EURUSD"]["SWING"]["status"] == "WAIT"
+    assert result["symbols"]["EURUSD"]["SWING"]["reason"] == "H4 incomplete"
+    assert result["candle_integrity"]["analysis_permitted"] is False
+    assert result["candle_integrity_is_global_veto"] is False
+    assert result["execution_enabled"] is False

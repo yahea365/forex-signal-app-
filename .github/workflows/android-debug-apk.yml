@@ -3,11 +3,14 @@ name: Build Elia Trade Android APKs
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, "fix/context-gates-and-signal-diagnostics"]
     paths:
       - 'android-offline-shell/**'
       - 'app/static/**'
+      - 'app/api_server.py'
+      - 'app/elia_ai_engine_v3.py'
       - 'app/elia_v3_adapter.py'
+      - 'tests/test_api_server.py'
       - 'app/elia_eight_core.py'
       - 'app/probabilistic_forecast_v1.py'
       - 'app/elia_predictive_ai_v1.py'

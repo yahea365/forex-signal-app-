@@ -85,6 +85,23 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
             news_event_name=str(latest_event.get("name") or ""),
             data_age_seconds=age,source=str(q.get("source","unknown")))
         result = analyze(market)
+        # Bind every emitted setup to the exact closed candle used by its
+        # execution horizon. Never use a still-forming provider candle for
+        # lifecycle identity or duplicate suppression.
+        execution_tf = {"SCALP": "M5", "SWING": "H1",
+                        "MULTI_DAY": "H4", "REVERSAL": "M15"}
+        for signal in result.get("signals", []):
+            horizon = str(signal.get("engine") or "").upper()
+            used_bars = bars.get(execution_tf.get(horizon, ""), [])
+            if used_bars:
+                try:
+                    closed_ts = int(used_bars[-1].time)
+                    signal["signal_candle_ts_ms"] = closed_ts
+                    signal["signal_id"] = f"{symbol}:{horizon}:{signal.get('direction')}:{closed_ts}"
+                except (TypeError, ValueError):
+                    # An unparseable candle identity must not be fabricated.
+                    signal["signal_candle_ts_ms"] = None
+                    signal["signal_id"] = None
         result["news_research_context"] = news_context
         # DXY and verified event context influence scores and rationale in the
         # technical engines, but neither a pre/post-release timer nor missing
