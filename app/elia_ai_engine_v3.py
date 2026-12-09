@@ -714,8 +714,10 @@ def _apply_macro_context(signals: Sequence[Signal], s: MarketSnapshot) -> tuple[
     if not components:
         return kept, rejected
 
+    # Keep fixed component weights. Missing evidence must reduce context strength,
+    # not cause one remaining input to be renormalized into a full-strength macro vote.
     total_weight = sum(weight for _, _, weight in components)
-    context_bias = sum(value * weight for _, value, weight in components) / total_weight
+    context_bias = sum(value * weight for _, value, weight in components)
     active_names = [name for name, _, _ in components]
     active_values = {name: round(value, 3) for name, value, _ in components}
     for signal in kept:
@@ -734,6 +736,7 @@ def _apply_macro_context(signals: Sequence[Signal], s: MarketSnapshot) -> tuple[
             "news_reaction_bias": s.news_reaction_bias,
             "context_components_used": active_names,
             "context_component_values": active_values,
+            "context_coverage": round(total_weight, 3),
             "dxy_context_used": s.dxy_bias is not None,
             "verified_news_surprise_used": s.news_bias is not None,
             "measured_post_release_reaction_used": s.news_reaction_bias is not None,
@@ -744,7 +747,7 @@ def _apply_macro_context(signals: Sequence[Signal], s: MarketSnapshot) -> tuple[
         elif alignment <= -0.35:
             signal.rationale.append(f"زمینه معتبرِ موجود ({names}) با جهت این ستاپ مخالف است؛ این تعارض هشدار است و ستاپ فنی مستقل را خودکار حذف نمی‌کند.")
         else:
-            signal.rationale.append(f"زمینه معتبرِ موجود ({names}) ترکیبی یا خنثی است؛ تصمیم ورود همچنان به ساختار فنی همین افق وابسته است.")
+            signal.rationale.append(f"زمینه معتبرِ موجود ({names}) برای تأیید جهت کلان کافی نیست یا ترکیبی است؛ پوشش زمینه {total_weight * 100:.0f}٪ است و تصمیم ورود همچنان به ساختار فنی همین افق وابسته است.")
         if s.news_event_name:
             age = f"{s.news_event_age_minutes:.0f} دقیقه" if s.news_event_age_minutes is not None else "نامشخص"
             signal.rationale.append(f"رویداد اخیر: {s.news_event_name}؛ سن رویداد: {age}.")
