@@ -79,15 +79,17 @@ def attach_eight_core(
             "id": "probabilistic_forecast", "name": "Probabilistic Forecast",
             "type": "research_forecast", "status": _state(stats_symbol),
             "calibration": stats_symbol.get("calibration", "NOT_CALIBRATED"),
+            "reason": stats_symbol.get("reason"),
             "horizons": stats_symbol.get("horizons", {}),
             "warning": "پژوهشی و غیرکالیبره؛ رأی معاملاتی یا احتمال برد نیست.",
         }
         ai_core = {
             "id": "predictive_ai", "name": "Predictive AI",
             "type": "research_forecast", "status": _state(ai_symbol),
+            "reason": ai_symbol.get("reason"),
             "horizons": ai_symbol.get("horizons", {}),
             "reversal_risk_pct": ai_symbol.get("reversal_risk_pct"),
-            "warning": "پژوهشی؛ فقط پس از اعتبارسنجی مستقل قابل استفاده تصمیمی است.",
+            "warning": "SILENCE یعنی مدل در آزمون زمانی مزیت کافی نداشته یا از آستانه اطمینان عبور نکرده؛ موتور متصل است و عمداً پیش‌بینی قطعی نمی‌دهد.",
         }
         dxy_core = {
             "id": "dxy_context", "name": "DXY Context",
