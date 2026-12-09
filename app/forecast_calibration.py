@@ -139,9 +139,19 @@ def record_and_resolve(engine, result, snapshot):
                 "FROM forecast_calibration_ledger WHERE engine=? AND symbol=? AND outcome IS NULL",
                 (engine, symbol)).fetchall()
             for e, sym, hor, origin_ts, target_ts, origin_close, threshold, raw_probs in pending:
-                future = next((r for r in rows if r[0] >= target_ts), None)
-                if future is None or future[0] - target_ts > 2 * 900000:
+                steps = STEPS.get(hor)
+                if not steps:
                     continue
+                # Resolve by the number of actual closed M15 bars, not wall-clock
+                # seconds. This correctly carries a 24h forecast across weekends
+                # and market holidays without fabricating candles.
+                origin_index = next((i for i, row in enumerate(rows) if row[0] >= origin_ts), None)
+                if origin_index is None:
+                    continue
+                future_index = origin_index + steps
+                if future_index >= len(rows):
+                    continue
+                future = rows[future_index]
                 actual = _classify(origin_close, future[1], threshold)
                 con.execute("""UPDATE forecast_calibration_ledger SET outcome=?,resolved_ts=?
                     WHERE engine=? AND symbol=? AND horizon=? AND origin_ts=? AND outcome IS NULL""",
