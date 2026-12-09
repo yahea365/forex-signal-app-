@@ -904,13 +904,9 @@ function updateRiskPlanner(){
  const pip=Math.max(0,Number($('riskPipValue')?.value||0));
  const daily=Math.max(0,Number($('riskDailyLimit')?.value||0));
  const risk=balance*pct/100, lots=stop*pip>0?risk/(stop*pip):0;
- $('riskCash').textContent='
-</script></body></html>
-+risk.toFixed(2);
+ $('riskCash').textContent=risk.toFixed(2);
  $('riskLots').textContent=lots.toFixed(3)+' لات';
- $('riskDailyCash').textContent='
-</script></body></html>
-+(balance*daily/100).toFixed(2);
+ $('riskDailyCash').textContent=(balance*daily/100).toFixed(2);
  const status=$('riskPlannerStatus');
  if(status)status.textContent=(pct>3?'هشدار: ریسک هر معامله بالاتر از سقف پیشنهادی ۳٪ است. ':'')+'حجم محاسباتی بر پایه ارزش پیپ واردشده است؛ پیش از استفاده با مشخصات نماد و ارز حساب بروکر تطبیق دهید.';
 }
