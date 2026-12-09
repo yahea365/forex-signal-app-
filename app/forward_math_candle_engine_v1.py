@@ -8,6 +8,7 @@ candle-pressure accumulation. A pullback watch is distinct from confirmation.
 from __future__ import annotations
 
 from math import isfinite, log, sqrt
+import random
 from statistics import median
 from typing import Any, Sequence
 
@@ -223,6 +224,58 @@ def analyze_forward_math_candles(
     }
 
 
+
+def forecast_first_passage(bars, *, horizons=(6, 12, 24), barrier_atr=1.0, simulations=4000):
+    """Monte-Carlo future barrier scenarios; model frequencies are not calibrated probabilities."""
+    rows = _rows(bars)
+    if rows is None or len(rows) < 80:
+        return {"state": "UNKNOWN", "reason": "INSUFFICIENT_OR_INVALID_CLOSED_BARS", "probability_claim": False, "trade_signal": False}
+    if barrier_atr <= 0 or simulations < 500 or not horizons or any(int(h) <= 0 for h in horizons):
+        raise ValueError("Invalid first-passage configuration")
+    atr = _atr(rows, 14)
+    if atr <= 0:
+        return {"state": "UNKNOWN", "reason": "ATR_UNAVAILABLE", "probability_claim": False, "trade_signal": False}
+    closes = [r[3] for r in rows]
+    returns = [log(closes[i] / closes[i-1]) for i in range(max(1, len(closes)-121), len(closes))]
+    if len(returns) < 60:
+        return {"state": "UNKNOWN", "reason": "INSUFFICIENT_RETURN_SAMPLE", "probability_claim": False, "trade_signal": False}
+    raw_mu = sum(returns) / len(returns)
+    sigma = sqrt(sum((x-raw_mu)**2 for x in returns) / max(1, len(returns)-1))
+    cap = 3.0 * sigma
+    clipped = [max(-cap, min(cap, x)) for x in returns]
+    clipped_mean = sum(clipped) / len(clipped)
+    mu = clipped_mean * 0.50
+    sigma = max(sqrt(sum((x-clipped_mean)**2 for x in clipped) / max(1, len(clipped)-1)), 1e-8)
+    barrier = log(1.0 + barrier_atr * atr / closes[-1])
+    rng = random.Random(1729)
+    output = {}
+    for horizon in horizons:
+        up = down = neither = up_steps = down_steps = 0
+        for _ in range(simulations):
+            pos = 0.0
+            hit = 0
+            for step in range(1, int(horizon)+1):
+                pos += mu + sigma * rng.gauss(0.0, 1.0)
+                if pos >= barrier:
+                    up += 1; up_steps += step; hit = 1; break
+                if pos <= -barrier:
+                    down += 1; down_steps += step; hit = -1; break
+            if hit == 0: neither += 1
+        output[str(int(horizon))] = {
+            "bars": int(horizon),
+            "upper_first_pct": round(100.0*up/simulations, 2),
+            "lower_first_pct": round(100.0*down/simulations, 2),
+            "neither_hit_pct": round(100.0*neither/simulations, 2),
+            "mean_bars_to_upper": round(up_steps/up, 2) if up else None,
+            "mean_bars_to_lower": round(down_steps/down, 2) if down else None,
+            "barrier_distance_atr": round(barrier_atr, 3),
+        }
+    return {"state":"SCENARIO_ESTIMATE", "model":"SHRUNKEN_DRIFT_DIFFUSION_MONTE_CARLO",
+            "model_implied_not_calibrated":True, "probability_claim":False, "trade_signal":False,
+            "assumptions":"local drift/volatility; Gaussian log-return increments; symmetric ATR barriers",
+            "estimated_drift_log_per_bar":round(mu, 8), "estimated_volatility_log_per_bar":round(sigma, 8),
+            "simulations_per_horizon":simulations, "horizons":output}
+
 def analyze_multitimeframe_forward_math(
     m5: Sequence[Any], m15: Sequence[Any], h1: Sequence[Any],
 ) -> dict:
@@ -242,6 +295,7 @@ def analyze_multitimeframe_forward_math(
         consensus = "NO_CONSENSUS"
     return {
         "state": consensus,
+        "first_passage_m5": forecast_first_passage(m5),
         "timeframes": parts,
         "confirmed_timeframes": confirmed,
         "watch_timeframes": watches,
