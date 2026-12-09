@@ -1,5 +1,5 @@
-from quant_lab.ensemble_overlay import build_ensemble, validate_rate_differentials
-from quant_lab.price_attractors import detect_price_attractors
+from app.quant_lab.ensemble_overlay import build_ensemble, validate_rate_differentials
+from app.quant_lab.price_attractors import detect_price_attractors
 
 def test_ensemble_requires_two_models_and_never_votes():
     a={"horizons":{"24h":{"probabilities":{"DOWN":.1,"FLAT":.2,"UP":.7}}}}
