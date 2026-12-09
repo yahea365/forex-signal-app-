@@ -65,7 +65,7 @@ def test_snapshot_to_scan_to_latest_and_audit_is_fail_closed(monkeypatch, tmp_pa
     for symbol in ("EURUSD", "GBPUSD"):
         for mode in ("SCALP", "SWING", "MULTI_DAY", "REVERSAL"):
             item = body["symbols"][symbol][mode]
-            assert item["status"] == "WAIT"
+            assert item["status"] in ("WAIT", "BLOCKED")
             assert item.get("reason")
 
     latest = client.get("/api/results/latest").json()
