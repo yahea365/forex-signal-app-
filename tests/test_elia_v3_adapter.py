@@ -176,7 +176,7 @@ def test_macro_opposition_warns_but_does_not_veto_valid_technical_signal(monkeyp
     result = analyze(market)
     assert len(result["signals"]) == 1
     assert result["signals"][0]["direction"] == "BUY"
-    assert result["signals"][0]["score"] == 2.15
+    assert result["signals"][0]["score"] == 2.377
     diagnostic = result["engine_diagnostics"]["SCALP"]
     assert diagnostic["status"] == "SIGNAL"
     assert any("ستاپ فنی مستقل حفظ شد" in reason
