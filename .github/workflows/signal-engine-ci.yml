@@ -20,6 +20,7 @@ on:
       - "app/forward_math_candle_engine_v1.py"
       - "app/elia_v3_adapter.py"
       - "tests/test_forward_math_candle_engine_v1.py"
+      - "app/static/index.html"
       - "app/forecast_features_v1.py"
       - "app/forecast_features_v2.py"
       - "app/market_path_v3.py"
