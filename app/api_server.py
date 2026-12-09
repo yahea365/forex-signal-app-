@@ -1696,7 +1696,7 @@ def _review_lifecycle_safely(snapshot: dict[str, Any] | None,
                              scan_result: dict[str, Any] | None = None) -> dict[str, Any]:
     """Serialize lifecycle reviews shared by the signal scanner and guardian."""
     with _lifecycle_review_lock:
-        return _review_lifecycle_safely(snapshot, scan_result)
+        return review_signal_outcomes(snapshot, scan_result)
 
 
 def _position_risk_guardian_worker(stop_event: Event) -> None:
