@@ -57,7 +57,7 @@ def test_v4_adapter_exposes_four_engines_and_predictive_brain():
 
 
 from app.elia_ai_engine_v3 import (
-    MarketSnapshot, Bar, _engine_diagnostics, _post_news_impulse_direction, _pullback_resumption_trigger,
+    MarketSnapshot, Bar, _engine_diagnostics, _post_news_impulse_direction, _pullback_resumption_trigger, _confirmed_macro_direction,
 )
 
 def test_news_timing_never_blanket_blocks_scalp_diagnostics():
@@ -114,3 +114,21 @@ def test_swing_does_not_resume_on_unconfirmed_m15_pullback():
         for i in range(30)
     ]
     assert not _pullback_resumption_trigger(bars, -1)
+
+
+def test_post_news_swing_direction_requires_dxy_surprise_and_m5_reaction_alignment():
+    aligned = MarketSnapshot(
+        symbol="EURUSD", bid=1.08, ask=1.0801,
+        dxy_bias=-1.0, news_bias=-1.0, news_reaction_bias=-1.0,
+    )
+    mixed = MarketSnapshot(
+        symbol="EURUSD", bid=1.08, ask=1.0801,
+        dxy_bias=-1.0, news_bias=1.0, news_reaction_bias=-1.0,
+    )
+    incomplete = MarketSnapshot(
+        symbol="EURUSD", bid=1.08, ask=1.0801,
+        dxy_bias=-1.0, news_bias=-1.0, news_reaction_bias=None,
+    )
+    assert _confirmed_macro_direction(aligned) == -1
+    assert _confirmed_macro_direction(mixed) == 0
+    assert _confirmed_macro_direction(incomplete) == 0
