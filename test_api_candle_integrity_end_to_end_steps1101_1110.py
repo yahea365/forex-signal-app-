@@ -52,7 +52,7 @@ def test_candle_integrity_endpoint_rejects_bad_snapshot_without_mutating_it(monk
     assert response.json()["orders_sent"] == 0
 
 
-def test_strategy_engine_is_not_called_when_candle_gate_waits(monkeypatch):
+def test_eight_core_engines_run_independently_when_global_candle_audit_waits(monkeypatch):
     called = {"value": False}
 
     def forbidden_scan(_snapshot):
@@ -61,7 +61,7 @@ def test_strategy_engine_is_not_called_when_candle_gate_waits(monkeypatch):
 
     monkeypatch.setattr(api_server, "run_scan", forbidden_scan)
     result = api_server._run_gated_scan({"bars": {}})
-    assert result["summary"] == {"signals": 0, "waiting": 4}
+    assert result["summary"] == {"signals": 0, "waiting": 8}
     assert result["candle_integrity"]["status"] == "WAIT"
     assert called["value"] is False
 
