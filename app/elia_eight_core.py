@@ -97,10 +97,12 @@ def attach_eight_core(
             "reason": news.get("reason"),
         }
         cores = technical_cores + [statistical_core, ai_core, dxy_core, news_core]
+        ready_core_count = sum(1 for core in cores if str(core.get("status", "")).upper() in {"SIGNAL", "AVAILABLE", "READY", "CLEAR"})
         result["eight_core"] = {
             "version": "elia-eight-core-v1",
             "core_count": 8,
             "connected_core_count": 8,
+            "ready_core_count": ready_core_count,
             "cores": cores,
             "technical_signal_count": sum(1 for c in technical_cores if c["independent_signal"]),
             "research_forecasts_vote": False,
@@ -117,6 +119,7 @@ def attach_eight_core(
         "version": "elia-eight-core-v1",
         "core_count": 8,
         "connected_core_count": 8,
+        "ready_core_count": sum(1 for result in symbols.values() for core in (result.get("eight_core") or {}).get("cores", []) if str(core.get("status", "")).upper() in {"SIGNAL", "AVAILABLE", "READY", "CLEAR"}),
         "forecast_engines": {
             "probabilistic": statistical.get("state", "WAIT"),
             "predictive_ai": predictive.get("state", "SILENCE"),
