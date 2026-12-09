@@ -2,6 +2,8 @@ name: Build Elia Trade Android APKs
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
   push:
     branches: [main, "fix/context-gates-and-signal-diagnostics"]
     paths:
@@ -37,7 +39,7 @@ jobs:
     timeout-minutes: 35
     env:
       # The feature branch APK intentionally targets the isolated staging Railway project.
-      FX_ANDROID_API_BASE_URL: ${{ github.ref == 'refs/heads/fix/context-gates-and-signal-diagnostics' && 'https://elia-trade-production.up.railway.app' || secrets.FX_ANDROID_API_BASE_URL || 'https://elia-trade-production-2bbc5907.up.railway.app' }}
+      FX_ANDROID_API_BASE_URL: ${{ (github.ref == 'refs/heads/fix/context-gates-and-signal-diagnostics' || github.head_ref == 'fix/context-gates-and-signal-diagnostics') && 'https://elia-trade-production.up.railway.app' || secrets.FX_ANDROID_API_BASE_URL || 'https://elia-trade-production-2bbc5907.up.railway.app' }}
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
