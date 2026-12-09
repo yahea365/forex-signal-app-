@@ -120,7 +120,7 @@ def get_signal_history(limit: int = 200) -> dict[str, Any]:
     limit = max(1, min(int(limit), 500))
     with _connect() as con:
         rows = con.execute(
-            "SELECT e.event_key,e.symbol,e.mode,e.side,e.score,e.entry,e.stop_loss,e.recorded_at,e.payload_json,"
+            "SELECT e.id AS signal_number,e.event_key,e.symbol,e.mode,e.side,e.score,e.entry,e.stop_loss,e.recorded_at,e.payload_json,"
             "l.status AS lifecycle_status,l.state_json AS lifecycle_json "
             "FROM signal_events e LEFT JOIN signal_lifecycle l ON l.event_key=e.event_key "
             "ORDER BY e.id DESC LIMIT ?", (limit,)
@@ -128,7 +128,7 @@ def get_signal_history(limit: int = 200) -> dict[str, Any]:
     items = []
     for row in rows:
         lifecycle = json.loads(row["lifecycle_json"] or "{}")
-        items.append({"event_key": row["event_key"], "symbol": row["symbol"], "mode": row["mode"], "side": row["side"],
+        items.append({"signal_number": row["signal_number"], "event_key": row["event_key"], "symbol": row["symbol"], "mode": row["mode"], "side": row["side"],
                       "score": row["score"], "entry": row["entry"], "stop_loss": row["stop_loss"],
                       "recorded_at": row["recorded_at"], "result": json.loads(row["payload_json"]),
                       "lifecycle": lifecycle or {"status": row["lifecycle_status"] or "UNTRACKED"}})
