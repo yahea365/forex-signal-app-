@@ -62,12 +62,14 @@ class MarketContextGateTests(unittest.TestCase):
             "event_at_ms":NOW+5*60_000, "name":"Unknown impact"}]
         self.assertFalse(evaluate_news_context(n, 'EURUSD', NOW)[0])
 
-    def test_date_only_high_impact_today_blocks(self):
+    def test_date_only_high_impact_today_is_caution_not_block(self):
         from datetime import datetime, timezone
         today=datetime.fromtimestamp(NOW/1000, tz=timezone.utc).date().isoformat()
         n=self.valid_news(); n['events']=[{"currency":"USD", "impact":"high",
             "event_at_ms":None, "all_day":True, "date_utc":today, "name":"All day release"}]
-        self.assertFalse(evaluate_news_context(n, 'EURUSD', NOW)[0])
+        ok, _reason, state = evaluate_news_context(n, 'EURUSD', NOW)
+        self.assertTrue(ok)
+        self.assertEqual(state["status"], "caution")
 
     def test_truncated_calendar_fails_closed(self):
         n=self.valid_news(); n['truncated']=True
