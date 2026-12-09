@@ -61,9 +61,9 @@ def test_snapshot_to_scan_to_latest_and_audit_is_fail_closed(monkeypatch, tmp_pa
     assert result.status_code == 200
     body = result.json()
     assert body["execution_enabled"] is False
-    assert body["summary"] == {"signals": 0, "waiting": 4}
+    assert body["summary"] == {"signals": 0, "waiting": 8}
     for symbol in ("EURUSD", "GBPUSD"):
-        for mode in ("SCALP", "SWING"):
+        for mode in ("SCALP", "SWING", "MULTI_DAY", "REVERSAL"):
             item = body["symbols"][symbol][mode]
             assert item["status"] == "WAIT"
             assert item.get("reason")
@@ -72,7 +72,7 @@ def test_snapshot_to_scan_to_latest_and_audit_is_fail_closed(monkeypatch, tmp_pa
     assert latest["generated_at_ms"] == body["generated_at_ms"]
     scans = client.get("/api/scans?limit=5").json()
     assert scans["count"] == 1
-    assert scans["items"][0]["waiting"] == 4
+    assert scans["items"][0]["waiting"] == 8
     assert client.get("/api/history?limit=5").json()["count"] == 0
     assert body.get("orders_sent", 0) == 0
 
