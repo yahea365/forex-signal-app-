@@ -6,6 +6,8 @@ separate from live inference. PyTorch/XGBoost are optional dependencies.
 from __future__ import annotations
 from math import isfinite
 from typing import Any
+import json
+from pathlib import Path
 
 CYCLE_CONFIG = {
     "SCALP": {"timeframe": "M15", "lookback": 96, "horizon_bars": 3},
@@ -356,6 +358,75 @@ def train_cnn_bilstm_chronological(X: Any, y: Any, epochs: int=25,
                 "warning":"یک آزمون زمانی واحد است؛ برای ارزیابی معتبر به walk-forward تکرارشونده و هزینه معاملات نیاز است."}
     except Exception as exc:
         return {"state":"TRAINING_FAILED","trained":False,"reason":type(exc).__name__}
+
+
+def predict_from_trained_artifacts(snapshot: dict[str,Any], symbol: str, cycle: str,
+                                  artifact_dir: str) -> dict[str,Any]:
+    """Load reviewed offline artifacts and return research probabilities only.
+
+    Historical training neutralizes DXY/rates/news until timestamp-aligned
+    macro histories exist; live inference does the same to preserve parity.
+    """
+    root=Path(artifact_dir)
+    report_path=root/"training_report.json"
+    if not report_path.is_file():
+        return {"state":"ARTIFACTS_UNAVAILABLE","trade_vote":False}
+    try:
+        report=json.loads(report_path.read_text())
+        entry=next((x for x in report.get("results",[])
+                    if x.get("symbol")==symbol and x.get("cycle")==cycle),None)
+        if not entry: return {"state":"MODEL_NOT_FOUND","trade_vote":False}
+        cfg=CYCLE_CONFIG.get(cycle)
+        if not cfg: return {"state":"UNAVAILABLE","trade_vote":False}
+        bars=(((snapshot.get("bars") or {}).get(symbol) or {}).get(cfg["timeframe"]) or [])
+        if len(bars)<max(54,24): return {"state":"WAIT","reason":"کندل کافی نیست","trade_vote":False}
+        clean_snapshot=dict(snapshot)
+        clean_snapshot.pop("dxy",None); clean_snapshot.pop("rate_differentials",None)
+        clean_snapshot.pop("news",None)
+        sequence=[]
+        for j in range(len(bars)-24,len(bars)):
+            prefix=dict(clean_snapshot)
+            prefix["bars"]={**(clean_snapshot.get("bars") or {}),
+                symbol:{**(((clean_snapshot.get("bars") or {}).get(symbol) or {})),
+                cfg["timeframe"]:bars[max(0,j-cfg["lookback"]+1):j+1]}}
+            item=build_cycle_features(prefix,symbol,cycle)
+            if item.get("state")!="FEATURES_READY":
+                return {"state":"WAIT","reason":"ویژگی تاریخی قابل محاسبه نیست","trade_vote":False}
+            sequence.append(item["features"])
+        output={"state":"PREDICTIONS_AVAILABLE","symbol":symbol,"cycle":cycle,
+                "timeframe":cfg["timeframe"],"horizon_bars":cfg["horizon_bars"],
+                "models":{},"trade_vote":False,"calibration":"NOT_CALIBRATED",
+                "warning":"احتمال‌ها صرفاً پژوهشی‌اند؛ سیگنال یا دستور معامله نیستند."}
+        cnn_meta=entry.get("cnn_bilstm") or {}
+        if cnn_meta.get("artifact"):
+            try:
+                import torch
+                checkpoint=torch.load(root/cnn_meta["artifact"],map_location="cpu",weights_only=True)
+                model=CNNBiLSTM(feature_count=int(checkpoint["feature_count"]))
+                model.load_state_dict(checkpoint["state_dict"]); model.eval()
+                x=torch.tensor([sequence],dtype=torch.float32)
+                mean=torch.tensor(checkpoint["feature_mean"],dtype=torch.float32).view(1,1,-1)
+                scale=torch.tensor(checkpoint["feature_scale"],dtype=torch.float32).view(1,1,-1).clamp_min(1e-6)
+                with torch.no_grad(): probs=torch.softmax(model((x-mean)/scale),dim=1)[0].tolist()
+                output["models"]["cnn_bilstm"]={"DOWN":probs[0],"FLAT":probs[1],"UP":probs[2]}
+            except Exception as exc:
+                output["models"]["cnn_bilstm"]={"state":"LOAD_OR_INFERENCE_FAILED","reason":type(exc).__name__}
+        xgb_meta=entry.get("xgboost") or {}
+        if xgb_meta.get("artifact") and xgb_meta.get("scaler"):
+            try:
+                from xgboost import XGBClassifier
+                scaler=xgb_meta["scaler"]; rows=_tabularize([sequence])
+                mean=scaler["mean"]; scale=scaler["scale"]
+                scaled=[[(row[j]-mean[j])/scale[j] for j in range(len(mean))] for row in rows]
+                model=XGBClassifier(); model.load_model(str(root/xgb_meta["artifact"]))
+                probs=model.predict_proba(scaled)[0]
+                output["models"]["xgboost"]={"DOWN":float(probs[0]),"FLAT":float(probs[1]),"UP":float(probs[2])}
+            except Exception as exc:
+                output["models"]["xgboost"]={"state":"LOAD_OR_INFERENCE_FAILED","reason":type(exc).__name__}
+        if not output["models"]: output["state"]="NO_USABLE_MODEL_ARTIFACT"
+        return output
+    except Exception as exc:
+        return {"state":"ARTIFACT_READ_FAILED","reason":type(exc).__name__,"trade_vote":False}
 
 
 def model_readiness() -> dict[str,Any]:
