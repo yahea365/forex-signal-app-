@@ -34,6 +34,10 @@ class MarketSnapshot:
     dxy_bias: Optional[float] = None       # -1..+1, measured/derived by data adapter
     news_risk: float = 0.0                 # 0..1
     event_minutes: Optional[int] = None
+    news_bias: Optional[float] = None          # -1..+1, pair-relative fundamental surprise
+    news_reaction_bias: Optional[float] = None # -1..+1, measured post-release M5 reaction
+    news_event_age_minutes: Optional[float] = None
+    news_event_name: str = ""
     data_age_seconds: float = 0.0
     source: str = "unknown"
 
@@ -117,12 +121,10 @@ def _quality(s: MarketSnapshot) -> tuple[bool,list[str]]:
     why=[]
     if s.bid<=0 or s.ask<=s.bid: why.append("قیمت Bid/Ask نامعتبر")
     if s.data_age_seconds>90: why.append("داده قیمت قدیمی‌تر از ۹۰ ثانیه")
-    # event_minutes = event time minus now: positive means upcoming,
-    # negative means already released. Match the calendar gate's asymmetric
-    # 30-minute pre / 15-minute post high-impact window.
-    if (s.news_risk>=0.9 and s.event_minutes is not None
-            and -15 <= s.event_minutes <= 30):
-        why.append("خبر پراثر تأییدشده در پنجره ممنوعیت ورود (۳۰ دقیقه قبل تا ۱۵ دقیقه بعد)")
+    # Economic releases are context, not a blanket blackout. A verified
+    # event may create both a short-lived counter-move and a larger trend setup.
+    # Freshness, spread, candle structure and each strategy's own trigger remain
+    # the actual entry-quality gates.
     if _cost_pips(s)>2.5: why.append("اسپرد بیش از سقف محافظه‌کارانه ۲.۵ پیپ")
     return not why,why
 
@@ -460,6 +462,37 @@ def _engine_diagnostics(s: MarketSnapshot) -> dict:
     return out
 
 
+def _apply_macro_context(signals: Sequence[Signal], s: MarketSnapshot) -> None:
+    """Let DXY, event surprise and measured price reaction inform—not veto—setups."""
+    components = []
+    if s.dxy_bias is not None:
+        components.append(("DXY", max(-1.0, min(1.0, float(s.dxy_bias))), 0.35))
+    if s.news_bias is not None:
+        components.append(("خبر/غافلگیری بنیادی", max(-1.0, min(1.0, float(s.news_bias))), 0.40))
+    if s.news_reaction_bias is not None:
+        components.append(("واکنش بسته‌شده M5", max(-1.0, min(1.0, float(s.news_reaction_bias))), 0.25))
+    if not components:
+        return
+    total_weight = sum(weight for _, _, weight in components)
+    context_bias = sum(value * weight for _, value, weight in components) / total_weight
+    for signal in signals:
+        side = 1.0 if signal.direction == "BUY" else -1.0
+        alignment = side * context_bias
+        signal.macro_alignment_score = round(alignment, 3)
+        # A modest score adjustment makes macro context consequential without
+        # suppressing valid local pullback scalps against the larger impulse.
+        signal.score = round(max(0.0, signal.score + 0.35 * alignment), 3)
+        if alignment >= 0.35:
+            signal.rationale.append("DXY/خبر و واکنش قیمت با جهت این ستاپ هم‌سو هستند.")
+        elif alignment <= -0.35:
+            signal.rationale.append("این ستاپ خلاف جهت زمینه کلان/واکنش خبر است؛ فقط به‌عنوان اصلاح کوتاه‌مدت معتبر است و باید ماشه محلی مستقل داشته باشد.")
+        else:
+            signal.rationale.append("زمینه کلان ترکیبی/خنثی است؛ تصمیم ورود بر اساس ساختار و ماشه همین افق زمانی است.")
+        if s.news_event_name:
+            age = f"{s.news_event_age_minutes:.0f} دقیقه" if s.news_event_age_minutes is not None else "نامشخص"
+            signal.rationale.append(f"رویداد اخیر: {s.news_event_name}؛ سن رویداد: {age}.")
+
+
 def analyze(s: MarketSnapshot, analyst: Optional[AnalystForecast]=None) -> dict:
     ok,blocked=_quality(s)
     if not ok:
@@ -467,6 +500,7 @@ def analyze(s: MarketSnapshot, analyst: Optional[AnalystForecast]=None) -> dict:
                 "signals":[],"engine_diagnostics":_engine_diagnostics(s),
                 "predictive_brain":predictive_brain([], blocked),"analyst_forecast":analyst_overlay(s,analyst)}
     signals=[x for x in (scalp(s),swing(s),multi_day(s),reversal(s)) if x is not None]
+    _apply_macro_context(signals, s)
     diagnostics=_engine_diagnostics(s)
     for signal in signals:
         diagnostics[signal.engine] = {"status":"SIGNAL","reasons":["ستاپ فنی معتبر تشکیل شد."]}
