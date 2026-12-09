@@ -3,6 +3,10 @@ from __future__ import annotations
 from math import erf, exp, log, sqrt
 from datetime import datetime, timezone
 import hashlib, random
+try:
+    from regime_hmm_v1 import infer_regime
+except ImportError:  # package-style import
+    from .regime_hmm_v1 import infer_regime
 
 HORIZONS = {"6h":24, "24h":96, "3d":288, "7d":672, "14d":1344, "30d":2880}
 MIN_BARS = 160
@@ -94,7 +98,7 @@ def forecast_symbol(snapshot,symbol):
     age_ms=int(time.time()*1000)-stamps[-1]
     if age_ms < -300000 or age_ms > 3600000:
         return {"symbol":symbol,"state":"WAIT","reason":"آخرین کندل M15 خارج از محدوده تازگی مجاز است.","bars_used":len(closes),"horizons":{},"calibration":"NOT_CALIBRATED"}
-    rs=_returns(closes); regime=_regime_filter(rs); drift,scales=_drift(rs); vol=_ewma_vol(rs); last=closes[-1]
+    rs=_returns(closes); heuristic_regime=_regime_filter(rs); hmm_regime=infer_regime(rs); regime=hmm_regime if hmm_regime.get("state")!="UNKNOWN" else heuristic_regime; drift,scales=_drift(rs); vol=_ewma_vol(rs); last=closes[-1]
     dxy=snapshot.get("dxy") if isinstance(snapshot.get("dxy"),dict) else {}
     news=snapshot.get("news") if isinstance(snapshot.get("news"),dict) else {}
     dxy_state=str(dxy.get("trend","UNKNOWN")).upper(); dxy_adj=0.
@@ -116,11 +120,11 @@ def forecast_symbol(snapshot,symbol):
           "median_price":round(last*exp(q50),6),"price_interval_80":[round(last*exp(q10),6),round(last*exp(q90),6)],
           "expected_change_pct":round((exp(sum(paths)/len(paths))-1)*100,3),
           "uncertainty_pct_1sigma":round(vol*sqrt(steps)*100,3),
-          "model_quality_score":round(quality*100,1),"regime":regime["state"],
+          "model_quality_score":round(quality*100,1),"regime":regime["state"],"regime_method":regime.get("model","heuristic_threshold_fallback"),
           "directional_drift_cap_sigma":0.25,
           "status":"RESEARCH_ONLY_UNCALIBRATED"}
     return {"symbol":symbol,"state":"FORECAST_AVAILABLE","as_of_ms":stamps[-1],"last_close":last,
-      "bars_used":len(closes),"regime":regime,"drift_components_per_m15":{k:round(v,9) for k,v in scales.items()},
+      "bars_used":len(closes),"regime":regime,"regime_method":regime.get("model","heuristic_threshold_fallback"),"heuristic_regime":heuristic_regime,"drift_components_per_m15":{k:round(v,9) for k,v in scales.items()},
       "ewma_volatility_per_m15":round(vol,9),"dxy_context":{"trend":dxy_state,"bounded_adjustment_per_m15":round(dxy_adj,9)},
       "news_context":{"status":news_state,"uncertainty_penalty":news_penalty},"horizons":forecasts,
       "calibration":"NOT_CALIBRATED","warning":"احتمال‌ها مدل‌محور و کالیبره‌نشده‌اند؛ احتمال برد معامله نیستند."}
@@ -131,6 +135,6 @@ def forecast_snapshot(snapshot):
     ready=any(x["state"]=="FORECAST_AVAILABLE" for x in symbols.values())
     return {"engine":MODEL_VERSION,"state":"AVAILABLE" if ready else "WAIT","generated_for":["EURUSD","GBPUSD"],
       "horizons":list(HORIZONS),"symbols":symbols,
-      "methodology":["multi-scale shrinkage drift","EWMA volatility","three-state latent regime filter","block-bootstrap Monte Carlo","bounded DXY/news context"],
+      "methodology":["multi-scale shrinkage drift","EWMA volatility","three-state diagonal Gaussian HMM regime posterior","block-bootstrap Monte Carlo","bounded DXY/news context"],
       "execution_enabled":False,"calibration":"NOT_CALIBRATED",
       "note":"خروجی پژوهشی است؛ پیش از استفاده تصمیمی به ثبت زنده، walk-forward و کالیبراسیون نیاز دارد."}
