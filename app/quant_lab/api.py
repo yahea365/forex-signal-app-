@@ -15,6 +15,7 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 from .engine import forecast_snapshot, MODEL_VERSION
+from .forward_ledger import record_forecast, resolve_forecast, ledger_metrics
 
 app = FastAPI(title="ELIA QUANT Research API", version=MODEL_VERSION,
               description="Independent research forecasts only; no trading or broker execution.")
@@ -22,6 +23,14 @@ app = FastAPI(title="ELIA QUANT Research API", version=MODEL_VERSION,
 
 class SnapshotRequest(BaseModel):
     snapshot: dict[str, Any] = Field(default_factory=dict)
+
+
+class LedgerRecordRequest(BaseModel):
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class LedgerResolveRequest(BaseModel):
+    outcome_return: float
 
 
 @app.post("/api/quant/eight-core")
@@ -59,3 +68,26 @@ def forecast(request: SnapshotRequest) -> dict[str, Any]:
     except Exception as exc:
         # Fail closed: API errors never turn into a trade instruction.
         raise HTTPException(status_code=422, detail=f"Forecast unavailable: {type(exc).__name__}") from exc
+
+@app.post("/api/quant/ledger/record")
+def ledger_record(request: LedgerRecordRequest) -> dict[str, Any]:
+    """Persist a forecast issued by a caller; no forecast is auto-invented."""
+    result = record_forecast(request.payload)
+    if result.get("state") == "INVALID":
+        raise HTTPException(status_code=422, detail=result.get("reason"))
+    return result
+
+
+@app.post("/api/quant/ledger/{forecast_id}/resolve")
+def ledger_resolve(forecast_id: str, request: LedgerResolveRequest) -> dict[str, Any]:
+    result = resolve_forecast(forecast_id, request.outcome_return)
+    if result.get("state") == "NOT_FOUND":
+        raise HTTPException(status_code=404, detail="Forecast not found")
+    if result.get("state") == "INVALID":
+        raise HTTPException(status_code=422, detail="Invalid outcome return")
+    return result
+
+
+@app.get("/api/quant/ledger/metrics")
+def ledger_get_metrics() -> dict[str, Any]:
+    return ledger_metrics()
