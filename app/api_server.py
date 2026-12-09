@@ -1748,7 +1748,7 @@ def _shadow_scan_worker(stop_event: Event) -> None:
                         else:
                             wait_reasons[symbol][mode] = {
                                 "reason": str(item.get("reason") or "شرایط ورود کامل نیست.")[:220],
-                                "facts": item.get("facts") or {},
+                                "facts": item.get("diagnostic_facts") or item.get("facts") or {},
                             }
                 bars = snapshot.get("bars") or {}
                 bar_counts = {
