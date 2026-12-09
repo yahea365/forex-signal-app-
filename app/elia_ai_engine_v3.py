@@ -250,6 +250,16 @@ def _post_news_impulse_direction(s: MarketSnapshot) -> int:
     return 0
 
 
+def _scalp_cost_metrics(atr: float, pip: float, cost_price: float):
+    """Compute realistic stop/target distances and spread share of the target."""
+    atr = max(float(atr or 0.0), float(pip))
+    pip = float(pip)
+    cost_price = max(0.0, float(cost_price or 0.0))
+    sl_dist = max(atr * 1.0, pip * 4.0, cost_price * 1.5)
+    tp_dist = max(atr * 1.30, pip * 5.0, sl_dist * 1.30)
+    return sl_dist, tp_dist, cost_price / max(tp_dist, pip)
+
+
 def scalp(s: MarketSnapshot) -> Optional[Signal]:
     """Counter-trend is allowed. Only local M5/M15 setup determines direction."""
     ok,blocked=_quality(s)
@@ -284,11 +294,13 @@ def scalp(s: MarketSnapshot) -> Optional[Signal]:
     entry=(s.ask if direction=="BUY" else s.bid)
     # Preserve a positive net reward/risk after spread: target >= 1.15R
     # and comfortably larger than transaction cost.
-    sl_dist=max(atr*1.0, _pip(s.symbol)*4)
-    # Require a more defensible gross reward/risk and enough room for spread.
-    tp_dist=max(atr*1.30, _pip(s.symbol)*5.0, sl_dist*1.30,
-                _cost_pips(s)*_pip(s.symbol)*3.0)
-    if tp_dist <= _cost_pips(s)*_pip(s.symbol)*2.5: return None
+    pip = _pip(s.symbol)
+    cost_price = _cost_pips(s) * pip
+    sl_dist, tp_dist, cost_ratio = _scalp_cost_metrics(atr, pip, cost_price)
+    # Reject only when transaction cost genuinely consumes too much of the
+    # attainable target; do not make the target 3x spread and then test a
+    # condition that can never be true.
+    if cost_ratio > 0.35: return None
     sl=entry-sl_dist if direction=="BUY" else entry+sl_dist
     tp=entry+tp_dist if direction=="BUY" else entry-tp_dist
     macro=_trend(s.h1) if _valid_bars(s.h1) else 0
@@ -505,18 +517,39 @@ def _engine_diagnostics(s: MarketSnapshot) -> dict:
         rsi = _rsi(s.m5)
         recent = s.m5[-8:-1]
         low, high = min(x.low for x in recent), max(x.high for x in recent)
-        sweep = (last.low < low and last.close > low and last.close > last.open) or (last.high > high and last.close < high and last.close < last.open)
-        impulse = (last.close > prev.high and last.close > last.open and 42 <= rsi <= 72) or (last.close < prev.low and last.close < last.open and 28 <= rsi <= 58)
+        buy_sweep = last.low < low and last.close > low and last.close > last.open
+        sell_sweep = last.high > high and last.close < high and last.close < last.open
+        buy_impulse = last.close > prev.high and last.close > last.open and 42 <= rsi <= 72
+        sell_impulse = last.close < prev.low and last.close < last.open and 28 <= rsi <= 58
+        sweep = buy_sweep or sell_sweep
+        impulse = buy_impulse or sell_impulse
+        buy_score = (2.0 if buy_sweep else 0.0) + (1.5 if buy_impulse else 0.0) + (1.0 if 35 <= rsi <= 62 else 0.0)
+        sell_score = (2.0 if sell_sweep else 0.0) + (1.5 if sell_impulse else 0.0) + (1.0 if 38 <= rsi <= 65 else 0.0)
+        pip = _pip(s.symbol)
+        cost_price = _cost_pips(s) * pip
+        scalp_sl, scalp_tp, cost_ratio = _scalp_cost_metrics(_atr(s.m5), pip, cost_price)
         if market_regime(s.m5)["state"] == "RANGE" and market_regime(s.m15)["state"] == "RANGE" and not sweep:
             why = ["هر دو تایم‌فریم کوتاه در رنج‌اند و sweep/reclaim معتبر دیده نشد."]
         elif not (sweep or impulse):
             why = ["شکست/بازپس‌گیری معتبر یا کندل شتاب‌دار در M5 تشکیل نشده است."]
+        elif max(buy_score, sell_score) < 2.5:
+            why = [f"محرک اولیه وجود دارد، اما امتیاز {max(buy_score, sell_score):.2f} کمتر از 2.50 است؛ RSI={rsi:.1f}."]
+        elif abs(buy_score - sell_score) < 0.5:
+            why = [f"امتیاز خرید و فروش نزدیک است؛ اختلاف {abs(buy_score-sell_score):.2f} کمتر از 0.50."]
+        elif cost_ratio > 0.35:
+            why = [f"هزینه معامله {cost_ratio*100:.1f}% فاصله هدف است؛ سقف مجاز 35%."]
         else:
-            why = ["ساختار اولیه دیده شده، اما امتیاز/تأیید نهایی RSI و نسبت هزینه به هدف کافی نیست."]
+            why = ["ستاپ اولیه عبور کرده؛ تأیید نهایی یا محدودیت دیگری مانع صدور شده است."]
         out["SCALP"] = {"status":"WAIT","reasons":why,"facts":{
             "rsi_m5":round(rsi,1),"regime_m5":market_regime(s.m5),
             "regime_m15":market_regime(s.m15),"sweep_reclaim":bool(sweep),
-            "impulse_break":bool(impulse),"spread_pips":round(_cost_pips(s),2),
+            "impulse_break":bool(impulse),"buy_score":round(buy_score,2),
+            "sell_score":round(sell_score,2),"score_gap":round(abs(buy_score-sell_score),2),
+            "atr_pips":round(_atr(s.m5)/pip,2),
+            "stop_distance_pips":round(scalp_sl/pip,2),
+            "target_distance_pips":round(scalp_tp/pip,2),
+            "cost_to_target_pct":round(cost_ratio*100,1),"cost_filter_pass":cost_ratio<=0.35,
+            "spread_pips":round(_cost_pips(s),2),
             "quote_age_seconds":round(s.data_age_seconds,1),
             "post_news_impulse_direction":_post_news_impulse_direction(s),
             "event_minutes":s.event_minutes,
