@@ -332,7 +332,7 @@ def review_signal_outcomes(snapshot: dict[str, Any] | None,
         rows = con.execute(
             "SELECT e.event_key,e.symbol,e.mode,e.side,e.entry,e.stop_loss,e.recorded_at,e.payload_json,"
             "l.status,l.state_json FROM signal_events e JOIN signal_lifecycle l ON l.event_key=e.event_key "
-            "WHERE l.status NOT IN ('TP3_HIT','STOP_LOSS','STOP_AFTER_TP1','STOP_AFTER_TP2','EXPIRED') ORDER BY e.id ASC"
+            "WHERE l.status NOT IN ('TP3_HIT','STOP_LOSS','STOP_AFTER_TP1','STOP_AFTER_TP2','EXPIRED','REVERSAL_EXIT') ORDER BY e.id ASC"
         ).fetchall()
         for row in rows:
             reviewed += 1
@@ -412,12 +412,21 @@ def review_signal_outcomes(snapshot: dict[str, Any] | None,
             risk = (_risk_review({"mode": mode, "side": side}, symbol, symbol_bars if isinstance(symbol_bars, dict) else {}, age_minutes, scan_result)
                     if status not in {"WAITING_ENTRY", "EXPIRED", "STOP_LOSS", "STOP_AFTER_TP1", "STOP_AFTER_TP2", "TP3_HIT"} else None)
             old_alert = state.get("risk_alert")
-            if risk and not old_alert:
+            terminal_statuses = {"STOP_LOSS", "STOP_AFTER_TP1", "STOP_AFTER_TP2", "EXPIRED", "TP3_HIT", "REVERSAL_EXIT"}
+            if risk and status not in terminal_statuses:
+                if not old_alert:
+                    state["pre_warning_status"] = status
+                    alerts.append({"event_key": row["event_key"], "symbol": symbol, "mode": mode,
+                                   "side": side, **risk})
                 state["risk_alert"] = risk
-                alerts.append({"event_key": row["event_key"], "symbol": symbol, "mode": mode,
-                               "side": side, **risk})
-            elif not risk and old_alert and status not in {"STOP_LOSS", "STOP_AFTER_TP1", "STOP_AFTER_TP2"}:
+                status = "REVERSAL_WARNING"
+                state["reversal_warning_at_ms"] = state.get("reversal_warning_at_ms") or risk["generated_at_ms"]
+                state["terminal_reason"] = "هشدار چندعاملی برگشت روند صادر شد؛ اعتبار سیگنال متوقف و بررسی فوری بستن دستی توصیه می‌شود. هیچ معامله‌ای خودکار بسته نشده است."
+            elif not risk and old_alert and status not in terminal_statuses:
                 state["risk_alert"] = None
+                status = state.pop("pre_warning_status", "ACTIVE")
+                state.pop("reversal_warning_at_ms", None)
+                state["terminal_reason"] = None
             if status in {"STOP_LOSS", "STOP_AFTER_TP1", "STOP_AFTER_TP2"}:
                 state["terminal_reason"] = "حد ضرر لمس شده است؛ این رکورد نتیجه تحلیلی است، نه اجرای بروکر."
             elif status == "TP3_HIT":
