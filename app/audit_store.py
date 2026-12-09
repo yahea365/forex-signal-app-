@@ -359,8 +359,16 @@ def review_signal_outcomes(snapshot: dict[str, Any] | None,
                     ts = int(candle.get("ts"))
                     if ts <= max(signal_ts, last_checked):
                         continue
+                    if candle.get("complete") is False:
+                        continue
                     high, low = float(candle["high"]), float(candle["low"])
-                except (TypeError, ValueError, KeyError):
+                    if low <= 0 or high < low:
+                        continue
+                    if "open" in candle and "close" in candle:
+                        candle_open, candle_close = float(candle["open"]), float(candle["close"])
+                        if candle_open <= 0 or candle_close <= 0 or high < max(candle_open, candle_close) or low > min(candle_open, candle_close):
+                            continue
+                except (TypeError, ValueError, KeyError, OverflowError):
                     continue
                 last_checked = max(last_checked, ts)
                 entry_touched = low <= entry <= high
