@@ -270,6 +270,9 @@ _last_dxy_refresh_started_ms = 0
 DXY_REVALIDATION_INTERVAL_MS = 5 * 60_000
 _dukascopy_thread: Thread | None = None
 _dukascopy_stop = Event()
+_shadow_scan_guard = RLock()
+_shadow_scan_stop = Event()
+_shadow_scan_thread: Thread | None = None
 _dukascopy_guard = RLock()
 _dukascopy_status: dict[str, Any] = {"status": "NOT_STARTED", "source": None, "last_error": None, "updated_at": None, "bars": {}}
 DUKASCOPY_REFRESH_SECONDS = 900
@@ -822,6 +825,7 @@ def start_forecast_data_services() -> None:
     _start_dxy_refresh()
     _start_finance_calendar_refresh()
     _start_position_risk_guardian()
+    _start_shadow_scan_worker()
 
 def _accept_tiingo_quote(symbol: str, quote: dict[str, Any]) -> None:
     """Merge a fresh stream quote into the latest snapshot without inventing context."""
@@ -1700,7 +1704,7 @@ def _scan_and_store(snapshot: dict[str, Any]) -> dict[str, Any]:
                                     "message": "کندل‌های تازه و معتبر برای ارزیابی نتیجه سیگنال‌ها موجود نیستند.",
                                     "execution_enabled": False}
     daily_audit = get_daily_signal_audit()
-    result["audit"] = {**saved, "strategy_version": "signal-engine-v2.1", "daily_signal_audit": {"date": daily_audit["audit_date_utc"], "status": daily_audit["status"], "reviewed_signals": daily_audit["reviewed_signals"], "finding_count": daily_audit["finding_count"]}}
+    result["audit"] = {**saved, "strategy_version": result.get("strategy_version") or "signal-engine-v2.1", "daily_signal_audit": {"date": daily_audit["audit_date_utc"], "status": daily_audit["status"], "reviewed_signals": daily_audit["reviewed_signals"], "finding_count": daily_audit["finding_count"]}}
     with _lock:
         _state["last_scan"] = result
         _state["updated_at"] = recorded_at
@@ -1714,6 +1718,82 @@ def _review_lifecycle_safely(snapshot: dict[str, Any] | None,
     """Serialize lifecycle reviews shared by the signal scanner and guardian."""
     with _lifecycle_review_lock:
         return review_signal_outcomes(snapshot, scan_result)
+
+
+def _shadow_scan_worker(stop_event: Event) -> None:
+    """Paper-only live scan loop, enabled explicitly on the isolated staging service."""
+    interval = max(30, min(300, int(os.environ.get("ELIA_SHADOW_SCAN_INTERVAL_SECONDS", "60"))))
+    stop_event.wait(15)  # let the quote/candle providers initialize first
+    while not stop_event.is_set():
+        started = time.monotonic()
+        try:
+            with _lock:
+                snapshot = copy.deepcopy(_state.get("snapshot"))
+            if not isinstance(snapshot, dict) or not snapshot.get("bars"):
+                print("[ELIA_SHADOW_SCAN] snapshot_not_ready")
+            else:
+                result = _scan_and_store(snapshot)
+                modes = result.get("symbols") or {}
+                signal_details = []
+                wait_reasons = {}
+                for symbol, symbol_modes in modes.items():
+                    wait_reasons[symbol] = {}
+                    for mode, item in (symbol_modes or {}).items():
+                        if item.get("status") == "SIGNAL":
+                            signal_details.append({
+                                "symbol": symbol, "mode": mode, "side": item.get("side"),
+                                "score": item.get("score"), "entry": item.get("entry"),
+                                "stop_loss": item.get("stop_loss"),
+                                "take_profits": item.get("take_profits") or [],
+                                "signal_id": item.get("signal_id"),
+                            })
+                        else:
+                            wait_reasons[symbol][mode] = str(item.get("reason") or "شرایط ورود کامل نیست.")[:220]
+                bars = snapshot.get("bars") or {}
+                bar_counts = {
+                    symbol: {tf: len((bars.get(symbol) or {}).get(tf) or [])
+                             for tf in ("M5", "M15", "H1", "H4", "D1")}
+                    for symbol in ("EURUSD", "GBPUSD")
+                }
+                review = result.get("outcome_review") or {}
+                payload = {
+                    "at": datetime.now(timezone.utc).isoformat(),
+                    "strategy_version": result.get("strategy_version"),
+                    "signals": (result.get("summary") or {}).get("signals", 0),
+                    "waiting": (result.get("summary") or {}).get("waiting", 8),
+                    "bar_counts": bar_counts,
+                    "signals_detail": signal_details,
+                    "wait_reasons": wait_reasons,
+                    "outcome_review": {
+                        "reviewed": review.get("reviewed", 0),
+                        "updated": review.get("updated", 0),
+                        "alerts": review.get("alerts", []),
+                    },
+                    "duration_ms": round((time.monotonic() - started) * 1000, 1),
+                    "execution_enabled": False,
+                }
+                print("[ELIA_SHADOW_SCAN] " + json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+        except Exception as exc:
+            print(f"[ELIA_SHADOW_SCAN_ERROR] {type(exc).__name__}: {str(exc)[:240]}")
+        stop_event.wait(interval)
+
+
+def _start_shadow_scan_worker() -> str:
+    """Start only when explicitly enabled on the separate staging Railway project."""
+    global _shadow_scan_thread
+    enabled = os.environ.get("ELIA_SHADOW_SCAN_ENABLED", "").strip().lower() in {"1", "true", "yes"}
+    if not enabled:
+        return "Shadow scan disabled."
+    with _shadow_scan_guard:
+        if _shadow_scan_thread and _shadow_scan_thread.is_alive():
+            return "Shadow scan already running."
+        _shadow_scan_stop.clear()
+        _shadow_scan_thread = Thread(
+            target=_shadow_scan_worker, args=(_shadow_scan_stop,),
+            name="elia-shadow-paper-scan", daemon=True
+        )
+        _shadow_scan_thread.start()
+    return "Isolated paper-only shadow scan started."
 
 
 def _position_risk_guardian_worker(stop_event: Event) -> None:
