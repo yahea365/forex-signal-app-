@@ -75,7 +75,7 @@ def build_cycle_features(snapshot: dict[str,Any], symbol: str, cycle: str) -> di
     except (ImportError,TypeError,ValueError): pass
     dxy_ctx=snapshot.get("dxy") or {}
     dxy_trend=str(dxy_ctx.get("trend","")).upper()
-    dxy=1.0 if dxy_trend=="BUY" else -1.0 if dxy_trend=="SELL" else 0.0
+    dxy=1.0 if dxy_trend=="SELL" else -1.0 if dxy_trend=="BUY" else 0.0
     news_rows=((snapshot.get("news") or {}).get("events") or [])
     # Only already-published surprises with an explicit pair bias are exposed.
     surprise=0.0
@@ -114,12 +114,17 @@ def build_supervised_dataset(snapshot: dict[str,Any], symbol: str, cycle: str,
                 clean.append(r)
         except (KeyError,TypeError): pass
     X=[]; y=[]; endpoints=[]
+    # Do not backfill today's macro/news snapshot into historical samples.
+    training_snapshot=dict(snapshot)
+    training_snapshot.pop("dxy",None)
+    training_snapshot.pop("rate_differentials",None)
+    training_snapshot.pop("news",None)
     horizon=cfg["horizon_bars"]
     start=max(40,sequence_length)
     for end in range(start,len(clean)-horizon):
-        partial=dict(snapshot)
-        partial["bars"]={**(snapshot.get("bars") or {}),
-                         symbol:{**(((snapshot.get("bars") or {}).get(symbol) or {})),
+        partial=dict(training_snapshot)
+        partial["bars"]={**(training_snapshot.get("bars") or {}),
+                         symbol:{**(((training_snapshot.get("bars") or {}).get(symbol) or {})),
                                  cfg["timeframe"]:clean[:end+1]}}
         sample=build_cycle_features(partial,symbol,cycle)
         if sample.get("state")!="FEATURES_READY": continue
@@ -127,9 +132,9 @@ def build_supervised_dataset(snapshot: dict[str,Any], symbol: str, cycle: str,
         # sample timestamp; this preserves temporal order and excludes future bars.
         seq=[]
         for j in range(end-sequence_length+1,end+1):
-            prefix=dict(snapshot)
-            prefix["bars"]={**(snapshot.get("bars") or {}),
-                            symbol:{**(((snapshot.get("bars") or {}).get(symbol) or {})),
+            prefix=dict(training_snapshot)
+            prefix["bars"]={**(training_snapshot.get("bars") or {}),
+                            symbol:{**(((training_snapshot.get("bars") or {}).get(symbol) or {})),
                                     cfg["timeframe"]:clean[:j+1]}}
             f=build_cycle_features(prefix,symbol,cycle)
             if f.get("state")!="FEATURES_READY": break
@@ -151,31 +156,112 @@ def build_supervised_dataset(snapshot: dict[str,Any], symbol: str, cycle: str,
             "warning":"برچسب‌ها با کندل‌های آینده ساخته می‌شوند؛ تقسیم زمانی باید قبل از آموزش رعایت شود."}
 
 
-def chronological_split(X: Any, y: Any, train_fraction: float=.70, validation_fraction: float=.15):
-    """No shuffle: return train/validation/test partitions in time order."""
-    n=len(X)
+
+def chronological_split(X: Any, y: Any, train_fraction: float=.70,
+                        validation_fraction: float=.15, purge_gap: int=3):
+    """Ordered train/validation/test split with a label-overlap purge gap."""
+    n=len(X); gap=max(0,int(purge_gap))
     a=int(n*train_fraction); b=int(n*(train_fraction+validation_fraction))
-    if n<40 or not (0<a<b<n): raise ValueError("insufficient chronological samples")
-    return (X[:a],y[:a]),(X[a:b],y[a:b]),(X[b:],y[b:])
+    if n<40 or not (0<a<b<n) or a+gap>=b or b+gap>=n:
+        raise ValueError("insufficient chronological samples after purge")
+    return (X[:a],y[:a]),(X[a+gap:b],y[a+gap:b]),(X[b+gap:],y[b+gap:])
 
 
-def train_xgboost_chronological(X: Any, y: Any) -> dict[str,Any]:
-    """Train optional XGBoost baseline with chronological holdout; no random split."""
-    (Xtr,ytr),(Xv,yv),(Xt,yt)=chronological_split(X,y)
+def walk_forward_indices(n: int, min_train: int=160, validation_size: int=40,
+                         test_size: int=40, step: int=40, purge_gap: int=3):
+    """Expanding-window walk-forward folds; each boundary purges overlapping labels."""
+    folds=[]; train_end=min_train
+    while train_end+2*purge_gap+validation_size+test_size<=n:
+        val_start=train_end+purge_gap
+        val_end=val_start+validation_size
+        test_start=val_end+purge_gap
+        test_end=test_start+test_size
+        folds.append({"train":(0,train_end),"validation":(val_start,val_end),
+                      "test":(test_start,test_end)})
+        train_end+=max(1,step)
+    return folds
+
+
+def _tabularize(X: Any):
+    """Summarize sequences as last, mean and std features for tree models."""
+    rows=[]
+    for sample in X:
+        if len(sample)>0 and isinstance(sample[0],(list,tuple)):
+            width=len(sample[0]); n=len(sample)
+            means=[sum(float(row[j]) for row in sample)/n for j in range(width)]
+            stds=[]
+            for j in range(width):
+                var=sum((float(row[j])-means[j])**2 for row in sample)/n
+                stds.append(var**0.5)
+            rows.append([float(v) for v in sample[-1]]+means+stds)
+        else:
+            rows.append([float(v) for v in sample])
+    return rows
+
+
+def _fit_standardizer(train_rows, other_rows):
+    """Fit feature scaling on train only, then apply unchanged to held-out sets."""
+    width=len(train_rows[0])
+    means=[sum(row[j] for row in train_rows)/len(train_rows) for j in range(width)]
+    scales=[]
+    for j in range(width):
+        variance=sum((row[j]-means[j])**2 for row in train_rows)/len(train_rows)
+        scales.append(variance**0.5 if variance>1e-12 else 1.0)
+    def transform(rows):
+        return [[(row[j]-means[j])/scales[j] for j in range(width)] for row in rows]
+    return transform(train_rows),transform(other_rows),{"mean":means,"scale":scales,"fit_scope":"train_only"}
+
+
+def train_xgboost_chronological(X: Any, y: Any, purge_gap: int=3) -> dict[str,Any]:
+    """Train optional XGBoost baseline with purged chronological holdout."""
     try:
+        (Xtr,ytr),(Xv,yv),(Xt,yt)=chronological_split(X,y,purge_gap=purge_gap)
         from xgboost import XGBClassifier
     except ImportError:
         return {"state":"DEPENDENCY_MISSING","dependency":"xgboost","trained":False}
-    model=XGBClassifier(n_estimators=250,max_depth=3,learning_rate=.03,
-                        subsample=.8,colsample_bytree=.8,objective="multi:softprob",
-                        eval_metric="mlogloss",random_state=17)
-    model.fit(Xtr,ytr,eval_set=[(Xv,yv)],verbose=False)
-    pred=model.predict(Xt)
-    accuracy=float(sum(int(a)==int(b) for a,b in zip(pred,yt))/len(yt))
-    return {"state":"TRAINED_RESEARCH_ONLY","trained":True,"model":model,
-            "chronological_test_accuracy":round(accuracy,4),
-            "test_samples":len(yt),"shuffle":False,
-            "warning":"نتیجه یک تقسیم زمانی است؛ برای ادعای عملکرد، walk-forward و هزینه معامله لازم است."}
+    except ValueError as exc:
+        return {"state":"INSUFFICIENT_DATA","trained":False,"reason":str(exc)}
+    try:
+        tr=_tabularize(Xtr); va=_tabularize(Xv); te=_tabularize(Xt)
+        tr_scaled,va_scaled,scaler=_fit_standardizer(tr,va)
+        means,scales=scaler["mean"],scaler["scale"]
+        te_scaled=[[(row[j]-means[j])/scales[j] for j in range(len(means))] for row in te]
+        model=XGBClassifier(n_estimators=250,max_depth=3,learning_rate=.03,
+                            subsample=.8,colsample_bytree=.8,objective="multi:softprob",
+                            num_class=3,eval_metric="mlogloss",random_state=17,n_jobs=2)
+        model.fit(tr_scaled,ytr,eval_set=[(va_scaled,yv)],verbose=False)
+        pred=model.predict(te_scaled)
+        accuracy=float(sum(int(a)==int(b) for a,b in zip(pred,yt))/len(yt))
+        return {"state":"TRAINED_RESEARCH_ONLY","trained":True,"model":model,
+                "scaler":scaler,"chronological_test_accuracy":round(accuracy,4),
+                "test_samples":len(yt),"shuffle":False,"purge_gap":purge_gap,
+                "warning":"یک holdout زمانی است؛ walk-forward تکراری و هزینه معامله همچنان لازم است."}
+    except Exception as exc:
+        return {"state":"TRAINING_FAILED","trained":False,"reason":type(exc).__name__}
+
+
+def evaluate_walk_forward(X: Any, y: Any, trainer: Any,
+                          min_train: int=160, validation_size: int=40,
+                          test_size: int=40, step: int=40,
+                          purge_gap: int=3) -> dict[str,Any]:
+    """Evaluate a caller-supplied trainer/predictor on repeated chronological folds."""
+    folds=walk_forward_indices(len(X),min_train,validation_size,test_size,step,purge_gap)
+    if not folds: return {"state":"INSUFFICIENT_FOLDS","folds":0}
+    scores=[]
+    for fold in folds:
+        a,b=fold["train"]; c,d=fold["validation"]; e,g=fold["test"]
+        try:
+            model=trainer(X[a:b],y[a:b],X[c:d],y[c:d])
+            pred=model.predict(X[e:g]); actual=y[e:g]
+            scores.append(sum(int(p)==int(t) for p,t in zip(pred,actual))/len(actual))
+        except Exception as exc:
+            return {"state":"FOLD_FAILED","fold":len(scores),"reason":type(exc).__name__}
+    mean=sum(scores)/len(scores)
+    std=(sum((x-mean)**2 for x in scores)/len(scores))**0.5
+    return {"state":"WALK_FORWARD_COMPLETE","folds":len(scores),
+            "fold_accuracies":[round(x,4) for x in scores],
+            "mean_accuracy":round(mean,4),"std_accuracy":round(std,4),
+            "purge_gap":purge_gap,"shuffle":False}
 
 
 try:
@@ -208,11 +294,13 @@ def train_cnn_bilstm_chronological(X: Any, y: Any, epochs: int=25,
     except ImportError:
         return {"state":"DEPENDENCY_MISSING","dependency":"torch","trained":False}
     try:
-        (Xtr,ytr),(Xv,yv),(Xt,yt)=chronological_split(X,y)
-        model=CNNBiLSTM(feature_count=len(FEATURE_NAMES))
+        (Xtr,ytr),(Xv,yv),(Xt,yt)=chronological_split(X,y,purge_gap=3)
         tx=torch.tensor(Xtr,dtype=torch.float32); ty=torch.tensor(ytr,dtype=torch.long)
         vx=torch.tensor(Xv,dtype=torch.float32); vy=torch.tensor(yv,dtype=torch.long)
         testx=torch.tensor(Xt,dtype=torch.float32); testy=torch.tensor(yt,dtype=torch.long)
+        mean=tx.mean(dim=(0,1),keepdim=True)
+        scale=tx.std(dim=(0,1),unbiased=False,keepdim=True).clamp_min(1e-6)
+        tx=(tx-mean)/scale; vx=(vx-mean)/scale; testx=(testx-mean)/scale
         optimizer=torch.optim.AdamW(model.parameters(),lr=0.001,weight_decay=1e-4)
         loss_fn=nn.CrossEntropyLoss(); best=float("inf"); best_state=None; stale=0
         for _ in range(max(1,epochs)):
@@ -232,7 +320,7 @@ def train_cnn_bilstm_chronological(X: Any, y: Any, epochs: int=25,
             accuracy=float((pred==testy).float().mean().item())
         return {"state":"TRAINED_RESEARCH_ONLY","trained":True,"model":model,
                 "chronological_test_accuracy":round(accuracy,4),"test_samples":len(yt),
-                "best_validation_loss":round(best,6),"shuffle":False,
+                "best_validation_loss":round(best,6),"shuffle":False,"purge_gap":3,"scaler_fit_scope":"train_only",
                 "warning":"یک آزمون زمانی واحد است؛ برای ارزیابی معتبر به walk-forward تکرارشونده و هزینه معاملات نیاز است."}
     except Exception as exc:
         return {"state":"TRAINING_FAILED","trained":False,"reason":type(exc).__name__}
@@ -249,5 +337,5 @@ def model_readiness() -> dict[str,Any]:
     except ImportError: xgb_ready=False
     return {"state":"ARCHITECTURES_DEFINED_NOT_TRAINED",
             "cycles":CYCLE_CONFIG,"cnn_bilstm_dependency_available":torch_ready,
-            "xgboost_dependency_available":xgb_ready,"trained_weights_available":False,
+            "xgboost_dependency_available":xgb_ready,"trained_weights_available":False,"walk_forward_supported":True,
             "note":"هیچ مدل آموزش‌دیده یا وزن آماده‌ای در مخزن ادعا نمی‌شود."}
