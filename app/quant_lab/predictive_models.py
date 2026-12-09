@@ -143,7 +143,7 @@ def build_supervised_dataset(snapshot: dict[str,Any], symbol: str, cycle: str,
         # Volatility-scaled neutral band estimated only from bars available at entry.
         recent=clean[max(0,end-13):end+1]
         atr=sum((_safe(x.get("high"))-_safe(x.get("low"))) for x in recent)/len(recent)
-        threshold=max(atr/entry,1e-6)
+        threshold=max(0.45*atr/entry,1e-6)
         change=future/entry-1
         label=2 if change>threshold else 0 if change < -threshold else 1
         X.append(seq); y.append(label); endpoints.append(end)
@@ -242,15 +242,17 @@ def classification_metrics(y_true: Any, predicted: Any, probabilities: Any=None)
 
 
 def train_xgboost_chronological(X: Any, y: Any, purge_gap: int=3) -> dict[str,Any]:
-    """Train optional XGBoost baseline with purged chronological holdout."""
+    """Train optional XGBoost baseline with purged chronological holdout and class weighting."""
     try:
         (Xtr,ytr),(Xv,yv),(Xt,yt)=chronological_split(X,y,purge_gap=purge_gap)
-        from xgboost import XGBClassifier
-    except ImportError:
-        return {"state":"DEPENDENCY_MISSING","dependency":"xgboost","trained":False}
     except ValueError as exc:
         return {"state":"INSUFFICIENT_DATA","trained":False,"reason":str(exc)}
     try:
+        try:
+            from xgboost import XGBClassifier
+        except Exception as exc:
+            return {"state":"DEPENDENCY_OR_IMPORT_FAILED","dependency":"xgboost",
+                    "trained":False,"reason":type(exc).__name__+": "+str(exc)[:240]}
         tr=_tabularize(Xtr); va=_tabularize(Xv); te=_tabularize(Xt)
         tr_scaled,va_scaled,scaler=_fit_standardizer(tr,va)
         means,scales=scaler["mean"],scaler["scale"]
@@ -258,7 +260,11 @@ def train_xgboost_chronological(X: Any, y: Any, purge_gap: int=3) -> dict[str,An
         model=XGBClassifier(n_estimators=250,max_depth=3,learning_rate=.03,
                             subsample=.8,colsample_bytree=.8,objective="multi:softprob",
                             num_class=3,eval_metric="mlogloss",random_state=17,n_jobs=2)
-        model.fit(tr_scaled,ytr,eval_set=[(va_scaled,yv)],verbose=False)
+        counts={k:sum(1 for label in ytr if int(label)==k) for k in (0,1,2)}
+        weights={k:(len(ytr)/(3*max(1,counts[k]))) for k in (0,1,2)}
+        sample_weight=[min(weights[int(label)],6.0) for label in ytr]
+        model.fit(tr_scaled,ytr,sample_weight=sample_weight,
+                  eval_set=[(va_scaled,yv)],verbose=False)
         pred=model.predict(te_scaled); prob=model.predict_proba(te_scaled)
         metrics=classification_metrics(yt,pred,prob)
         return {"state":"TRAINED_RESEARCH_ONLY","trained":True,"model":model,
@@ -267,7 +273,8 @@ def train_xgboost_chronological(X: Any, y: Any, purge_gap: int=3) -> dict[str,An
                 "test_samples":len(yt),"shuffle":False,"purge_gap":purge_gap,
                 "warning":"یک holdout زمانی است؛ walk-forward تکراری و هزینه معامله همچنان لازم است."}
     except Exception as exc:
-        return {"state":"TRAINING_FAILED","trained":False,"reason":type(exc).__name__}
+        return {"state":"TRAINING_FAILED","trained":False,
+                "reason":type(exc).__name__+": "+str(exc)[:240]}
 
 
 def evaluate_walk_forward(X: Any, y: Any, trainer: Any,
@@ -334,7 +341,10 @@ def train_cnn_bilstm_chronological(X: Any, y: Any, epochs: int=25,
         tx=(tx-mean)/scale; vx=(vx-mean)/scale; testx=(testx-mean)/scale
         model=CNNBiLSTM(feature_count=tx.shape[2])
         optimizer=torch.optim.AdamW(model.parameters(),lr=0.001,weight_decay=1e-4)
-        loss_fn=nn.CrossEntropyLoss(); best=float("inf"); best_state=None; stale=0
+        counts=torch.bincount(ty,minlength=3).float()
+        class_weights=(ty.numel()/(3.0*counts.clamp_min(1.0))).clamp(max=6.0)
+        loss_fn=nn.CrossEntropyLoss(weight=class_weights)
+        best=float("inf"); best_state=None; stale=0
         for _ in range(max(1,epochs)):
             model.train(); optimizer.zero_grad(); loss=loss_fn(model(tx),ty)
             loss.backward(); torch.nn.utils.clip_grad_norm_(model.parameters(),1.0); optimizer.step()
@@ -355,6 +365,7 @@ def train_cnn_bilstm_chronological(X: Any, y: Any, epochs: int=25,
                 "metrics":metrics,"chronological_test_accuracy":metrics["accuracy"],"test_samples":len(yt),
                 "best_validation_loss":round(best,6),"shuffle":False,"purge_gap":3,"scaler_fit_scope":"train_only",
                 "feature_mean":mean.reshape(-1).tolist(),"feature_scale":scale.reshape(-1).tolist(),
+                "class_weights":class_weights.tolist(),
                 "warning":"یک آزمون زمانی واحد است؛ برای ارزیابی معتبر به walk-forward تکرارشونده و هزینه معاملات نیاز است."}
     except Exception as exc:
         return {"state":"TRAINING_FAILED","trained":False,"reason":type(exc).__name__}
@@ -398,7 +409,7 @@ def predict_from_trained_artifacts(snapshot: dict[str,Any], symbol: str, cycle: 
                 "models":{},"model_errors":{},"trade_vote":False,"calibration":"NOT_CALIBRATED",
                 "warning":"احتمال‌ها صرفاً پژوهشی‌اند؛ سیگنال یا دستور معامله نیستند."}
         cnn_meta=entry.get("cnn_bilstm") or {}
-        if cnn_meta.get("artifact"):
+        if cnn_meta.get("inference_eligible") is True and cnn_meta.get("artifact"):
             try:
                 import torch
                 checkpoint=torch.load(root/cnn_meta["artifact"],map_location="cpu",weights_only=True)
@@ -412,7 +423,7 @@ def predict_from_trained_artifacts(snapshot: dict[str,Any], symbol: str, cycle: 
             except Exception as exc:
                 output["model_errors"]["cnn_bilstm"]=type(exc).__name__
         xgb_meta=entry.get("xgboost") or {}
-        if xgb_meta.get("artifact") and xgb_meta.get("scaler"):
+        if xgb_meta.get("inference_eligible") is True and xgb_meta.get("artifact") and xgb_meta.get("scaler"):
             try:
                 from xgboost import XGBClassifier
                 scaler=xgb_meta["scaler"]; rows=_tabularize([sequence])
@@ -430,7 +441,7 @@ def predict_from_trained_artifacts(snapshot: dict[str,Any], symbol: str, cycle: 
                                 for k in ("DOWN","FLAT","UP")}
             output["ensemble"]["weights"]="equal_research_only"
             output["ensemble"]["trade_vote"]=False
-        if not usable: output["state"]="NO_USABLE_MODEL_ARTIFACT"
+        if not usable: output["state"]="NO_RESEARCH_MODEL_PASSED_VALIDATION"
         output["macro_context_used"]=False
         return output
     except Exception as exc:
