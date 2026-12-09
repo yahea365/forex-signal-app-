@@ -31,7 +31,7 @@ from forecast_recommendations import statistical_recommendation, ai_recommendati
 from forecast_calibration import record_and_resolve  # noqa: E402
 from signal_engine_v2 import swing_risk_monitor  # noqa: E402
 from signal_engine_v1 import validate_bars, DataError  # noqa: E402
-from audit_store import record_scan, get_signal_history, get_scan_history, get_daily_signal_audit  # noqa: E402
+from audit_store import record_scan, get_signal_history, get_scan_history, get_daily_signal_audit, review_signal_outcomes  # noqa: E402
 from tiingo_fx_stream import TiingoFxStream  # noqa: E402
 from tiingo_fx_adapter import TiingoError  # noqa: E402
 from tiingo_candle_manager import TiingoCandleManager  # noqa: E402
@@ -1573,6 +1573,9 @@ def _scan_and_store(snapshot: dict[str, Any]) -> dict[str, Any]:
     result = _run_gated_scan(snapshot)
     recorded_at = datetime.now(timezone.utc).isoformat()
     saved = record_scan(result, recorded_at)
+    with _lock:
+        current_snapshot = _state.get("snapshot")
+    result["outcome_review"] = review_signal_outcomes(current_snapshot, result)
     daily_audit = get_daily_signal_audit()
     result["audit"] = {**saved, "strategy_version": "signal-engine-v2.1", "daily_signal_audit": {"date": daily_audit["audit_date_utc"], "status": daily_audit["status"], "reviewed_signals": daily_audit["reviewed_signals"], "finding_count": daily_audit["finding_count"]}}
     with _lock:
@@ -1729,6 +1732,22 @@ def latest():
 def history(limit: int = 200):
     return get_signal_history(limit)
 
+@app.post("/api/history/review")
+def review_history_now():
+    """Manually review all active signal outcomes against the latest closed candles."""
+    with _lock:
+        snapshot = _state.get("snapshot")
+        scan_result = _state.get("last_scan") or {}
+    if not isinstance(snapshot, dict):
+        return {"reviewed": 0, "updated": 0, "alerts": [],
+                "message": "داده بازار برای بررسی نتیجه سیگنال‌ها موجود نیست.",
+                "execution_enabled": False}
+    return review_signal_outcomes(snapshot, scan_result)
+
+@app.get("/api/history/outcomes")
+def history_outcomes(limit: int = 200):
+    return get_signal_history(limit)
+
 @app.get("/api/scans")
 def scans(limit: int = 100):
     """Durable audit trail of every scan, including WAIT-only scans."""
@@ -1773,6 +1792,7 @@ def scan_v3_now():
     }
     recorded_at = datetime.now(timezone.utc).isoformat()
     saved = record_scan(audit_payload, recorded_at)
+    result["outcome_review"] = review_signal_outcomes(snapshot, result)
     result["audit"] = {**saved, "strategy_version": "signal-engine-v4.0"}
     return result
 
