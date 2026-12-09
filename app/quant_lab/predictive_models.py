@@ -95,6 +95,62 @@ def build_cycle_features(snapshot: dict[str,Any], symbol: str, cycle: str) -> di
             "warning":"ویژگی‌سازی آماده است؛ تا آموزش walk-forward و ثبت وزن‌ها پیش‌بینی مدل فعال نیست."}
 
 
+def build_supervised_dataset(snapshot: dict[str,Any], symbol: str, cycle: str,
+                             sequence_length: int=24) -> dict[str,Any]:
+    """Build ordered rolling sequences and future-return labels without lookahead.
+
+    Labels are DOWN/FLAT/UP classes encoded as 0/1/2. Flat threshold is one
+    estimated ATR fraction over the cycle horizon. Dataset is research-only.
+    """
+    cfg=CYCLE_CONFIG.get(cycle)
+    if not cfg: return {"state":"UNAVAILABLE","reason":"چرخه ناشناخته"}
+    rows=(((snapshot.get("bars") or {}).get(symbol) or {}).get(cfg["timeframe"]) or [])
+    if not isinstance(rows,list): return {"state":"WAIT","samples":0}
+    clean=[]
+    for r in rows:
+        try:
+            o,h,l,cl=(_safe(r[k],float("nan")) for k in ("open","high","low","close"))
+            if all(isfinite(x) and x>0 for x in (o,h,l,cl)) and h>=max(o,l,cl) and l<=min(o,h,cl):
+                clean.append(r)
+        except (KeyError,TypeError): pass
+    X=[]; y=[]; endpoints=[]
+    horizon=cfg["horizon_bars"]
+    start=max(40,sequence_length)
+    for end in range(start,len(clean)-horizon):
+        partial=dict(snapshot)
+        partial["bars"]={**(snapshot.get("bars") or {}),
+                         symbol:{**(((snapshot.get("bars") or {}).get(symbol) or {})),
+                                 cfg["timeframe"]:clean[:end+1]}}
+        sample=build_cycle_features(partial,symbol,cycle)
+        if sample.get("state")!="FEATURES_READY": continue
+        # Sequence features use progressively shorter prefixes ending at the
+        # sample timestamp; this preserves temporal order and excludes future bars.
+        seq=[]
+        for j in range(end-sequence_length+1,end+1):
+            prefix=dict(snapshot)
+            prefix["bars"]={**(snapshot.get("bars") or {}),
+                            symbol:{**(((snapshot.get("bars") or {}).get(symbol) or {})),
+                                    cfg["timeframe"]:clean[:j+1]}}
+            f=build_cycle_features(prefix,symbol,cycle)
+            if f.get("state")!="FEATURES_READY": break
+            seq.append(f["features"])
+        if len(seq)!=sequence_length: continue
+        entry=_safe(clean[end].get("close")); future=_safe(clean[end+horizon].get("close"))
+        if entry<=0 or future<=0: continue
+        # Volatility-scaled neutral band estimated only from bars available at entry.
+        recent=clean[max(0,end-13):end+1]
+        atr=sum((_safe(x.get("high"))-_safe(x.get("low"))) for x in recent)/len(recent)
+        threshold=max(atr/entry,1e-6)
+        change=future/entry-1
+        label=2 if change>threshold else 0 if change < -threshold else 1
+        X.append(seq); y.append(label); endpoints.append(end)
+    return {"state":"DATASET_READY" if len(X)>=40 else "INSUFFICIENT_SAMPLES",
+            "X":X,"y":y,"endpoints":endpoints,"samples":len(X),
+            "feature_count":len(FEATURE_NAMES),"sequence_length":sequence_length,
+            "class_map":{"DOWN":0,"FLAT":1,"UP":2},
+            "warning":"برچسب‌ها با کندل‌های آینده ساخته می‌شوند؛ تقسیم زمانی باید قبل از آموزش رعایت شود."}
+
+
 def chronological_split(X: Any, y: Any, train_fraction: float=.70, validation_fraction: float=.15):
     """No shuffle: return train/validation/test partitions in time order."""
     n=len(X)
@@ -142,6 +198,45 @@ except ImportError:
     class CNNBiLSTM:
         def __init__(self,*args,**kwargs):
             raise RuntimeError("PyTorch نصب نیست؛ معماری CNN-BiLSTM فقط تعریف پژوهشی است.")
+
+def train_cnn_bilstm_chronological(X: Any, y: Any, epochs: int=25,
+                                  patience: int=5) -> dict[str,Any]:
+    """Train optional PyTorch CNN-BiLSTM using ordered train/validation/test splits."""
+    try:
+        import torch
+        from torch import nn
+    except ImportError:
+        return {"state":"DEPENDENCY_MISSING","dependency":"torch","trained":False}
+    try:
+        (Xtr,ytr),(Xv,yv),(Xt,yt)=chronological_split(X,y)
+        model=CNNBiLSTM(feature_count=len(FEATURE_NAMES))
+        tx=torch.tensor(Xtr,dtype=torch.float32); ty=torch.tensor(ytr,dtype=torch.long)
+        vx=torch.tensor(Xv,dtype=torch.float32); vy=torch.tensor(yv,dtype=torch.long)
+        testx=torch.tensor(Xt,dtype=torch.float32); testy=torch.tensor(yt,dtype=torch.long)
+        optimizer=torch.optim.AdamW(model.parameters(),lr=0.001,weight_decay=1e-4)
+        loss_fn=nn.CrossEntropyLoss(); best=float("inf"); best_state=None; stale=0
+        for _ in range(max(1,epochs)):
+            model.train(); optimizer.zero_grad(); loss=loss_fn(model(tx),ty)
+            loss.backward(); torch.nn.utils.clip_grad_norm_(model.parameters(),1.0); optimizer.step()
+            model.eval()
+            with torch.no_grad(): val=float(loss_fn(model(vx),vy).item())
+            if val<best:
+                best=val; best_state={k:v.detach().clone() for k,v in model.state_dict().items()}; stale=0
+            else:
+                stale+=1
+                if stale>=patience: break
+        if best_state: model.load_state_dict(best_state)
+        model.eval()
+        with torch.no_grad():
+            pred=model(testx).argmax(dim=1)
+            accuracy=float((pred==testy).float().mean().item())
+        return {"state":"TRAINED_RESEARCH_ONLY","trained":True,"model":model,
+                "chronological_test_accuracy":round(accuracy,4),"test_samples":len(yt),
+                "best_validation_loss":round(best,6),"shuffle":False,
+                "warning":"یک آزمون زمانی واحد است؛ برای ارزیابی معتبر به walk-forward تکرارشونده و هزینه معاملات نیاز است."}
+    except Exception as exc:
+        return {"state":"TRAINING_FAILED","trained":False,"reason":type(exc).__name__}
+
 
 def model_readiness() -> dict[str,Any]:
     try:
