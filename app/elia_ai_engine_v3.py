@@ -261,8 +261,8 @@ def scalp(s: MarketSnapshot) -> Optional[Signal]:
                                    (direction=="SELL" and s.dxy_bias > 0.5)):
         why.append("جهت DXY با معامله ناسازگار است؛ سیگنال با احتیاط ارزیابی شود")
     if aligned is False: why.append("معامله خلاف روند H1 است؛ به‌دلیل ساختار محلی رد نشده")
-    return Signal(s.symbol,"SCALP",direction,entry,sl,[tp],60,score,
-                  "نیازمند اعتبارسنجی" if score<4 else "ستاپ قوی‌تر؛ نه احتمال برد",
+    return Signal(s.symbol,"SCALP",direction,entry,sl,[tp],15,score,
+                  "نیازمند اعتبارسنجی" if score<4 else "ستاپ قوی‌تر؛ اعتبار زمانی حداکثر ۱۵ دقیقه، نه احتمال برد",
                   aligned,why,"شکست سطح ابطال ساختار M5 یا لمس SL",
                   "اگر قیمت سطح sweep را پس بگیرد/بشکند، سناریوی مخالف بررسی شود",
                   _cost_pips(s))
