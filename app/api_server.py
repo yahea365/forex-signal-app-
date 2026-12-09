@@ -1589,7 +1589,18 @@ def _run_gated_scan(snapshot: dict[str, Any] | None) -> dict[str, Any]:
                 "reason": "؛ ".join(diagnostic.get("reasons") or []) or (
                     "ستاپ معتبر تشکیل شد." if signal else "شرایط ورود هنوز کامل نیست."
                 ),
-                "reasons": diagnostic.get("reasons") or [],
+                "reasons": (signal or {}).get("rationale") or diagnostic.get("reasons") or [],
+                "warnings": [],
+                "spread_pips": (signal or {}).get("cost_pips"),
+                "indicators": {},
+                "score_note": (signal or {}).get("confidence_label"),
+                "market_context": (signal or {}).get("market_context") or {},
+                "data_sources": {
+                    "quote": ((analysis.get("context") or {}).get("price_source") or "نامشخص"),
+                    "DXY": ((analysis.get("context") or {}).get("dxy_reason") or "زمینه مستقل"),
+                    "news": ((analysis.get("context") or {}).get("news_state") or {}).get("source", "زمینه مستقل"),
+                },
+                "macro_alignment_score": (signal or {}).get("macro_alignment_score"),
                 "v3_signal": signal,
             }
         audit_symbols[symbol] = modes
