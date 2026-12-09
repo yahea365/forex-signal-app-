@@ -696,16 +696,16 @@ MIN_FINAL_SIGNAL_SCORE = 2.5
 
 
 def _apply_macro_context(signals: Sequence[Signal], s: MarketSnapshot) -> tuple[list[Signal], list[Signal]]:
-    """Apply macro context as a bounded strength adjustment, never as a technical-entry veto."""
+    """Apply only verified context inputs as a bounded score adjustment; never veto a technical trigger."""
     kept = list(signals)
     rejected = []
     components = []
     if s.dxy_bias is not None:
         components.append(("DXY", max(-1.0, min(1.0, float(s.dxy_bias))), 0.35))
     if s.news_bias is not None:
-        components.append(("خبر/غافلگیری بنیادی", max(-1.0, min(1.0, float(s.news_bias))), 0.40))
+        components.append(("غافلگیری بنیادی خبر", max(-1.0, min(1.0, float(s.news_bias))), 0.40))
     if s.news_reaction_bias is not None:
-        components.append(("واکنش بسته‌شده M5", max(-1.0, min(1.0, float(s.news_reaction_bias))), 0.25))
+        components.append(("واکنش اندازه‌گیری‌شده M5", max(-1.0, min(1.0, float(s.news_reaction_bias))), 0.25))
     if s.event_minutes is not None and 0 <= s.event_minutes <= 30:
         for signal in kept:
             signal.rationale.append(
@@ -713,9 +713,12 @@ def _apply_macro_context(signals: Sequence[Signal], s: MarketSnapshot) -> tuple[
             )
     if not components:
         return kept, rejected
+
     total_weight = sum(weight for _, _, weight in components)
     context_bias = sum(value * weight for _, value, weight in components) / total_weight
-    for signal in list(kept):
+    active_names = [name for name, _, _ in components]
+    active_values = {name: round(value, 3) for name, value, _ in components}
+    for signal in kept:
         side = 1.0 if signal.direction == "BUY" else -1.0
         alignment = side * context_bias
         base_score = float(signal.score)
@@ -729,20 +732,26 @@ def _apply_macro_context(signals: Sequence[Signal], s: MarketSnapshot) -> tuple[
             "dxy_bias": s.dxy_bias,
             "news_bias": s.news_bias,
             "news_reaction_bias": s.news_reaction_bias,
+            "context_components_used": active_names,
+            "context_component_values": active_values,
+            "dxy_context_used": s.dxy_bias is not None,
+            "verified_news_surprise_used": s.news_bias is not None,
+            "measured_post_release_reaction_used": s.news_reaction_bias is not None,
         }
+        names = "، ".join(active_names)
         if alignment >= 0.35:
-            signal.rationale.append("DXY/خبر و واکنش قیمت با جهت این ستاپ هم‌سو هستند.")
+            signal.rationale.append(f"زمینه معتبرِ موجود ({names}) با جهت این ستاپ هم‌سو است؛ فقط همین ورودی‌ها در امتیاز زمینه‌ای لحاظ شدند.")
         elif alignment <= -0.35:
-            signal.rationale.append("این ستاپ خلاف جهت زمینه کلان/واکنش خبر است؛ فقط به‌عنوان اصلاح کوتاه‌مدت معتبر است و باید ماشه محلی مستقل داشته باشد.")
+            signal.rationale.append(f"زمینه معتبرِ موجود ({names}) با جهت این ستاپ مخالف است؛ این تعارض هشدار است و ستاپ فنی مستقل را خودکار حذف نمی‌کند.")
         else:
-            signal.rationale.append("زمینه کلان ترکیبی/خنثی است؛ تصمیم ورود بر اساس ساختار و ماشه همین افق زمانی است.")
+            signal.rationale.append(f"زمینه معتبرِ موجود ({names}) ترکیبی یا خنثی است؛ تصمیم ورود همچنان به ساختار فنی همین افق وابسته است.")
         if s.news_event_name:
             age = f"{s.news_event_age_minutes:.0f} دقیقه" if s.news_event_age_minutes is not None else "نامشخص"
             signal.rationale.append(f"رویداد اخیر: {s.news_event_name}؛ سن رویداد: {age}.")
         if signal.score < MIN_FINAL_SIGNAL_SCORE:
             signal.rationale.append(
-                f"زمینه کلان امتیاز نمایشی را به {signal.score:.2f} کاهش داد؛ "
-                "ستاپ فنی مستقل حفظ شد و زمینه مخالف فقط به‌صورت هشدار نمایش داده می‌شود."
+                f"امتیاز نمایشی پس از تعدیل زمینه‌ای {signal.score:.2f} است؛ "
+                "ستاپ فنی مستقل حفظ شد و این امتیاز احتمال برد نیست."
             )
     return kept, rejected
 
