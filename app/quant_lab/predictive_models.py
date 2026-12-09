@@ -51,7 +51,7 @@ def build_cycle_features(snapshot: dict[str,Any], symbol: str, cycle: str) -> di
     if not isinstance(rows,list): rows=[]
     clean=[]
     for r in rows:
-        if not isinstance(r,dict): continue
+        if not isinstance(r,dict) or r.get("complete") is False: continue
         try:
             o,h,l,c=(_safe(r[k],float("nan")) for k in ("open","high","low","close"))
             if all(isfinite(x) and x>0 for x in (o,h,l,c)) and h>=max(o,l,c) and l<=min(o,h,c):
