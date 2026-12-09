@@ -395,7 +395,7 @@ def predict_from_trained_artifacts(snapshot: dict[str,Any], symbol: str, cycle: 
             sequence.append(item["features"])
         output={"state":"PREDICTIONS_AVAILABLE","symbol":symbol,"cycle":cycle,
                 "timeframe":cfg["timeframe"],"horizon_bars":cfg["horizon_bars"],
-                "models":{},"trade_vote":False,"calibration":"NOT_CALIBRATED",
+                "models":{},"model_errors":{},"trade_vote":False,"calibration":"NOT_CALIBRATED",
                 "warning":"احتمال‌ها صرفاً پژوهشی‌اند؛ سیگنال یا دستور معامله نیستند."}
         cnn_meta=entry.get("cnn_bilstm") or {}
         if cnn_meta.get("artifact"):
@@ -410,7 +410,7 @@ def predict_from_trained_artifacts(snapshot: dict[str,Any], symbol: str, cycle: 
                 with torch.no_grad(): probs=torch.softmax(model((x-mean)/scale),dim=1)[0].tolist()
                 output["models"]["cnn_bilstm"]={"DOWN":probs[0],"FLAT":probs[1],"UP":probs[2]}
             except Exception as exc:
-                output["models"]["cnn_bilstm"]={"state":"LOAD_OR_INFERENCE_FAILED","reason":type(exc).__name__}
+                output["model_errors"]["cnn_bilstm"]=type(exc).__name__
         xgb_meta=entry.get("xgboost") or {}
         if xgb_meta.get("artifact") and xgb_meta.get("scaler"):
             try:
@@ -422,7 +422,7 @@ def predict_from_trained_artifacts(snapshot: dict[str,Any], symbol: str, cycle: 
                 probs=model.predict_proba(scaled)[0]
                 output["models"]["xgboost"]={"DOWN":float(probs[0]),"FLAT":float(probs[1]),"UP":float(probs[2])}
             except Exception as exc:
-                output["models"]["xgboost"]={"state":"LOAD_OR_INFERENCE_FAILED","reason":type(exc).__name__}
+                output["model_errors"]["xgboost"]=type(exc).__name__
         if not output["models"]: output["state"]="NO_USABLE_MODEL_ARTIFACT"
         return output
     except Exception as exc:
