@@ -1,4 +1,4 @@
-from app.quant_lab.predictive_models import build_cycle_features, model_readiness, chronological_split, build_supervised_dataset
+from app.quant_lab.predictive_models import build_cycle_features, model_readiness, chronological_split, build_supervised_dataset, walk_forward_indices
 from app.quant_lab.forward_ledger import record_forecast, resolve_forecast, ledger_metrics
 
 def test_three_cycle_feature_builder():
@@ -39,3 +39,61 @@ def test_supervised_dataset_is_chronological_and_labeled():
     assert len(out["X"][0])==12
     assert set(out["y"]).issubset({0,1,2})
     assert out["endpoints"]==sorted(out["endpoints"])
+
+
+def test_purged_split_and_expanding_walk_forward():
+    from app.quant_lab.predictive_models import chronological_split
+    X=list(range(300)); y=list(range(300))
+    (xt,_),(xv,_),(xs,_)=chronological_split(X,y,purge_gap=8)
+    assert xv[0]-xt[-1] > 8
+    assert xs[0]-xv[-1] > 8
+    folds=walk_forward_indices(500,min_train=160,validation_size=40,test_size=40,step=40,purge_gap=5)
+    assert len(folds)>=3
+    for fold in folds:
+        assert fold["validation"][0]-fold["train"][1] == 5
+        assert fold["test"][0]-fold["validation"][1] == 5
+
+
+def test_historical_dataset_does_not_backfill_current_macro_context():
+    bars=[]
+    for i in range(110):
+        close=1.1+i*0.00001
+        bars.append({"open":close-0.00001,"high":close+0.00008,
+                     "low":close-0.00008,"close":close,"volume":100+i})
+    snap={"bars":{"EURUSD":{"M5":bars}},
+          "dxy":{"trend":"BUY","source":"current-only"},
+          "rate_differentials":{"US":{"yield_pct":4.2,"ts":9999999999999,"source":"x"}},
+          "news":{"events":[{"pair_bias":"positive","raw_surprise":99}]}}
+    out=build_supervised_dataset(snap,"EURUSD","SCALP",sequence_length=12)
+    assert out["samples"]>=40
+    assert all(row[9]==0 and row[10]==0 and row[11]==0
+               for sample in out["X"] for row in sample)
+
+
+def test_ledger_rejects_nan_and_negative_costs(tmp_path):
+    db=str(tmp_path/"invalid.sqlite")
+    base={"symbol":"EURUSD","cycle":"SCALP","horizon":"15m",
+          "reference_price":1.08,"probabilities":{"DOWN":.2,"FLAT":.3,"UP":.5}}
+    bad=dict(base,reference_price=float("nan"))
+    assert record_forecast(bad,db)["state"]=="INVALID"
+    bad=dict(base,spread_pips=-1)
+    assert record_forecast(bad,db)["state"]=="INVALID"
+
+
+def test_news_context_contract_supplies_post_release_fields():
+    from news_signal_context_v1 import build_news_signal_context
+    event_at=1_800_000_000_000
+    now=event_at+11*60_000
+    bars=[
+        {"ts":event_at-5*60_000,"complete":True,"close":1.1000},
+        {"ts":event_at,"complete":True,"close":1.1010},
+    ]
+    news={"events":[{"name":"CPI","currency":"USD","impact":"high",
+          "event_at_ms":event_at,"actual":3.2,"forecast":3.0,
+          "actual_published_at_ms":event_at+1000,"currency_bias":"positive"}]}
+    out=build_news_signal_context(news,"EURUSD",{"M5":bars},now)
+    event=out["events"][0]
+    assert event["actual_forecast_available"] is True
+    assert event["pair_bias"]=="negative"
+    assert event["reaction"]["status"]=="measured"
+    assert event["reaction"]["direction"]=="UP"
