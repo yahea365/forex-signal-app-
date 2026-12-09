@@ -105,7 +105,7 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
          for symbol in out},
     )
     signals=sum(len(x.get("signals",[])) for x in out.values())
-    return {"engine_version":"v5.0-eight-core","eight_core":eight_core_summary,"generated_at":datetime.now(timezone.utc).isoformat(),
+    return {"engine_version":"v4.0","ensemble_version":"elia-eight-core-v1","eight_core":eight_core_summary,"generated_at":datetime.now(timezone.utc).isoformat(),
             "status":"SIGNALS" if signals else "WAIT","symbols":out,
             "summary":{"signals":signals,"waiting":8-signals},
             "execution_enabled":False,
