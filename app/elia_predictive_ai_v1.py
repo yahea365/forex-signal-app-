@@ -5,12 +5,12 @@ import time
 from datetime import datetime, timezone
 
 MODEL_VERSION = "elia-predictive-ai-v1.1-mtf"
-HORIZONS = {"30m": ("M15", 2), "4h": ("M15", 16), "24h": ("D1", 1)}
+HORIZONS = {"30m": ("M15", 2), "4h": ("M15", 16), "24h": ("H4", 6)}
 FEATURE_LOOKBACK = 32
 MIN_TRAIN_SAMPLES = 140
 MIN_TRAIN_END = 90
 MIN_VALIDATION_SAMPLES = 25
-TIMEFRAME_MS = {"M15": 900_000, "D1": 86_400_000}
+TIMEFRAME_MS = {"M15": 900_000, "H4": 14_400_000}
 CLASSES = ("DOWN", "FLAT", "UP")
 
 def _minimum_rows_for_horizon(horizon: int) -> int:
@@ -103,14 +103,13 @@ def _rows(snapshot, symbol, timeframe="M15"):
             older_dt = datetime.fromtimestamp(older_ts / 1000, tz=timezone.utc)
             newer_dt = datetime.fromtimestamp(newer_ts / 1000, tz=timezone.utc)
             near_interval = abs(gap_ms - interval_ms) <= 2000
-            if timeframe == "M15":
+            if timeframe in ("M15", "H1", "H4"):
                 session_gap = (
                     older_dt.weekday() == 4 and newer_dt.weekday() == 6
                     and 36 * 3600000 <= gap_ms <= 72 * 3600000
                 )
             else:
-                # D1 data is a business-day series: allow Friday-to-Monday
-                # reopening and ordinary multi-day public-holiday closures.
+                # H4 bars also reopen after the Friday-to-Sunday FX weekend gap.
                 session_gap = (
                     older_dt.weekday() == 4 and newer_dt.weekday() in (0, 1)
                     and 36 * 3600000 <= gap_ms <= 5 * 86400000
@@ -215,7 +214,7 @@ def _volatility_range(rows,horizon):
 
 def predict_symbol(snapshot, symbol):
     data = {}
-    for timeframe in ("M15", "D1"):
+    for timeframe in ("M15", "H4"):
         rows, stamps = _rows(snapshot, symbol, timeframe)
         if len(rows) > 900:
             rows, stamps = rows[-900:], stamps[-900:]
@@ -233,11 +232,11 @@ def predict_symbol(snapshot, symbol):
         }
 
     m15_rows, m15_stamps = data["M15"]
-    d1_rows, d1_stamps = data["D1"]
-    if not m15_rows and not d1_rows:
+    h4_rows, h4_stamps = data["H4"]
+    if not m15_rows and not h4_rows:
         return {"symbol": symbol, "state": "WAIT",
-                "reason": "هیچ کندل بسته M15 یا D1 معتبر موجود نیست.",
-                "bars_used": 0, "bars_used_by_timeframe": {"M15": 0, "D1": 0},
+                "reason": "هیچ کندل بسته M15 یا H4 معتبر موجود نیست.",
+                "bars_used": 0, "bars_used_by_timeframe": {"M15": 0, "H4": 0},
                 "horizons": {}, "horizon_readiness": horizon_readiness,
                 "execution_enabled": False}
 
@@ -261,7 +260,7 @@ def predict_symbol(snapshot, symbol):
 
         as_of_ms = stamps[-1] + interval_ms
         age = now_ms - as_of_ms
-        max_age = 3600000 if timeframe == "M15" else 5 * 86400000
+        max_age = 3600000 if timeframe == "M15" else 12 * 3600000
         if age < -300000 or age > max_age:
             out[label] = {
                 "state": "WAIT", "timeframe": timeframe,
@@ -307,7 +306,7 @@ def predict_symbol(snapshot, symbol):
             "bars_required": required,
             "range_estimate_pct_1sigma": round(_volatility_range(rows, horizon), 3),
             # Per-horizon origin metadata lets the calibration ledger resolve
-            # 24h D1 forecasts against the correct M15 outcome timestamp.
+            # 24h H4 forecasts against the correct M15 outcome timestamp.
             "as_of_ms": as_of_ms,
             "last_close": rows[-1][3],
             "flat_threshold": flat_threshold,
@@ -322,13 +321,13 @@ def predict_symbol(snapshot, symbol):
               "داده کافی برای هیچ افق پیش‌بینی وجود ندارد." if not eligible_count else
               "داده کافی است؛ توزیع احتمالات موجود است، اما مدل در آزمون زمانی مزیت کافی نداشت.")
     latest_candidates = ([m15_stamps[-1] + TIMEFRAME_MS["M15"]] if m15_stamps else []) + (
-        [d1_stamps[-1] + TIMEFRAME_MS["D1"]] if d1_stamps else []
+        [h4_stamps[-1] + TIMEFRAME_MS["H4"]] if h4_stamps else []
     )
     latest_as_of = max(latest_candidates)
     return {
         "symbol": symbol, "state": state, "reason": reason,
         "bars_used": len(m15_rows),
-        "bars_used_by_timeframe": {"M15": len(m15_rows), "D1": len(d1_rows)},
+        "bars_used_by_timeframe": {"M15": len(m15_rows), "H4": len(h4_rows)},
         "as_of_ms": latest_as_of,
         "horizon_readiness": horizon_readiness,
         "reversal_risk_pct": round(reversal * 100, 1) if reversal is not None else None,
