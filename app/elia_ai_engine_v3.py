@@ -117,8 +117,12 @@ def _quality(s: MarketSnapshot) -> tuple[bool,list[str]]:
     why=[]
     if s.bid<=0 or s.ask<=s.bid: why.append("قیمت Bid/Ask نامعتبر")
     if s.data_age_seconds>90: why.append("داده قیمت قدیمی‌تر از ۹۰ ثانیه")
-    if s.news_risk>=0.9 and s.event_minutes is not None and abs(s.event_minutes)<=10:
-        why.append("ریسک خبر بسیار مهم در بازه نزدیک انتشار")
+    # event_minutes = event time minus now: positive means upcoming,
+    # negative means already released. Match the calendar gate's asymmetric
+    # 30-minute pre / 15-minute post high-impact window.
+    if (s.news_risk>=0.9 and s.event_minutes is not None
+            and -15 <= s.event_minutes <= 30):
+        why.append("خبر پراثر تأییدشده در پنجره ممنوعیت ورود (۳۰ دقیقه قبل تا ۱۵ دقیقه بعد)")
     if _cost_pips(s)>2.5: why.append("اسپرد بیش از سقف محافظه‌کارانه ۲.۵ پیپ")
     return not why,why
 
