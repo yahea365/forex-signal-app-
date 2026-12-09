@@ -14,10 +14,9 @@ def test_three_cycle_feature_builder():
         assert out["model_status"]=="NOT_TRAINED"
 
 def test_chronological_split_preserves_order():
-    import numpy as np
-    X=np.arange(100).reshape(50,2); y=np.arange(50)
+    X=list(range(100)); y=list(range(100))
     (a,_),(b,_),(c,_)=chronological_split(X,y)
-    assert a[-1,0]<b[0,0]<c[0,0]
+    assert a[-1]<b[0]<c[0]
 
 def test_forward_ledger_record_resolve_metrics(tmp_path):
     db=str(tmp_path/"ledger.sqlite")
