@@ -41,7 +41,7 @@ def _closed_m5_reaction(bars: Any, event_at_ms: int, now_ms: int, pip_size: floa
             valid.append((ts, close))
     valid.sort(key=lambda item: item[0])
     before = [item for item in valid if item[0] + M5_MS <= event_at_ms]
-    after = [item for item in valid if item[0] >= event_at_ms]
+    # Include the M5 candle that contains the release timestamp; its close\n    # is the first fully observed reaction after the event.\n    after = [item for item in valid if item[0] + M5_MS > event_at_ms]
     if not before or not after:
         return {"status": "unavailable", "reason": "کندل بسته قبل و بعد از انتشار کافی نیست"}
     baseline = before[-1][1]
