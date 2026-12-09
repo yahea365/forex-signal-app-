@@ -253,8 +253,8 @@ def _post_news_impulse_direction(s: MarketSnapshot) -> int:
 def _scalp_scores(buy_sweep: bool, sell_sweep: bool, buy_impulse: bool,
                  sell_impulse: bool, rsi: float):
     """Keep RSI confirmation bands consistent with the trigger that fired."""
-    buy_rsi_ok = (42 <= rsi <= 72) if buy_impulse else (35 <= rsi <= 62)
-    sell_rsi_ok = (28 <= rsi <= 58) if sell_impulse else (38 <= rsi <= 65)
+    buy_rsi_ok = (buy_impulse and 42 <= rsi <= 72) or (buy_sweep and 35 <= rsi <= 62)
+    sell_rsi_ok = (sell_impulse and 28 <= rsi <= 58) or (sell_sweep and 38 <= rsi <= 65)
     buy_score = (2.0 if buy_sweep else 0.0) + (1.5 if buy_impulse else 0.0) + (1.0 if buy_rsi_ok else 0.0)
     sell_score = (2.0 if sell_sweep else 0.0) + (1.5 if sell_impulse else 0.0) + (1.0 if sell_rsi_ok else 0.0)
     return buy_score, sell_score
