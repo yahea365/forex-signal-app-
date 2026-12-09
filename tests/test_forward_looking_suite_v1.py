@@ -1,4 +1,4 @@
-from forward_looking_suite_v1 import build_forward_looking_suite
+from app.forward_looking_suite_v1 import build_forward_looking_suite
 
 
 def test_suite_exposes_eight_distinct_cores_and_never_executes():
