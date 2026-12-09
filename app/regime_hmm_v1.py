@@ -116,6 +116,7 @@ def infer_regime(returns: Sequence[float], *, iterations: int = 18) -> dict:
             "samples": len(clean),
             "model": "diagonal_gaussian_hmm_v1",
             "reason": f"حداقل {_MIN_RETURNS} بازده پیوسته برای برآورد رژیم لازم است.",
+            "execution_enabled": False,
         }
 
     clean = clean[-600:]
