@@ -1,6 +1,14 @@
 name: ELIA V3 research-only checks
 
 on:
+  push:
+    branches: [research/elia-first-passage-model-v1]
+    paths:
+      - "app/first_passage_model_v1.py"
+      - "app/regime_shift_monitor_v1.py"
+      - "tests/test_first_passage_model_v1.py"
+      - "tests/test_regime_shift_monitor_v1.py"
+      - ".github/workflows/elia-v3-research-ci.yml"
   pull_request:
     branches: [main, research-v3-liquidity-forecast]
     paths:
