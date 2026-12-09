@@ -1,4 +1,4 @@
-from app.quant_lab.predictive_models import build_cycle_features, model_readiness, chronological_split
+from app.quant_lab.predictive_models import build_cycle_features, model_readiness, chronological_split, build_supervised_dataset
 from app.quant_lab.forward_ledger import record_forecast, resolve_forecast, ledger_metrics
 
 def test_three_cycle_feature_builder():
@@ -27,3 +27,15 @@ def test_forward_ledger_record_resolve_metrics(tmp_path):
     assert resolve_forecast(r["id"],.001,db)["state"]=="RESOLVED"
     m=ledger_metrics(db)
     assert m["resolved"]==1 and m["state"]=="METRICS_AVAILABLE"
+
+def test_supervised_dataset_is_chronological_and_labeled():
+    bars=[]
+    for i in range(110):
+        c=1.1+i*0.00002
+        bars.append({"open":c-0.00001,"high":c+0.00008,"low":c-0.00008,"close":c,"volume":100+i})
+    snap={"bars":{"EURUSD":{"M5":bars}}}
+    out=build_supervised_dataset(snap,"EURUSD","SCALP",sequence_length=12)
+    assert out["samples"]>=40
+    assert len(out["X"][0])==12
+    assert set(out["y"]).issubset({0,1,2})
+    assert out["endpoints"]==sorted(out["endpoints"])
