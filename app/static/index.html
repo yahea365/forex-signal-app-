@@ -523,6 +523,9 @@ async function refreshHistory(force=false){
  }).join(''):'<div class="empty">هنوز سیگنالی ثبت نشده است.</div>';
  const alertItems=signals.filter(x=>x.lifecycle?.risk_alert);
  $('signalReviewAlerts').innerHTML=alertItems.length?alertItems.map(x=>'<div class="reason" style="border-right:3px solid var(--red);padding:8px;margin:8px 0">⚠️ '+(x.symbol==='EURUSD'?'EUR/USD':'GBP/USD')+' · '+esc(x.mode)+' · '+esc(x.side)+'<br>'+esc(x.lifecycle.risk_alert.message||'خطر برگشت روند؛ بررسی فوری موقعیت لازم است.')+'</div>').join(''):'';
+ const activeCount=signals.filter(x=>['WAITING_ENTRY','ACTIVE','TP1_HIT','TP2_HIT'].includes(x.lifecycle?.status)).length;
+ const riskCount=signals.filter(x=>x.lifecycle?.risk_alert).length;
+ $('signalReviewStatus').textContent='آخرین دریافت تاریخچه: '+fmtTime(Date.now())+' · سیگنال‌های در حال پیگیری: '+activeCount+' · هشدارهای خطر برگشت فعال: '+riskCount+' · بررسی خودکار با چرخه تحلیل';
  notifyLifecycleAlerts(signals);
 }
 
