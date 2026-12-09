@@ -49,6 +49,19 @@ def attach_eight_core(
     except Exception as exc:
         predictive = {"state": "SILENCE", "error": type(exc).__name__, "symbols": {}}
 
+    try:
+        from quant_lab.ensemble_overlay import build_ensemble, validate_rate_differentials
+        from quant_lab.price_attractors import detect_price_attractors
+    except ImportError:
+        from .quant_lab.ensemble_overlay import build_ensemble, validate_rate_differentials
+        from .quant_lab.price_attractors import detect_price_attractors
+
+    now_ms = snapshot.get('now_ms')
+    try:
+        now_ms = int(now_ms) if now_ms is not None else 0
+    except (TypeError, ValueError):
+        now_ms = 0
+    rates_context = snapshot.get('rate_differentials') or {}
     for symbol, result in symbols.items():
         stats_symbol = (statistical.get("symbols") or {}).get(symbol) or {
             "state": "WAIT", "calibration": "NOT_CALIBRATED",
@@ -144,8 +157,19 @@ def attach_eight_core(
                                 "OPPOSED" if active_sides and expected_pair_side != "UNKNOWN" else
                                 "UNKNOWN")
 
+        pair_rates = validate_rate_differentials(rates_context, symbol, now_ms) if now_ms else {
+            "state": "UNAVAILABLE", "reason": "زمان مرجع معتبر برای داده نرخ بهره موجود نیست"
+        }
+        try:
+            price_attractors = detect_price_attractors(
+                (((snapshot.get("bars") or {}).get(symbol) or {}).get("M15") or [])
+            )
+        except Exception as exc:
+            price_attractors = {"state": "UNKNOWN", "reason": type(exc).__name__}
+        ensemble = build_ensemble(stats_symbol, ai_symbol, "24h")
+
         result["eight_core"] = {
-            "version": "elia-eight-core-v1",
+            "version": "elia-eight-core-v1.1",
             "core_count": 8,
             "connected_core_count": 8,
             "ready_core_count": ready_core_count,
@@ -157,6 +181,9 @@ def attach_eight_core(
             "policy": "فقط چهار موتور فنی ستاپ می‌سازند؛ دو پیش‌بینی پژوهشی و دو زمینه کلان مستقل و غیررأیی هستند.",
             "quality_overlay": {
                 "nonlinear_predictability": nonlinear,
+                "research_ensemble_24h": ensemble,
+                "rate_differential_context": pair_rates,
+                "repeated_price_zones": price_attractors,
                 "research_model_24h_agreement": model_agreement,
                 "research_model_sides": {"statistical": stat_side, "predictive_ai": ai_side},
                 "technical_signal_alignment": technical_alignment,
