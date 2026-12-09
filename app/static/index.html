@@ -482,7 +482,12 @@ function notifyLifecycleAlerts(items){
   const title=(item.symbol==='EURUSD'?'EUR/USD':'GBP/USD')+' · هشدار خطر برگشت '+(item.mode==='MULTI_DAY'?'چندروزه':'سوئینگ');
   const body=(item.side==='BUY'?'سیگنال خرید':'سیگنال فروش')+'؛ '+(alert.message||'نشانه‌های برگشت بازار دیده شده است. وضعیت را فوراً بررسی کنید.');
   let sent=false;
-  try{if(native&&bridge.hasNotificationPermission())sent=bridge.showNotification(title,body)===true;else if(!native&&notifyPermission==='granted'){new Notification(title,{body,tag:'elia-risk-'+key});sent=true}}catch(e){console.warn('lifecycle risk alert failed',e)}
+  try{
+   if(native){
+    if(bridge.hasNotificationPermission())sent=bridge.showNotification(title,body)===true;
+    else if(Date.now()-notificationPermissionPromptAt>30000){notificationPermissionPromptAt=Date.now();bridge.requestNotificationPermission()}
+   }else if(notifyPermission==='granted'){new Notification(title,{body,tag:'elia-risk-'+key});sent=true}
+  }catch(e){console.warn('lifecycle risk alert failed',e)}
   if(sent){seen[key]=now;playNewsAlarm()}
  }
  const entries=Object.entries(seen).filter(([,t])=>Number(t)>now-30*24*60*60*1000);
@@ -519,7 +524,7 @@ async function refreshHistory(force=false){
   const risk=life.risk_alert;
   const modeNames={SCALP:'اسکالپ',SWING:'سوئینگ',MULTI_DAY:'چندروزه',REVERSAL:'برگشتی'};
   const riskHtml=risk?'<div class="reason" style="border-right:3px solid var(--red);padding:8px;margin-top:8px">⚠️ '+esc(risk.title||'خطر برگشت')+' · '+esc(risk.message||'')+'<br>پیشنهاد: بررسی فوری و تصمیم دستی درباره بستن موقعیت؛ برنامه معامله را خودکار نمی‌بندد.</div>':'';
-  return '<div class="history-item"><div class="history-head"><span>'+(x.symbol==='EURUSD'?'EUR/USD':'GBP/USD')+' · '+(modeNames[x.mode]||esc(x.mode))+' · '+(x.side==='BUY'?'خرید':'فروش')+'</span><span>امتیاز '+esc(x.score??'—')+'</span></div><div>ورود '+esc(x.entry??'—')+' · <span style="color:var(--red)">حدضرر '+esc(x.stop_loss??'—')+'</span> · <span style="color:var(--green)">'+(targets||'اهداف ثبت‌نشده')+'</span></div><div class="history-meta">وضعیت: '+esc(statusLabels[life.status]||life.status||'در انتظار بررسی')+' · اهداف لمس‌شده: '+esc(hits)+' · آخرین بررسی: '+fmtTime(life.last_checked_at||life.updated_at)+'</div>'+riskHtml+'<div class="history-meta">'+fmtTime(x.recorded_at)+' · '+(serverOk?'ثبت سرور + پشتیبان همین دستگاه':'نسخه پشتیبان همین دستگاه')+' · ارزیابی بر اساس کندل بازار است، نه اجرای واقعی بروکر.</div></div>'
+  return '<div class="history-item"><div class="history-head"><span>'+(x.symbol==='EURUSD'?'EUR/USD':'GBP/USD')+' · '+(modeNames[x.mode]||esc(x.mode))+' · '+(x.side==='BUY'?'خرید':'فروش')+'</span><span>امتیاز '+esc(x.score??'—')+'</span></div><div>ورود '+esc(x.entry??'—')+' · <span style="color:var(--red)">حدضرر '+esc(x.stop_loss??'—')+'</span> · <span style="color:var(--green)">'+(targets||'اهداف ثبت‌نشده')+'</span></div><div class="history-meta">وضعیت: '+esc(statusLabels[life.status]||life.status||'در انتظار بررسی')+' · اهداف لمس‌شده: '+esc(hits)+' · قیمت آخر: '+esc(life.last_price??'—')+' · آخرین بررسی: '+fmtTime(life.last_checked_at||life.updated_at)+'</div>'+riskHtml+'<div class="history-meta">'+fmtTime(x.recorded_at)+' · '+(serverOk?'ثبت سرور + پشتیبان همین دستگاه':'نسخه پشتیبان همین دستگاه')+' · ارزیابی بر اساس کندل بازار است، نه اجرای واقعی بروکر.</div></div>'
  }).join(''):'<div class="empty">هنوز سیگنالی ثبت نشده است.</div>';
  const alertItems=signals.filter(x=>x.lifecycle?.risk_alert);
  $('signalReviewAlerts').innerHTML=alertItems.length?alertItems.map(x=>'<div class="reason" style="border-right:3px solid var(--red);padding:8px;margin:8px 0">⚠️ '+(x.symbol==='EURUSD'?'EUR/USD':'GBP/USD')+' · '+esc(x.mode)+' · '+esc(x.side)+'<br>'+esc(x.lifecycle.risk_alert.message||'خطر برگشت روند؛ بررسی فوری موقعیت لازم است.')+'</div>').join(''):'';
