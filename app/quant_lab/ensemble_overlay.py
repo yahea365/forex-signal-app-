@@ -4,7 +4,13 @@ from math import isfinite
 from typing import Any
 
 def _prob(payload: dict[str, Any], horizon: str) -> dict[str, float] | None:
-    h=(payload.get("horizons") or {}).get(horizon) or {}
+    h=(payload.get("horizons") or {}).get(horizon)
+    if not isinstance(h,dict) or not h:
+        return None
+    if not any(k in h for k in ("probability_down_pct","probability_flat_pct",
+                                "probability_up_pct","model_probability_up_pct",
+                                "probabilities")):
+        return None
     # Statistical engine exposes probability_up/down fields; predictive AI exposes
     # DOWN/FLAT/UP percentages. Normalize without claiming calibration.
     if all(k in h for k in ("probability_down_pct","probability_flat_pct","probability_up_pct")):
