@@ -54,3 +54,47 @@ def test_v4_adapter_exposes_four_engines_and_predictive_brain():
         assert "predictive_brain" in analysis
         assert analysis["predictive_brain"]["direction"] == "WAIT"
         assert analysis["predictive_brain"]["probability"] is None
+
+
+from app.elia_ai_engine_v3 import Bar, _pullback_reclaim
+
+
+def _uptrend_with_h1_pullback():
+    bars=[]
+    price=1.0800
+    for i in range(90):
+        op=price
+        price += 0.00012
+        bars.append(Bar(str(i),op,max(op,price)+0.00008,
+                        min(op,price)-0.00008,price))
+    # A five-bar retracement toward EMA20.
+    for i in range(5):
+        op=price
+        price -= 0.00016
+        bars.append(Bar(f"pb{i}",op,max(op,price)+0.00008,
+                        min(op,price)-0.00008,price))
+    # Closed bullish reclaim through the previous candle high.
+    op=price-0.00004
+    close=bars[-1].high+0.00005
+    bars.append(Bar("reclaim",op,close+0.00004,op-0.00004,close))
+    return bars
+
+
+def test_swing_pullback_requires_ema20_touch_and_closed_reclaim():
+    ok, detail = _pullback_reclaim(_uptrend_with_h1_pullback(), 1)
+    assert ok is True
+    assert detail["pullback_zone_touched"] is True
+    assert detail["closed_candle_reclaim"] is True
+    assert detail["rejection_or_structure_trigger"] is True
+
+
+def test_swing_pullback_does_not_accept_breakout_without_retracement():
+    bars=[]
+    price=1.08
+    for i in range(100):
+        op=price
+        price += 0.00015
+        bars.append(Bar(str(i),op,price+0.00005,op-0.00005,price))
+    ok, detail = _pullback_reclaim(bars, 1)
+    assert ok is False
+    assert detail["reason"] == "WAIT_FOR_PULLBACK_RECLAIM"
