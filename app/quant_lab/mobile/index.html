@@ -31,7 +31,7 @@
   <p class="muted">یک فایل JSON شامل کندل‌ها و زمینه بازار انتخاب کن. فرمت موردنیاز شامل EURUSD و GBPUSD با تایم‌فریم‌های M5/M15/H1/H4/D1 است.</p>
   <div class="row"><input type="file" id="snapshotFile" accept=".json,application/json"><button id="loadFile" class="btn secondary">خواندن فایل</button></div>
   <textarea id="snapshotInput" spellcheck="false" placeholder='{"bars":{"EURUSD":{"M5":[],"M15":[],"H1":[],"H4":[],"D1":[]},"GBPUSD":{"M5":[],"M15":[],"H1":[],"H4":[],"D1":[]}}}'></textarea>
-  <div class="row"><button id="runEight" class="btn primary">اجرای هشت هسته</button><button id="runForecast" class="btn secondary">پیش‌بینی احتمالاتی</button></div>
+  <div class="row"><button id="runEight" class="btn primary">اجرای هشت هسته</button><button id="runForecast" class="btn secondary">پیش‌بینی احتمالاتی</button><button id="recordForecasts" class="btn secondary">ثبت پیش‌بینی‌های ۲۴ساعته</button></div>
   <div id="snapshotStatus" class="small">هنوز داده‌ای بارگذاری نشده است.</div>
  </div>
  <div class="grid two">
@@ -61,8 +61,9 @@
  <div class="panel">
   <h2>دفتر ثبت و ارزیابی پیش‌بینی‌ها</h2>
   <p class="muted">این بخش خطای پیش‌بینی، Brier Score و هزینه‌های ثبت‌شده را گزارش می‌کند. مسیرهای دفتر ثبت به کلید مدیریتی سرور نیاز دارند.</p>
-  <button id="loadLedger" class="btn secondary">دریافت معیارها</button>
-  <div id="ledgerOutput" class="empty">معیارهای ثبت‌شده اینجا نمایش داده می‌شوند.</div>
+  <div class="row"><label>شناسه پیش‌بینی <select id="ledgerForecastId"><option value="">هنوز پیش‌بینی ثبت نشده</option></select></label><label>بازده واقعی (اعشاری)<input id="outcomeReturn" type="number" step="any" placeholder="مثلاً 0.001 یا -0.0008"></label></div>
+  <div class="row"><button id="resolveForecast" class="btn secondary">ثبت نتیجه واقعی</button><button id="loadLedger" class="btn secondary">دریافت معیارها</button></div>
+  <div id="ledgerOutput" class="empty">برای ثبت/مشاهده دفتر، کلید مدیریتی را در تنظیمات وارد کن.</div>
  </div>
 </section>
 <section data-panel="settings" hidden>
@@ -72,6 +73,10 @@
   <h2>اتصال سرور</h2>
   <p class="muted">نسخه آنلاین از مبدأ HTTPS سرور ELIA QUANT استفاده می‌کند. نسخه پیش‌نمایش آفلاین به بازار زنده متصل نیست.</p>
   <div class="small" id="apiOrigin"></div>
+  <label>کلید دسترسی دفتر ارزیابی (فقط در صورتی که مدیر سرور آن را در ELIA_QUANT_LEDGER_KEY تنظیم کرده است)
+   <input type="password" id="ledgerKey" autocomplete="off" placeholder="کلید دفتر ارزیابی">
+  </label>
+  <button id="saveLedgerKey" class="btn secondary">ذخیره کلید در همین گوشی</button>
   <button id="healthAgain" class="btn secondary">بررسی مجدد اتصال</button>
  </div>
  <div class="panel">
