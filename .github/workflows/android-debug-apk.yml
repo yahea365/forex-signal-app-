@@ -7,6 +7,10 @@ on:
     paths:
       - 'android-offline-shell/**'
       - 'app/static/**'
+      - 'app/elia_v3_adapter.py'
+      - 'app/elia_eight_core.py'
+      - 'app/probabilistic_forecast_v1.py'
+      - 'app/elia_predictive_ai_v1.py'
       - 'scripts/build_android_offline_shell.py'
       - 'scripts/generate_native_runtime_config.py'
       - 'signal_engine_v2.py'
