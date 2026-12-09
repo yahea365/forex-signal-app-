@@ -434,7 +434,13 @@ def _engine_diagnostics(s: MarketSnapshot) -> dict:
             why = ["شکست/بازپس‌گیری معتبر یا کندل شتاب‌دار در M5 تشکیل نشده است."]
         else:
             why = ["ساختار اولیه دیده شده، اما امتیاز/تأیید نهایی RSI و نسبت هزینه به هدف کافی نیست."]
-        out["SCALP"] = {"status":"WAIT","reasons":why}
+        out["SCALP"] = {"status":"WAIT","reasons":why,"facts":{
+            "rsi_m5":round(rsi,1),"regime_m5":market_regime(s.m5),
+            "regime_m15":market_regime(s.m15),"sweep_reclaim":bool(sweep),
+            "impulse_break":bool(impulse),"spread_pips":round(_cost_pips(s),2),
+            "quote_age_seconds":round(s.data_age_seconds,1),
+            "required":"sweep/reclaim یا impulse معتبر؛ هزینه و کیفیت قیمت نیز باید تأیید شود"
+        }}
     if not _valid_bars(s.h1) or not _valid_bars(s.h4):
         out["SWING"] = {"status":"WAIT","reasons":["برای سوئینگ داده معتبر H1 و H4 کافی نیست."]}
     else:
@@ -445,7 +451,12 @@ def _engine_diagnostics(s: MarketSnapshot) -> dict:
         if h1 == -h4 and h4 != 0: why.append("روند H1 با جهت اصلی H4 تعارض دارد.")
         if r4["state"] == "RANGE": why.append("رژیم H4 رنج است.")
         if not why: why.append("ماشه ورود H1، پولبک و محدودیت فرسودگی/امتداد هنوز هم‌زمان تأیید نشده‌اند.")
-        out["SWING"] = {"status":"WAIT","reasons":why}
+        out["SWING"] = {"status":"WAIT","reasons":why,"facts":{
+            "h1_trend":h1,"h4_trend":h4,"h4_regime":r4,
+            "h1_regime":market_regime(s.h1),"spread_pips":round(_cost_pips(s),2),
+            "quote_age_seconds":round(s.data_age_seconds,1),
+            "required":"روند H4 مشخص، تعارض H1 رفع، رژیم H4 غیررنج، ماشه کندل H1 و فیلتر فرسودگی"
+        }}
     if not _valid_bars(s.h4) or not _valid_bars(s.d1):
         out["MULTI_DAY"] = {"status":"WAIT","reasons":["برای معامله چندروزه داده معتبر H4 و D1 کافی نیست."]}
     else:
@@ -455,7 +466,12 @@ def _engine_diagnostics(s: MarketSnapshot) -> dict:
         if market_regime(s.h4)["state"] == "RANGE" or market_regime(s.d1)["state"] == "RANGE":
             why.append("حداقل یکی از تایم‌فریم‌های H4/D1 در رژیم رنج است.")
         if not why: why.append("فیلترهای امتداد، نوسان یا فرسودگی روند مانع ورود شده‌اند.")
-        out["MULTI_DAY"] = {"status":"WAIT","reasons":why}
+        out["MULTI_DAY"] = {"status":"WAIT","reasons":why,"facts":{
+            "h4_trend":h4,"d1_trend":d1,"h4_regime":market_regime(s.h4),
+            "d1_regime":market_regime(s.d1),"spread_pips":round(_cost_pips(s),2),
+            "quote_age_seconds":round(s.data_age_seconds,1),
+            "required":"هم‌جهتی H4/D1، هر دو غیررنج، بدون فرسودگی یا نوسان غیرعادی"
+        }}
     if not _valid_bars(s.m15) or not _valid_bars(s.h1):
         out["REVERSAL"] = {"status":"WAIT","reasons":["برای تشخیص برگشت، داده معتبر M15 و H1 کافی نیست."]}
     else:
