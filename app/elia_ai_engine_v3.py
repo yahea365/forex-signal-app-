@@ -218,7 +218,7 @@ def market_regime(bars: Sequence[Bar]) -> dict:
 def scalp(s: MarketSnapshot) -> Optional[Signal]:
     """Counter-trend is allowed. Only local M5/M15 setup determines direction."""
     ok,blocked=_quality(s)
-    if not ok or not _valid_bars(s.m5) or not _valid_bars(s.m15): return None
+    if not ok or _scalp_news_block_reason(s) or not _valid_bars(s.m5) or not _valid_bars(s.m15): return None
     bars=s.m5; last=bars[-1]; prev=bars[-2]
     regime5,regime15=market_regime(s.m5),market_regime(s.m15)
     atr=_atr(bars)
@@ -412,6 +412,31 @@ def analyst_overlay(s: MarketSnapshot, forecast: Optional[AnalystForecast]) -> d
     return {"available":True,**asdict(forecast),
             "note":"این دیدگاه مستقل است؛ confidence احتمال برد نیست و بدون کالیبراسیون نباید مبنای ورود باشد."}
 
+def _scalp_news_block_reason(s: MarketSnapshot) -> Optional[str]:
+    """Protect short-horizon entries around high-impact releases.
+
+    The adapter supplies event_minutes only for a verified event in the
+    calendar's restricted window. After the immediate post-release window,
+    require both a measured closed-M5 reaction and a validated DXY bias for
+    the first hour; never infer direction from Actual/Forecast numbers alone.
+    """
+    minutes = s.event_minutes
+    if minutes is not None and 0 <= minutes <= 30:
+        return f"اسکالپ تا ۳۰ دقیقه پیش از خبر پراثر متوقف است؛ زمان باقی‌مانده {minutes} دقیقه."
+    if minutes is not None and -15 <= minutes < 0:
+        return f"اسکالپ تا تکمیل ۱۵ دقیقه پس از خبر پراثر متوقف است؛ {abs(minutes)} دقیقه از انتشار گذشته."
+    age = s.news_event_age_minutes
+    if age is not None and 0 <= age <= 60:
+        missing = []
+        if s.news_reaction_bias is None:
+            missing.append("واکنش کندل بسته‌شده M5")
+        if s.dxy_bias is None:
+            missing.append("جهت معتبر DXY")
+        if missing:
+            return "پس از خبر پراثر، اسکالپ تا تأیید " + " و ".join(missing) + " مسدود است."
+    return None
+
+
 def _engine_diagnostics(s: MarketSnapshot) -> dict:
     """Explain why each horizon is waiting; diagnostics never alter decisions."""
     ok, quality_reasons = _quality(s)
@@ -419,7 +444,12 @@ def _engine_diagnostics(s: MarketSnapshot) -> dict:
         return {name: {"status": "BLOCKED", "reasons": list(quality_reasons)}
                 for name in ("SCALP", "SWING", "MULTI_DAY", "REVERSAL")}
     out = {}
-    if not _valid_bars(s.m5) or not _valid_bars(s.m15):
+    news_block = _scalp_news_block_reason(s)
+    if news_block:
+        out["SCALP"] = {"status":"BLOCKED","reasons":[news_block],"facts":{
+            "event_minutes":s.event_minutes,"news_event_age_minutes":s.news_event_age_minutes,
+            "dxy_bias":s.dxy_bias,"news_reaction_bias":s.news_reaction_bias}}
+    elif not _valid_bars(s.m5) or not _valid_bars(s.m15):
         out["SCALP"] = {"status":"WAIT","reasons":["برای اسکالپ حداقل ۳۰ کندل معتبر M5 و M15 لازم است."]}
     else:
         last, prev = s.m5[-1], s.m5[-2]
