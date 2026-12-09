@@ -26,6 +26,7 @@ on:
       - "market_context_v1.py"
       - "app/audit_store.py"
       - "app/api_server.py"
+      - "tests/test_api_server.py"
       - "tests/test_signal_lifecycle.py"
       - "test_signal_engine_v2.py"
       - "test_signal_engine_v2_gates.py"
@@ -76,7 +77,7 @@ jobs:
       - name: Compile signal modules
         run: python -m py_compile signal_engine_v1.py signal_engine_v2.py signal_service_v1.py app/audit_store.py app/api_server.py app/elia_ai_engine_v3.py app/elia_v3_adapter.py
       - name: Run signal engine regression suite
-        run: python -m pytest -q test_signal_engine_v2.py test_signal_engine_v2_gates.py test_signal_service_v1.py tests/test_audit_store.py tests/test_first_engine_relaxed.py
+        run: python -m pytest -q test_signal_engine_v2.py test_signal_engine_v2_gates.py test_signal_service_v1.py tests/test_audit_store.py tests/test_api_server.py tests/test_first_engine_relaxed.py
       - name: Compile active ELIA research and adapter modules
         run: |
           python -m py_compile app/elia_ai_engine_v3.py app/elia_v3_adapter.py app/probabilistic_forecast_v1.py app/elia_predictive_ai_v1.py app/dukascopy_history_provider.py app/regime_hmm_v1.py app/forecast_calibration.py biquote_fx_feed.py news_signal_context_v1.py
