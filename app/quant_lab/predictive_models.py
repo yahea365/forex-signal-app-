@@ -214,6 +214,36 @@ def _fit_standardizer(train_rows, other_rows):
     return transform(train_rows),transform(other_rows),{"mean":means,"scale":scales,"fit_scope":"train_only"}
 
 
+def classification_metrics(y_true: Any, predicted: Any, probabilities: Any=None) -> dict[str,Any]:
+    """Report class-aware metrics; accuracy alone is insufficient for imbalanced labels."""
+    labels=(0,1,2); n=len(y_true)
+    if n==0: return {"state":"NO_TEST_SAMPLES"}
+    matrix=[[0,0,0] for _ in labels]
+    for actual,pred in zip(y_true,predicted):
+        if int(actual) in labels and int(pred) in labels:
+            matrix[int(actual)][int(pred)]+=1
+    recalls=[]; per_class={}
+    for label in labels:
+        tp=matrix[label][label]
+        actual=sum(matrix[label]); predicted_count=sum(matrix[row][label] for row in labels)
+        recall=tp/actual if actual else 0.0
+        precision=tp/predicted_count if predicted_count else 0.0
+        recalls.append(recall)
+        per_class[str(label)]={"precision":round(precision,4),"recall":round(recall,4),
+                               "support":actual}
+    result={"accuracy":round(sum(int(a)==int(b) for a,b in zip(y_true,predicted))/n,4),
+            "balanced_accuracy":round(sum(recalls)/3,4),"per_class":per_class,
+            "confusion_matrix":matrix}
+    if probabilities is not None:
+        try:
+            brier=sum(sum((float(probabilities[i][j])-(1.0 if int(y_true[i])==j else 0.0))**2
+                          for j in labels)/3 for i in range(n))/n
+            result["multiclass_brier"]=round(brier,6)
+        except (IndexError,TypeError,ValueError):
+            result["multiclass_brier"]=None
+    return result
+
+
 def train_xgboost_chronological(X: Any, y: Any, purge_gap: int=3) -> dict[str,Any]:
     """Train optional XGBoost baseline with purged chronological holdout."""
     try:
@@ -232,10 +262,11 @@ def train_xgboost_chronological(X: Any, y: Any, purge_gap: int=3) -> dict[str,An
                             subsample=.8,colsample_bytree=.8,objective="multi:softprob",
                             num_class=3,eval_metric="mlogloss",random_state=17,n_jobs=2)
         model.fit(tr_scaled,ytr,eval_set=[(va_scaled,yv)],verbose=False)
-        pred=model.predict(te_scaled)
-        accuracy=float(sum(int(a)==int(b) for a,b in zip(pred,yt))/len(yt))
+        pred=model.predict(te_scaled); prob=model.predict_proba(te_scaled)
+        metrics=classification_metrics(yt,pred,prob)
         return {"state":"TRAINED_RESEARCH_ONLY","trained":True,"model":model,
-                "scaler":scaler,"chronological_test_accuracy":round(accuracy,4),
+                "scaler":scaler,"metrics":metrics,
+                "chronological_test_accuracy":metrics["accuracy"],
                 "test_samples":len(yt),"shuffle":False,"purge_gap":purge_gap,
                 "warning":"یک holdout زمانی است؛ walk-forward تکراری و هزینه معامله همچنان لازم است."}
     except Exception as exc:
@@ -320,10 +351,11 @@ def train_cnn_bilstm_chronological(X: Any, y: Any, epochs: int=25,
         if best_state: model.load_state_dict(best_state)
         model.eval()
         with torch.no_grad():
-            pred=model(testx).argmax(dim=1)
-            accuracy=float((pred==testy).float().mean().item())
+            logits=model(testx); probs=torch.softmax(logits,dim=1)
+            pred=probs.argmax(dim=1)
+            metrics=classification_metrics(yt,pred.tolist(),probs.tolist())
         return {"state":"TRAINED_RESEARCH_ONLY","trained":True,"model":model,
-                "chronological_test_accuracy":round(accuracy,4),"test_samples":len(yt),
+                "metrics":metrics,"chronological_test_accuracy":metrics["accuracy"],"test_samples":len(yt),
                 "best_validation_loss":round(best,6),"shuffle":False,"purge_gap":3,"scaler_fit_scope":"train_only",
                 "feature_mean":mean.reshape(-1).tolist(),"feature_scale":scale.reshape(-1).tolist(),
                 "warning":"یک آزمون زمانی واحد است؛ برای ارزیابی معتبر به walk-forward تکرارشونده و هزینه معاملات نیاز است."}
