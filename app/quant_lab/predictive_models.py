@@ -304,6 +304,7 @@ def train_cnn_bilstm_chronological(X: Any, y: Any, epochs: int=25,
         mean=tx.mean(dim=(0,1),keepdim=True)
         scale=tx.std(dim=(0,1),unbiased=False,keepdim=True).clamp_min(1e-6)
         tx=(tx-mean)/scale; vx=(vx-mean)/scale; testx=(testx-mean)/scale
+        model=CNNBiLSTM(feature_count=tx.shape[2])
         optimizer=torch.optim.AdamW(model.parameters(),lr=0.001,weight_decay=1e-4)
         loss_fn=nn.CrossEntropyLoss(); best=float("inf"); best_state=None; stale=0
         for _ in range(max(1,epochs)):
@@ -324,6 +325,7 @@ def train_cnn_bilstm_chronological(X: Any, y: Any, epochs: int=25,
         return {"state":"TRAINED_RESEARCH_ONLY","trained":True,"model":model,
                 "chronological_test_accuracy":round(accuracy,4),"test_samples":len(yt),
                 "best_validation_loss":round(best,6),"shuffle":False,"purge_gap":3,"scaler_fit_scope":"train_only",
+                "feature_mean":mean.reshape(-1).tolist(),"feature_scale":scale.reshape(-1).tolist(),
                 "warning":"یک آزمون زمانی واحد است؛ برای ارزیابی معتبر به walk-forward تکرارشونده و هزینه معاملات نیاز است."}
     except Exception as exc:
         return {"state":"TRAINING_FAILED","trained":False,"reason":type(exc).__name__}
