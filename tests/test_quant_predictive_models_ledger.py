@@ -1,4 +1,4 @@
-from app.quant_lab.predictive_models import build_cycle_features, model_readiness, chronological_split, build_supervised_dataset, walk_forward_indices
+from app.quant_lab.predictive_models import build_cycle_features, model_readiness, chronological_split, build_supervised_dataset, walk_forward_indices, classification_metrics
 from app.quant_lab.forward_ledger import record_forecast, resolve_forecast, ledger_metrics
 
 def test_three_cycle_feature_builder():
@@ -97,3 +97,12 @@ def test_news_context_contract_supplies_post_release_fields():
     assert event["pair_bias"]=="negative"
     assert event["reaction"]["status"]=="measured"
     assert event["reaction"]["direction"]=="UP"
+
+
+def test_classification_metrics_include_balanced_and_brier_scores():
+    m=classification_metrics([0,1,2],[0,1,1],
+        [[.8,.1,.1],[.1,.8,.1],[.1,.7,.2]])
+    assert m["accuracy"]==round(2/3,4)
+    assert "balanced_accuracy" in m
+    assert "multiclass_brier" in m
+    assert len(m["confusion_matrix"])==3
