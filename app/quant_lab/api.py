@@ -4,6 +4,15 @@ from __future__ import annotations
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from typing import Any
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+APP_DIR = ROOT / "app"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+if str(APP_DIR) not in sys.path:
+    sys.path.insert(0, str(APP_DIR))
 
 from .engine import forecast_snapshot, MODEL_VERSION
 
