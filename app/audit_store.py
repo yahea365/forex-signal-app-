@@ -285,9 +285,12 @@ def _risk_review(signal: dict[str, Any], symbol: str, symbol_bars: dict[str, Any
     saturated = [x for x in checks if x["saturated"] and x["tf"] in ("H4", "D1")]
     reversals = [x for x in checks if x["reversal"]]
     forecast_root = scan_result.get("research_forecasts") or {}
+    symbol_result = (scan_result.get("symbols") or {}).get(symbol) or {}
+    symbol_forecasts = symbol_result.get("research_forecasts") if isinstance(symbol_result, dict) else {}
+    symbol_forecasts = symbol_forecasts if isinstance(symbol_forecasts, dict) else {}
     forecast = ((forecast_root.get("predictive_ai_by_symbol") or {}).get(symbol)
                 or forecast_root.get(symbol) or forecast_root.get("predictive_ai") or
-                ((scan_result.get("symbols") or {}).get(symbol) or {}).get("research_forecasts", {}).get("predictive_ai") or {})
+                symbol_forecasts.get("predictive_ai") or {})
     forecast_risk = forecast.get("reversal_risk_pct")
     try:
         forecast_risk = float(forecast_risk) if forecast_risk is not None else None
