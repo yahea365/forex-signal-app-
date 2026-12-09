@@ -801,7 +801,7 @@ async function loadMacroNews(){
 window.loadMarketStructure=loadMarketStructure;
 window.loadMacroNews=loadMacroNews;
 
-if(localStorage.getItem('fx_access_token')){loadBothCharts();loadMarketStructure();loadMacroNews()}else{$('chartMeta').textContent='برای مشاهده نمودار، ابتدا وارد حساب شوید.';$('gbpChartMeta').textContent='برای مشاهده نمودار پوند، ابتدا وارد حساب شوید.';$('structureMeta').textContent='پس از ورود، حمایت و مقاومت محاسبه می‌شود.';$('macroNewsMeta').textContent='پس از ورود، DXY و تقویم اخبار دریافت می‌شود.'}setInterval(()=>{if(!document.hidden)refresh()},5000);setInterval(()=>{if(!document.hidden&&localStorage.getItem('fx_access_token')){loadBothCharts();loadMarketStructure()}},30000);setInterval(()=>{if(!document.hidden&&localStorage.getItem('fx_access_token'))loadMacroNews()},300000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){historyLoadedAt=0;refresh();loadBothCharts();if(localStorage.getItem('fx_access_token'))loadMacroNews()}});
+if(localStorage.getItem('fx_access_token')){loadBothCharts();loadMarketStructure();loadMacroNews();pollNewsEffectOverlay()}else{$('chartMeta').textContent='برای مشاهده نمودار، ابتدا وارد حساب شوید.';$('gbpChartMeta').textContent='برای مشاهده نمودار پوند، ابتدا وارد حساب شوید.';$('structureMeta').textContent='پس از ورود، حمایت و مقاومت محاسبه می‌شود.';$('macroNewsMeta').textContent='پس از ورود، DXY و تقویم اخبار دریافت می‌شود.'}setInterval(()=>{if(!document.hidden)refresh()},5000);setInterval(()=>{if(!document.hidden)pollNewsEffectOverlay()},5000);setInterval(()=>{if(!document.hidden&&localStorage.getItem('fx_access_token')){loadBothCharts();loadMarketStructure()}},30000);setInterval(()=>{if(!document.hidden&&localStorage.getItem('fx_access_token'))loadMacroNews()},300000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){historyLoadedAt=0;refresh();loadBothCharts();if(localStorage.getItem('fx_access_token'))loadMacroNews()}});
 // Backgrounding, WebView reloads, or Android lifecycle events must never stop the scan. Stop only from the user's explicit Stop/Logout action.
 window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();deferredInstallPrompt=event;$('installApp').hidden=false;$('pwaStatus').textContent='این برنامه آماده نصب روی گوشی است.'});
 $('installApp').onclick=async()=>{if(!deferredInstallPrompt){$('pwaStatus').textContent='از منوی مرورگر گزینه Add to Home Screen یا Install app را انتخاب کنید.';return}deferredInstallPrompt.prompt();const choice=await deferredInstallPrompt.userChoice;deferredInstallPrompt=null;$('installApp').hidden=true;$('pwaStatus').textContent=choice?.outcome==='accepted'?'درخواست نصب پذیرفته شد.':'نصب فعلاً انجام نشد؛ هر زمان خواستید از منوی مرورگر اقدام کنید.'};
@@ -810,7 +810,7 @@ if(!nativeShell&&'serviceWorker'in navigator){if(!androidBridge){navigator.servi
 
 function renderNewsEffectOverlay(symbols){
  const el=document.getElementById('newsEffectBanner');if(!el)return;
- const rows=Object.entries(symbols||{}).map(([pair,x])=>({pair,overlay:x?.news_effect_overlay||{}})).filter(x=>x.overlay.active);
+ const rows=Object.entries(symbols||{}).map(([pair,x])=>({pair,overlay:x?.news_effect_overlay||x||{}})).filter(x=>x.overlay.active);
  if(!rows.length){el.hidden=true;return}
  rows.sort((a,b)=>(b.overlay.confirmed_at_ms||0)-(a.overlay.confirmed_at_ms||0));
  const x=rows[0],o=x.overlay,labels={STRENGTHENING:'در حال تقویت',WEAKENING:'در حال تضعیف',NEUTRAL:'اثر خنثی',MIXED:'اثر متناقض'};
@@ -821,6 +821,10 @@ function renderNewsEffectOverlay(symbols){
  window.setTimeout(()=>{if(Date.now()>=(o.expires_at_ms||0))el.hidden=true},Math.max(1000,until*1000));
 }
 
+async function pollNewsEffectOverlay(){
+ if(!localStorage.getItem('fx_access_token'))return;
+ try{const data=await api('/api/news/effect-overlay');renderNewsEffectOverlay(data.overlays||{})}catch(e){}
+}
 document.addEventListener('DOMContentLoaded',()=>{
 const eliaV3Button=document.getElementById('eliaV3Run');
 if(eliaV3Button)eliaV3Button.addEventListener('click',async()=>{
