@@ -1,63 +1,76 @@
+import sqlite3
 import time
+from datetime import datetime, timezone
 
 import httpx
 
 from app.dukascopy_history_provider import fetch_dukascopy_m15
 from app.elia_predictive_ai_v1 import _minimum_rows_for_horizon, predict_symbol, predictive_ai_snapshot
+from app.forecast_calibration import record_and_resolve
+from biquote_fx_feed import BiQuoteFxFeed, CANDLE_LIMITS, FRAMES
 
 
-def _snapshot(count: int):
+def _snapshot(m15_count: int, d1_count: int | None = None):
     now = int(time.time() * 1000)
-    base_ts = now - 900_000 * count
+    d1_count = m15_count if d1_count is None else d1_count
     bars = {}
     for symbol, start in (("EURUSD", 1.0800), ("GBPUSD", 1.2700)):
-        rows = []
-        price = start
-        for index in range(count):
-            change = (0.000025 if (index // 35) % 2 == 0 else -0.000020)
-            change += 0.000040 if index % 7 < 3 else -0.000030
-            close = price + change
-            rows.append({
-                "ts": base_ts + index * 900_000,
-                "open": price,
-                "high": max(price, close) + 0.00008,
-                "low": min(price, close) - 0.00008,
-                "close": close,
-                "complete": True,
-            })
-            price = close
-        bars[symbol] = {"M15": rows}
+        frames = {}
+        for timeframe, count, duration in (
+            ("M15", m15_count, 900_000),
+            ("D1", d1_count, 86_400_000),
+        ):
+            base_ts = now - duration * count
+            rows = []
+            price = start
+            for index in range(count):
+                change = (0.000025 if (index // 35) % 2 == 0 else -0.000020)
+                change += 0.000040 if index % 7 < 3 else -0.000030
+                close = price + change
+                rows.append({
+                    "ts": base_ts + index * duration,
+                    "open": price,
+                    "high": max(price, close) + 0.00008,
+                    "low": min(price, close) - 0.00008,
+                    "close": close,
+                    "complete": True,
+                })
+                price = close
+            frames[timeframe] = rows
+        bars[symbol] = frames
     return {"bars": bars}
 
 
-def test_predictive_ai_uses_mathematically_derived_horizon_history():
-    assert _minimum_rows_for_horizon(2) == 246
-    assert _minimum_rows_for_horizon(16) == 260
-    assert _minimum_rows_for_horizon(96) == 437
+def test_predictive_ai_uses_native_timeframe_history_requirements():
+    assert _minimum_rows_for_horizon(2) == 174
+    assert _minimum_rows_for_horizon(16) == 188
+    assert _minimum_rows_for_horizon(1) == 173
 
 
-def test_partial_history_reports_exact_missing_bars_instead_of_empty_horizons():
-    result = predict_symbol(_snapshot(243), "EURUSD")
+def test_partial_history_reports_exact_missing_bars_and_timeframes():
+    result = predict_symbol(_snapshot(160, 160), "EURUSD")
     assert result["state"] == "WAIT"
     assert result["horizon_readiness"]["30m"] == {
-        "bars_used": 243, "bars_required": 246, "ready": False
+        "timeframe": "M15", "bars_used": 160, "bars_required": 174, "ready": False
+    }
+    assert result["horizon_readiness"]["24h"] == {
+        "timeframe": "D1", "bars_used": 160, "bars_required": 173, "ready": False
     }
     assert result["horizons"]["30m"]["state"] == "WAIT"
-    assert result["horizons"]["30m"]["bars_required"] == 246
 
+
+def test_native_m15_and_d1_history_can_evaluate_all_prediction_horizons():
+    result = predict_symbol(_snapshot(192, 200), "EURUSD")
+    assert result["horizons"]["30m"]["state"] != "WAIT"
+    assert result["horizons"]["4h"]["state"] != "WAIT"
+    assert result["horizons"]["24h"]["state"] != "WAIT"
+    assert result["horizons"]["24h"]["timeframe"] == "D1"
 
 
 def test_top_level_predictive_ai_reports_wait_when_both_pairs_lack_history():
-    result = predictive_ai_snapshot(_snapshot(243))
+    result = predictive_ai_snapshot(_snapshot(160, 160))
     assert result["state"] == "WAIT"
     assert "تاریخچه" in result["reason"]
-
-def test_shorter_horizons_can_be_evaluated_without_waiting_for_longest_horizon():
-    result = predict_symbol(_snapshot(300), "EURUSD")
-    assert result["horizons"]["30m"]["state"] != "WAIT"
-    assert result["horizons"]["4h"]["state"] != "WAIT"
-    assert result["horizons"]["24h"]["state"] == "WAIT"
-    assert result["horizons"]["24h"]["bars_required"] == 437
 
 
 class _FakeDukascopyClient:
@@ -67,17 +80,91 @@ class _FakeDukascopyClient:
     def get(self, url):
         self.calls.append(url)
         request = httpx.Request("GET", url)
-        # Simulate the HTTP status failure seen in Railway logs on one day.
         status = 503 if len(self.calls) == 1 else 404
         return httpx.Response(status, request=request)
 
 
 def test_one_dukascopy_http_status_error_does_not_abort_remaining_days_or_pair():
     client = _FakeDukascopyClient()
-    result = fetch_dukascopy_m15(
-        days=7,
-        now_ms=1_796_860_800_000,
-        client=client,
-    )
+    result = fetch_dukascopy_m15(days=7, now_ms=1_796_860_800_000, client=client)
     assert set(result) == {"EURUSD", "GBPUSD"}
-    assert len(client.calls) == 16  # 8 dates for each of the two pairs
+    assert len(client.calls) == 16
+
+
+class _FakeBiQuoteResponse:
+    status_code = 200
+
+    def __init__(self, bars):
+        self._bars = bars
+
+    def json(self):
+        return {"bars": self._bars}
+
+
+class _FakeBiQuoteClient:
+    def __init__(self, now_ms):
+        self.now_ms = now_ms
+        self.calls = []
+
+    def get(self, url, params=None, headers=None, timeout=None):
+        self.calls.append((url, dict(params or {})))
+        interval = params["interval"]
+        timeframe = next(tf for tf, (name, _duration) in FRAMES.items() if name == interval)
+        duration = FRAMES[timeframe][1]
+        bars = []
+        for i in range(65):
+            ts = self.now_ms - duration * (65 - i)
+            stamp = datetime.fromtimestamp(ts / 1000, tz=timezone.utc).isoformat().replace("+00:00", "Z")
+            price = 1.08 + i * 0.00001
+            bars.append({"openTime": stamp, "open": price, "high": price + 0.0001,
+                         "low": price - 0.0001, "close": price + 0.00002, "isOpen": False})
+        return _FakeBiQuoteResponse(bars)
+
+
+def test_biquote_requests_documented_rolling_limits_by_timeframe():
+    now_ms = int(time.time() * 1000)
+    client = _FakeBiQuoteClient(now_ms)
+    feed = BiQuoteFxFeed(on_quote=lambda *_: None, on_candles=lambda *_: None, http_client=client)
+    feed.refresh_candles(now_ms=now_ms)
+    requested = {}
+    for _url, params in client.calls:
+        interval = params["interval"]
+        timeframe = next(tf for tf, (name, _duration) in FRAMES.items() if name == interval)
+        requested[timeframe] = params["limit"]
+    assert requested == CANDLE_LIMITS
+    assert len(client.calls) == 10
+
+
+def test_calibration_uses_per_horizon_origin_for_daily_forecast(tmp_path, monkeypatch):
+    db_path = tmp_path / "forecast-calibration.sqlite3"
+    monkeypatch.setenv("FX_APP_DB_PATH", str(db_path))
+    snapshot = _snapshot(300, 200)
+    m15 = snapshot["bars"]["EURUSD"]["M15"]
+    origin_ts = m15[100]["ts"] + 900_000
+    result = {
+        "symbols": {
+            "EURUSD": {
+                "as_of_ms": m15[-1]["ts"] + 900_000,
+                "last_close": m15[-1]["close"],
+                "horizons": {
+                    "24h": {
+                        "probability_down_pct": 30,
+                        "probability_flat_pct": 40,
+                        "probability_up_pct": 30,
+                        "as_of_ms": origin_ts,
+                        "last_close": 1.23456,
+                        "flat_threshold": 0.0007,
+                    }
+                },
+            }
+        }
+    }
+    record_and_resolve("predictive_ai", result, snapshot)
+    with sqlite3.connect(db_path) as con:
+        row = con.execute(
+            "SELECT origin_ts,target_ts,origin_close,flat_threshold FROM forecast_calibration_ledger"
+        ).fetchone()
+    assert row[0] == origin_ts
+    assert row[1] == origin_ts + 96 * 900_000
+    assert abs(row[2] - 1.23456) < 1e-10
+    assert abs(row[3] - 0.0007) < 1e-10
