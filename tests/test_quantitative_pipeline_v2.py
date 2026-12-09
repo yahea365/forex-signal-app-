@@ -10,15 +10,15 @@ from app.forecast_calibration import record_and_resolve
 from biquote_fx_feed import BiQuoteFxFeed, CANDLE_LIMITS, FRAMES
 
 
-def _snapshot(m15_count: int, d1_count: int | None = None):
+def _snapshot(m15_count: int, h4_count: int | None = None):
     now = int(time.time() * 1000)
-    d1_count = m15_count if d1_count is None else d1_count
+    h4_count = m15_count if h4_count is None else h4_count
     bars = {}
     for symbol, start in (("EURUSD", 1.0800), ("GBPUSD", 1.2700)):
         frames = {}
         for timeframe, count, duration in (
             ("M15", m15_count, 900_000),
-            ("D1", d1_count, 86_400_000),
+            ("H4", h4_count, 14_400_000),
         ):
             base_ts = now - duration * count
             rows = []
@@ -44,7 +44,7 @@ def _snapshot(m15_count: int, d1_count: int | None = None):
 def test_predictive_ai_uses_native_timeframe_history_requirements():
     assert _minimum_rows_for_horizon(2) == 174
     assert _minimum_rows_for_horizon(16) == 188
-    assert _minimum_rows_for_horizon(1) == 173
+    assert _minimum_rows_for_horizon(6) == 178
 
 
 def test_partial_history_reports_exact_missing_bars_and_timeframes():
@@ -54,17 +54,17 @@ def test_partial_history_reports_exact_missing_bars_and_timeframes():
         "timeframe": "M15", "bars_used": 160, "bars_required": 174, "ready": False
     }
     assert result["horizon_readiness"]["24h"] == {
-        "timeframe": "D1", "bars_used": 160, "bars_required": 173, "ready": False
+        "timeframe": "H4", "bars_used": 160, "bars_required": 178, "ready": False
     }
     assert result["horizons"]["30m"]["state"] == "WAIT"
 
 
-def test_native_m15_and_d1_history_can_evaluate_all_prediction_horizons():
+def test_native_m15_and_h4_history_can_evaluate_all_prediction_horizons():
     result = predict_symbol(_snapshot(192, 200), "EURUSD")
     assert result["horizons"]["30m"]["state"] != "WAIT"
     assert result["horizons"]["4h"]["state"] != "WAIT"
     assert result["horizons"]["24h"]["state"] != "WAIT"
-    assert result["horizons"]["24h"]["timeframe"] == "D1"
+    assert result["horizons"]["24h"]["timeframe"] == "H4"
 
 
 def test_top_level_predictive_ai_reports_wait_when_both_pairs_lack_history():
@@ -135,12 +135,13 @@ def test_biquote_requests_documented_rolling_limits_by_timeframe():
     assert len(client.calls) == 10
 
 
-def test_calibration_uses_per_horizon_origin_for_daily_forecast(tmp_path, monkeypatch):
+def test_calibration_uses_per_horizon_origin_for_h4_forecast(tmp_path, monkeypatch):
     db_path = tmp_path / "forecast-calibration.sqlite3"
     monkeypatch.setenv("FX_APP_DB_PATH", str(db_path))
     snapshot = _snapshot(300, 200)
     m15 = snapshot["bars"]["EURUSD"]["M15"]
-    origin_ts = m15[100]["ts"] + 900_000
+    h4 = snapshot["bars"]["EURUSD"]["H4"]
+    origin_ts = h4[-10]["ts"] + 14_400_000
     result = {
         "symbols": {
             "EURUSD": {
@@ -152,6 +153,7 @@ def test_calibration_uses_per_horizon_origin_for_daily_forecast(tmp_path, monkey
                         "probability_flat_pct": 40,
                         "probability_up_pct": 30,
                         "as_of_ms": origin_ts,
+                        "timeframe": "H4",
                         "last_close": 1.23456,
                         "flat_threshold": 0.0007,
                     }
