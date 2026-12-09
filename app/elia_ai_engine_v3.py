@@ -691,8 +691,13 @@ def _engine_diagnostics(s: MarketSnapshot) -> dict:
         }}
     return out
 
-def _apply_macro_context(signals: Sequence[Signal], s: MarketSnapshot) -> None:
-    """Let DXY, event surprise and measured price reaction inform—not veto—setups."""
+MIN_FINAL_SIGNAL_SCORE = 2.5
+
+
+def _apply_macro_context(signals: Sequence[Signal], s: MarketSnapshot) -> tuple[list[Signal], list[Signal]]:
+    """Score macro context, then reject setups that fall below the final score floor."""
+    kept = list(signals)
+    rejected = []
     components = []
     if s.dxy_bias is not None:
         components.append(("DXY", max(-1.0, min(1.0, float(s.dxy_bias))), 0.35))
@@ -701,21 +706,29 @@ def _apply_macro_context(signals: Sequence[Signal], s: MarketSnapshot) -> None:
     if s.news_reaction_bias is not None:
         components.append(("واکنش بسته‌شده M5", max(-1.0, min(1.0, float(s.news_reaction_bias))), 0.25))
     if s.event_minutes is not None and 0 <= s.event_minutes <= 30:
-        for signal in signals:
+        for signal in kept:
             signal.rationale.append(
                 f"هشدار احتیاط: خبر پراثر تا {s.event_minutes} دقیقه دیگر منتشر می‌شود؛ قفل زمانی صدور سیگنال اعمال نمی‌شود."
             )
     if not components:
-        return
+        return kept, rejected
     total_weight = sum(weight for _, _, weight in components)
     context_bias = sum(value * weight for _, value, weight in components) / total_weight
-    for signal in signals:
+    for signal in list(kept):
         side = 1.0 if signal.direction == "BUY" else -1.0
         alignment = side * context_bias
+        base_score = float(signal.score)
         signal.macro_alignment_score = round(alignment, 3)
-        # A modest score adjustment makes macro context consequential without
-        # suppressing valid local pullback scalps against the larger impulse.
-        signal.score = round(max(0.0, signal.score + 0.35 * alignment), 3)
+        signal.score = round(max(0.0, base_score + 0.35 * alignment), 3)
+        signal.market_context = {
+            **(signal.market_context or {}),
+            "base_score": round(base_score, 3),
+            "macro_alignment_score": signal.macro_alignment_score,
+            "final_score": signal.score,
+            "dxy_bias": s.dxy_bias,
+            "news_bias": s.news_bias,
+            "news_reaction_bias": s.news_reaction_bias,
+        }
         if alignment >= 0.35:
             signal.rationale.append("DXY/خبر و واکنش قیمت با جهت این ستاپ هم‌سو هستند.")
         elif alignment <= -0.35:
@@ -725,7 +738,13 @@ def _apply_macro_context(signals: Sequence[Signal], s: MarketSnapshot) -> None:
         if s.news_event_name:
             age = f"{s.news_event_age_minutes:.0f} دقیقه" if s.news_event_age_minutes is not None else "نامشخص"
             signal.rationale.append(f"رویداد اخیر: {s.news_event_name}؛ سن رویداد: {age}.")
-
+        if signal.score < MIN_FINAL_SIGNAL_SCORE:
+            signal.rationale.append(
+                f"امتیاز نهایی پس از زمینه کلان {signal.score:.2f} کمتر از حداقل {MIN_FINAL_SIGNAL_SCORE:.2f} است؛ سیگنال صادر نشد."
+            )
+            rejected.append(signal)
+            kept.remove(signal)
+    return kept, rejected
 
 def analyze(s: MarketSnapshot, analyst: Optional[AnalystForecast]=None) -> dict:
     ok,blocked=_quality(s)
@@ -733,9 +752,15 @@ def analyze(s: MarketSnapshot, analyst: Optional[AnalystForecast]=None) -> dict:
         return {"symbol":s.symbol,"market_status":"WAIT","blocked_reasons":blocked,
                 "signals":[],"engine_diagnostics":_engine_diagnostics(s),
                 "predictive_brain":predictive_brain([], blocked),"analyst_forecast":analyst_overlay(s,analyst)}
-    signals=[x for x in (scalp(s),swing(s),multi_day(s),reversal(s)) if x is not None]
-    _apply_macro_context(signals, s)
+    candidates=[x for x in (scalp(s),swing(s),multi_day(s),reversal(s)) if x is not None]
+    signals, macro_rejected = _apply_macro_context(candidates, s)
     diagnostics=_engine_diagnostics(s)
+    for signal in macro_rejected:
+        diagnostics[signal.engine] = {
+            "status": "WAIT",
+            "reasons": [f"امتیاز نهایی پس از زمینه کلان {signal.score:.2f} کمتر از حداقل {MIN_FINAL_SIGNAL_SCORE:.2f} است؛ سیگنال صادر نشد."],
+            "facts": dict(signal.market_context or {}),
+        }
     for signal in signals:
         diagnostics[signal.engine] = {"status":"SIGNAL","reasons":["ستاپ فنی معتبر تشکیل شد."]}
     return {"symbol":s.symbol,"as_of":datetime.now(timezone.utc).isoformat(),

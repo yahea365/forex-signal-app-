@@ -13,7 +13,7 @@ def test_v3_empty_snapshot_has_no_signals():
     assert set(result["symbols"]) == {"EURUSD", "GBPUSD"}
     assert all(not x["signals"] for x in result["symbols"].values())
 
-from app.elia_ai_engine_v3 import Bar, MarketSnapshot, _engine_diagnostics, market_regime
+from app.elia_ai_engine_v3 import Bar, MarketSnapshot, Signal, _engine_diagnostics, analyze, market_regime
 
 def test_market_regime_detects_clean_directional_move():
     bars = [Bar(str(i), 1.0+i*0.001, 1.001+i*0.001,
@@ -149,3 +149,32 @@ def test_wait_diagnostics_expose_each_technical_core_gate():
     assert "macro_override" in diagnostic["SWING"]["facts"]
     assert "extension_atr" in diagnostic["MULTI_DAY"]["facts"]
     assert "lower_wick_ratio" in diagnostic["REVERSAL"]["facts"]
+
+
+def test_macro_opposition_below_final_score_floor_turns_signal_into_wait(monkeypatch):
+    import app.elia_ai_engine_v3 as engine
+    signal = Signal(
+        engine="SCALP", direction="BUY", score=2.5, entry=1.1000,
+        stop_loss=1.0990, take_profits=[1.1015], confidence_label="test",
+        reason="local scalp trigger", risk_reward=1.5, cost_pips=0.5,
+    )
+    monkeypatch.setattr(engine, "_quality", lambda _s: (True, []))
+    monkeypatch.setattr(engine, "scalp", lambda _s: signal)
+    monkeypatch.setattr(engine, "swing", lambda _s: None)
+    monkeypatch.setattr(engine, "multi_day", lambda _s: None)
+    monkeypatch.setattr(engine, "reversal", lambda _s: None)
+    monkeypatch.setattr(engine, "_engine_diagnostics", lambda _s: {
+        name: {"status": "WAIT", "reasons": ["not triggered"], "facts": {}}
+        for name in ("SCALP", "SWING", "MULTI_DAY", "REVERSAL")
+    })
+    monkeypatch.setattr(engine, "market_regime", lambda _bars: {"state": "TEST"})
+    monkeypatch.setattr(engine, "predictive_brain", lambda *_args, **_kwargs: {"state": "WAIT"})
+    monkeypatch.setattr(engine, "analyst_overlay", lambda *_args, **_kwargs: {})
+    market = MarketSnapshot(symbol="EURUSD", bid=1.1, ask=1.10005, dxy_bias=-1.0)
+    result = analyze(market)
+    assert result["signals"] == []
+    diagnostic = result["engine_diagnostics"]["SCALP"]
+    assert diagnostic["status"] == "WAIT"
+    assert diagnostic["facts"]["base_score"] == 2.5
+    assert diagnostic["facts"]["macro_alignment_score"] == -1.0
+    assert diagnostic["facts"]["final_score"] == 2.15
