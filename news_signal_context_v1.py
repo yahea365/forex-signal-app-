@@ -1,9 +1,9 @@
-"""Shadow-only economic event context for FX analysis.
+"""Verified economic event context for the FX signal engines.
 
-This module deliberately does not create trade direction or alter signal scores.
-It exposes only timestamp-valid, explicitly supplied event surprises and the
-first observable M5 price reaction. It never infers whether a raw surprise is
-good/bad for a currency: that requires event-specific economic semantics.
+This module exposes timestamp-valid Actual/Forecast/Previous values, explicit
+event-specific currency semantics, and the first complete post-release M5
+reaction. The adapter may use the verified context to weight a technical
+setup, but this module never creates a trade entry by itself.
 """
 from __future__ import annotations
 
@@ -61,8 +61,8 @@ def _closed_m5_reaction(bars: Any, event_at_ms: int, now_ms: int, pip_size: floa
 def build_news_signal_context(news: Any, pair: str, bars_by_timeframe: Any, now_ms: int) -> dict[str, Any]:
     """Return a compact, non-decisional event overlay for the signal response."""
     base = {
-        "state": "SHADOW_ONLY",
-        "affects_signal_score": False,
+        "state": "VERIFIED_CONTEXT",
+        "affects_signal_score": True,
         "creates_trade_direction": False,
         "pair": pair,
         "events": [],
