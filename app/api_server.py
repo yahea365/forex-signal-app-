@@ -1733,9 +1733,13 @@ def _shadow_forecast_summary() -> dict[str, Any]:
         cache = copy.deepcopy(_FORECAST_CACHE)
     summary = {}
     keep = (
-        "state", "direction", "probability_down_pct", "probability_flat_pct",
-        "probability_up_pct", "validation_accuracy_pct", "validation_baseline_pct",
-        "confidence_pct", "expected_return_pct", "range_estimate_pct_1sigma",
+        "state", "direction", "timeframe", "bars_used", "bars_required",
+        "probability_down_pct", "probability_flat_pct", "probability_up_pct",
+        "model_probability_down_pct", "model_probability_flat_pct", "model_probability_up_pct",
+        "validation_accuracy_pct", "validation_baseline_pct", "confidence_pct",
+        "expected_return_pct", "expected_change_pct", "uncertainty_pct_1sigma",
+        "range_estimate_pct_1sigma", "model_quality_score", "regime", "median_price",
+        "price_interval_80", "flat_threshold",
     )
     for engine, slot in cache.items():
         data = slot.get("data") or {}
