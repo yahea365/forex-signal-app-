@@ -4,13 +4,14 @@
 - شاخه پژوهشی مستقل: `research/elia-first-passage-model-v1`
 - شاخه مرجع پایه `backup/base-reference-2026-12-09` دست‌نخورده باقی می‌ماند.
 - PR پژوهشی: https://github.com/yahea365/forex-signal-app-/pull/20
-- آخرین commit ثبت‌شده در این به‌روزرسانی: `c3d70155055cef42785ff9ba9e8b5e0ff261fb9a`
+- آخرین commit ثبت‌شده در این به‌روزرسانی: `803592758962041c0161b457702115ecec33a5a2`
 - هیچ‌یک از ماژول‌های جدید به موتور عملیاتی یا APK وصل نشده‌اند.
 
 ## ماژول‌های پژوهشی موجود در این شاخه
 1. First-Passage Analogue V1: مقایسه نمونه‌های تاریخی مشابه و سه نتیجه upper-first/lower-first/neither؛ با حذف کندل مبهم و embargo افق.
 2. Regime Shift Monitor V1: CUSUM دوطرفه برای جابه‌جایی پایدار میانگین بازده و EWMA برای تغییر نوسان.
-3. Forecast feature V1/V2، market path V3، pre-move watch، sweep-break-trigger، scenario forecast و ELIA indicator V2 از شاخه پایه پژوهشی به‌عنوان زمینه تحقیقاتی.
+3. Forecast feature V1/V2، market path V3، pre-move watch، sweep-break-trigger، scenario forecast و ELIA indicator V2.
+4. ELIA Multi-Engine V1: اتصال پژوهشی لایه فنی، آماری، پایش رژیم و ورودی‌های زمینه‌ای اقتصاد/خبر/شاخص؛ داده خارجی فقط با منبع و زمان و verified=true پذیرفته می‌شود و هنوز provider زنده متصل نیست.
 
 ## محدودیت‌های مهم
 - مدل First-Passage فقط فراوانی تجربی نمونه‌های مشابه را می‌دهد؛ کالیبره نیست.
@@ -19,10 +20,12 @@
 - بازبینی کد یک نشت اطلاعات آینده در محاسبه نسبت ATR نمونه‌های تاریخی پیدا کرد؛ در commitهای `f7fb452` و `c3d7015` اصلاح و تست رگرسیون برای ثابت‌ماندن ویژگی در برابر کندل‌های آینده اضافه شد.
 - تست‌ها هنوز به‌طور مستقل در محیط اجرای واقعی تأیید نشده‌اند؛ برای SHA جدید نیز GitHub Actions هیچ runای برنگرداند.
 - داده واقعی broker-matched Bid/Ask و اجرای walk-forward هنوز وارد این شاخه نشده است.
+- Multi-Engine V1 فقط orchestration پژوهشی است؛ اخبار، تقویم اقتصادی، DXY، نرخ‌ها و شاخص‌ها هنوز به provider زنده متصل نشده‌اند و خروجی آنها جهت سیگنال را override نمی‌کند.
 - هیچ دسترسی مستقیمی به دیتاسنترهای کوانتومی یا دیتاست‌های خصوصی ادعا نمی‌شود؛ توسعه بر اساس فایل‌ها و داده‌هایی است که واقعاً در مخزن/اتصال موجودند.
 
 ## مراحل بعدی — به ترتیب
-1. فعال‌سازی/اجرای دستی GitHub Actions و دریافت نتیجه واقعی تست‌ها؛ run برای آخرین SHA هنوز خالی است.
+1. اجرای GitHub Actions و دریافت نتیجه واقعی تست‌ها؛ run برای آخرین SHA هنوز خالی است.
+2. ساخت adapterهای داده زنده برای تقویم/خبر/شاخص‌ها با timestamp، revision و freshness؛ بدون قرار دادن کلیدها در اپ.
 2. تهیه datasetهای تاریخی EURUSD و GBPUSD با Bid/Ask و timestamp معتبر، ثبت منبع و timezone.
 3. پیاده‌سازی walk-forward purged/embargo با split زمانی؛ تمام scaler/feature selection/tuning فقط داخل train fold.
 4. مقایسه First-Passage با base rate، random-walk/no-change، momentum ساده و موتور frozen V2.
