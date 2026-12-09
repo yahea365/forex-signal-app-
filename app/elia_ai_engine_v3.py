@@ -250,6 +250,16 @@ def _post_news_impulse_direction(s: MarketSnapshot) -> int:
     return 0
 
 
+def _scalp_scores(buy_sweep: bool, sell_sweep: bool, buy_impulse: bool,
+                 sell_impulse: bool, rsi: float):
+    """Keep RSI confirmation bands consistent with the trigger that fired."""
+    buy_rsi_ok = (42 <= rsi <= 72) if buy_impulse else (35 <= rsi <= 62)
+    sell_rsi_ok = (28 <= rsi <= 58) if sell_impulse else (38 <= rsi <= 65)
+    buy_score = (2.0 if buy_sweep else 0.0) + (1.5 if buy_impulse else 0.0) + (1.0 if buy_rsi_ok else 0.0)
+    sell_score = (2.0 if sell_sweep else 0.0) + (1.5 if sell_impulse else 0.0) + (1.0 if sell_rsi_ok else 0.0)
+    return buy_score, sell_score
+
+
 def _scalp_cost_metrics(atr: float, pip: float, cost_price: float):
     """Compute realistic stop/target distances and spread share of the target."""
     atr = max(float(atr or 0.0), float(pip))
@@ -276,8 +286,7 @@ def scalp(s: MarketSnapshot) -> Optional[Signal]:
     sell_sweep=last.high > swing_high and last.close < swing_high and last.close<last.open
     buy_impulse=last.close>prev.high and last.close>last.open and 42<=rsi<=72
     sell_impulse=last.close<prev.low and last.close<last.open and 28<=rsi<=58
-    buy_score=(2.0 if buy_sweep else 0)+(1.5 if buy_impulse else 0)+(1 if 35<=rsi<=62 else 0)
-    sell_score=(2.0 if sell_sweep else 0)+(1.5 if sell_impulse else 0)+(1 if 38<=rsi<=65 else 0)
+    buy_score, sell_score = _scalp_scores(buy_sweep, sell_sweep, buy_impulse, sell_impulse, rsi)
     # A single ranging timeframe is not an automatic veto; a sweep/reclaim
     # remains valid in a range. Only a fully ranging, non-sweep setup is blocked.
     if regime5["state"]=="RANGE" and regime15["state"]=="RANGE" and not (buy_sweep or sell_sweep): return None
@@ -523,8 +532,7 @@ def _engine_diagnostics(s: MarketSnapshot) -> dict:
         sell_impulse = last.close < prev.low and last.close < last.open and 28 <= rsi <= 58
         sweep = buy_sweep or sell_sweep
         impulse = buy_impulse or sell_impulse
-        buy_score = (2.0 if buy_sweep else 0.0) + (1.5 if buy_impulse else 0.0) + (1.0 if 35 <= rsi <= 62 else 0.0)
-        sell_score = (2.0 if sell_sweep else 0.0) + (1.5 if sell_impulse else 0.0) + (1.0 if 38 <= rsi <= 65 else 0.0)
+        buy_score, sell_score = _scalp_scores(buy_sweep, sell_sweep, buy_impulse, sell_impulse, rsi)
         pip = _pip(s.symbol)
         cost_price = _cost_pips(s) * pip
         scalp_sl, scalp_tp, cost_ratio = _scalp_cost_metrics(_atr(s.m5), pip, cost_price)
