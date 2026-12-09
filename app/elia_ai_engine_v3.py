@@ -322,24 +322,42 @@ def _pullback_resumption_trigger(bars: Sequence[Bar], direction: int) -> bool:
     return last.close > last.open and last.close > previous.high
 
 
+def _confirmed_macro_direction(s: MarketSnapshot) -> int:
+    """A directional post-release override requires all three independent inputs."""
+    values = (s.dxy_bias, s.news_bias, s.news_reaction_bias)
+    if any(value is None for value in values):
+        return 0
+    signs = [1 if float(value) > 0 else (-1 if float(value) < 0 else 0)
+             for value in values]
+    if signs[0] != 0 and signs[0] == signs[1] == signs[2]:
+        return signs[0]
+    return 0
+
+
 def swing(s: MarketSnapshot) -> Optional[Signal]:
     """H4 sets the swing bias; H1 supplies the entry trigger; D1 is context only."""
     ok,_=_quality(s)
     if not ok or not _valid_bars(s.h1) or not _valid_bars(s.h4): return None
     h1_trend,h4_trend=_trend(s.h1),_trend(s.h4)
     r1,r4=market_regime(s.h1),market_regime(s.h4)
-    # H4 remains the swing bias. An opposite H1 trend is treated as a
-    # pullback—not an automatic veto—but M15 must confirm resumption in H4 direction.
-    if h4_trend==0: return None
-    if r4["state"]=="RANGE" or r4["kama"] not in (0,h4_trend): return None
-    h1_countertrend = h1_trend == -h4_trend or r1["kama"] == -h4_trend
-    pullback_resumed = (_pullback_resumption_trigger(s.m15, h4_trend)
-                        if h1_countertrend else False)
+    macro_direction = _confirmed_macro_direction(s)
+    post_news_impulse = _post_news_impulse_direction(s)
+    macro_override = macro_direction != 0 and macro_direction == post_news_impulse
+    swing_direction = macro_direction if macro_override else h4_trend
+    # H4 normally sets swing direction. A verified post-release DXY + event
+    # surprise + first closed-M5 reaction may temporarily lead H4, but an
+    # opposite H1 pullback must end with a closed M15 break before entry.
+    if swing_direction==0: return None
+    if r4["state"]=="RANGE": return None
+    if not macro_override and r4["kama"] not in (0,swing_direction): return None
+    h1_countertrend = h1_trend == -swing_direction or r1["kama"] == -swing_direction
+    pullback_resumed = (_pullback_resumption_trigger(s.m15, swing_direction)
+                        if h1_countertrend or macro_override else False)
     if h1_countertrend and not pullback_resumed: return None
-    if not h1_countertrend and r1["kama"] not in (0,h4_trend): return None
+    if not macro_override and not h1_countertrend and r1["kama"] not in (0,swing_direction): return None
     bars=s.h1
     last,previous=bars[-1],bars[-2]
-    h1_breakout=(last.close>last.open and last.close>previous.high) if h4_trend>0 else (last.close<last.open and last.close<previous.low)
+    h1_breakout=(last.close>last.open and last.close>previous.high) if swing_direction>0 else (last.close<last.open and last.close<previous.low)
     # A neutral H1 is acceptable only after a closed-candle trigger.
     if h1_trend==0 and not h1_breakout and not pullback_resumed: return None
     if r1["state"]=="RANGE" and not h1_breakout and not pullback_resumed: return None
@@ -350,21 +368,22 @@ def swing(s: MarketSnapshot) -> Optional[Signal]:
     # Retain exhaustion protection, especially against late oversold SELLs.
     if (h4_trend>0 and rsi>76) or (h4_trend<0 and rsi<24): return None
     if extension>2.0 or vol_ratio>2.8: return None
-    entry=s.ask if h4_trend>0 else s.bid
+    entry=s.ask if swing_direction>0 else s.bid
     sl_dist=max(1.8*atr,_pip(s.symbol)*12)
     tp_dist=max(2.4*atr,_pip(s.symbol)*18)
-    d="BUY" if h4_trend>0 else "SELL"
+    d="BUY" if swing_direction>0 else "SELL"
     d1_trend=_trend(s.d1) if _valid_bars(s.d1) else 0
-    aligned=(d1_trend==h4_trend) if d1_trend else None
+    aligned=(d1_trend==swing_direction) if d1_trend else None
     reasons=["جهت اصلی سوئینگ از H4 تعیین شد؛ H1 برای ماشه ورود استفاده شد",
              f"RSI وایلدر H1={rsi:.1f}",f"فاصله از EMA20={extension:.2f} ATR",
              f"نسبت نوسان={vol_ratio:.2f}","فیلتر جلوگیری از ورود دیرهنگام",
              "حد ضرر و هدف بر پایه ATR با نسبت سود به زیان مناسب"]
-    if h1_countertrend: reasons.append("H1 در پولبک خلاف جهت H4 بود؛ شکست کندل بسته‌شده M15 بازگشت به روند اصلی را تأیید کرد")
+    if macro_override: reasons.append("جهت پس از خبر با DXY، غافلگیری واقعی و اولین کندل کامل M5 هم‌سو بود؛ M15 ماشه ادامه حرکت را تأیید کرد")
+    if h1_countertrend: reasons.append("H1 در پولبک خلاف جهت سوئینگ بود؛ شکست کندل بسته‌شده M15 بازگشت به جهت اصلی را تأیید کرد")
     elif h1_trend==0: reasons.append("H1 خنثی بود؛ کندل بسته‌شده شکست/بازپس‌گیری ورود را تأیید کرد")
     if d1_trend and d1_trend!=h4_trend: reasons.append("D1 خلاف جهت H4 است؛ هشدار زمینه‌ای، نه رد خودکار سیگنال")
-    return Signal(s.symbol,"SWING",d,entry,entry-sl_dist if h4_trend>0 else entry+sl_dist,
-        [entry+tp_dist if h4_trend>0 else entry-tp_dist],1440,3.0,"نیازمند آزمون زنده",
+    return Signal(s.symbol,"SWING",d,entry,entry-sl_dist if swing_direction>0 else entry+sl_dist,
+        [entry+tp_dist if swing_direction>0 else entry-tp_dist],1440,3.0,"نیازمند آزمون زنده",
         aligned,reasons,"شکست ساختار H4 یا لمس حد ضرر",
         "تغییر رژیم به رنج/خلاف جهت",_cost_pips(s))
 
