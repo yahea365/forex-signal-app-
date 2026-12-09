@@ -4,6 +4,10 @@ plugins {
 
 def onlineApiBaseUrl = (project.findProperty('fxApiBaseUrl') ?: System.getenv('FX_ANDROID_API_BASE_URL') ?: '').toString().trim()
 def requestedTasks = gradle.startParameter.taskNames.join(' ').toLowerCase()
+def fxApplicationId = (project.findProperty('fxApplicationId') ?: 'app.forex.signal.analyst').toString().trim()
+def fxAppName = (project.findProperty('fxAppName') ?: 'Elia Trade').toString().trim()
+def fxVersionName = (project.findProperty('fxVersionName') ?: '0.3.2').toString().trim()
+def fxVersionCode = (project.findProperty('fxVersionCode') ?: '5').toString().toInteger()
 if (requestedTasks.contains('online') && !(onlineApiBaseUrl ==~ /^https:\/\/[^\s\/]+(?::[0-9]+)?\/?$/)) {
     throw new GradleException('Online APK requires -PfxApiBaseUrl=https://your-live-host (HTTPS origin only). No placeholder URL is allowed.')
 }
@@ -13,11 +17,13 @@ android {
     compileSdk 35
 
     defaultConfig {
-        applicationId 'app.forex.signal.analyst'
+        applicationId fxApplicationId
         minSdk 26
         targetSdk 35
-        versionCode 5
-        versionName '0.3.2'
+        versionCode fxVersionCode
+        versionName fxVersionName
+        resValue 'string', 'app_name', fxAppName
+        buildConfigField 'String', 'APP_LABEL', '"' + fxAppName.replace('\\', '\\\\').replace('"', '\\"') + '"'
         // v0.3.2 keeps the latest valid statistical and AI forecasts visible during background refresh.
         buildConfigField 'String', 'FX_API_BASE_URL', '"'+onlineApiBaseUrl.replace('\\', '\\\\').replace('"', '\\"')+'"'
     }
