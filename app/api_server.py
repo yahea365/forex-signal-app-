@@ -1800,6 +1800,9 @@ def _shadow_scan_worker(stop_event: Event) -> None:
                                 "stop_loss": item.get("stop_loss"),
                                 "take_profits": item.get("take_profits") or [],
                                 "signal_id": item.get("signal_id"),
+                                "macro_alignment_score": item.get("macro_alignment_score"),
+                                "rationale": item.get("rationale") or [],
+                                "market_context": item.get("market_context") or {},
                             })
                         else:
                             wait_reasons[symbol][mode] = {
@@ -1827,6 +1830,12 @@ def _shadow_scan_worker(stop_event: Event) -> None:
                         "alerts": review.get("alerts", []),
                     },
                     "forecast_models": _shadow_forecast_summary(),
+                    "eight_core_summary": {
+                        key: (result.get("eight_core") or {}).get(key)
+                        for key in ("version", "core_count", "connected_core_count",
+                                    "ready_core_count", "technical_signal_count", "macro_and_news_vote")
+                    },
+                    "eight_core_by_symbol": result.get("eight_core_by_symbol") or {},
                     "macro_context": {
                         "dxy": {key: (snapshot.get("dxy") or {}).get(key)
                                 for key in ("status", "trend", "value", "timeframe", "source", "reason", "ts")},
