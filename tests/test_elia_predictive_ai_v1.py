@@ -28,8 +28,13 @@ def test_predictive_ai_has_three_capabilities_and_no_execution():
                 total=horizon["probability_down_pct"]+horizon["probability_flat_pct"]+horizon["probability_up_pct"]
                 assert 99 <= total <= 101
 
-def test_insufficient_data_silences():
-    assert predict_symbol(make_snapshot(200),"EURUSD")["state"]=="WAIT"
+def test_native_m15_history_enables_short_horizons_but_not_daily_horizon():
+    result = predict_symbol(make_snapshot(200), "EURUSD")
+    assert result["horizon_readiness"]["30m"]["ready"] is True
+    assert result["horizon_readiness"]["4h"]["ready"] is True
+    assert result["horizon_readiness"]["24h"]["ready"] is False
+    assert result["horizons"]["24h"]["state"] == "WAIT"
+    assert result["state"] in {"AVAILABLE", "SILENCE"}
 
 def test_invalid_snapshot_never_predicts():
     assert predictive_ai_snapshot(None)["state"]=="WAIT"
