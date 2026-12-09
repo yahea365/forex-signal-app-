@@ -96,3 +96,5 @@ def test_predictive_ai_high_reversal_risk_creates_advisory_alert(tmp_path, monke
     assert item["lifecycle"]["risk_alert"]["type"] == "POSITION_REVERSAL_RISK"
     assert item["lifecycle"]["risk_alert"]["predictive_ai_reversal_risk_pct"] == 91.0
     assert item["lifecycle"]["risk_alert"]["execution_enabled"] is False
+    assert item["lifecycle"]["status"] == "REVERSAL_WARNING"
+    assert "بستن دستی" in item["lifecycle"]["terminal_reason"]
