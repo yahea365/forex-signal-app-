@@ -704,6 +704,14 @@ if(eliaV3Button)eliaV3Button.addEventListener('click',async()=>{
   const data=await api('/api/ai-engine/v4/scan','POST');
   status.textContent='وضعیت: '+(data.status==='SIGNALS'?'سیگنال/سیگنال‌ها تولید شد':'فعلاً شرایط ورود مناسب نیست')+' · تعداد سیگنال: '+(data.summary?.signals??0)+' · نسخه '+(data.engine_version||'V3');
   for(const [symbol,analysis] of Object.entries(data.symbols||{})){
+    if(analysis.eight_core){
+     const panel=analysis.eight_core;
+     const coreCard=document.createElement('article');
+     coreCard.style.cssText='grid-column:1/-1;padding:13px;border:1px solid #42a98788;border-radius:13px;background:rgba(20,65,57,.22)';
+     const coreRows=(panel.cores||[]).map(core=>'<div class="row"><span>'+esc(core.name||core.id||'هسته')+'</span><b>'+esc(core.status||'WAIT')+'</b></div>').join('');
+     coreCard.innerHTML='<b>🧩 سامانه هشت‌هسته‌ای · '+esc(symbol)+'</b><div class="history-meta">اتصال '+esc(panel.connected_core_count||0)+' از ۸ · پیش‌بینی پژوهشی و زمینه کلان در رأی سیگنال دخالت ندارند.</div>'+coreRows+'<div class="history-meta">'+esc(panel.policy||'فقط موتورهای فنی ستاپ می‌سازند؛ اجرای خودکار غیرفعال است.')+'</div>';
+     brainResults.appendChild(coreCard);
+    }
     if(analysis.predictive_brain){
      const brain=analysis.predictive_brain;
      const brainCard=document.createElement('article');
