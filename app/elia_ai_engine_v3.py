@@ -335,7 +335,7 @@ def _confirmed_macro_direction(s: MarketSnapshot) -> int:
 
 
 def swing(s: MarketSnapshot) -> Optional[Signal]:
-    """H4 sets the swing bias; H1 supplies the entry trigger; D1 is context only."""
+    """H4 or fully verified post-release context sets swing bias; H1/M15 confirm entry."""
     ok,_=_quality(s)
     if not ok or not _valid_bars(s.h1) or not _valid_bars(s.h4): return None
     h1_trend,h4_trend=_trend(s.h1),_trend(s.h4)
