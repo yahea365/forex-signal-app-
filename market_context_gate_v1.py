@@ -59,10 +59,11 @@ def _event_time_ms(event: dict[str, Any]) -> int | None:
 
 
 def evaluate_news_context(news: Any, pair: str, now_ms: int) -> tuple[bool, str, dict[str, Any]]:
-    """Validate complete calendar coverage and apply conservative event blocks.
+    """Validate calendar coverage without stopping signals before a release.
 
-    A missing/partial/truncated calendar never becomes a clear status. Events
-    with unknown impact or unknown clock in the current risk window fail closed.
+    High-impact pre-release events are watch-only. The Quant adapter applies a
+    separate post-release gate using actual-vs-forecast data and the first
+    closed M5 reaction. Unknown calendar coverage/impact still fails closed.
     """
     if pair not in PAIR_CURRENCIES:
         return False, "جفت‌ارز برای فیلتر اخبار پشتیبانی نمی‌شود", {"status": "unknown"}
@@ -89,6 +90,9 @@ def evaluate_news_context(news: Any, pair: str, now_ms: int) -> tuple[bool, str,
         return False, "فهرست رویدادهای اقتصادی موجود نیست", {"status": "unknown"}
 
     currencies = PAIR_CURRENCIES[pair]
+    pre_release = []
+    post_release = []
+    unknown_time = []
     for event in events:
         if not isinstance(event, dict):
             return False, "ساختار یکی از رویدادهای تقویم نامعتبر است", {"status": "unknown"}
@@ -100,29 +104,43 @@ def evaluate_news_context(news: Any, pair: str, now_ms: int) -> tuple[bool, str,
         all_day = event.get("all_day") is True
         if impact not in ("high", "medium", "low"):
             if event_at is None or now_ms - NEWS_COVERAGE_PAST_MS <= event_at <= now_ms + NEWS_COVERAGE_FUTURE_MS:
-                return False, "اهمیت یک رویداد مرتبط مشخص نیست؛ برای احتیاط معامله مسدود شد", {"status": "unknown"}
+                return False, "اهمیت یک رویداد مرتبط مشخص نیست؛ داده تقویم قابل اتکا نیست", {"status": "unknown"}
             continue
         if event_at is None:
-            # All-day / date-only high-impact events cannot safely be timed.
-            date_text = event.get("date_utc")
-            if impact == "high" and all_day and isinstance(date_text, str):
+            if impact == "high" and all_day and isinstance(event.get("date_utc"), str):
                 try:
-                    event_date = datetime.fromisoformat(date_text).date()
+                    event_date = datetime.fromisoformat(event["date_utc"]).date()
                     today_utc = datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc).date()
                     if event_date == today_utc:
-                        return False, "رویداد پراثر با ساعت نامشخص در همین روز وجود دارد", {"status": "blocked", "event": event.get("name")}
+                        unknown_time.append(str(event.get("name") or "high-impact event"))
                 except ValueError:
                     return False, "تاریخ رویداد تمام‌روزه نامعتبر است", {"status": "unknown"}
             elif impact == "high":
-                return False, "زمان رویداد پراثر مشخص نیست؛ معامله مسدود شد", {"status": "unknown"}
+                unknown_time.append(str(event.get("name") or "high-impact event"))
             continue
         if not (start <= event_at <= end):
             return False, "زمان یکی از رویدادها خارج از پوشش اعلام‌شده تقویم است", {"status": "unknown"}
         delta = event_at - now_ms
-        if impact == "high" and -HIGH_IMPACT_POST_MS <= delta <= HIGH_IMPACT_PRE_MS:
-            return False, "در محدوده ممنوعیت زمانی خبر پراثر هستیم", {
-                "status": "blocked", "event": event.get("name"), "currency": currency,
-                "impact": impact, "event_at_ms": event_at,
-            }
+        if impact == "high" and 0 <= delta <= HIGH_IMPACT_PRE_MS:
+            pre_release.append({"name": event.get("name"), "currency": currency,
+                                "event_at_ms": event_at, "minutes_to_release": round(delta / 60000, 1)})
+        elif impact == "high" and -HIGH_IMPACT_POST_MS <= delta < 0:
+            post_release.append({"name": event.get("name"), "currency": currency,
+                                 "event_at_ms": event_at, "minutes_since_release": round(-delta / 60000, 1)})
 
-    return True, "تقویم کامل است و خبر پراثر در محدوده ممنوعیت شناسایی نشد", {"status": "clear"}
+    if post_release:
+        status = "post_release_observation"
+        reason = "خبر منتشر شده؛ داده واقعی و واکنش کندل بسته M5 باید بررسی شود."
+    elif pre_release:
+        status = "pre_release_watch"
+        reason = "خبر پراثر نزدیک است؛ پایش فعال است و توقف پیش از انتشار اعمال نمی‌شود."
+    elif unknown_time:
+        status = "high_impact_time_unknown_watch"
+        reason = "رویداد پراثر با ساعت نامشخص فقط هشدار است؛ توقف تمام‌روزه اعمال نمی‌شود."
+    else:
+        status = "clear"
+        reason = "تقویم کامل است و رویداد پراثر در پنجره پایش شناسایی نشد."
+    return True, reason, {"status": status, "pre_release_events": pre_release,
+                          "post_release_events": post_release,
+                          "unknown_time_watch": unknown_time,
+                          "pre_release_block_enabled": False}
