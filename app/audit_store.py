@@ -402,10 +402,11 @@ def review_signal_outcomes(snapshot: dict[str, Any] | None,
                 state["last_price"] = None
             age_minutes = max(0.0, (now_ms - recorded_ms) / 60000)
             expiry_minutes = {"SCALP": 15, "SWING": 7 * 24 * 60, "MULTI_DAY": 21 * 24 * 60, "REVERSAL": 24 * 60}.get(mode, 7 * 24 * 60)
-            if status == "WAITING_ENTRY" and age_minutes > expiry_minutes:
+            has_post_signal_market_candle = last_checked > signal_ts
+            if has_post_signal_market_candle and status == "WAITING_ENTRY" and age_minutes > expiry_minutes:
                 status = "EXPIRED"
                 state["terminal_reason"] = "در بازه اعتبار سیگنال، نقطه ورود لمس نشد."
-            elif status == "ACTIVE" and age_minutes > expiry_minutes:
+            elif has_post_signal_market_candle and status == "ACTIVE" and age_minutes > expiry_minutes:
                 status = "EXPIRED"
                 state["terminal_reason"] = "افق زمانی سیگنال پایان یافت؛ نتیجه با قیمت بازار بسته نشد."
             risk = (_risk_review({"mode": mode, "side": side}, symbol, symbol_bars if isinstance(symbol_bars, dict) else {}, age_minutes, scan_result)
