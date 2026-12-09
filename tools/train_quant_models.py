@@ -4,16 +4,17 @@
 Artifacts are experimental and never wired into live signal decisions by this job.
 """
 from __future__ import annotations
-import csv, json, os
+import csv, json, os, sys
 from pathlib import Path
-from statistics import mean
+ROOT=Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0,str(ROOT))
 from app.quant_lab.predictive_models import (
     build_supervised_dataset, train_cnn_bilstm_chronological,
     train_xgboost_chronological, evaluate_walk_forward,
     _tabularize, _fit_standardizer,
 )
 
-ROOT=Path(__file__).resolve().parents[1]
 OUT=Path(os.environ.get("ELIA_QUANT_ARTIFACT_DIR","quant-training-output"))
 OUT.mkdir(parents=True,exist_ok=True)  # training artifacts stay outside production code
 FILES={
