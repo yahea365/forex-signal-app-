@@ -322,10 +322,10 @@ def predict_symbol(snapshot, symbol):
     reason = ("حداقل یک افق از آزمون زمانی عبور کرد." if has_prediction else
               "داده کافی برای هیچ افق پیش‌بینی وجود ندارد." if not eligible_count else
               "داده کافی است؛ توزیع احتمالات موجود است، اما مدل در آزمون زمانی مزیت کافی نداشت.")
-    latest_as_of = max(
-        [m15_stamps[-1] + TIMEFRAME_MS["M15"]] if m15_stamps else []
-        + ([d1_stamps[-1] + TIMEFRAME_MS["D1"]] if d1_stamps else [])
+    latest_candidates = ([m15_stamps[-1] + TIMEFRAME_MS["M15"]] if m15_stamps else []) + (
+        [d1_stamps[-1] + TIMEFRAME_MS["D1"]] if d1_stamps else []
     )
+    latest_as_of = max(latest_candidates)
     return {
         "symbol": symbol, "state": state, "reason": reason,
         "bars_used": len(m15_rows),
