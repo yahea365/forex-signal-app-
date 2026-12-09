@@ -36,6 +36,30 @@ class NewsSignalContextTests(unittest.TestCase):
         self.assertEqual(row["currency_bias"], "unavailable")
         self.assertEqual(row["pair_bias"], "unavailable")
 
+    def test_known_cpi_surprise_is_classified_but_requires_actual_publication(self):
+        result = build_news_signal_context(
+            {"events": [event(name="US CPI YoY", actual=3.4, forecast=3.1,
+                              actual_published_at_ms=NOW-2*M5+1000)]},
+            "EURUSD", {}, NOW)
+        row = result["events"][0]
+        self.assertEqual(row["currency_bias"], "positive")
+        self.assertEqual(row["currency_bias_source"], "event_semantics")
+        self.assertEqual(row["pair_bias"], "negative")
+
+    def test_higher_unemployment_claims_are_negative_for_currency(self):
+        result = build_news_signal_context(
+            {"events": [event(name="US Initial Jobless Claims", actual=230,
+                              forecast=210, actual_published_at_ms=NOW-2*M5+1000)]},
+            "EURUSD", {}, NOW)
+        self.assertEqual(result["events"][0]["currency_bias"], "negative")
+
+    def test_unmapped_indicator_is_never_guessed(self):
+        result = build_news_signal_context(
+            {"events": [event(name="Consumer Confidence Index", actual=102,
+                              forecast=99, actual_published_at_ms=NOW-2*M5+1000)]},
+            "EURUSD", {}, NOW)
+        self.assertEqual(result["events"][0]["currency_bias"], "unavailable")
+
     def test_explicit_currency_bias_is_inverted_for_quote_currency(self):
         result = build_news_signal_context(
             {"events": [event(currency_bias="positive")]}, "EURUSD", {}, NOW)
