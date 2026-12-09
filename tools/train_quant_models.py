@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Train isolated ELIA QUANT research models from committed Dukascopy history.
+
+Artifacts are experimental and never wired into live signal decisions by this job.
+"""
+from __future__ import annotations
+import csv, json, os
+from pathlib import Path
+from statistics import mean
+from app.quant_lab.predictive_models import (
+    build_supervised_dataset, train_cnn_bilstm_chronological,
+    train_xgboost_chronological, evaluate_walk_forward,
+    _tabularize, _fit_standardizer,
+)
+
+ROOT=Path(__file__).resolve().parents[1]
+OUT=Path(os.environ.get("ELIA_QUANT_ARTIFACT_DIR","quant-training-output"))
+OUT.mkdir(parents=True,exist_ok=True)
+FILES={
+ "EURUSD":{
+  "M15":["history/eurusd-m15-bid-2024-12-01-2026-12-05T07-08.csv"],
+  "H1":["history/eurusd-h1-bid-2026-09-01-2026-12-04T07-18.csv"],
+  "D1":["history/eurusd-d1-bid-2025-09-01-2026-09-01.csv","history/eurusd-d1-bid-2026-09-01-2026-12-03T21-08.csv"]},
+ "GBPUSD":{
+  "M15":["history/gbpusd-m15-bid-2024-12-01-2026-12-05T07-10.csv"],
+  "H1":["history/gbpusd-h1-bid-2026-09-01-2026-12-04T07-18.csv"],
+  "D1":["history/gbpusd-d1-bid-2025-09-01-2026-09-01.csv","history/gbpusd-d1-bid-2026-09-01-2026-12-03T21-08.csv"]},
+}
+CYCLE_TF={"SCALP":"M15","SWING":"H1","MULTI_DAY":"D1"}
+STRIDE={"SCALP":5,"SWING":1,"MULTI_DAY":1}
+
+
+def load_bars(symbol, tf):
+    rows={}
+    for rel in FILES[symbol][tf]:
+        path=ROOT/rel
+        with path.open(newline="") as handle:
+            for row in csv.DictReader(handle):
+                try:
+                    ts=int(row.get("timestamp") or row.get("ts"))
+                    bar={k:float(row[k]) for k in ("open","high","low","close")}
+                    bar["volume"]=float(row.get("volume") or 0)
+                    if min(bar.values())<=0 and any(bar[k]<=0 for k in ("open","high","low","close")):
+                        continue
+                    if bar["high"]<max(bar["open"],bar["close"],bar["low"]): continue
+                    if bar["low"]>min(bar["open"],bar["close"],bar["high"]): continue
+                    bar["ts"]=ts
+                    rows[ts]=bar
+                except (KeyError,TypeError,ValueError,OverflowError):
+                    continue
+    return [rows[k] for k in sorted(rows)]
+
+
+class XGBPredictor:
+    def __init__(self, model, means, scales):
+        self.model=model; self.means=means; self.scales=scales
+    def predict(self, X):
+        rows=_tabularize(X)
+        scaled=[[(row[j]-self.means[j])/self.scales[j] for j in range(len(self.means))] for row in rows]
+        return self.model.predict(scaled)
+
+
+def xgb_fold_trainer(Xtr,ytr,Xv,yv):
+    from xgboost import XGBClassifier
+    tr=_tabularize(Xtr); va=_tabularize(Xv)
+    trs,vas,scaler=_fit_standardizer(tr,va)
+    model=XGBClassifier(n_estimators=140,max_depth=3,learning_rate=.03,
+        subsample=.8,colsample_bytree=.8,objective="multi:softprob",
+        num_class=3,eval_metric="mlogloss",random_state=17,n_jobs=2)
+    model.fit(trs,ytr,eval_set=[(vas,yv)],verbose=False)
+    return XGBPredictor(model,scaler["mean"],scaler["scale"])
+
+
+def main():
+    report={"service":"ELIA_QUANT","mode":"OFFLINE_RESEARCH_ONLY",
+            "data_basis":"committed Dukascopy BID OHLC; no ASK/spread/slippage history",
+            "macro_policy":"DXY, yields and news neutralized in historical training until timestamp-aligned history exists",
+            "results":[]}
+    for symbol in FILES:
+        for cycle,tf in CYCLE_TF.items():
+            bars=load_bars(symbol,tf)
+            snapshot={"bars":{symbol:{tf:bars}}}
+            dataset=build_supervised_dataset(snapshot,symbol,cycle,
+                sequence_length=24,sample_stride=STRIDE[cycle])
+            item={"symbol":symbol,"cycle":cycle,"timeframe":tf,
+                  "bars":len(bars),"samples":dataset.get("samples",0),
+                  "dataset_state":dataset.get("state")}
+            if dataset.get("samples",0)<100:
+                item["status"]="SKIPPED_INSUFFICIENT_HISTORY"
+                report["results"].append(item); continue
+            X,y=dataset["X"],dataset["y"]
+            item["class_counts"]={str(k):y.count(k) for k in (0,1,2)}
+            wf=evaluate_walk_forward(X,y,xgb_fold_trainer,
+                min_train=160,validation_size=40,test_size=40,step=40,purge_gap=3)
+            item["xgboost_walk_forward"]=wf
+            xgb=train_xgboost_chronological(X,y,purge_gap=3)
+            if xgb.get("trained"):
+                name=f"{symbol.lower()}_{cycle.lower()}_xgb.json"
+                xgb["model"].save_model(str(OUT/name))
+                item["xgboost"]={k:v for k,v in xgb.items() if k not in ("model","scaler")}
+                item["xgboost"]["artifact"]=name
+                item["xgboost"]["scaler"]=xgb.get("scaler")
+            else: item["xgboost"]=xgb
+            cnn=train_cnn_bilstm_chronological(X,y,epochs=12,patience=3)
+            if cnn.get("trained"):
+                name=f"{symbol.lower()}_{cycle.lower()}_cnn_bilstm.pt"
+                import torch
+                torch.save({"state_dict":cnn["model"].state_dict(),
+                    "feature_count":12,"sequence_length":24,
+                    "class_map":{"DOWN":0,"FLAT":1,"UP":2},
+                    "cycle":cycle,"symbol":symbol},OUT/name)
+                item["cnn_bilstm"]={k:v for k,v in cnn.items() if k!="model"}
+                item["cnn_bilstm"]["artifact"]=name
+            else: item["cnn_bilstm"]=cnn
+            item["status"]="TRAINED_RESEARCH_ONLY" if (
+                item["xgboost"].get("trained") or item["cnn_bilstm"].get("trained")) else "TRAINING_UNAVAILABLE"
+            report["results"].append(item)
+            (OUT/"training_report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False))
+    (OUT/"training_report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False))
+    print(json.dumps(report,indent=2,ensure_ascii=False))
+
+
+if __name__=="__main__":
+    main()
