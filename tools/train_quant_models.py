@@ -77,6 +77,7 @@ def xgb_fold_trainer(Xtr,ytr,Xv,yv):
 
 def main():
     report={"service":"ELIA_QUANT","mode":"OFFLINE_RESEARCH_ONLY",
+            "model_acceptance_policy":"balanced_accuracy >= 0.38 and recall(DOWN), recall(UP) >= 0.08; all others quarantined from inference",
             "data_basis":"committed Dukascopy BID OHLC; no ASK/spread/slippage history",
             "macro_policy":"DXY, yields and news neutralized in historical training until timestamp-aligned history exists",
             "results":[]}
