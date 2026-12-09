@@ -71,13 +71,13 @@ def forecast(request: SnapshotRequest) -> dict[str, Any]:
         # Fail closed: API errors never turn into a trade instruction.
         raise HTTPException(status_code=422, detail=f"Forecast unavailable: {type(exc).__name__}") from exc
 
-@app.post("/api/quant/ledger/record")
 def _authorize_ledger(x_elia_ledger_key: str | None) -> None:
     expected = os.environ.get("ELIA_QUANT_LEDGER_KEY")
     if not expected or not x_elia_ledger_key or not secrets.compare_digest(expected, x_elia_ledger_key):
         raise HTTPException(status_code=401, detail="Ledger authorization required")
 
 
+@app.post("/api/quant/ledger/record")
 def ledger_record(request: LedgerRecordRequest,
                   x_elia_ledger_key: str | None = Header(default=None)) -> dict[str, Any]:
     """Persist a forecast issued by a caller; no forecast is auto-invented."""
