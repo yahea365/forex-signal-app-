@@ -23,6 +23,7 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 from signal_service_v1 import scan as run_scan  # noqa: E402
 from elia_v3_adapter import run_v3  # noqa: E402
+from elia_eight_core import attach_eight_core  # noqa: E402
 from probabilistic_forecast_v1 import forecast_snapshot  # noqa: E402
 from elia_predictive_ai_v1 import predictive_ai_snapshot  # noqa: E402
 from dukascopy_history_provider import fetch_dukascopy_m15, fetch_yahoo_m15, _continuous_m15_tail  # noqa: E402
@@ -1747,6 +1748,30 @@ def scan_v3_now():
     with _lock:
         snapshot = _state.get("snapshot")
     result = run_v3(snapshot)
+    # Attach the eight-core panel to the live V3/V4 scan response.
+    # DXY and calendar data are validated independently and remain context-only.
+    now_ms = int(time.time() * 1000)
+    raw_dxy = snapshot.get("dxy") if isinstance(snapshot, dict) else None
+    dxy_ok, dxy_reason = validate_dxy_context(raw_dxy, now_ms)
+    dxy_context = {
+        "ready": dxy_ok,
+        "trend": (raw_dxy or {}).get("trend", "UNKNOWN") if isinstance(raw_dxy, dict) else "UNKNOWN",
+        "source": (raw_dxy or {}).get("source") if isinstance(raw_dxy, dict) else None,
+        "reason": dxy_reason,
+    }
+    raw_news = snapshot.get("news") if isinstance(snapshot, dict) else None
+    news_context = {}
+    for pair in ("EURUSD", "GBPUSD"):
+        news_ok, news_reason, news_state = evaluate_news_context(raw_news, pair, now_ms)
+        news_context[pair] = {
+            "ready": news_ok, "reason": news_reason, "state": news_state,
+            "source": (raw_news or {}).get("source") if isinstance(raw_news, dict) else None,
+        }
+    eight_core_summary = attach_eight_core(
+        result.setdefault("symbols", {}), snapshot if isinstance(snapshot, dict) else {},
+        dxy_context, news_context,
+    )
+    result["eight_core_summary"] = eight_core_summary
     audit_symbols = {}
     for symbol, analysis in (result.get("symbols") or {}).items():
         modes = {}
