@@ -6,7 +6,12 @@ const cfg=window.FX_RUNTIME_CONFIG||{};
 const api=async(path,body)=>{
  if(cfg.offlineMode||cfg.backendStatus==='not_configured')throw new Error('این نسخه پیش‌نمایش آفلاین است؛ تحلیل زنده به سرور ELIA QUANT نیاز دارد.');
  const url=(cfg.apiBaseUrl||location.origin)+path;
- const r=await fetch(url,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,cache:'no-store'});
+ const headers=body?{'Content-Type':'application/json'}:{};
+ if(path.includes('/api/quant/ledger/')){
+  const key=localStorage.getItem('elia_quant_ledger_key')||'';
+  if(key)headers['X-Elia-Ledger-Key']=key;
+ }
+ const r=await fetch(url,{method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined,cache:'no-store'});
  const data=await r.json().catch(()=>({detail:'پاسخ سرور قابل خواندن نیست.'}));
  if(!r.ok)throw new Error(data.detail||('HTTP '+r.status));
  return data;
@@ -34,6 +39,53 @@ $('runModels').onclick=async()=>{try{const data=snapshot||parseSnapshot();const 
 async function diagnostics(){try{const [health,info]=await Promise.all([api('/health'),api('/api/quant/diagnostics')]);status('سرور متصل است',true);$('buildMode').textContent='سرویس: '+health.service+' · اجرای معامله خودکار: خاموش';$('modelReadiness').innerHTML='<pre>'+escapeHtml(JSON.stringify(info.predictive_models,null,2))+'</pre>';$('systemInfo').innerHTML='<pre>'+escapeHtml(JSON.stringify(info,null,2))+'</pre>';$('apiOrigin').textContent='مبدأ API: '+(cfg.apiBaseUrl||location.origin);}catch(e){status('اتصال برقرار نیست',false);$('buildMode').textContent=e.message;$('modelReadiness').textContent=e.message;$('systemInfo').textContent=e.message;}}
 $('checkServer').onclick=diagnostics;$('healthAgain').onclick=diagnostics;
 $('loadLedger').onclick=async()=>{try{const r=await api('/api/quant/ledger/metrics');show('ledgerOutput',r);}catch(e){show('ledgerOutput','دفتر ارزیابی در دسترس نیست: '+e.message);}};
+
+function ledgerIds(){try{return JSON.parse(localStorage.getItem('elia_quant_ledger_ids')||'[]');}catch(_){return [];}}
+function refreshLedgerSelect(){
+ const ids=ledgerIds();$('ledgerForecastId').innerHTML=ids.length?ids.map(x=>'<option value="'+escapeHtml(x.id)+'">'+escapeHtml(x.symbol+' · '+x.horizon+' · '+x.id.slice(0,8))+'</option>').join(''):'<option value="">هنوز پیش‌بینی ثبت نشده</option>';
+}
+$('saveLedgerKey').onclick=()=>{const key=$('ledgerKey').value.trim();if(!key){localStorage.removeItem('elia_quant_ledger_key');show('systemInfo','کلید دفتر از این گوشی پاک شد.');return;}localStorage.setItem('elia_quant_ledger_key',key);$('ledgerKey').value='';show('systemInfo','کلید دسترسی دفتر فقط روی همین گوشی ذخیره شد.');};
+$('recordForecasts').onclick=async()=>{
+ try{
+  if(!lastForecast)throw new Error('ابتدا پیش‌بینی احتمالاتی ۲۴ساعته را اجرا کن.');
+  const key=localStorage.getItem('elia_quant_ledger_key');if(!key)throw new Error('ابتدا کلید دفتر ارزیابی را در تنظیمات وارد کن.');
+  const saved=ledgerIds();const created=[];
+  for(const symbol of ['EURUSD','GBPUSD']){
+   const item=((lastForecast.symbols||{})[symbol]||{});const h=(item.horizons||{})['24h'];
+   if(!h||!h.model_probability_down_pct===undefined)continue;
+   const q=((snapshot||{}).quotes||{})[symbol]||{};
+   const bid=Number(q.bid),ask=Number(q.ask);
+   if(!(bid>0&&ask>=bid))continue;
+   const probs={DOWN:Number(h.model_probability_down_pct)/100,
+                FLAT:Number(h.model_probability_flat_pct)/100,
+                UP:Number(h.model_probability_up_pct)/100};
+   const total=probs.DOWN+probs.FLAT+probs.UP;
+   if(!(total>0))continue;
+   Object.keys(probs).forEach(k=>probs[k]/=total);
+   const payload={symbol,cycle:'SWING',horizon:'24h',reference_price:Number(item.last_close),
+      probabilities:probs,model_versions:{forecast_engine:lastForecast.engine||'unknown'},
+      spread_pips:(ask-bid)/0.0001,slippage_pips:0};
+   const result=await api('/api/quant/ledger/record',{payload});
+   created.push({id:result.id,symbol,horizon:'24h'});
+  }
+  if(!created.length)throw new Error('برای ثبت باید پیش‌بینی ۲۴ساعته و bid/ask معتبر در snapshot موجود باشد.');
+  const merged=[...saved,...created];localStorage.setItem('elia_quant_ledger_ids',JSON.stringify(merged.slice(-100)));
+  refreshLedgerSelect();show('ledgerOutput','ثبت شد: '+created.map(x=>x.symbol+' · '+x.id).join('\n'));
+  activeTab('ledger');
+ }catch(e){show('ledgerOutput','خطا در ثبت: '+e.message);}
+};
+$('resolveForecast').onclick=async()=>{
+ try{
+  const id=$('ledgerForecastId').value;const value=Number($('outcomeReturn').value);
+  if(!id)throw new Error('ابتدا یک شناسه پیش‌بینی انتخاب کن.');
+  if(!Number.isFinite(value))throw new Error('بازده واقعی باید عدد معتبر باشد؛ مثلاً 0.001 یا -0.0008.');
+  const result=await api('/api/quant/ledger/'+encodeURIComponent(id)+'/resolve',{outcome_return:value});
+  show('ledgerOutput',result);$('outcomeReturn').value='';
+ }catch(e){show('ledgerOutput','خطا در ثبت نتیجه: '+e.message);}
+};
+
+refreshLedgerSelect();
+
 $('copyTemplate').onclick=()=>{$('template').hidden=!$('template').hidden;$('template').textContent=JSON.stringify(sampleTemplate(),null,2);};
 window.testNativeNotification=function(){const b=window.FXAndroidBridge;if(!b){alert('اعلان بومی فقط در برنامه اندروید در دسترس است.');return;}try{if(!b.hasNotificationPermission())b.requestNotificationPermission();b.showNotification('ELIA QUANT','اعلان آزمایشی برنامه فعال است.');}catch(e){alert('اعلان در دسترس نیست: '+e.message);}};
 if(cfg.offlineMode){status('پیش‌نمایش آفلاین',false);$('buildMode').textContent='نسخه پیش‌نمایش آفلاین · برای داده زنده باید نسخه آنلاین و سرور مستقل فعال باشد.';$('modelReadiness').textContent='اتصال سرور تنظیم نشده است.';$('systemInfo').textContent='بدون اتصال سرور، هیچ پیش‌بینی زنده یا سیگنال معاملاتی تولید نمی‌شود.';$('apiOrigin').textContent='API: پیکربندی نشده';}
