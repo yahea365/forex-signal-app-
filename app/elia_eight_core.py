@@ -30,9 +30,16 @@ def attach_eight_core(
         from .probabilistic_forecast_v1 import forecast_snapshot
         from .elia_predictive_ai_v1 import predictive_ai_snapshot
 
-    # Research models receive price history only. DXY/news are validated and
-    # displayed by separate context cores; they never become forecast votes.
-    forecast_input = dict(snapshot) if isinstance(snapshot, dict) else {}
+    # Research models receive accumulated closed OHLC history only. DXY/news
+    # remain separate context cores and never become forecast votes.
+    try:
+        from forecast_calibration import merge_persisted_market_history
+    except ImportError:
+        from .forecast_calibration import merge_persisted_market_history
+    try:
+        forecast_input = merge_persisted_market_history(snapshot)
+    except Exception:
+        forecast_input = dict(snapshot) if isinstance(snapshot, dict) else {}
     forecast_input.pop("dxy", None)
     forecast_input.pop("news", None)
     try:
@@ -72,15 +79,17 @@ def attach_eight_core(
             "id": "probabilistic_forecast", "name": "Probabilistic Forecast",
             "type": "research_forecast", "status": _state(stats_symbol),
             "calibration": stats_symbol.get("calibration", "NOT_CALIBRATED"),
+            "reason": stats_symbol.get("reason"),
             "horizons": stats_symbol.get("horizons", {}),
             "warning": "پژوهشی و غیرکالیبره؛ رأی معاملاتی یا احتمال برد نیست.",
         }
         ai_core = {
             "id": "predictive_ai", "name": "Predictive AI",
             "type": "research_forecast", "status": _state(ai_symbol),
+            "reason": ai_symbol.get("reason"),
             "horizons": ai_symbol.get("horizons", {}),
             "reversal_risk_pct": ai_symbol.get("reversal_risk_pct"),
-            "warning": "پژوهشی؛ فقط پس از اعتبارسنجی مستقل قابل استفاده تصمیمی است.",
+            "warning": "SILENCE یعنی مدل در آزمون زمانی مزیت کافی نداشته یا از آستانه اطمینان عبور نکرده؛ موتور متصل است و عمداً پیش‌بینی قطعی نمی‌دهد.",
         }
         dxy_core = {
             "id": "dxy_context", "name": "DXY Context",

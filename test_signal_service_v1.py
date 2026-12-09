@@ -45,10 +45,12 @@ class SignalServiceTests(unittest.TestCase):
         p=base_snapshot(); p["news"]["coverage_complete"] = False
         self.assertIn("کامل نیست", analyze_one("EURUSD", "SCALP", p, NOW)["reason"])
 
-    def test_high_impact_usd_event_blocks_eurusd(self):
+    def test_high_impact_usd_event_is_caution_not_time_lock(self):
         p=base_snapshot(); p["news"]["events"] = [{"currency":"USD", "impact":"high",
             "event_at_ms": NOW+10*60_000, "name":"US CPI"}]
-        self.assertIn("محدوده ممنوعیت", analyze_one("EURUSD", "SCALP", p, NOW)["reason"])
+        result = analyze_one("EURUSD", "SCALP", p, NOW)
+        self.assertEqual(result["status"], "WAIT")  # no valid candles in this fixture
+        self.assertNotIn("محدوده ممنوعیت", result["reason"])
 
     def test_high_impact_gbp_event_does_not_block_eurusd(self):
         p=base_snapshot(); p["news"]["events"] = [{"currency":"GBP", "impact":"high",

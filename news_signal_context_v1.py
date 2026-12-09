@@ -1,9 +1,9 @@
-"""Shadow-only economic event context for FX analysis.
+"""Verified economic event context for the FX signal engines.
 
-This module deliberately does not create trade direction or alter signal scores.
-It exposes only timestamp-valid, explicitly supplied event surprises and the
-first observable M5 price reaction. It never infers whether a raw surprise is
-good/bad for a currency: that requires event-specific economic semantics.
+This module exposes timestamp-valid Actual/Forecast/Previous values, explicit
+event-specific currency semantics, and the first complete post-release M5
+reaction. The adapter may use the verified context to weight a technical
+setup, but this module never creates a trade entry by itself.
 """
 from __future__ import annotations
 
@@ -41,7 +41,9 @@ def _closed_m5_reaction(bars: Any, event_at_ms: int, now_ms: int, pip_size: floa
             valid.append((ts, close))
     valid.sort(key=lambda item: item[0])
     before = [item for item in valid if item[0] + M5_MS <= event_at_ms]
-    after = [item for item in valid if item[0] >= event_at_ms]
+    # Include the M5 candle that contains the release timestamp; its close
+    # is the first fully observed reaction after the event.
+    after = [item for item in valid if item[0] + M5_MS > event_at_ms]
     if not before or not after:
         return {"status": "unavailable", "reason": "کندل بسته قبل و بعد از انتشار کافی نیست"}
     baseline = before[-1][1]
@@ -58,15 +60,50 @@ def _closed_m5_reaction(bars: Any, event_at_ms: int, now_ms: int, pip_size: floa
     }
 
 
+def _infer_currency_bias(event: dict[str, Any], actual: float | None,
+                         forecast: float | None) -> tuple[str, str]:
+    """Conservative event semantics; unknown indicators remain unclassified."""
+    if actual is None or forecast is None:
+        return "unavailable", "unavailable"
+    name = str(event.get("name") or "").lower()
+    # Higher values generally support near-term rate expectations for these
+    # releases; unemployment/claims are inverse. This is a semantic prior,
+    # never the final effect shown to users (M5 price reaction must confirm it).
+    higher_supports = (
+        "cpi", "consumer price", "inflation", "pce", "ppi", "producer price",
+        "gdp", "gross domestic", "retail sales", "nonfarm", "non-farm",
+        "employment change", "payroll", "average hourly earnings", "wage",
+        "pmi", "ism manufacturing", "ism services", "industrial production",
+        "interest rate", "policy rate", "cash rate",
+    )
+    higher_weakens = (
+        "unemployment rate", "jobless claims", "initial claims",
+        "continuing claims", "unemployment claims",
+    )
+    if any(token in name for token in higher_weakens):
+        higher_sign = -1
+        semantic = "inverse_labour_indicator"
+    elif any(token in name for token in higher_supports):
+        higher_sign = 1
+        semantic = "higher_is_rate_supportive"
+    else:
+        return "unavailable", "unmapped_indicator"
+    delta = actual - forecast
+    if abs(delta) <= max(1e-12, abs(forecast) * 1e-9):
+        return "neutral", semantic
+    currency_bias = "positive" if delta * higher_sign > 0 else "negative"
+    return currency_bias, semantic
+
+
 def build_news_signal_context(news: Any, pair: str, bars_by_timeframe: Any, now_ms: int) -> dict[str, Any]:
     """Return a compact, non-decisional event overlay for the signal response."""
     base = {
-        "state": "SHADOW_ONLY",
-        "affects_signal_score": False,
+        "state": "VERIFIED_CONTEXT",
+        "affects_signal_score": True,
         "creates_trade_direction": False,
         "pair": pair,
         "events": [],
-        "note": "اطلاعات خبر در حالت پژوهشی است و امتیاز یا جهت سیگنال را تغییر نمی‌دهد.",
+        "note": "اثر خبر فقط پس از اعتبارسنجی Actual/Forecast، معنای اقتصادی رویداد و اولین کندل کامل M5 می‌تواند زمینه و امتیاز ستاپ فنی را تقویت یا تضعیف کند؛ به‌تنهایی سیگنال نمی‌سازد.",
     }
     if pair not in PAIR_CURRENCIES or not isinstance(news, dict):
         base["state"] = "UNAVAILABLE"
@@ -97,25 +134,33 @@ def build_news_signal_context(news: Any, pair: str, bars_by_timeframe: Any, now_
                         and isinstance(released_at, int) and not isinstance(released_at, bool)
                         and event_at <= released_at <= now_ms)
         bias = str(event.get("currency_bias", "")).strip().lower()
+        bias_source = "provider_explicit"
+        semantic = "provider_explicit"
         if bias not in VALID_BIASES:
-            bias = "unavailable"
+            bias, semantic = _infer_currency_bias(event, actual if actual_valid else None,
+                                                   forecast if actual_valid else None)
+            bias_source = "event_semantics" if bias in VALID_BIASES else "unavailable"
         pair_bias = "unavailable"
         if bias in VALID_BIASES:
             pair_bias = bias
             if PAIR_CURRENCIES[pair][currency] < 0 and pair_bias in ("positive", "negative"):
                 pair_bias = "negative" if pair_bias == "positive" else "positive"
 
+        reaction_anchor = released_at if actual_valid else event_at
         summaries.append({
             "name": str(event.get("name") or "رویداد اقتصادی")[:120],
             "currency": currency,
             "impact": event.get("impact") if event.get("impact") in ("high", "medium", "low") else "unknown",
             "event_at_ms": event_at,
+            "actual_published_at_ms": released_at if actual_valid else None,
             "actual_forecast_available": actual_valid,
             "raw_surprise": round(actual - forecast, 8) if actual_valid else None,
             "previous": previous,
             "currency_bias": bias,
+            "currency_bias_source": bias_source,
+            "economic_semantics": semantic,
             "pair_bias": pair_bias,
-            "reaction": _closed_m5_reaction(m5, event_at, now_ms, PIP_SIZE[pair]),
+            "reaction": _closed_m5_reaction(m5, reaction_anchor, now_ms, PIP_SIZE[pair]),
         })
     base["events"] = summaries
     base["state"] = "AVAILABLE" if summaries else "NO_RELEASED_EVENTS"

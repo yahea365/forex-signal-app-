@@ -1,4 +1,4 @@
-"""End-to-end API contract checks for the fail-closed candle integrity route."""
+"""End-to-end API contract checks for independent eight-core scan validation."""
 import time
 
 from fastapi.testclient import TestClient
@@ -52,31 +52,33 @@ def test_candle_integrity_endpoint_rejects_bad_snapshot_without_mutating_it(monk
     assert response.json()["orders_sent"] == 0
 
 
-def test_strategy_engine_is_not_called_when_candle_gate_waits(monkeypatch):
+def test_eight_core_engines_run_independently_when_global_candle_audit_waits(monkeypatch):
     called = {"value": False}
 
-    def forbidden_scan(_snapshot):
-        called["value"] = True
-        raise AssertionError("strategy engine must not run when candle audit is WAIT")
+    def independent_scan(received):
+        called["value"] = received is not None
+        return {"status": "WAIT", "symbols": {}, "summary": {"signals": 0, "waiting": 8},
+                "eight_core": {"core_count": 8}}
 
-    monkeypatch.setattr(api_server, "run_scan", forbidden_scan)
+    monkeypatch.setattr(api_server, "run_v3", independent_scan)
     result = api_server._run_gated_scan({"bars": {}})
-    assert result["summary"] == {"signals": 0, "waiting": 4}
+    assert result["summary"] == {"signals": 0, "waiting": 8}
     assert result["candle_integrity"]["status"] == "WAIT"
-    assert called["value"] is False
+    assert called["value"] is True
+    assert result["candle_integrity_is_global_veto"] is False
 
 
-def test_strategy_engine_runs_only_after_candle_gate_passes(monkeypatch):
+def test_eight_core_scan_runs_with_valid_global_candle_audit(monkeypatch):
     now_ms = int(time.time() * 1000)
     snapshot = _valid_snapshot(now_ms)
     called = {"value": False}
 
     def approved_scan(received):
         called["value"] = received is snapshot
-        return {"generated_at_ms": now_ms, "execution_enabled": True,
-                "symbols": {}, "summary": {"signals": 0, "waiting": 4}}
+        return {"status": "WAIT", "symbols": {}, "summary": {"signals": 0, "waiting": 8},
+                "eight_core": {"core_count": 8}}
 
-    monkeypatch.setattr(api_server, "run_scan", approved_scan)
+    monkeypatch.setattr(api_server, "run_v3", approved_scan)
     result = api_server._run_gated_scan(snapshot)
     assert called["value"] is True
     assert result["candle_integrity"]["status"] == "PASS"

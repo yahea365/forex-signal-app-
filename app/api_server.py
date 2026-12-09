@@ -3,10 +3,11 @@
 from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
-from threading import RLock, Thread, Event
+from threading import RLock, Lock, Thread, Event
 from typing import Any
 import copy
 import json
+import os
 import sys
 import time
 
@@ -22,16 +23,17 @@ APP_DIR = Path(__file__).resolve().parent
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 from signal_service_v1 import scan as run_scan  # noqa: E402
-from elia_v3_adapter import run_v3  # noqa: E402
+from elia_v3_adapter import run_v3, _news_effect_overlay  # noqa: E402
+from news_signal_context_v1 import build_news_signal_context  # noqa: E402
 from probabilistic_forecast_v1 import forecast_snapshot  # noqa: E402
 from elia_predictive_ai_v1 import predictive_ai_snapshot  # noqa: E402
 from dukascopy_history_provider import fetch_dukascopy_m15, fetch_yahoo_m15, _continuous_m15_tail  # noqa: E402
 from forecast_data_store import save_forecast_candles, load_forecast_candles  # noqa: E402
 from forecast_recommendations import statistical_recommendation, ai_recommendation  # noqa: E402
-from forecast_calibration import record_and_resolve  # noqa: E402
+from forecast_calibration import merge_persisted_market_history, record_and_resolve  # noqa: E402
 from signal_engine_v2 import swing_risk_monitor  # noqa: E402
 from signal_engine_v1 import validate_bars, DataError  # noqa: E402
-from audit_store import record_scan, get_signal_history, get_scan_history, get_daily_signal_audit  # noqa: E402
+from audit_store import record_scan, get_signal_history, get_scan_history, get_daily_signal_audit, review_signal_outcomes  # noqa: E402
 from tiingo_fx_stream import TiingoFxStream  # noqa: E402
 from tiingo_fx_adapter import TiingoError  # noqa: E402
 from tiingo_candle_manager import TiingoCandleManager  # noqa: E402
@@ -246,6 +248,9 @@ SCAN_INTERVAL_SECONDS = 60
 _worker_guard = RLock()
 _worker_stop = Event()
 _worker_thread: Thread | None = None
+_guardian_stop = Event()
+_guardian_thread: Thread | None = None
+_lifecycle_review_lock = Lock()
 _tiingo_stream: TiingoFxStream | None = None
 _tiingo_candles: TiingoCandleManager | None = None
 _biquote_fx_feed: BiQuoteFxFeed | None = None
@@ -267,6 +272,9 @@ _last_dxy_refresh_started_ms = 0
 DXY_REVALIDATION_INTERVAL_MS = 5 * 60_000
 _dukascopy_thread: Thread | None = None
 _dukascopy_stop = Event()
+_shadow_scan_guard = RLock()
+_shadow_scan_stop = Event()
+_shadow_scan_thread: Thread | None = None
 _dukascopy_guard = RLock()
 _dukascopy_status: dict[str, Any] = {"status": "NOT_STARTED", "source": None, "last_error": None, "updated_at": None, "bars": {}}
 DUKASCOPY_REFRESH_SECONDS = 900
@@ -297,11 +305,45 @@ _FORECAST_CACHE: dict[str, dict[str, Any]] = {
 
 
 def _forecast_signature(snapshot: dict[str, Any] | None) -> tuple:
-    bars = (snapshot or {}).get("bars") or {}
-    return tuple((symbol, max((int(row.get("ts", row.get("timestamp", 0)) or 0)
-                               for row in ((bars.get(symbol) or {}).get("M15") or [])
-                               if isinstance(row, dict)), default=0))
-                 for symbol in ("EURUSD", "GBPUSD"))
+    """Fingerprint every input that can change either forecast engine."""
+    source = snapshot or {}
+    bars = source.get("bars") or {}
+    bar_state = []
+    for symbol in ("EURUSD", "GBPUSD"):
+        symbol_bars = bars.get(symbol) or {}
+        for timeframe in ("M15", "H1", "H4", "D1"):
+            rows = symbol_bars.get(timeframe) or []
+            tail = tuple(
+                tuple(str(row.get(key)) for key in ("ts", "timestamp", "open", "high", "low", "close"))
+                for row in rows[-3:] if isinstance(row, dict)
+            )
+            last_ts = 0
+            if rows and isinstance(rows[-1], dict):
+                try:
+                    last_ts = int(rows[-1].get("ts", rows[-1].get("timestamp", 0)) or 0)
+                except (TypeError, ValueError):
+                    last_ts = 0
+            bar_state.append((symbol, timeframe, len(rows), last_ts, tail))
+
+    dxy = source.get("dxy") or {}
+    dxy_state = tuple(str(dxy.get(key)) for key in
+                      ("status", "trend", "value", "timeframe", "ts", "source"))
+    news = source.get("news") or {}
+    events = []
+    for event in news.get("events") or []:
+        if not isinstance(event, dict):
+            continue
+        events.append(tuple(str(event.get(key)) for key in (
+            "currency", "impact", "event_at_ms", "provider_event_id", "name",
+            "actual", "forecast", "previous", "status"
+        )))
+    news_state = (
+        str(news.get("status")), str(news.get("source")), str(news.get("checked_at")),
+        str(news.get("coverage_complete")), str(news.get("truncated")),
+        str(news.get("coverage_start_ms")), str(news.get("coverage_end_ms")),
+        tuple(sorted(events)),
+    )
+    return ("bars", tuple(bar_state), "dxy", dxy_state, "news", news_state)
 
 
 def _forecast_result_valid(engine: str, result: dict[str, Any]) -> bool:
@@ -309,11 +351,16 @@ def _forecast_result_valid(engine: str, result: dict[str, Any]) -> bool:
     if engine == "statistical":
         return any(isinstance(item, dict) and item.get("state") == "FORECAST_AVAILABLE"
                    and bool(item.get("horizons")) for item in symbols.values())
-    # The AI may deliberately abstain on direction while still returning its
-    # tested horizon states and reversal-risk diagnostics from real 520+ bars.
-    return any(isinstance(item, dict) and int(item.get("bars_used") or 0) >= 520
-               and isinstance(item.get("horizons"), dict) and bool(item.get("horizons"))
-               for item in symbols.values())
+    # Each AI horizon has its own native timeframe and minimum continuous
+    # history. Retain a result as soon as at least one horizon was evaluated.
+    return any(
+        isinstance(item, dict)
+        and isinstance(item.get("horizon_readiness"), dict)
+        and any(isinstance(readiness, dict) and readiness.get("ready") is True
+                for readiness in item["horizon_readiness"].values())
+        and isinstance(item.get("horizons"), dict) and bool(item.get("horizons"))
+        for item in symbols.values()
+    )
 
 
 def _forecast_refresh_worker() -> None:
@@ -322,7 +369,11 @@ def _forecast_refresh_worker() -> None:
         with _lock:
             snapshot = copy.deepcopy(_state.get("snapshot"))
         signature = _forecast_signature(snapshot)
-        if not isinstance(snapshot, dict) or not any(ts for _, ts in signature):
+        has_m15 = isinstance(snapshot, dict) and any(
+            bool(((snapshot.get("bars") or {}).get(symbol) or {}).get("M15"))
+            for symbol in ("EURUSD", "GBPUSD")
+        )
+        if not has_m15:
             with _FORECAST_CACHE_LOCK:
                 for slot in _FORECAST_CACHE.values():
                     slot["running"] = False
@@ -332,12 +383,18 @@ def _forecast_refresh_worker() -> None:
             return
 
         history = (snapshot.get("forecast_history") or {}).get("source", "historical FX feed")
+        raw_snapshot = snapshot
+        try:
+            forecast_input = merge_persisted_market_history(raw_snapshot)
+        except Exception as history_error:
+            forecast_input = raw_snapshot
+            print("Forecast history merge failed: " + type(history_error).__name__)
         for engine, calculate in (("statistical", forecast_snapshot),
                                   ("predictive_ai", predictive_ai_snapshot)):
             try:
-                result = calculate(snapshot)
+                result = calculate(forecast_input)
                 try:
-                    result = record_and_resolve(engine, result, snapshot)
+                    result = record_and_resolve(engine, result, raw_snapshot)
                 except Exception as calibration_error:
                     # Calibration storage failure must not discard a valid raw forecast.
                     result["calibration_status"] = "COLLECTING"
@@ -395,7 +452,10 @@ def _schedule_forecast_refresh(force: bool = False) -> None:
     if not isinstance(snapshot, dict):
         return
     signature = _forecast_signature(snapshot)
-    if not any(ts for _, ts in signature):
+    if not any(
+        bool(((snapshot.get("bars") or {}).get(symbol) or {}).get("M15"))
+        for symbol in ("EURUSD", "GBPUSD")
+    ):
         return
     with _FORECAST_CACHE_LOCK:
         if _FORECAST_REFRESH_THREAD is not None and _FORECAST_REFRESH_THREAD.is_alive():
@@ -431,7 +491,7 @@ def _forecast_api_payload(engine: str) -> dict[str, Any]:
         data["cache_reason"] = slot.get("reason")
         data["execution_enabled"] = False
         return data
-    model_name = "probabilistic-forecast-v1.0" if engine == "statistical" else "elia-predictive-ai-v1.0"
+    model_name = "probabilistic-forecast-v1.0" if engine == "statistical" else "elia-predictive-ai-v1.1-mtf"
     return {"engine": model_name, "state": "COMPUTING" if slot.get("running") else "WAIT",
             "symbols": {}, "refresh_in_progress": bool(slot.get("running")),
             "cache_state": slot.get("state"), "cache_reason": slot.get("reason") or
@@ -453,8 +513,14 @@ def forecast_data_status():
         snapshot = _state.get("snapshot")
         history = snapshot.get("forecast_history", {}) if isinstance(snapshot, dict) else {}
         bars = snapshot.get("bars", {}) if isinstance(snapshot, dict) else {}
-        counts = {symbol: len(((bars.get(symbol) or {}).get("M15") or []))
-                  for symbol in ("EURUSD", "GBPUSD")}
+        counts = {symbol: {
+            timeframe: len(((bars.get(symbol) or {}).get(timeframe) or []))
+            for timeframe in ("M15", "H1", "H4", "D1")
+        } for symbol in ("EURUSD", "GBPUSD")}
+        counts_by_timeframe = {
+            timeframe: {symbol: counts[symbol][timeframe] for symbol in counts}
+            for timeframe in ("M15", "H1", "H4", "D1")
+        }
     with _dukascopy_guard:
         running = bool(_dukascopy_thread and _dukascopy_thread.is_alive())
         provider_state = dict(_dukascopy_status)
@@ -464,13 +530,26 @@ def forecast_data_status():
             "source": provider_state.get("source") or history.get("source"),
             "last_error": provider_state.get("last_error"),
             "provider_bars_m15": provider_state.get("bars", {}),
-            "bars_m15": counts, "worker_running": running,
+            "bars_m15": counts_by_timeframe["M15"], "bars_h1": counts_by_timeframe["H1"], "bars_h4": counts_by_timeframe["H4"], "bars_d1": counts_by_timeframe["D1"], "worker_running": running,
             "forecast_engines": {name: {"state": slot.get("state"),
                 "generated_at_ms": slot.get("generated_at_ms"),
                 "refresh_in_progress": slot.get("running"),
                 "has_last_valid_result": isinstance(slot.get("data"), dict)}
                 for name, slot in _FORECAST_CACHE.items()},
-            "minimum_statistical": 160, "minimum_predictive_ai": 520,
+            "minimum_statistical": 160, "minimum_predictive_ai": 174,
+            "minimum_statistical_by_horizon": {
+                "6h": {"timeframe": "M15", "bars": 160},
+                "24h": {"timeframe": "M15", "bars": 160},
+                "3d": {"timeframe": "H1", "bars": 160},
+                "7d": {"timeframe": "H4", "bars": 160},
+                "14d": {"timeframe": "H4", "bars": 160},
+                "30d": {"timeframe": "H4", "bars": 180},
+            },
+            "minimum_predictive_ai_by_horizon": {
+                "30m": {"timeframe": "M15", "bars": 174},
+                "4h": {"timeframe": "M15", "bars": 188},
+                "24h": {"timeframe": "H4", "bars": 178},
+            },
             "execution_enabled": False}
 
 
@@ -593,17 +672,36 @@ def _refresh_dxy() -> None:
         snapshot = _state.get("snapshot")
         if not isinstance(snapshot, dict):
             snapshot = {"quotes": {}, "news": {"status": "unknown", "checked_at": None, "source": None}, "bars": {}}
+        previous_dxy = snapshot.get("dxy")
+        result_valid, _ = validate_dxy_context(result, now_ms)
+        previous_valid, _ = validate_dxy_context(previous_dxy, now_ms)
+        dxy_state = "received" if result_valid else "unverified"
+        if not result_valid and previous_valid:
+            # A short provider timeout must not erase a still-fresh last-known-good DXY.
+            provider_reason = result.get("reason") or "دریافت جدید DXY ناموفق بود"
+            result = dict(previous_dxy)
+            result["refresh_status"] = "cached_valid_fallback"
+            result["last_refresh_attempt_at_ms"] = now_ms
+            result["last_refresh_error"] = provider_reason
+            dxy_state = "cached_valid"
+        new_candles = candles.get("candles", []) if candles.get("valid") else []
+        previous_candles = snapshot.get("dxy_candles") or []
+        candles_state = "received" if candles.get("valid") else "unverified"
+        if not new_candles and previous_candles:
+            new_candles = previous_candles
+            candles_state = "cached_valid"
         snapshot["dxy"] = result
-        snapshot["dxy_candles"] = candles.get("candles", [])
+        snapshot["dxy_candles"] = new_candles
         snapshot["provider_status"] = {
             **(snapshot.get("provider_status") or {}),
-            "dxy": "received" if result.get("status") == "valid" else "unverified",
+            "dxy": dxy_state,
             "dxy_source": result.get("source"),
             "dxy_checked_at": now_ms,
-            "dxy_candles": "received" if candles.get("valid") else "unverified",
+            "dxy_candles": candles_state,
             "complete_for_signals": False,
         }
         _state["snapshot"] = snapshot
+    _schedule_forecast_refresh()
 
 
 def _start_dxy_refresh() -> str:
@@ -640,6 +738,7 @@ def _refresh_finance_calendar() -> None:
                 "news_source": news.get("source"), "news_checked_at": now_ms,
                 "complete_for_signals": False}
             _state["snapshot"] = snapshot
+        _schedule_forecast_refresh()
         return
     eur = client.fetch("EURUSD", now_ms=now_ms)
     gbp = client.fetch("GBPUSD", now_ms=now_ms)
@@ -673,6 +772,7 @@ def _refresh_finance_calendar() -> None:
             "complete_for_signals": False,
         }
         _state["snapshot"] = snapshot
+    _schedule_forecast_refresh()
 
 
 def _start_finance_calendar_refresh() -> str:
@@ -746,7 +846,10 @@ def _dukascopy_history_worker(stop_event: Event) -> None:
             except Exception as exc:
                 print("Yahoo M15 history partial/unavailable: " + type(exc).__name__)
 
-            deficient = [s for s in combined if len(_continuous_m15_tail(combined[s])) < 520]
+            # The statistical engine needs 160 continuous M15 bars; predictive
+            # AI has its own M15/D1 per-horizon requirements. Do not hammer
+            # Dukascopy for 520 bars when Yahoo already supplies enough history.
+            deficient = [s for s in combined if len(_continuous_m15_tail(combined[s])) < 160]
             if deficient:
                 try:
                     dukascopy = fetch_dukascopy_m15(days=30)
@@ -762,9 +865,9 @@ def _dukascopy_history_worker(stop_event: Event) -> None:
             source = " + ".join(source_parts) if source_parts else "historical FX providers"
             if any(counts.values()):
                 _accept_dukascopy_candles(candles, source=source)
-            complete = all(counts[s] >= 520 for s in combined)
+            complete = all(counts[s] >= 160 for s in combined)
             status = "READY" if complete else ("PARTIAL" if any(counts.values()) else "INSUFFICIENT_HISTORY")
-            note = None if complete else "520 uninterrupted real M15 candles are not yet available for both pairs"
+            note = None if complete else "160 uninterrupted real M15 candles are not yet available for both pairs"
             with _dukascopy_guard:
                 _dukascopy_status.update({"status": status, "source": source,
                     "updated_at": datetime.now(timezone.utc).isoformat(),
@@ -801,6 +904,8 @@ def start_forecast_data_services() -> None:
     _start_tiingo_stream()
     _start_dxy_refresh()
     _start_finance_calendar_refresh()
+    _start_position_risk_guardian()
+    _start_shadow_scan_worker()
 
 def _accept_tiingo_quote(symbol: str, quote: dict[str, Any]) -> None:
     """Merge a fresh stream quote into the latest snapshot without inventing context."""
@@ -1449,6 +1554,33 @@ def market_structure_data(symbol: str = "EURUSD", timeframe: str = "H1"):
         return {"valid": False, "symbol": symbol, "timeframe": timeframe,
                 "message": f"کندل معتبر برای تحلیل ساختار موجود نیست: {str(exc)[:140]}"}
 
+@app.get("/api/news/effect-overlay")
+def news_effect_overlay_status():
+    """Lightweight five-second poll for the verified five-minute post-release effect banner."""
+    with _lock:
+        snapshot = copy.deepcopy(_state.get("snapshot"))
+    now_ms = int(time.time() * 1000)
+    if not isinstance(snapshot, dict):
+        return {"generated_at_ms": now_ms, "overlays": {}, "state": "UNAVAILABLE"}
+    news = snapshot.get("news") if isinstance(snapshot.get("news"), dict) else {}
+    bars_root = snapshot.get("bars") if isinstance(snapshot.get("bars"), dict) else {}
+    overlays = {}
+    for pair in ("EURUSD", "GBPUSD"):
+        symbol_bars = bars_root.get(pair) if isinstance(bars_root.get(pair), dict) else {}
+        context = build_news_signal_context(news, pair, symbol_bars, now_ms)
+        candidates = [event for event in context.get("events", [])
+                      if event.get("impact") == "high"
+                      and event.get("actual_forecast_available") is True
+                      and isinstance(event.get("event_at_ms"), int)]
+        candidates.sort(key=lambda event: event["event_at_ms"], reverse=True)
+        overlays[pair] = (_news_effect_overlay(candidates[0], pair, now_ms)
+                          if candidates else {"active": False, "state": "NO_VERIFIED_RELEASE",
+                                              "effect": "UNKNOWN"})
+    return {"generated_at_ms": now_ms, "overlays": overlays,
+            "state": "ACTIVE" if any(x.get("active") for x in overlays.values()) else "INACTIVE",
+            "execution_enabled": False}
+
+
 @app.get("/api/readiness")
 def readiness():
     """Explain exactly which live inputs are ready before the user scans.
@@ -1545,26 +1677,115 @@ def readiness():
 
 
 def _run_gated_scan(snapshot: dict[str, Any] | None) -> dict[str, Any]:
-    """Run strategy analysis only after the complete candle-integrity gate passes."""
+    """Run the four technical cores independently; the global candle audit is diagnostic only.
+
+    Each core validates only the timeframes it actually needs inside run_v3.
+    A missing H4/D1 series must not suppress a valid M5 scalp, and a bad
+    EURUSD series must not suppress an independently valid GBPUSD setup.
+    Invalid/stale quotes and candles still produce WAIT inside the engines.
+    """
     now_ms = int(time.time() * 1000)
     gate = evaluate_scan_candle_gate(snapshot, now_ms=now_ms)
-    if not gate["analysis_permitted"]:
-        result = {
-            "generated_at_ms": now_ms,
-            "execution_enabled": False,
-            "symbols": {symbol: {mode: {
-                "status": "WAIT",
-                "message": "فعلاً وارد معامله نشو",
-                "reason": "ممیزی یکپارچگی کندل‌ها کامل یا معتبر نیست.",
-            } for mode in ("SCALP", "SWING")} for symbol in ("EURUSD", "GBPUSD")},
-            "summary": {"signals": 0, "waiting": 4},
-            "candle_integrity": gate,
+    v3 = run_v3(snapshot)
+    timeframe_by_mode = {
+        "SCALP": "M5", "SWING": "H1", "MULTI_DAY": "H4", "REVERSAL": "M15"
+    }
+    audit_symbols: dict[str, dict[str, Any]] = {}
+    market_regimes: dict[str, Any] = {}
+    predictive_brains: dict[str, Any] = {}
+    market_contexts: dict[str, Any] = {}
+    eight_core_by_symbol: dict[str, Any] = {}
+    v3_symbols = v3.get("symbols") or {}
+    for symbol in ("EURUSD", "GBPUSD"):
+        analysis = v3_symbols.get(symbol) or {
+            "signals": [],
+            "engine_diagnostics": {
+                mode: {"status": "WAIT", "reasons": [v3.get("reason") or "داده بازار هنوز دریافت نشده است."]}
+                for mode in timeframe_by_mode
+            },
+            "market_regime": {},
+            "predictive_brain": {"state": "WAIT", "reasons": [v3.get("reason") or "داده بازار هنوز دریافت نشده است."]},
+            "context": {},
+            "eight_core": {},
         }
-        return result
-    result = run_scan(snapshot)
+        signals = analysis.get("signals") or []
+        diagnostics = analysis.get("engine_diagnostics") or {}
+        symbol_bars = (((snapshot or {}).get("bars") or {}).get(symbol) or {}) if isinstance(snapshot, dict) else {}
+        modes: dict[str, Any] = {}
+        for mode, timeframe in timeframe_by_mode.items():
+            signal = next((item for item in signals if item.get("engine") == mode), None)
+            diagnostic = diagnostics.get(mode) or {}
+            candle_ts = (signal or {}).get("signal_candle_ts_ms")
+            if not isinstance(candle_ts, int):
+                rows = symbol_bars.get(timeframe) or []
+                candle_ts = rows[-1].get("ts") if rows and isinstance(rows[-1], dict) else None
+            modes[mode] = {
+                "status": "SIGNAL" if signal else str(diagnostic.get("status") or "WAIT").upper(),
+                "side": (signal or {}).get("direction", "WAIT"),
+                "score": (signal or {}).get("score"),
+                "entry": (signal or {}).get("entry"),
+                "stop_loss": (signal or {}).get("stop_loss"),
+                "take_profits": (signal or {}).get("take_profits", []),
+                "signal_id": (signal or {}).get("signal_id") or (
+                    f"v3:{symbol}:{mode}:{candle_ts}" if candle_ts else None
+                ),
+                "signal_candle_ts_ms": candle_ts,
+                "reason": "؛ ".join(diagnostic.get("reasons") or []) or (
+                    "ستاپ معتبر تشکیل شد." if signal else "شرایط ورود هنوز کامل نیست."
+                ),
+                "diagnostic_facts": diagnostic.get("facts") or {},
+                "reasons": (signal or {}).get("rationale") or diagnostic.get("reasons") or [],
+                "rationale": (signal or {}).get("rationale") or [],
+                "fundamental_context": (signal or {}).get("fundamental_context") or {},
+                "warnings": [],
+                "spread_pips": (signal or {}).get("cost_pips"),
+                "indicators": {},
+                "score_note": (signal or {}).get("confidence_label"),
+                "market_context": {
+                    **((signal or {}).get("fundamental_context") or {}),
+                    **((signal or {}).get("market_context") or {}),
+                },
+                "data_sources": {
+                    "quote": ((analysis.get("context") or {}).get("price_source") or "نامشخص"),
+                    "DXY": ((analysis.get("context") or {}).get("dxy_reason") or "زمینه مستقل"),
+                    "news": ((analysis.get("context") or {}).get("news_state") or {}).get("source", "زمینه مستقل"),
+                },
+                "macro_alignment_score": (signal or {}).get("macro_alignment_score"),
+                "v3_signal": signal,
+            }
+        audit_symbols[symbol] = modes
+        market_regimes[symbol] = analysis.get("market_regime") or {}
+        predictive_brains[symbol] = analysis.get("predictive_brain") or {}
+        market_contexts[symbol] = analysis.get("context") or {}
+        eight_core_by_symbol[symbol] = analysis.get("eight_core") or {}
+
+    signal_count = sum(
+        1 for symbol in audit_symbols.values()
+        for mode, item in symbol.items()
+        if mode in timeframe_by_mode and item.get("status") == "SIGNAL"
+    )
+    result = {
+        "generated_at_ms": now_ms,
+        "strategy_version": "elia-eight-core-v1",
+        "status": "SIGNALS" if signal_count else "WAIT",
+        "symbols": audit_symbols,
+        "summary": {"signals": signal_count, "waiting": 8 - signal_count},
+        "eight_core": v3.get("eight_core") or {},
+        "eight_core_by_symbol": eight_core_by_symbol,
+        "market_regimes": market_regimes,
+        "predictive_brains": predictive_brains,
+        "market_contexts": market_contexts,
+        "engine_diagnostics": {
+            symbol: (analysis.get("engine_diagnostics") or {})
+            for symbol, analysis in (v3.get("symbols") or {}).items()
+        },
+        "v3_result": v3,
+        "candle_integrity": gate,
+        "candle_integrity_is_global_veto": False,
+        "execution_enabled": False,
+        "note": "هر موتور فقط با داده معتبر تایم‌فریم موردنیاز خودش ارزیابی می‌شود؛ داده نامعتبر همچنان برای همان موتور WAIT می‌سازد.",
+    }
     result["swing_alerts"] = swing_risk_monitor(snapshot, result, now_ms=now_ms)
-    result["candle_integrity"] = gate
-    result["execution_enabled"] = False
     return result
 
 
@@ -1573,14 +1794,233 @@ def _scan_and_store(snapshot: dict[str, Any]) -> dict[str, Any]:
     result = _run_gated_scan(snapshot)
     recorded_at = datetime.now(timezone.utc).isoformat()
     saved = record_scan(result, recorded_at)
+    with _FORECAST_CACHE_LOCK:
+        predictive_slot = _FORECAST_CACHE["predictive_ai"]
+        predictive_data = copy.deepcopy(predictive_slot.get("data"))
+        predictive_generated_at = predictive_slot.get("generated_at_ms")
+    forecast_fresh = (isinstance(predictive_generated_at, int) and
+                      0 <= int(time.time() * 1000) - predictive_generated_at <= 30 * 60 * 1000)
+    if isinstance(predictive_data, dict) and forecast_fresh:
+        result["research_forecasts"] = {
+            "predictive_ai_by_symbol": {
+                symbol: {"reversal_risk_pct": item.get("reversal_risk_pct"),
+                         "reversal_method": item.get("reversal_method")}
+                for symbol, item in (predictive_data.get("symbols") or {}).items()
+                if isinstance(item, dict)
+            }
+        }
+    # Outcome review is per-signal/timeframe and must not be blocked by
+    # unrelated global DXY/news/H4/D1 readiness gates.
+    result["outcome_review"] = _review_lifecycle_safely(snapshot, result)
     daily_audit = get_daily_signal_audit()
-    result["audit"] = {**saved, "strategy_version": "signal-engine-v2.1", "daily_signal_audit": {"date": daily_audit["audit_date_utc"], "status": daily_audit["status"], "reviewed_signals": daily_audit["reviewed_signals"], "finding_count": daily_audit["finding_count"]}}
+    result["audit"] = {**saved, "strategy_version": result.get("strategy_version") or "signal-engine-v2.1", "daily_signal_audit": {"date": daily_audit["audit_date_utc"], "status": daily_audit["status"], "reviewed_signals": daily_audit["reviewed_signals"], "finding_count": daily_audit["finding_count"]}}
     with _lock:
         _state["last_scan"] = result
         _state["updated_at"] = recorded_at
         _state["last_scan_error"] = None
         _state["last_scan_error_at"] = None
     return result
+
+
+def _review_lifecycle_safely(snapshot: dict[str, Any] | None,
+                             scan_result: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Serialize lifecycle reviews shared by the signal scanner and guardian."""
+    with _lifecycle_review_lock:
+        return review_signal_outcomes(snapshot, scan_result)
+
+
+def _shadow_forecast_summary() -> dict[str, Any]:
+    with _FORECAST_CACHE_LOCK:
+        cache = copy.deepcopy(_FORECAST_CACHE)
+    summary = {}
+    keep = (
+        "state", "direction", "timeframe", "bars_used", "bars_required",
+        "probability_down_pct", "probability_flat_pct", "probability_up_pct",
+        "model_probability_down_pct", "model_probability_flat_pct", "model_probability_up_pct",
+        "validation_accuracy_pct", "validation_baseline_pct", "confidence_pct",
+        "expected_return_pct", "expected_change_pct", "uncertainty_pct_1sigma",
+        "range_estimate_pct_1sigma", "model_quality_score", "regime", "median_price",
+        "price_interval_80", "flat_threshold", "dxy_adjustment_per_bar",
+    )
+    for engine, slot in cache.items():
+        data = slot.get("data") or {}
+        symbols = {}
+        for symbol, item in (data.get("symbols") or {}).items():
+            horizons = {}
+            for name, value in (item.get("horizons") or {}).items():
+                horizons[name] = {key: value.get(key) for key in keep if key in value}
+                recommendation = value.get("recommendation")
+                if isinstance(recommendation, dict):
+                    horizons[name]["recommendation"] = {
+                        key: recommendation.get(key)
+                        for key in ("action", "state", "reason", "confidence_pct")
+                        if key in recommendation
+                    }
+            symbols[symbol] = {
+                "state": item.get("state"),
+                "reason": item.get("reason"),
+                "reversal_risk_pct": item.get("reversal_risk_pct"),
+                "bars_used": item.get("bars_used"),
+                "bars_used_by_timeframe": item.get("bars_used_by_timeframe"),
+                "dxy_context": item.get("dxy_context"),
+                "news_context": item.get("news_context"),
+                "horizons": horizons,
+            }
+        summary[engine] = {
+            "cache_state": slot.get("state"),
+            "generated_at_ms": slot.get("generated_at_ms"),
+            "reason": slot.get("reason"),
+            "symbols": symbols,
+        }
+    return summary
+
+
+def _shadow_scan_worker(stop_event: Event) -> None:
+    """Paper-only live scan loop, enabled explicitly on the isolated staging service."""
+    interval = max(30, min(300, int(os.environ.get("ELIA_SHADOW_SCAN_INTERVAL_SECONDS", "60"))))
+    stop_event.wait(15)  # let the quote/candle providers initialize first
+    while not stop_event.is_set():
+        started = time.monotonic()
+        try:
+            with _lock:
+                snapshot = copy.deepcopy(_state.get("snapshot"))
+            if not isinstance(snapshot, dict) or not snapshot.get("bars"):
+                print("[ELIA_SHADOW_SCAN] snapshot_not_ready")
+            else:
+                result = _scan_and_store(snapshot)
+                modes = result.get("symbols") or {}
+                signal_details = []
+                wait_reasons = {}
+                for symbol, symbol_modes in modes.items():
+                    wait_reasons[symbol] = {}
+                    for mode, item in (symbol_modes or {}).items():
+                        if item.get("status") == "SIGNAL":
+                            signal_details.append({
+                                "symbol": symbol, "mode": mode, "side": item.get("side"),
+                                "score": item.get("score"), "entry": item.get("entry"),
+                                "stop_loss": item.get("stop_loss"),
+                                "take_profits": item.get("take_profits") or [],
+                                "signal_id": item.get("signal_id"),
+                                "macro_alignment_score": item.get("macro_alignment_score"),
+                                "rationale": item.get("rationale") or item.get("reasons") or [],
+                                "market_context": item.get("market_context") or item.get("fundamental_context") or {},
+                            })
+                        else:
+                            wait_reasons[symbol][mode] = {
+                                "reason": str(item.get("reason") or "شرایط ورود کامل نیست.")[:220],
+                                "facts": item.get("diagnostic_facts") or item.get("facts") or {},
+                            }
+                bars = snapshot.get("bars") or {}
+                bar_counts = {
+                    symbol: {tf: len((bars.get(symbol) or {}).get(tf) or [])
+                             for tf in ("M5", "M15", "H1", "H4", "D1")}
+                    for symbol in ("EURUSD", "GBPUSD")
+                }
+                review = result.get("outcome_review") or {}
+                payload = {
+                    "at": datetime.now(timezone.utc).isoformat(),
+                    "strategy_version": result.get("strategy_version"),
+                    "signals": (result.get("summary") or {}).get("signals", 0),
+                    "waiting": (result.get("summary") or {}).get("waiting", 8),
+                    "bar_counts": bar_counts,
+                    "signals_detail": signal_details,
+                    "wait_reasons": wait_reasons,
+                    "outcome_review": {
+                        "reviewed": review.get("reviewed", 0),
+                        "updated": review.get("updated", 0),
+                        "alerts": review.get("alerts", []),
+                    },
+                    "forecast_models": _shadow_forecast_summary(),
+                    "eight_core_summary": {
+                        key: (result.get("eight_core") or {}).get(key)
+                        for key in ("version", "core_count", "connected_core_count",
+                                    "ready_core_count", "technical_signal_count", "macro_and_news_vote")
+                    },
+                    "eight_core_by_symbol": result.get("eight_core_by_symbol") or {},
+                    "macro_context": {
+                        "dxy": {key: (snapshot.get("dxy") or {}).get(key)
+                                for key in ("status", "trend", "value", "timeframe", "source", "reason", "ts")},
+                        "news": {key: (snapshot.get("news") or {}).get(key)
+                                 for key in ("status", "source", "checked_at", "reason", "high_impact_count")},
+                        "provider_status": {key: (snapshot.get("provider_status") or {}).get(key)
+                                            for key in ("dxy", "news", "dxy_source", "complete_for_signals")},
+                    },
+                    "duration_ms": round((time.monotonic() - started) * 1000, 1),
+                    "execution_enabled": False,
+                }
+                print("[ELIA_SHADOW_SCAN] " + json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+        except Exception as exc:
+            print(f"[ELIA_SHADOW_SCAN_ERROR] {type(exc).__name__}: {str(exc)[:240]}")
+        stop_event.wait(interval)
+
+
+def _start_shadow_scan_worker() -> str:
+    """Start only when explicitly enabled on the separate staging Railway project."""
+    global _shadow_scan_thread
+    enabled = os.environ.get("ELIA_SHADOW_SCAN_ENABLED", "").strip().lower() in {"1", "true", "yes"}
+    if not enabled:
+        return "Shadow scan disabled."
+    with _shadow_scan_guard:
+        if _shadow_scan_thread and _shadow_scan_thread.is_alive():
+            return "Shadow scan already running."
+        _shadow_scan_stop.clear()
+        _shadow_scan_thread = Thread(
+            target=_shadow_scan_worker, args=(_shadow_scan_stop,),
+            name="elia-shadow-paper-scan", daemon=True
+        )
+        _shadow_scan_thread.start()
+    return "Isolated paper-only shadow scan started."
+
+
+def _position_risk_guardian_worker(stop_event: Event) -> None:
+    """Review open paper-signal lifecycles independently of unrelated market-context gates."""
+    while not stop_event.wait(60):
+        with _lock:
+            snapshot = copy.deepcopy(_state.get("snapshot"))
+            scan_result = copy.deepcopy(_state.get("last_scan") or {})
+        checked_at = datetime.now(timezone.utc).isoformat()
+        if not isinstance(snapshot, dict):
+            with _lock:
+                _state["position_risk_guardian"] = {
+                    "status": "WAITING_FOR_MARKET_DATA", "checked_at": checked_at,
+                    "message": "برای پایش موقعیت‌ها هنوز snapshot بازار موجود نیست.",
+                    "execution_enabled": False}
+            continue
+        try:
+            # review_signal_outcomes validates post-signal candles and fresh
+            # bid/ask marks itself. Missing DXY/news must not freeze TP/SL review.
+            review = _review_lifecycle_safely(snapshot, scan_result)
+            reviewed = int(review.get("reviewed", 0))
+            updated = int(review.get("updated", 0))
+            with _lock:
+                _state["position_risk_guardian"] = {
+                    "status": "ACTIVE" if reviewed else "WAITING_FOR_SIGNAL_DATA",
+                    "checked_at": checked_at, "reviewed": reviewed, "updated": updated,
+                    "new_alerts": len(review.get("alerts", [])),
+                    "last_alerts": review.get("alerts", []),
+                    "message": ("پایش مستقل TP/SL و ریسک سیگنال‌ها انجام شد؛ هیچ معامله‌ای خودکار اجرا یا بسته نمی‌شود."
+                                if reviewed else
+                                "هنوز سیگنال بازی یا کندل بسته بعد از صدور برای ارزیابی وجود ندارد."),
+                    "execution_enabled": False}
+        except Exception as exc:
+            with _lock:
+                _state["position_risk_guardian"] = {
+                    "status": "ERROR", "checked_at": checked_at,
+                    "message": "خطای پایش مستقل (" + type(exc).__name__ + ")",
+                    "execution_enabled": False}
+
+
+def _start_position_risk_guardian() -> str:
+    global _guardian_thread
+    with _worker_guard:
+        if _guardian_thread is not None and _guardian_thread.is_alive():
+            return "پایش مستقل ریسک موقعیت‌ها از قبل فعال است."
+        _guardian_stop.clear()
+        _guardian_thread = Thread(target=_position_risk_guardian_worker,
+                                  args=(_guardian_stop,), name="elia-position-risk-guardian",
+                                  daemon=True)
+        _guardian_thread.start()
+    return "پایش مستقل ریسک موقعیت‌ها هر ۶۰ ثانیه فعال شد."
 
 
 def _periodic_scan_worker(stop_event: Event) -> None:
@@ -1709,16 +2149,7 @@ def scan_now():
         if not _state["active"]:
             raise HTTPException(status_code=409, detail="ابتدا اسکن را فعال کنید.")
         snapshot = _state["snapshot"]
-    result = _run_gated_scan(snapshot)
-    recorded_at = datetime.now(timezone.utc).isoformat()
-    saved = record_scan(result, recorded_at)
-    result["audit"] = {**saved, "strategy_version": "signal-engine-v2.1"}
-    with _lock:
-        _state["last_scan"] = result
-        _state["updated_at"] = recorded_at
-        _state["last_scan_error"] = None
-        _state["last_scan_error_at"] = None
-    return result
+    return _scan_and_store(snapshot)
 
 @app.get("/api/results/latest")
 def latest():
@@ -1727,6 +2158,35 @@ def latest():
 
 @app.get("/api/history")
 def history(limit: int = 200):
+    return get_signal_history(limit)
+
+@app.post("/api/history/review")
+def review_history_now():
+    """Manually review all active signal outcomes against the latest closed candles."""
+    with _lock:
+        snapshot = _state.get("snapshot")
+        scan_result = _state.get("last_scan") or {}
+    if not isinstance(snapshot, dict):
+        return {"reviewed": 0, "updated": 0, "alerts": [],
+                "message": "داده بازار برای بررسی نتیجه سیگنال‌ها موجود نیست.",
+                "execution_enabled": False}
+    gate = evaluate_scan_candle_gate(snapshot, now_ms=int(time.time() * 1000))
+    if not gate.get("analysis_permitted"):
+        return {"reviewed": 0, "updated": 0, "alerts": [],
+                "message": "کندل‌ها از ممیزی سلامت عبور نکردند؛ نتیجه سیگنال‌ها فعلاً تغییر نمی‌کند.",
+                "candle_integrity": gate, "execution_enabled": False}
+    return _review_lifecycle_safely(snapshot, scan_result)
+
+@app.get("/api/position-risk/status")
+def position_risk_guardian_status():
+    with _lock:
+        return copy.deepcopy(_state.get("position_risk_guardian") or {
+            "status": "NOT_STARTED", "execution_enabled": False,
+            "message": "پایش مستقل هنوز شروع نشده است."})
+
+
+@app.get("/api/history/outcomes")
+def history_outcomes(limit: int = 200):
     return get_signal_history(limit)
 
 @app.get("/api/scans")
@@ -1743,15 +2203,38 @@ def daily_signal_audit():
 @app.post("/api/ai-engine/v4/scan")
 @app.post("/api/ai-engine/v3/scan")
 def scan_v3_now():
-    """Run the independent V3 scalp/swing/multi-day engines on the current audited snapshot."""
+    """Run the independent V3 engines; ensure quote/news/DXY workers are started first."""
+    # The dashboard's direct v4 scan route must not silently analyze an empty
+    # in-memory snapshot. Start the same providers used by the normal scan flow.
+    # Workers are idempotent and populate the snapshot asynchronously.
+    try:
+        provider_start = _start_tiingo_stream()
+    except Exception as exc:
+        provider_start = "جریان قیمت شروع نشد: " + type(exc).__name__
+    try:
+        news_start = _start_finance_calendar_refresh()
+    except Exception as exc:
+        news_start = "تقویم خبر شروع نشد: " + type(exc).__name__
+    try:
+        dxy_start = _start_dxy_refresh()
+    except Exception as exc:
+        dxy_start = "منبع DXY شروع نشد: " + type(exc).__name__
     with _lock:
         snapshot = _state.get("snapshot")
     result = run_v3(snapshot)
+    result["generated_at_ms"] = int(time.time() * 1000)
+    result["provider_startup"] = {"prices": provider_start, "news": news_start, "dxy": dxy_start}
+    if not isinstance(snapshot, dict):
+        result["operator_diagnostic"] = "هنوز snapshot قیمت دریافت نشده است؛ جریان داده تازه راه‌اندازی شد. پس از ورود قیمت و کندل معتبر دوباره تحلیل می‌شود."
     audit_symbols = {}
     for symbol, analysis in (result.get("symbols") or {}).items():
         modes = {}
         for horizon in ("SCALP", "SWING", "MULTI_DAY", "REVERSAL"):
             signal = next((x for x in analysis.get("signals", []) if x.get("engine") == horizon), None)
+            timeframe = {"SCALP": "M5", "SWING": "H1", "MULTI_DAY": "H4", "REVERSAL": "M15"}[horizon]
+            symbol_bars = ((snapshot or {}).get("bars") or {}).get(symbol, {}) if isinstance(snapshot, dict) else {}
+            tf_rows = symbol_bars.get(timeframe, []) if isinstance(symbol_bars, dict) else []
+            candle_ts = (tf_rows[-1].get("ts") if signal and isinstance(tf_rows, list) and tf_rows and isinstance(tf_rows[-1], dict) else None)
             modes[horizon] = {
                 "status": "SIGNAL" if signal else "WAIT",
                 "side": (signal or {}).get("direction", "WAIT"),
@@ -1759,7 +2242,8 @@ def scan_v3_now():
                 "entry": (signal or {}).get("entry"),
                 "stop_loss": (signal or {}).get("stop_loss"),
                 "take_profits": (signal or {}).get("take_profits", []),
-                "signal_id": f"v3:{symbol}:{horizon}:{result.get('generated_at','')}",
+                "signal_id": f"v3:{symbol}:{horizon}:{candle_ts or (signal or {}).get('signal_id') or result.get('generated_at','')}",
+                "signal_candle_ts_ms": candle_ts,
                 "v3_signal": signal,
             }
         audit_symbols[symbol] = modes
@@ -1773,6 +2257,11 @@ def scan_v3_now():
     }
     recorded_at = datetime.now(timezone.utc).isoformat()
     saved = record_scan(audit_payload, recorded_at)
+    gate = evaluate_scan_candle_gate(snapshot, now_ms=int(time.time() * 1000))
+    result["outcome_review"] = (_review_lifecycle_safely(snapshot, result) if gate.get("analysis_permitted") else
+                                {"reviewed": 0, "updated": 0, "alerts": [],
+                                 "message": "کندل‌ها از ممیزی سلامت عبور نکردند؛ نتیجه سیگنال‌ها تغییر نکرد.",
+                                 "candle_integrity": gate, "execution_enabled": False})
     result["audit"] = {**saved, "strategy_version": "signal-engine-v4.0"}
     return result
 

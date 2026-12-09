@@ -26,15 +26,15 @@ def test_user_can_start_and_stop():
     assert client.post('/api/scan/start').json()['active'] is True
     assert client.post('/api/scan/stop').json()['active'] is False
 
-def test_no_feed_fails_closed_for_all_four_panels():
+def test_no_feed_fails_closed_for_all_eight_technical_evaluations():
     client.post('/api/scan/start')
     r=client.post('/api/scan/now')
     assert r.status_code == 200
     j=r.json()
     assert j['execution_enabled'] is False
-    assert j['summary'] == {'signals': 0, 'waiting': 4}
+    assert j['summary'] == {'signals': 0, 'waiting': 8}
     for symbol in ('EURUSD','GBPUSD'):
-        for mode in ('SCALP','SWING'):
+        for mode in ('SCALP','SWING','MULTI_DAY','REVERSAL'):
             assert j['symbols'][symbol][mode]['status'] == 'WAIT'
 
 def test_snapshot_validation_shape():
@@ -57,7 +57,7 @@ def test_scan_audit_is_persistent_and_records_wait_only_runs():
     assert result['audit']['new_signal_events'] == 0
     scans=client.get('/api/scans').json()
     assert scans['count'] >= 1
-    assert scans['items'][0]['waiting'] == 4
+    assert scans['items'][0]['waiting'] == 8
     assert client.get('/api/history').json()['count'] == 0
 
 def test_market_status_explains_missing_provider():
@@ -66,13 +66,19 @@ def test_market_status_explains_missing_provider():
     assert r.json()['connected'] is False
     assert 'M5' in r.json()['message']
 
-def test_readiness_without_snapshot_explains_missing_feed():
+def test_readiness_without_quote_feed_explains_missing_inputs():
+    # The TestClient startup hook may already have populated DXY-only context
+    # asynchronously. Regardless, no quote/candle feed must never be reported ready.
     r = client.get('/api/readiness')
     assert r.status_code == 200
     j = r.json()
     assert j['ready'] is False
-    assert j['symbols'] == {}
-    assert j['context'] == {'dxy': False, 'news': False}
+    assert j['context']['news'] is False
+    for symbol in ('EURUSD', 'GBPUSD'):
+        if symbol in j['symbols']:
+            assert j['symbols'][symbol]['quote_ready'] is False
+            assert j['symbols'][symbol]['scalp_ready'] is False
+            assert j['symbols'][symbol]['swing_ready'] is False
 
 
 def test_readiness_does_not_call_empty_snapshot_ready():
@@ -132,7 +138,7 @@ def test_readiness_uses_strict_dxy_and_calendar_contract():
     assert j['symbols']['GBPUSD']['news_ready'] is True
 
 
-def test_readiness_blocks_pair_with_high_impact_news():
+def test_readiness_keeps_pair_news_ready_during_high_impact_caution():
     import time
     now = int(time.time() * 1000)
     api_server._state["snapshot"] = {
@@ -147,9 +153,10 @@ def test_readiness_blocks_pair_with_high_impact_news():
         "bars": {},
     }
     j = client.get('/api/readiness').json()
-    assert j['symbols']['EURUSD']['news_ready'] is False
-    assert j['symbols']['GBPUSD']['news_ready'] is False
-    assert 'محدوده ممنوعیت' in j['symbols']['EURUSD']['news_reason']
+    assert j['symbols']['EURUSD']['news_ready'] is True
+    assert j['symbols']['GBPUSD']['news_ready'] is True
+    assert j['symbols']['EURUSD']['news_state']['status'] == 'caution'
+    assert 'قفل زمانی ندارد' in j['symbols']['EURUSD']['news_reason']
 
 def test_news_provider_status_does_not_claim_connection_without_key(monkeypatch):
     monkeypatch.delenv('FC_API_KEY', raising=False)
@@ -352,3 +359,142 @@ def test_candles_endpoint_rejects_unsupported_symbol_or_timeframe():
     assert client.get('/api/candles?symbol=USDJPY&timeframe=M5').status_code == 400
     assert client.get('/api/candles?symbol=EURUSD&timeframe=M30').status_code == 400
 
+
+
+def test_main_scan_uses_independent_eight_core_even_when_global_audit_waits(monkeypatch):
+    import api_server
+
+    seen = []
+    monkeypatch.setattr(api_server, "evaluate_scan_candle_gate", lambda snapshot, now_ms: {
+        "status": "WAIT", "analysis_permitted": False,
+        "reason": "one unrelated timeframe is incomplete",
+    })
+    monkeypatch.setattr(api_server, "run_v3", lambda snapshot: {
+        "status": "SIGNALS",
+        "summary": {"signals": 1, "waiting": 7},
+        "eight_core": {"core_count": 8, "connected_core_count": 8},
+        "symbols": {
+            "EURUSD": {
+                "signals": [{"engine": "SCALP", "direction": "BUY", "entry": 1.1,
+                             "stop_loss": 1.099, "take_profits": [1.102],
+                             "signal_id": "EURUSD:SCALP:BUY:123",
+                             "signal_candle_ts_ms": 123}],
+                "engine_diagnostics": {"SWING": {"status": "WAIT", "reasons": ["H4 incomplete"]}},
+                "market_regime": {"M5": {"state": "TREND_UP"}},
+                "predictive_brain": {"state": "WAIT"},
+                "context": {},
+                "eight_core": {"core_count": 8},
+            },
+            "GBPUSD": {"signals": [], "engine_diagnostics": {}, "market_regime": {},
+                       "predictive_brain": {}, "context": {}, "eight_core": {}},
+        },
+    })
+    monkeypatch.setattr(api_server, "swing_risk_monitor", lambda snapshot, result, now_ms: [])
+    result = api_server._run_gated_scan({"bars": {}})
+    seen.append(result)
+
+    assert result["summary"] == {"signals": 1, "waiting": 7}
+    assert result["symbols"]["EURUSD"]["SCALP"]["status"] == "SIGNAL"
+    assert result["symbols"]["EURUSD"]["SCALP"]["signal_id"] == "EURUSD:SCALP:BUY:123"
+    assert result["symbols"]["EURUSD"]["SWING"]["status"] == "WAIT"
+    assert result["symbols"]["EURUSD"]["SWING"]["reason"] == "H4 incomplete"
+    assert result["candle_integrity"]["analysis_permitted"] is False
+    assert result["candle_integrity_is_global_veto"] is False
+    assert result["execution_enabled"] is False
+
+
+def test_position_risk_guardian_status_is_advisory_only():
+    r = client.get('/api/position-risk/status')
+    assert r.status_code == 200
+    assert r.json()['execution_enabled'] is False
+
+
+def test_dxy_refresh_keeps_fresh_last_valid_value_on_provider_failure(monkeypatch):
+    import time
+    now = int(time.time() * 1000)
+    old_snapshot = {
+        "quotes": {},
+        "news": {"status": "clear"},
+        "bars": {},
+        "dxy": {"status": "valid", "trend": "SELL", "value": 104.5,
+                "timeframe": "D1", "method": "BiQuote DXY daily change",
+                "ts": now - 5 * 60_000, "source": "BiQuote DXY"},
+        "dxy_candles": [{"ts": now - 3_600_000, "close": 104.5}],
+    }
+    monkeypatch.setitem(api_server._state, "snapshot", old_snapshot)
+    monkeypatch.setattr(api_server, "_get_dxy_client", lambda: None)
+    monkeypatch.setattr(api_server, "_schedule_forecast_refresh", lambda: None)
+
+    class FailedBiQuoteDxy:
+        def fetch(self, now_ms=None):
+            return {"status": "unknown", "trend": "UNKNOWN", "value": None,
+                    "timeframe": "D1", "method": "BiQuote DXY daily change",
+                    "ts": None, "source": "BiQuote DXY", "reason": "temporary provider failure"}
+        def fetch_candles(self, timeframe, limit):
+            return {"valid": False, "candles": [], "reason": "temporary candle failure"}
+
+    monkeypatch.setattr(api_server, "_get_biquote_dxy_client", lambda: FailedBiQuoteDxy())
+    api_server._refresh_dxy()
+    updated = api_server._state["snapshot"]
+    assert updated["dxy"]["status"] == "valid"
+    assert updated["dxy"]["trend"] == "SELL"
+    assert updated["dxy"]["refresh_status"] == "cached_valid_fallback"
+    assert updated["provider_status"]["dxy"] == "cached_valid"
+    assert updated["dxy_candles"] == old_snapshot["dxy_candles"]
+
+
+def test_run_gated_scan_preserves_signal_rationale_and_fundamental_context(monkeypatch):
+    signal = {
+        "engine": "SCALP", "direction": "BUY", "score": 2.8,
+        "entry": 1.1000, "stop_loss": 1.0990, "take_profits": [1.1020],
+        "signal_id": "EURUSD:SCALP:BUY:12345", "signal_candle_ts_ms": 12345,
+        "rationale": ["DXY و واکنش خبر با جهت ستاپ هم‌سو هستند."],
+        "fundamental_context": {
+            "dxy_trend": "SELL", "dxy_alignment": True,
+            "calendar_status": "caution", "macro_alignment_score": 0.5,
+        },
+    }
+    fake_v3 = {
+        "symbols": {
+            "EURUSD": {
+                "signals": [signal],
+                "engine_diagnostics": {"SCALP": {"status": "SIGNAL", "reasons": []}},
+                "market_regime": {}, "predictive_brain": {}, "context": {}, "eight_core": {},
+            }
+        },
+        "eight_core": {},
+    }
+    monkeypatch.setattr(api_server, "run_v3", lambda _snapshot: fake_v3)
+    monkeypatch.setattr(api_server, "evaluate_scan_candle_gate", lambda *_args, **_kwargs: {})
+    monkeypatch.setattr(api_server, "swing_risk_monitor", lambda *_args, **_kwargs: [])
+    result = api_server._run_gated_scan({"bars": {}})
+    item = result["symbols"]["EURUSD"]["SCALP"]
+    assert item["rationale"] == signal["rationale"]
+    assert item["fundamental_context"]["dxy_alignment"] is True
+    assert item["market_context"]["calendar_status"] == "caution"
+
+
+def test_news_effect_overlay_endpoint_only_activates_after_verified_m5_reaction():
+    now = int(time.time() * 1000)
+    event_at = now - 7 * 60_000
+    published = now - 6 * 60_000
+    api_server._state["snapshot"] = {
+        "quotes": {}, "dxy": {},
+        "news": {"events": [{
+            "currency": "USD", "impact": "high", "name": "US CPI",
+            "event_at_ms": event_at, "actual": 3.4, "forecast": 3.1,
+            "actual_published_at_ms": published,
+        }]},
+        "bars": {"EURUSD": {"M5": [
+            {"ts": now - 11 * 60_000, "close": 1.1000, "complete": True},
+            {"ts": now - 6 * 60_000, "close": 1.0998, "complete": True},
+        ]}, "GBPUSD": {"M5": []}},
+    }
+    result = api_server.news_effect_overlay_status()
+    overlay = result["overlays"]["EURUSD"]
+    assert result["state"] == "ACTIVE"
+    assert overlay["active"] is True
+    assert overlay["currency"] == "USD"
+    assert overlay["effect"] == "STRENGTHENING"
+    assert overlay["expires_at_ms"] - overlay["confirmed_at_ms"] == 5 * 60_000
+    assert result["execution_enabled"] is False

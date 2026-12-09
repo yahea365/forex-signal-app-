@@ -54,6 +54,16 @@ def initialize() -> None:
             generated_at TEXT NOT NULL,
             report_json TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS signal_lifecycle (
+            event_key TEXT PRIMARY KEY REFERENCES signal_events(event_key) ON DELETE CASCADE,
+            status TEXT NOT NULL DEFAULT 'WAITING_ENTRY',
+            state_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_signal_lifecycle_status ON signal_lifecycle(status);
+        INSERT OR IGNORE INTO signal_lifecycle(event_key,status,state_json,updated_at)
+        SELECT event_key,'WAITING_ENTRY','{"status":"WAITING_ENTRY","target_hits":[],"risk_alert":null}',recorded_at
+        FROM signal_events;
         """)
 
 
@@ -95,6 +105,13 @@ def record_scan(result: dict[str, Any], recorded_at: str) -> dict[str, int]:
                      json.dumps(item, ensure_ascii=False, separators=(",", ":")))
                 )
                 inserted_signals += cur.rowcount
+                if cur.rowcount:
+                    con.execute(
+                        "INSERT OR IGNORE INTO signal_lifecycle(event_key,status,state_json,updated_at) VALUES(?,?,?,?)",
+                        (key, "WAITING_ENTRY",
+                         json.dumps({"status": "WAITING_ENTRY", "target_hits": [], "risk_alert": None},
+                                    ensure_ascii=False, separators=(",", ":")), recorded_at)
+                    )
     return {"scan_saved": 1, "new_signal_events": inserted_signals}
 
 
@@ -103,14 +120,18 @@ def get_signal_history(limit: int = 200) -> dict[str, Any]:
     limit = max(1, min(int(limit), 500))
     with _connect() as con:
         rows = con.execute(
-            "SELECT symbol,mode,side,score,entry,stop_loss,recorded_at,payload_json FROM signal_events ORDER BY id DESC LIMIT ?",
-            (limit,)
+            "SELECT e.id AS signal_number,e.event_key,e.symbol,e.mode,e.side,e.score,e.entry,e.stop_loss,e.recorded_at,e.payload_json,"
+            "l.status AS lifecycle_status,l.state_json AS lifecycle_json "
+            "FROM signal_events e LEFT JOIN signal_lifecycle l ON l.event_key=e.event_key "
+            "ORDER BY e.id DESC LIMIT ?", (limit,)
         ).fetchall()
     items = []
     for row in rows:
-        items.append({"symbol": row["symbol"], "mode": row["mode"], "side": row["side"],
+        lifecycle = json.loads(row["lifecycle_json"] or "{}")
+        items.append({"signal_number": row["signal_number"], "event_key": row["event_key"], "symbol": row["symbol"], "mode": row["mode"], "side": row["side"],
                       "score": row["score"], "entry": row["entry"], "stop_loss": row["stop_loss"],
-                      "recorded_at": row["recorded_at"], "result": json.loads(row["payload_json"])})
+                      "recorded_at": row["recorded_at"], "result": json.loads(row["payload_json"]),
+                      "lifecycle": lifecycle or {"status": row["lifecycle_status"] or "UNTRACKED"}})
     return {"items": items, "count": len(items), "persistent": True}
 
 
@@ -204,3 +225,262 @@ def get_daily_signal_audit() -> dict[str, Any]:
             (audit_date, now.isoformat(), encoded)
         )
     return report
+
+
+def _rsi(values: list[float], period: int = 14) -> float | None:
+    if len(values) <= period:
+        return None
+    gains = [max(0.0, values[i] - values[i-1]) for i in range(1, len(values))]
+    losses = [max(0.0, values[i-1] - values[i]) for i in range(1, len(values))]
+    avg_gain = sum(gains[-period:]) / period
+    avg_loss = sum(losses[-period:]) / period
+    if avg_loss <= 1e-12:
+        return 100.0 if avg_gain > 0 else 50.0
+    return 100.0 - (100.0 / (1.0 + avg_gain / avg_loss))
+
+
+def _ema(values: list[float], period: int = 20) -> float | None:
+    if len(values) < period:
+        return None
+    alpha = 2.0 / (period + 1)
+    value = sum(values[:period]) / period
+    for price in values[period:]:
+        value = alpha * price + (1.0 - alpha) * value
+    return value
+
+
+def _risk_review(signal: dict[str, Any], symbol: str, symbol_bars: dict[str, Any],
+                 age_minutes: float, scan_result: dict[str, Any]) -> dict[str, Any] | None:
+    mode = str(signal.get("mode") or "").upper()
+    if mode not in {"SWING", "MULTI_DAY"}:
+        return None
+    min_age = 180.0 if mode == "SWING" else 360.0
+    if age_minutes < min_age:
+        return None
+    side = str(signal.get("side") or "").upper()
+    checks = []
+    for tf in ("H1", "H4", "D1"):
+        rows = symbol_bars.get(tf)
+        if not isinstance(rows, list) or len(rows) < 22:
+            continue
+        try:
+            closes = [float(x["close"]) for x in rows[-40:]]
+            last, prev = rows[-1], rows[-2]
+            ema20 = _ema(closes, 20)
+            rsi = _rsi(closes, 14)
+            if ema20 is None:
+                continue
+            below = float(last["close"]) < ema20
+            above = float(last["close"]) > ema20
+            bearish_pair = float(last["close"]) < float(last["open"]) and float(prev["close"]) < float(prev["open"])
+            bullish_pair = float(last["close"]) > float(last["open"]) and float(prev["close"]) > float(prev["open"])
+            if side == "BUY":
+                checks.append({"tf": tf, "saturated": rsi is not None and rsi >= 70,
+                               "reversal": below or bearish_pair, "rsi": rsi})
+            elif side == "SELL":
+                checks.append({"tf": tf, "saturated": rsi is not None and rsi <= 30,
+                               "reversal": above or bullish_pair, "rsi": rsi})
+        except (KeyError, TypeError, ValueError):
+            continue
+    saturated = [x for x in checks if x["saturated"] and x["tf"] in ("H4", "D1")]
+    reversals = [x for x in checks if x["reversal"]]
+    forecast_root = scan_result.get("research_forecasts") or {}
+    symbol_result = (scan_result.get("symbols") or {}).get(symbol) or {}
+    symbol_forecasts = symbol_result.get("research_forecasts") if isinstance(symbol_result, dict) else {}
+    symbol_forecasts = symbol_forecasts if isinstance(symbol_forecasts, dict) else {}
+    forecast = ((forecast_root.get("predictive_ai_by_symbol") or {}).get(symbol)
+                or forecast_root.get(symbol) or forecast_root.get("predictive_ai") or
+                symbol_forecasts.get("predictive_ai") or {})
+    forecast_risk = forecast.get("reversal_risk_pct")
+    try:
+        forecast_risk = float(forecast_risk) if forecast_risk is not None else None
+    except (TypeError, ValueError):
+        forecast_risk = None
+    risk_score = int(bool(saturated)) + int(len(reversals) >= 2) + int(forecast_risk is not None and forecast_risk >= 70)
+    if risk_score < 2 and not (forecast_risk is not None and forecast_risk >= 85):
+        return None
+    return {
+        "type": "POSITION_REVERSAL_RISK",
+        "severity": "HIGH" if risk_score >= 3 else "ELEVATED",
+        "risk_score": risk_score,
+        "title": "هشدار خطر برگشت سیگنال",
+        "message": "اشباع یا نشانه‌های برگشت در تایم‌فریم‌های بالاتر دیده شده است؛ وضعیت سیگنال را فوراً بررسی کن و در صورت تأیید، بستن دستی را در نظر بگیر.",
+        "timeframes": [x["tf"] for x in reversals],
+        "saturation_timeframes": [x["tf"] for x in saturated],
+        "rsi": {x["tf"]: round(x["rsi"], 1) for x in checks if x["rsi"] is not None},
+        "predictive_ai_reversal_risk_pct": forecast_risk,
+        "generated_at_ms": int(__import__("time").time() * 1000),
+        "execution_enabled": False,
+    }
+
+
+def review_signal_outcomes(snapshot: dict[str, Any] | None,
+                           scan_result: dict[str, Any] | None = None,
+                           now_ms: int | None = None) -> dict[str, Any]:
+    """Resolve signal outcomes against post-signal OHLC; advisory only, never places/closes trades."""
+    import time
+    from datetime import datetime, timezone
+    initialize()
+    now_ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
+    scan_result = scan_result if isinstance(scan_result, dict) else {}
+    bars_root = snapshot.get("bars", {}) if isinstance(snapshot, dict) else {}
+    quotes = snapshot.get("quotes", {}) if isinstance(snapshot, dict) else {}
+    reviewed = 0
+    changed = 0
+    alerts: list[dict[str, Any]] = []
+    with _connect() as con:
+        rows = con.execute(
+            "SELECT e.event_key,e.symbol,e.mode,e.side,e.entry,e.stop_loss,e.recorded_at,e.payload_json,"
+            "l.status,l.state_json FROM signal_events e JOIN signal_lifecycle l ON l.event_key=e.event_key "
+            "WHERE l.status NOT IN ('TP3_HIT','STOP_LOSS','STOP_AFTER_TP1','STOP_AFTER_TP2','EXPIRED','REVERSAL_EXIT') ORDER BY e.id ASC"
+        ).fetchall()
+        for row in rows:
+            reviewed += 1
+            payload = json.loads(row["payload_json"] or "{}")
+            state = json.loads(row["state_json"] or "{}")
+            mode, symbol, side = str(row["mode"]).upper(), row["symbol"], str(row["side"]).upper()
+            tf = {"SCALP": "M5", "SWING": "H1", "MULTI_DAY": "H4", "REVERSAL": "M15"}.get(mode, "H1")
+            symbol_bars = bars_root.get(symbol, {}) if isinstance(bars_root, dict) else {}
+            candles = symbol_bars.get(tf, []) if isinstance(symbol_bars, dict) else []
+            try:
+                entry, stop = float(row["entry"]), float(row["stop_loss"])
+                targets = [float(x) for x in (payload.get("take_profits") or payload.get("targets") or [])[:3]]
+                recorded_ms = int(datetime.fromisoformat(row["recorded_at"].replace("Z", "+00:00")).timestamp() * 1000)
+                signal_ts = int(payload.get("signal_candle_ts_ms") or payload.get("signal_ts_ms") or recorded_ms)
+            except (TypeError, ValueError):
+                continue
+            target_hits = list(state.get("target_hits") or [])
+            stored_status = str(state.get("status") or row["status"] or "WAITING_ENTRY")
+            status = (str(state.get("pre_warning_status") or "ACTIVE")
+                      if stored_status == "REVERSAL_WARNING" else stored_status)
+            last_checked = int(state.get("last_checked_ms") or signal_ts)
+            for candle in candles if isinstance(candles, list) else []:
+                try:
+                    ts = int(candle.get("ts"))
+                    if ts <= max(signal_ts, last_checked):
+                        continue
+                    if candle.get("complete") is False:
+                        continue
+                    high, low = float(candle["high"]), float(candle["low"])
+                    if low <= 0 or high < low:
+                        continue
+                    if "open" in candle and "close" in candle:
+                        candle_open, candle_close = float(candle["open"]), float(candle["close"])
+                        if candle_open <= 0 or candle_close <= 0 or high < max(candle_open, candle_close) or low > min(candle_open, candle_close):
+                            continue
+                except (TypeError, ValueError, KeyError, OverflowError):
+                    continue
+                last_checked = max(last_checked, ts)
+                entry_touched = low <= entry <= high
+                if status == "WAITING_ENTRY":
+                    if not entry_touched:
+                        continue
+                    status = "ACTIVE"
+                    state["entry_confirmed_at_ms"] = ts
+                stop_touched = low <= stop if side == "BUY" else high >= stop
+                pending_targets = [(i, t) for i, t in enumerate(targets, 1) if i not in target_hits]
+                target_touched = [(i, t) for i, t in pending_targets
+                                  if (high >= t if side == "BUY" else low <= t)]
+                if stop_touched and target_touched:
+                    status = "STOP_LOSS" if not target_hits else "STOP_AFTER_TP" + str(max(target_hits))
+                    state["stop_hit_at_ms"] = ts
+                    state["ambiguous_candle_resolved"] = "conservative_stop_first"
+                    break
+                if stop_touched:
+                    status = "STOP_LOSS" if not target_hits else "STOP_AFTER_TP" + str(max(target_hits))
+                    state["stop_hit_at_ms"] = ts
+                    break
+                for index, _ in target_touched:
+                    target_hits.append(index)
+                    state.setdefault("target_hit_times_ms", {})[str(index)] = ts
+                target_hits = sorted(set(target_hits))
+                if len(target_hits) >= 3:
+                    status = "TP3_HIT"
+                    break
+                elif len(target_hits) >= 2:
+                    status = "TP2_HIT"
+                elif len(target_hits) >= 1:
+                    status = "TP1_HIT"
+            # Attach a quote-side mark and clearly labelled analytical P/L.
+            # BUY exits are marked at bid; SELL exits are marked at ask.
+            quote = quotes.get(symbol, {}) if isinstance(quotes, dict) else {}
+            try:
+                bid, ask = float(quote["bid"]), float(quote["ask"])
+                quote_ts = int(quote["ts"])
+                quote_age = max(0.0, (now_ms - quote_ts) / 1000.0)
+                if 0 < bid < ask and quote_age <= 90:
+                    mark = bid if side == "BUY" else ask
+                    pip = 0.01 if symbol.endswith("JPY") else 0.0001
+                    floating_pips = ((mark - entry) if side == "BUY" else (entry - mark)) / pip
+                    state["last_price"] = mark
+                    state["last_price_at_ms"] = quote_ts
+                    state["last_price_age_seconds"] = round(quote_age, 1)
+                    state["last_price_status"] = "FRESH"
+                    if status in {"ACTIVE", "TP1_HIT", "TP2_HIT", "REVERSAL_WARNING"}:
+                        state["floating_pnl_pips_estimate"] = round(floating_pips, 1)
+                    else:
+                        state["floating_pnl_pips_estimate"] = None
+                else:
+                    state["last_price_status"] = "STALE_OR_INVALID"
+                    state["floating_pnl_pips_estimate"] = None
+            except (KeyError, TypeError, ValueError, OverflowError):
+                state["last_price_status"] = "UNAVAILABLE"
+                state["floating_pnl_pips_estimate"] = None
+            if status in {"STOP_LOSS", "TP3_HIT"}:
+                exit_level = stop if status == "STOP_LOSS" else (targets[2] if len(targets) >= 3 else None)
+                if exit_level is not None:
+                    pip = 0.01 if symbol.endswith("JPY") else 0.0001
+                    state["estimated_terminal_pnl_pips"] = round(
+                        ((float(exit_level) - entry) if side == "BUY" else (entry - float(exit_level))) / pip, 1)
+            state["status"] = status
+            state["target_hits"] = target_hits
+            state["last_checked_ms"] = last_checked
+            state["last_checked_at"] = datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc).isoformat()
+            q = quotes.get(symbol, {}) if isinstance(quotes, dict) else {}
+            try:
+                state["last_price"] = float(q.get("bid" if side == "BUY" else "ask"))
+            except (TypeError, ValueError, AttributeError):
+                state["last_price"] = None
+            age_minutes = max(0.0, (now_ms - recorded_ms) / 60000)
+            expiry_minutes = {"SCALP": 15, "SWING": 7 * 24 * 60, "MULTI_DAY": 21 * 24 * 60, "REVERSAL": 24 * 60}.get(mode, 7 * 24 * 60)
+            has_post_signal_market_candle = last_checked > signal_ts
+            if has_post_signal_market_candle and status == "WAITING_ENTRY" and age_minutes > expiry_minutes:
+                status = "EXPIRED"
+                state["terminal_reason"] = "در بازه اعتبار سیگنال، نقطه ورود لمس نشد."
+            elif has_post_signal_market_candle and status in {"ACTIVE", "TP1_HIT", "TP2_HIT"} and age_minutes > expiry_minutes:
+                status = "EXPIRED"
+                state["terminal_reason"] = "افق زمانی سیگنال پایان یافت؛ نتیجه با قیمت بازار بسته نشد."
+            risk = (_risk_review({"mode": mode, "side": side}, symbol, symbol_bars if isinstance(symbol_bars, dict) else {}, age_minutes, scan_result)
+                    if status not in {"WAITING_ENTRY", "EXPIRED", "STOP_LOSS", "STOP_AFTER_TP1", "STOP_AFTER_TP2", "TP3_HIT"} else None)
+            old_alert = state.get("risk_alert")
+            terminal_statuses = {"STOP_LOSS", "STOP_AFTER_TP1", "STOP_AFTER_TP2", "EXPIRED", "TP3_HIT", "REVERSAL_EXIT"}
+            if risk and status not in terminal_statuses:
+                if not old_alert:
+                    state["pre_warning_status"] = status
+                    alerts.append({"event_key": row["event_key"], "symbol": symbol, "mode": mode,
+                                   "side": side, **risk})
+                state["risk_alert"] = risk
+                status = "REVERSAL_WARNING"
+                state["reversal_warning_at_ms"] = state.get("reversal_warning_at_ms") or risk["generated_at_ms"]
+                state["terminal_reason"] = "هشدار چندعاملی برگشت روند صادر شد؛ اعتبار سیگنال متوقف و بررسی فوری بستن دستی توصیه می‌شود. هیچ معامله‌ای خودکار بسته نشده است."
+            elif not risk and old_alert and status not in terminal_statuses:
+                state["risk_alert"] = None
+                status = state.pop("pre_warning_status", "ACTIVE")
+                state.pop("reversal_warning_at_ms", None)
+                state["terminal_reason"] = None
+            if status in {"STOP_LOSS", "STOP_AFTER_TP1", "STOP_AFTER_TP2", "TP3_HIT", "EXPIRED"}:
+                state["risk_alert"] = None
+                state.pop("pre_warning_status", None)
+                state.pop("reversal_warning_at_ms", None)
+            if status in {"STOP_LOSS", "STOP_AFTER_TP1", "STOP_AFTER_TP2"}:
+                state["terminal_reason"] = "حد ضرر لمس شده است؛ این رکورد نتیجه تحلیلی است، نه اجرای بروکر."
+            elif status == "TP3_HIT":
+                state["terminal_reason"] = "هر سه هدف قیمتی لمس شده‌اند؛ نتیجه با داده OHLC ثبت شده است."
+            state["status"] = status
+            encoded = json.dumps(state, ensure_ascii=False, separators=(",", ":"))
+            con.execute("UPDATE signal_lifecycle SET status=?,state_json=?,updated_at=? WHERE event_key=?",
+                        (status, encoded, datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc).isoformat(), row["event_key"]))
+            changed += 1
+    return {"reviewed": reviewed, "updated": changed, "alerts": alerts,
+            "execution_enabled": False,
+            "method": "OHLC post-signal candle audit; conservative stop-first when SL and target occur in the same candle."}

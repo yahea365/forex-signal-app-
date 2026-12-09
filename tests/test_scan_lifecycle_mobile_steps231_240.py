@@ -103,7 +103,7 @@ def test_scan_start_now_stop_lifecycle_persists_wait_cycle(monkeypatch, tmp_path
     assert started.status_code == 200 and started.json()['active'] is True
     result = client.post('/api/scan/now')
     assert result.status_code == 200
-    assert result.json()['summary']['waiting'] == 4
+    assert result.json()['summary']['waiting'] == 8
     assert result.json()['execution_enabled'] is False
     status_active = client.get('/api/scan/status').json()
     assert status_active['active'] is True
@@ -115,7 +115,7 @@ def test_scan_start_now_stop_lifecycle_persists_wait_cycle(monkeypatch, tmp_path
     assert client.get('/api/scan/status').json()['active'] is False
     history = client.get('/api/scans?limit=5').json()
     assert history['count'] == 1
-    assert history['items'][0]['waiting'] == 4
+    assert history['items'][0]['waiting'] == 8
     _reset_state()
 
 

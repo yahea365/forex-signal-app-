@@ -35,7 +35,9 @@ class FinanceCalendarAdapterTests(unittest.TestCase):
         for pair in ("EURUSD", "GBPUSD"):
             result = self.adapt(payload([row]), pair)
             self.assertEqual(result["events"][0]["currency"], "USD")
-            self.assertFalse(evaluate_news_context(result, pair, NOW)[0])
+            ok, _reason, state = evaluate_news_context(result, pair, NOW)
+            self.assertTrue(ok)
+            self.assertEqual(state["status"], "caution")
 
     def test_eurozone_event_maps_to_eur_only(self):
         row = {"id":"ecb", "series_code":"ecb-rate", "name":"ECB", "country":"EU",
@@ -83,12 +85,14 @@ class FinanceCalendarAdapterTests(unittest.TestCase):
         result = self.adapt(payload([row]))
         self.assertEqual(result["events"], [])
 
-    def test_all_day_high_impact_preserves_date_only(self):
+    def test_all_day_high_impact_preserves_date_only_as_caution(self):
         row = {"id":"holiday", "name":"US release", "country":"US", "impact":"high", "date":"2026-12-05",
                "release_at_utc":None, "all_day":True, "status":"confirmed"}
         result = self.adapt(payload([row]))
         self.assertIsNone(result["events"][0]["event_at_ms"])
-        self.assertFalse(evaluate_news_context(result, "EURUSD", NOW)[0])
+        ok, _reason, state = evaluate_news_context(result, "EURUSD", NOW)
+        self.assertTrue(ok)
+        self.assertEqual(state["status"], "caution")
 
     def test_unsupported_pair_fails_closed(self):
         result = self.adapt(payload(), "USDJPY")

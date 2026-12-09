@@ -39,6 +39,14 @@ def _initialize(con: sqlite3.Connection) -> None:
         updated_at INTEGER NOT NULL
     )""")
     con.execute("CREATE INDEX IF NOT EXISTS idx_app_users_role_enabled ON app_users(role, enabled)")
+    # The bootstrap rotation path revokes old bearer sessions. Initialize the
+    # session table here as well, so first-time admin recovery works even before
+    # the first token has ever been issued.
+    con.execute("""CREATE TABLE IF NOT EXISTS auth_sessions (
+        jti TEXT PRIMARY KEY, username TEXT NOT NULL, expires_at INTEGER NOT NULL,
+        created_at INTEGER NOT NULL, revoked_at INTEGER
+    )""")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(username, created_at)")
 
 
 def _password_hash(password: str, salt: bytes, iterations: int = _ITERATIONS) -> bytes:
@@ -77,7 +85,13 @@ def create_user(username: str, password: str, role: str = "user", now: int | Non
 
 
 def ensure_bootstrap_admin(username: str, password: str) -> None:
-    """Create the initial admin exactly once; never overwrite a stored password."""
+    """Create the initial admin once; optionally apply a one-time operator rotation.
+
+    FX_ADMIN_PASSWORD_ROTATION_ID is an operator-controlled, non-secret version
+    marker. A changed marker applies the configured password once and is stored
+    in the same durable database transaction. Later user password changes are
+    not overwritten on ordinary restarts.
+    """
     if not username or not password or len(password) < 14:
         return
     try:
@@ -85,10 +99,50 @@ def ensure_bootstrap_admin(username: str, password: str) -> None:
         validate_password(password)
     except ValueError:
         return
+    rotation_id = os.environ.get("FX_ADMIN_PASSWORD_ROTATION_ID", "").strip()
     with _connect() as con:
         _initialize(con)
+        con.execute("""CREATE TABLE IF NOT EXISTS app_meta (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )""")
         con.execute("BEGIN IMMEDIATE")
-        exists = con.execute("SELECT 1 FROM app_users WHERE username=? COLLATE NOCASE", (normalized,)).fetchone()
+        exists = con.execute(
+            "SELECT username FROM app_users WHERE username=? COLLATE NOCASE",
+            (normalized,),
+        ).fetchone()
+        if rotation_id:
+            marker_key = "admin_password_rotation:" + normalized.casefold()
+            marker = con.execute("SELECT value FROM app_meta WHERE key=?", (marker_key,)).fetchone()
+            if not marker or marker["value"] != rotation_id:
+                salt = secrets.token_bytes(16)
+                digest = _password_hash(password, salt)
+                import time
+                stamp = int(time.time())
+                if exists:
+                    con.execute(
+                        "UPDATE app_users SET password_salt=?,password_hash=?,password_iterations=?,role='admin',enabled=1,updated_at=? WHERE username=? COLLATE NOCASE",
+                        (salt, digest, _ITERATIONS, stamp, normalized),
+                    )
+                else:
+                    admin_exists = con.execute(
+                        "SELECT 1 FROM app_users WHERE role='admin' AND enabled=1 LIMIT 1"
+                    ).fetchone()
+                    if admin_exists:
+                        return
+                    con.execute(
+                        "INSERT INTO app_users(username,password_salt,password_hash,password_iterations,role,enabled,created_at,updated_at) VALUES(?,?,?,?, 'admin',1,?,?)",
+                        (normalized, salt, digest, _ITERATIONS, stamp, stamp),
+                    )
+                con.execute(
+                    "INSERT INTO app_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                    (marker_key, rotation_id),
+                )
+                con.execute(
+                    "UPDATE auth_sessions SET revoked_at=unixepoch() WHERE username=? COLLATE NOCASE AND revoked_at IS NULL",
+                    (normalized,),
+                )
+                return
         if exists:
             return
         admin_exists = con.execute("SELECT 1 FROM app_users WHERE role='admin' AND enabled=1 LIMIT 1").fetchone()
@@ -102,7 +156,6 @@ def ensure_bootstrap_admin(username: str, password: str) -> None:
             "INSERT INTO app_users(username,password_salt,password_hash,password_iterations,role,enabled,created_at,updated_at) VALUES(?,?,?,?, 'admin',1,?,?)",
             (normalized, salt, digest, _ITERATIONS, stamp, stamp),
         )
-
 
 def has_active_admin() -> bool:
     with _connect() as con:

@@ -9,6 +9,8 @@ import httpx
 BASE="https://biquote.io"
 SYMBOLS=("EURUSD","GBPUSD")
 FRAMES={"M5":("5m",300_000),"M15":("15m",900_000),"H1":("1h",3_600_000),"H4":("4h",14_400_000),"D1":("1d",86_400_000)}
+# Current BiQuote rolling-history windows documented for each timeframe.
+CANDLE_LIMITS={"M5":288,"M15":192,"H1":168,"H4":180,"D1":500}
 
 def _timestamp(value:Any)->int|None:
     if not isinstance(value,str): return None
@@ -67,7 +69,7 @@ class BiQuoteFxFeed:
         for symbol in SYMBOLS:
             result[symbol]={}
             for tf,(interval,duration) in FRAMES.items():
-                body=self._get_json(f"{BASE}/api/{symbol}/ohlc",{"interval":interval,"limit":200})
+                body=self._get_json(f"{BASE}/api/{symbol}/ohlc",{"interval":interval,"limit":CANDLE_LIMITS[tf]})
                 rows=body.get("bars") if isinstance(body,dict) else None
                 if not isinstance(rows,list): raise ValueError(f"{symbol} {tf}: missing bars")
                 out=[]
@@ -81,7 +83,7 @@ class BiQuoteFxFeed:
                 out.sort(key=lambda x:x["ts"])
                 if len(out)<60: raise ValueError(f"{symbol} {tf}: fewer than 60 closed bars")
                 # Keep original timestamps; validators explicitly allow the normal Friday-to-Sunday FX closure.
-                result[symbol][tf]=out[-200:]
+                result[symbol][tf]=out[-CANDLE_LIMITS[tf]:]
         self.on_candles(result)
         with self.lock:
             self.last_candle_at=now_ms; self.candle_count+=1; self.last_error=None

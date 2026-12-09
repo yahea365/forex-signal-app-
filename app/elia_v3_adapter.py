@@ -21,6 +21,47 @@ except ImportError:  # package-style test/import
 
 TIMEFRAMES = {"M5": "m5", "M15": "m15", "H1": "h1", "H4": "h4", "D1": "d1"}
 
+
+def _news_effect_overlay(event: dict[str, Any], pair: str, now_ms: int) -> dict[str, Any]:
+    """Five-minute, observed-only currency effect; never predicts or vetoes a setup."""
+    reaction = event.get("reaction") if isinstance(event.get("reaction"), dict) else {}
+    event_at = event.get("event_at_ms")
+    observed_open = reaction.get("observed_candle_open_ms")
+    pair_bias = event.get("pair_bias")
+    currency = event.get("currency")
+    if (event.get("actual_forecast_available") is not True
+            or reaction.get("status") != "measured"
+            or not isinstance(event_at, int) or not isinstance(observed_open, int)
+            or pair not in ("EURUSD", "GBPUSD")
+            or currency not in (("EUR", "USD") if pair == "EURUSD" else ("GBP", "USD"))
+            or pair_bias not in ("positive", "negative", "neutral")):
+        return {"active": False, "state": "UNVERIFIED", "currency": currency,
+                "effect": "UNKNOWN", "reason": "Actual/Forecast یا واکنش کامل M5 تأیید نشده است."}
+    confirmed_at = observed_open + 5 * 60_000
+    expires_at = confirmed_at + 5 * 60_000
+    if now_ms < confirmed_at:
+        return {"active": False, "state": "WAITING_CONFIRMATION", "currency": currency,
+                "effect": "UNKNOWN", "confirmed_at_ms": confirmed_at,
+                "reason": "در انتظار بسته‌شدن کندل واکنش M5."}
+    if now_ms >= expires_at:
+        return {"active": False, "state": "EXPIRED", "currency": currency,
+                "effect": "UNKNOWN", "expires_at_ms": expires_at,
+                "reason": "پنجره پنج‌دقیقه‌ای اثر خبر پایان یافته است."}
+    direction = str(reaction.get("direction") or "FLAT").upper()
+    expected_pair_direction = {"positive": "UP", "negative": "DOWN", "neutral": "FLAT"}[pair_bias]
+    if direction != expected_pair_direction:
+        effect = "MIXED"
+    elif direction == "FLAT":
+        effect = "NEUTRAL"
+    else:
+        currency_up = direction == "UP" if currency in ("EUR", "GBP") else direction == "DOWN"
+        effect = "STRENGTHENING" if currency_up else "WEAKENING"
+    return {"active": True, "state": "CONFIRMED", "currency": currency,
+            "effect": effect, "pair": pair, "pair_reaction": direction,
+            "change_pips": reaction.get("change_pips"), "confirmed_at_ms": confirmed_at,
+            "expires_at_ms": expires_at,
+            "reason": "اثر فقط از Actual/Forecast معتبر و واکنش مشاهده‌شده کندل بسته M5 استخراج شده؛ پیش‌بینی یا محرک مستقل معامله نیست."}
+
 def _bars(snapshot: dict[str, Any], symbol: str, tf: str, now_ms: int) -> list[Bar]:
     raw = (((snapshot.get("bars") or {}).get(symbol) or {}).get(tf))
     try:
@@ -41,7 +82,9 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
     news = snapshot.get("news") if isinstance(snapshot.get("news"),dict) else {}
     dxy_ok, dxy_reason = validate_dxy_context(dxy, now_ms)
     dxy_trend = str(dxy.get("trend","")).upper()
-    dxy_bias = 1.0 if dxy_trend == "SELL" else (-1.0 if dxy_trend == "BUY" else 0.0) if dxy_ok else None
+    # Never derive a usable macro bias from an unvalidated/stale DXY payload.
+    dxy_bias = (1.0 if dxy_trend == "SELL" else
+                -1.0 if dxy_trend == "BUY" else 0.0) if dxy_ok else None
     out = {}
     for symbol in ("EURUSD","GBPUSD"):
         q = quotes.get(symbol) if isinstance(quotes.get(symbol),dict) else {}
@@ -52,30 +95,76 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
             bid,ask,age = 0.0,0.0,1e9
         news_ok, news_reason, news_state = evaluate_news_context(news,symbol,now_ms)
         bars = {tf:_bars(snapshot,symbol,tf,now_ms) for tf in TIMEFRAMES}
+        news_context = build_news_signal_context(
+            news, symbol, (snapshot.get("bars") or {}).get(symbol, {}), now_ms)
+        # Select the most recent verified high-impact release. Explicit,
+        # event-specific currency semantics are required for fundamental bias;
+        # raw actual-vs-forecast numbers are never guessed to be bullish/bearish.
+        recent_events = [x for x in news_context.get("events", [])
+                         if x.get("impact") == "high" and isinstance(x.get("event_at_ms"), int)
+                         and 0 <= (now_ms - x["event_at_ms"]) / 60000 <= 24*60]
+        recent_events.sort(key=lambda x: x["event_at_ms"], reverse=True)
+        latest_event = recent_events[0] if recent_events else {}
+        # Fundamental direction is usable only after Actual/Forecast are
+        # verified as published and the first complete post-release M5 bar
+        # has been measured. Previous remains exposed for event-specific context.
+        actual_verified = latest_event.get("actual_forecast_available") is True
+        pair_bias = latest_event.get("pair_bias") if actual_verified else None
+        news_bias = (1.0 if pair_bias == "positive" else
+                     -1.0 if pair_bias == "negative" else None)
+        reaction = latest_event.get("reaction", {})
+        reaction_measured = isinstance(reaction, dict) and reaction.get("status") == "measured"
+        reaction_direction = reaction.get("direction") if reaction_measured else None
+        news_reaction_bias = (1.0 if reaction_direction == "UP" else
+                              -1.0 if reaction_direction == "DOWN" else None)
+        event_at = latest_event.get("event_at_ms")
+        news_age = max(0.0, (now_ms - event_at) / 60000) if isinstance(event_at, int) else None
+        # Event timing is retained as context, never used as a blind signal veto.
+        event_at_ms = news_state.get("event_at_ms") if isinstance(news_state, dict) else None
+        event_minutes = (int(round((event_at_ms - now_ms) / 60000))
+                         if isinstance(event_at_ms, int) else None)
         market = MarketSnapshot(symbol=symbol,bid=bid,ask=ask,
             m5=bars["M5"],m15=bars["M15"],h1=bars["H1"],h4=bars["H4"],d1=bars["D1"],
             dxy_bias=dxy_bias,news_risk=1.0 if not news_ok else 0.0,
+            event_minutes=event_minutes, news_bias=news_bias,
+            news_reaction_bias=news_reaction_bias, news_event_age_minutes=news_age,
+            news_event_name=str(latest_event.get("name") or ""),
             data_age_seconds=age,source=str(q.get("source","unknown")))
         result = analyze(market)
-        # Attach timestamp-verified economic release surprises and measured
-        # first closed M5 reaction as a shadow fundamental overlay. This does
-        # not create direction or change the technical engine's score.
-        result["news_research_context"] = build_news_signal_context(
-            news, symbol, (snapshot.get("bars") or {}).get(symbol, {}), now_ms)
-        # Production context gates are stricter than the alpha engine's basic quote checks.
-        blockers=[]
-        if not dxy_ok: blockers.append(dxy_reason or "زمینه DXY معتبر نیست")
-        if not news_ok: blockers.append(news_reason or "وضعیت خبر معتبر نیست")
-        if blockers:
-            result["signals"]=[]
-            result["market_status"]="WAIT"
-            result["blocked_reasons"]=blockers
-            result["predictive_brain"]={"state":"BLOCKED","direction":"WAIT","agreement":0.0,
-                "probability":None,"label":"زمینه DXY/اخبار معتبر نیست؛ پیش‌بینی مسدود شد",
-                "reasons":blockers}
-        # Fundamental/macro context is shown explicitly per signal. It is
-        # informational and never manufactures a trade or overrides the
-        # technical setup; the fail-closed DXY/news validity gates remain intact.
+        # Bind every emitted setup to the exact closed candle used by its
+        # execution horizon. Never use a still-forming provider candle for
+        # lifecycle identity or duplicate suppression.
+        execution_tf = {"SCALP": "M5", "SWING": "H1",
+                        "MULTI_DAY": "H4", "REVERSAL": "M15"}
+        for signal in result.get("signals", []):
+            horizon = str(signal.get("engine") or "").upper()
+            used_bars = bars.get(execution_tf.get(horizon, ""), [])
+            if used_bars:
+                try:
+                    closed_ts = int(used_bars[-1].time)
+                    signal["signal_candle_ts_ms"] = closed_ts
+                    signal["signal_id"] = f"{symbol}:{horizon}:{signal.get('direction')}:{closed_ts}"
+                except (TypeError, ValueError):
+                    # An unparseable candle identity must not be fabricated.
+                    signal["signal_candle_ts_ms"] = None
+                    signal["signal_id"] = None
+        result["news_research_context"] = news_context
+        result["news_effect_overlay"] = _news_effect_overlay(latest_event, symbol, now_ms)
+        # DXY and verified event context influence scores and rationale in the
+        # technical engines, but neither a pre/post-release timer nor missing
+        # macro data can blanket-disable otherwise valid local setups.
+        context_warnings=[]
+        if not dxy_ok: context_warnings.append(dxy_reason or "زمینه DXY معتبر نیست")
+        if not news_ok: context_warnings.append(news_reason or "وضعیت خبر معتبر نیست")
+        if context_warnings:
+            result["context_warnings"]=context_warnings
+            brain=result.get("predictive_brain")
+            if isinstance(brain,dict):
+                brain["macro_context_complete"]=False
+                brain["context_warnings"]=context_warnings
+                brain["label"]=(brain.get("label","") + " · زمینه کلان ناقص است؛ توافق فنی مستقل است").strip(" ·")
+        # Expose exactly which macro inputs influenced each signal. They can
+        # modestly strengthen/weaken a setup but never manufacture its trigger.
         for sig in result.get("signals", []):
             direction = sig.get("direction")
             dxy_aligned = None
@@ -87,7 +176,10 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
                 "dxy_alignment": dxy_aligned,
                 "calendar_status": news_state.get("status", "unknown"),
                 "calendar_source": news.get("source") if news_ok else None,
-                "role": "context_only_not_a_trade_vote"
+                "news_pair_bias": pair_bias if pair_bias in ("positive", "negative", "neutral") else "unavailable",
+                "measured_m5_reaction": reaction if isinstance(reaction, dict) else {},
+                "macro_alignment_score": sig.get("macro_alignment_score"),
+                "role": "weighted_context_not_a_standalone_entry_trigger"
             }
         result["context"]={"dxy_ready":dxy_ok,"dxy_reason":dxy_reason,
                            "news_ready":news_ok,"news_state":news_state,
