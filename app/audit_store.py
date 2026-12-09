@@ -422,6 +422,7 @@ def review_signal_outcomes(snapshot: dict[str, Any] | None,
                 state["terminal_reason"] = "حد ضرر لمس شده است؛ این رکورد نتیجه تحلیلی است، نه اجرای بروکر."
             elif status == "TP3_HIT":
                 state["terminal_reason"] = "هر سه هدف قیمتی لمس شده‌اند؛ نتیجه با داده OHLC ثبت شده است."
+            state["status"] = status
             encoded = json.dumps(state, ensure_ascii=False, separators=(",", ":"))
             con.execute("UPDATE signal_lifecycle SET status=?,state_json=?,updated_at=? WHERE event_key=?",
                         (status, encoded, datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc).isoformat(), row["event_key"]))
