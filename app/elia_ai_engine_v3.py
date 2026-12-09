@@ -338,31 +338,36 @@ def swing(s: MarketSnapshot) -> Optional[Signal]:
         "اگر پولبک عمیق‌تر شود یا H4 تغییر رژیم دهد، سناریو باطل است",_cost_pips(s))
 
 def multi_day(s: MarketSnapshot) -> Optional[Signal]:
+    """D1 defines the multi-day trend; H4 must confirm a pullback and reclaim."""
     ok,_=_quality(s)
     if not ok or not _valid_bars(s.h4) or not _valid_bars(s.d1): return None
     h4,d1=_trend(s.h4),_trend(s.d1)
     r4,rd=market_regime(s.h4),market_regime(s.d1)
-    if not h4 or h4!=d1: return None
+    if not d1 or h4!=d1: return None
     if r4["state"]=="RANGE" or rd["state"]=="RANGE": return None
     if rd["kama"] not in (0,d1): return None
+    pullback_ok,pullback_detail=_pullback_reclaim(s.h4,d1)
+    if not pullback_ok: return None
     bars=s.d1; atr=_atr(bars); rsi=_rsi(bars)
     extension=_extension_atr(bars); vol_ratio=_volatility_ratio(bars)
-    if (h4>0 and rsi>78) or (h4<0 and rsi<22): return None
-    if extension>2.5 or vol_ratio>3.0: return None
-    d="BUY" if h4>0 else "SELL"; entry=s.ask if h4>0 else s.bid
-    # Adaptive targets: never hard-code 300 pips.
-    # First target must not be below the structural stop distance.
-    # Staggered targets are volatility-adaptive, not fixed pip promises.
+    # Avoid entering after a mature/overextended move, especially a late SELL.
+    if (d1<0 and rsi<30) or (d1>0 and rsi>70): return None
+    if extension>2.0 or vol_ratio>2.8: return None
+    d="BUY" if d1>0 else "SELL"; entry=s.ask if d1>0 else s.bid
     distances=[2.6*atr,3.8*atr,5.2*atr]
-    tps=[entry+x if h4>0 else entry-x for x in distances]
+    tps=[entry+x if d1>0 else entry-x for x in distances]
     sl_dist=max(2.0*atr,_pip(s.symbol)*25)
     return Signal(s.symbol,"MULTI_DAY",d,entry,
-        entry-sl_dist if h4>0 else entry+sl_dist,tps,5*24*60,4.0,
+        entry-sl_dist if d1>0 else entry+sl_dist,tps,5*24*60,4.0,
         "نیازمند کالیبراسیون؛ هدف‌ها تطبیقی",True,
-        ["تأیید جهت در H4 و D1",f"RSI وایلدر D1={rsi:.1f}",f"فاصله از EMA20={extension:.2f} ATR",f"نسبت نوسان={vol_ratio:.2f}",
-         "TPهای مرحله‌ای بر اساس ATR؛ ۳۰۰ پیپ فقط در صورت توجیه دامنه بازار"],
+        ["تأیید جهت در H4 و D1",
+         "ورود چندروزه فقط پس از پولبک و reclaim کندل بسته H4",
+         f"RSI وایلدر D1={rsi:.1f}",f"فاصله از EMA20={extension:.2f} ATR",
+         f"نسبت نوسان={vol_ratio:.2f}",f"جزئیات پولبک H4: {pullback_detail}",
+         "TPهای مرحله‌ای بر اساس ATR و حد ضرر تطبیقی"],
         "ابطال ساختار D1 یا لمس SL","تغییر رژیم/شکست سطح کلیدی در جهت مخالف",
         _cost_pips(s))
+
 
 
 def reversal(s: MarketSnapshot) -> Optional[Signal]:
