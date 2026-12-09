@@ -69,6 +69,44 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         # not create direction or change the technical engine's score.
         result["news_research_context"] = build_news_signal_context(
             news, symbol, (snapshot.get("bars") or {}).get(symbol, {}), now_ms)
+        # No pre-release blackout: high-impact events are watch-only before
+        # publication. During the first 15 minutes after release, require
+        # actual-vs-forecast data, explicit currency semantics, and a measured
+        # closed-M5 reaction that agrees with the pair-level fundamental bias.
+        recent_high_releases = [
+            event for event in result["news_research_context"].get("events", [])
+            if event.get("impact") == "high"
+            and isinstance(event.get("event_at_ms"), int)
+            and 0 <= now_ms - event["event_at_ms"] <= 15 * 60_000
+        ]
+        post_release_checks = []
+        for event in recent_high_releases:
+            bias = event.get("pair_bias")
+            reaction = event.get("reaction") or {}
+            expected_reaction = "UP" if bias == "positive" else "DOWN" if bias == "negative" else None
+            confirmed = bool(
+                event.get("actual_forecast_available") is True
+                and expected_reaction is not None
+                and reaction.get("status") == "measured"
+                and reaction.get("direction") == expected_reaction
+            )
+            post_release_checks.append({
+                "event": event.get("name"),
+                "confirmed": confirmed,
+                "pair_bias": bias,
+                "measured_reaction": reaction.get("direction"),
+                "expected_reaction": expected_reaction,
+            })
+        if recent_high_releases:
+            if all(x["confirmed"] for x in post_release_checks):
+                news_state = {**news_state, "status": "post_release_confirmed",
+                              "post_release_checks": post_release_checks}
+                news_reason = "اثر خبر با داده واقعی و واکنش کندل بسته M5 هم‌جهت تأیید شد."
+            else:
+                news_ok = False
+                news_reason = "پس از خبر پراثر، داده واقعی/جهت اثر/واکنش M5 هنوز تأیید نشده یا متعارض است."
+                news_state = {**news_state, "status": "post_release_wait",
+                              "post_release_checks": post_release_checks}
         # Production context gates are stricter than the alpha engine's basic quote checks.
         blockers=[]
         if not dxy_ok: blockers.append(dxy_reason or "زمینه DXY معتبر نیست")
@@ -98,6 +136,9 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
             }
         result["context"]={"dxy_ready":dxy_ok,"dxy_reason":dxy_reason,
                            "news_ready":news_ok,"news_state":news_state,
+                           "news_pre_release_block_enabled":False,
+                           "post_release_confirmation_required":bool(recent_high_releases),
+                           "post_release_checks":post_release_checks,
                            "fundamental_context_ready":bool(dxy_ok and news_ok),
                            "quote_age_seconds":round(age,1),"price_source":q.get("source")}
         out[symbol]=result
