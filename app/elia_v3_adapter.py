@@ -11,6 +11,10 @@ except ImportError:  # package-style test/import
 from signal_engine_v1 import validate_bars, DataError
 from market_context_gate_v1 import validate_dxy_context, evaluate_news_context
 try:
+    from elia_eight_core import attach_eight_core
+except ImportError:
+    from .elia_eight_core import attach_eight_core
+try:
     from news_signal_context_v1 import build_news_signal_context
 except ImportError:  # package-style test/import
     from ..news_signal_context_v1 import build_news_signal_context
@@ -90,9 +94,19 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
                            "fundamental_context_ready":bool(dxy_ok and news_ok),
                            "quote_age_seconds":round(age,1),"price_source":q.get("source")}
         out[symbol]=result
+    eight_core_summary = attach_eight_core(
+        out, snapshot,
+        {"ready": dxy_ok, "trend": dxy_trend if dxy_ok else "UNKNOWN",
+         "source": dxy.get("source") if dxy_ok else None, "reason": dxy_reason},
+        {symbol: {"ready": bool((out.get(symbol, {}).get("context") or {}).get("news_ready")),
+                  "state": (out.get(symbol, {}).get("context") or {}).get("news_state", {}),
+                  "source": news.get("source"),
+                  "reason": (out.get(symbol, {}).get("blocked_reasons") or [None])[0]}
+         for symbol in out},
+    )
     signals=sum(len(x.get("signals",[])) for x in out.values())
-    return {"engine_version":"v4.0","generated_at":datetime.now(timezone.utc).isoformat(),
+    return {"engine_version":"v5.0-eight-core","eight_core":eight_core_summary,"generated_at":datetime.now(timezone.utc).isoformat(),
             "status":"SIGNALS" if signals else "WAIT","symbols":out,
             "summary":{"signals":signals,"waiting":8-signals},
             "execution_enabled":False,
-            "note":"چهار موتور مستقل و مغز اجماع فعال‌اند؛ امتیازها احتمال برد کالیبره‌شده نیستند. تحلیل‌گر GPT مستقل هنوز متصل نیست."}
+            "note":"هشت هسته به ارکستراتور متصل‌اند: چهار موتور فنی، دو موتور پیش‌بینی پژوهشی و دو موتور زمینه DXY/اخبار. پیش‌بینی‌های پژوهشی رأی سیگنال نیستند و تا کالیبراسیون صرفاً اطلاعاتی‌اند."}
