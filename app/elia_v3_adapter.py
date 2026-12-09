@@ -64,11 +64,16 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
                          and 0 <= (now_ms - x["event_at_ms"]) / 60000 <= 24*60]
         recent_events.sort(key=lambda x: x["event_at_ms"], reverse=True)
         latest_event = recent_events[0] if recent_events else {}
-        pair_bias = latest_event.get("pair_bias")
+        # Fundamental direction is usable only after Actual/Forecast are
+        # verified as published and the first complete post-release M5 bar
+        # has been measured. Previous remains exposed for event-specific context.
+        actual_verified = latest_event.get("actual_forecast_available") is True
+        pair_bias = latest_event.get("pair_bias") if actual_verified else None
         news_bias = (1.0 if pair_bias == "positive" else
                      -1.0 if pair_bias == "negative" else None)
         reaction = latest_event.get("reaction", {})
-        reaction_direction = reaction.get("direction") if isinstance(reaction, dict) else None
+        reaction_measured = isinstance(reaction, dict) and reaction.get("status") == "measured"
+        reaction_direction = reaction.get("direction") if reaction_measured else None
         news_reaction_bias = (1.0 if reaction_direction == "UP" else
                               -1.0 if reaction_direction == "DOWN" else None)
         event_at = latest_event.get("event_at_ms")
