@@ -33,7 +33,7 @@ def regime_shift_monitor(bars: Sequence[Any], *, baseline_window: int=80,
     closes=_closes(bars)
     if closes is None or len(closes)<baseline_window+20:
         return {"state":"UNKNOWN","reason":"INSUFFICIENT_OR_INVALID_CLOSED_BARS",
-                "directional_event":False,"volatility_event":False}
+                "directional_event":False,"volatility_event":False,"trade_signal":False,"probability_claim":False}
     rets=[log(b/a) for a,b in zip(closes,closes[1:])]
     # Baseline is fixed before the monitored tail; no rolling leakage into reference.
     split=len(rets)-20
