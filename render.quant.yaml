@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: elia-quant-research
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./Dockerfile.quant
+    healthCheckPath: /health
+    autoDeploy: false
+    envVars:
+      - key: PYTHONUNBUFFERED
+        value: "1"
