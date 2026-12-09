@@ -4,10 +4,18 @@ from app import api_server
 def test_forecast_cache_validates_only_real_outputs():
     statistical = {"symbols": {"EURUSD": {"state": "FORECAST_AVAILABLE", "horizons": {"6h": {}}}}}
     waiting = {"symbols": {"EURUSD": {"state": "WAIT", "horizons": {}}}}
-    ai = {"symbols": {"GBPUSD": {"bars_used": 900, "horizons": {"30m": {"state": "SILENCE"}}}}}
+    ai = {"symbols": {"GBPUSD": {
+        "bars_used": 192,
+        "horizon_readiness": {"30m": {"timeframe": "M15", "ready": True}},
+        "horizons": {"30m": {"state": "SILENCE"}},
+    }}}
+    ai_without_horizon_readiness = {"symbols": {"GBPUSD": {
+        "bars_used": 900, "horizons": {"30m": {"state": "SILENCE"}}
+    }}}
     assert api_server._forecast_result_valid("statistical", statistical)
     assert not api_server._forecast_result_valid("statistical", waiting)
     assert api_server._forecast_result_valid("predictive_ai", ai)
+    assert not api_server._forecast_result_valid("predictive_ai", ai_without_horizon_readiness)
     assert not api_server._forecast_result_valid("predictive_ai", waiting)
 
 
