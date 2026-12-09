@@ -99,6 +99,23 @@ class NewsSignalContextTests(unittest.TestCase):
         self.assertEqual(reaction["observed_candle_open_ms"], NOW-2*M5)
         self.assertAlmostEqual(reaction["change_pips"], 10.0)
 
+    def test_reaction_uses_actual_publication_time_not_scheduled_time(self):
+        scheduled = NOW - 15*M5
+        published = NOW - 8*M5 + 1000
+        bars = [
+            {"ts": NOW-4*M5, "close": 1.1000, "complete": True},
+            {"ts": NOW-3*M5, "close": 1.1010, "complete": True},
+            {"ts": NOW-2*M5, "close": 1.1020, "complete": True},
+            {"ts": NOW-M5, "close": 1.1030, "complete": True},
+        ]
+        result = build_news_signal_context(
+            {"events": [event(event_at_ms=scheduled, actual=3.4, forecast=3.1,
+                              actual_published_at_ms=published)]},
+            "EURUSD", {"M5": bars}, NOW)
+        reaction = result["events"][0]["reaction"]
+        self.assertEqual(reaction["observed_candle_open_ms"], NOW-2*M5)
+        self.assertEqual(result["events"][0]["actual_published_at_ms"], published)
+
     def test_future_event_is_not_used(self):
         result = build_news_signal_context(
             {"events": [event(event_at_ms=NOW+M5)]}, "EURUSD", {}, NOW)
