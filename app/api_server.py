@@ -1698,12 +1698,9 @@ def _scan_and_store(snapshot: dict[str, Any]) -> dict[str, Any]:
                 if isinstance(item, dict)
             }
         }
-    if (result.get("candle_integrity") or {}).get("analysis_permitted"):
-        result["outcome_review"] = _review_lifecycle_safely(snapshot, result)
-    else:
-        result["outcome_review"] = {"reviewed": 0, "updated": 0, "alerts": [],
-                                    "message": "کندل‌های تازه و معتبر برای ارزیابی نتیجه سیگنال‌ها موجود نیستند.",
-                                    "execution_enabled": False}
+    # Outcome review is per-signal/timeframe and must not be blocked by
+    # unrelated global DXY/news/H4/D1 readiness gates.
+    result["outcome_review"] = _review_lifecycle_safely(snapshot, result)
     daily_audit = get_daily_signal_audit()
     result["audit"] = {**saved, "strategy_version": result.get("strategy_version") or "signal-engine-v2.1", "daily_signal_audit": {"date": daily_audit["audit_date_utc"], "status": daily_audit["status"], "reviewed_signals": daily_audit["reviewed_signals"], "finding_count": daily_audit["finding_count"]}}
     with _lock:
@@ -1798,7 +1795,7 @@ def _start_shadow_scan_worker() -> str:
 
 
 def _position_risk_guardian_worker(stop_event: Event) -> None:
-    """Review open signal lifecycles independently of user-triggered new scans."""
+    """Review open paper-signal lifecycles independently of unrelated market-context gates."""
     while not stop_event.wait(60):
         with _lock:
             snapshot = copy.deepcopy(_state.get("snapshot"))
@@ -1811,24 +1808,21 @@ def _position_risk_guardian_worker(stop_event: Event) -> None:
                     "message": "برای پایش موقعیت‌ها هنوز snapshot بازار موجود نیست.",
                     "execution_enabled": False}
             continue
-        gate = evaluate_scan_candle_gate(snapshot, now_ms=int(time.time() * 1000))
-        if not gate.get("analysis_permitted"):
-            with _lock:
-                _state["position_risk_guardian"] = {
-                    "status": "WAITING_FOR_VALID_CANDLES", "checked_at": checked_at,
-                    "message": "کندل‌ها از ممیزی سلامت عبور نکردند؛ هشدار برگشت و نتیجه‌ها به‌روز نشدند.",
-                    "candle_integrity": gate, "execution_enabled": False}
-            continue
         try:
+            # review_signal_outcomes validates post-signal candles and fresh
+            # bid/ask marks itself. Missing DXY/news must not freeze TP/SL review.
             review = _review_lifecycle_safely(snapshot, scan_result)
+            reviewed = int(review.get("reviewed", 0))
+            updated = int(review.get("updated", 0))
             with _lock:
                 _state["position_risk_guardian"] = {
-                    "status": "ACTIVE", "checked_at": checked_at,
-                    "reviewed": int(review.get("reviewed", 0)),
-                    "updated": int(review.get("updated", 0)),
+                    "status": "ACTIVE" if reviewed else "WAITING_FOR_SIGNAL_DATA",
+                    "checked_at": checked_at, "reviewed": reviewed, "updated": updated,
                     "new_alerts": len(review.get("alerts", [])),
                     "last_alerts": review.get("alerts", []),
-                    "message": "پایش مستقل سیگنال‌های باز انجام شد؛ هیچ معامله‌ای خودکار اجرا یا بسته نمی‌شود.",
+                    "message": ("پایش مستقل TP/SL و ریسک سیگنال‌ها انجام شد؛ هیچ معامله‌ای خودکار اجرا یا بسته نمی‌شود."
+                                if reviewed else
+                                "هنوز سیگنال بازی یا کندل بسته بعد از صدور برای ارزیابی وجود ندارد."),
                     "execution_enabled": False}
         except Exception as exc:
             with _lock:
