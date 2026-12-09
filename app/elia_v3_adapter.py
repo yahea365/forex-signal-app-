@@ -142,8 +142,12 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
                            "fundamental_context_ready":bool(dxy_ok and news_ok),
                            "quote_age_seconds":round(age,1),"price_source":q.get("source")}
         out[symbol]=result
+    # Share the same timestamped snapshot with all research cores so freshness
+    # checks, yield validation, feature engineering and forward forecasts agree.
+    research_snapshot = dict(snapshot)
+    research_snapshot["now_ms"] = now_ms
     eight_core_summary = attach_eight_core(
-        out, snapshot,
+        out, research_snapshot,
         {"ready": dxy_ok, "trend": dxy_trend if dxy_ok else "UNKNOWN",
          "source": dxy.get("source") if dxy_ok else None, "reason": dxy_reason},
         {symbol: {"ready": bool((out.get(symbol, {}).get("context") or {}).get("news_ready")),
