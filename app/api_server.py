@@ -55,6 +55,7 @@ from candle_integrity_bridge_steps641_680 import audit_snapshot_candles  # noqa:
 from provider_control_plane_steps1111_1260 import ProviderControlPlane  # noqa: E402
 from request_throttle import SlidingWindowLimiter  # noqa: E402
 from durable_request_throttle import SQLiteSlidingWindowLimiter  # noqa: E402
+from forward_looking_suite_v1 import build_forward_looking_suite  # noqa: E402
 
 app = FastAPI(title="FX Market Analyst API", version="0.1.0", docs_url="/api/docs")
 _integration_runtime = IntegrationRuntime()
@@ -1779,3 +1780,16 @@ def scan_v3_now():
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("api_server:app", host="127.0.0.1", port=8765, reload=False)
+
+@app.get("/api/forward-analysis")
+def forward_analysis_suite():
+    """Expose the integrated forward-looking eight-core research/diagnostic view."""
+    from forward_looking_suite_v1 import build_forward_looking_suite
+    with _lock:
+        snapshot = copy.deepcopy(_state.get("snapshot"))
+    if not isinstance(snapshot, dict):
+        return {"version": "elia-forward-suite-v1.0", "state": "WAIT",
+                "reason": "هیچ داده بازار دریافت نشده است.",
+                "symbols": {}, "execution_enabled": False}
+    return build_forward_looking_suite(snapshot, now_ms=int(time.time() * 1000))
+
