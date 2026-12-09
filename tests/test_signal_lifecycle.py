@@ -78,3 +78,21 @@ def test_history_exposes_lifecycle_separately_from_signal_record(tmp_path, monke
     assert item["result"]["status"] == "SIGNAL"
     assert item["lifecycle"]["status"] == "WAITING_ENTRY"
     assert item["lifecycle"]["target_hits"] == []
+
+
+def test_predictive_ai_high_reversal_risk_creates_advisory_alert(tmp_path, monkeypatch):
+    signal_ts = 1_800_000_000_000
+    _record(tmp_path, monkeypatch, mode="SWING", signal_ts=signal_ts)
+    candles = [_candle(signal_ts + 60 * 60_000, 1.0998, 1.1005)]
+    result = review_signal_outcomes(
+        {"bars": {"EURUSD": {"H1": candles}}, "quotes": {}},
+        scan_result={"research_forecasts": {"predictive_ai_by_symbol": {
+            "EURUSD": {"reversal_risk_pct": 91.0}
+        }}},
+        now_ms=signal_ts + 4 * 60 * 60_000,
+    )
+    item = get_signal_history()["items"][0]
+    assert len(result["alerts"]) == 1
+    assert item["lifecycle"]["risk_alert"]["type"] == "POSITION_REVERSAL_RISK"
+    assert item["lifecycle"]["risk_alert"]["predictive_ai_reversal_risk_pct"] == 91.0
+    assert item["lifecycle"]["risk_alert"]["execution_enabled"] is False
