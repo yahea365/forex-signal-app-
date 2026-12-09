@@ -26,15 +26,16 @@ class NewsSignalContextTests(unittest.TestCase):
         self.assertIsNone(result["events"][0]["raw_surprise"])
         self.assertFalse(result["events"][0]["actual_forecast_available"])
 
-    def test_surprise_is_raw_not_assumed_bullish_or_bearish(self):
+    def test_known_cpi_surprise_uses_explicit_event_semantics(self):
         result = build_news_signal_context(
             {"events": [event(actual=3.4, forecast=3.1,
                               actual_published_at_ms=NOW-2*M5+1000)]},
             "EURUSD", {}, NOW)
         row = result["events"][0]
         self.assertAlmostEqual(row["raw_surprise"], 0.3)
-        self.assertEqual(row["currency_bias"], "unavailable")
-        self.assertEqual(row["pair_bias"], "unavailable")
+        self.assertEqual(row["currency_bias"], "positive")
+        self.assertEqual(row["currency_bias_source"], "event_semantics")
+        self.assertEqual(row["pair_bias"], "negative")
 
     def test_known_cpi_surprise_is_classified_but_requires_actual_publication(self):
         result = build_news_signal_context(
