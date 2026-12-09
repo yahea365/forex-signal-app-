@@ -6,6 +6,8 @@ SQLite path configured by ELIA_QUANT_LEDGER_DB.
 from __future__ import annotations
 
 from fastapi import FastAPI, HTTPException, Header
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from typing import Any
 from pathlib import Path
@@ -26,6 +28,15 @@ from .predictive_models import predict_from_trained_artifacts
 
 app = FastAPI(title="ELIA QUANT Research API", version=MODEL_VERSION,
               description="Independent research forecasts only; no trading or broker execution.")
+
+MOBILE_DIR = Path(__file__).resolve().parent / "mobile"
+app.mount("/static", StaticFiles(directory=str(MOBILE_DIR / "static")), name="quant-static")
+
+
+@app.get("/", include_in_schema=False)
+def quant_dashboard():
+    """Serve the dedicated ELIA QUANT mobile/web dashboard."""
+    return FileResponse(MOBILE_DIR / "index.html")
 
 
 class SnapshotRequest(BaseModel):
@@ -130,3 +141,38 @@ def trained_model_predict(request: ModelPredictRequest) -> dict[str, Any]:
     if result.get("state") in ("ARTIFACT_READ_FAILED","MODEL_NOT_FOUND"):
         raise HTTPException(status_code=503,detail=result.get("state"))
     return result
+
+@app.get("/api/quant/diagnostics")
+def quant_diagnostics() -> dict[str, Any]:
+    """Expose a non-secret readiness report for the ELIA QUANT dashboard."""
+    from .predictive_models import model_readiness
+    model_dir = os.environ.get("ELIA_QUANT_MODEL_DIR", "").strip()
+    model_report = Path(model_dir) / "training_report.json" if model_dir else None
+    artifacts_ready = bool(model_report and model_report.is_file())
+    training_summary = None
+    if artifacts_ready:
+        try:
+            import json
+            report = json.loads(model_report.read_text(encoding="utf-8"))
+            training_summary = [
+                {"symbol": item.get("symbol"), "cycle": item.get("cycle"),
+                 "status": item.get("status"),
+                 "cnn_bilstm_trained": bool((item.get("cnn_bilstm") or {}).get("trained")),
+                 "xgboost_trained": bool((item.get("xgboost") or {}).get("trained"))}
+                for item in report.get("results", [])
+            ]
+        except (OSError, ValueError, TypeError):
+            artifacts_ready = False
+    return {
+        "service": "ELIA_QUANT",
+        "api_version": MODEL_VERSION,
+        "execution_enabled": False,
+        "predictive_models": model_readiness(),
+        "reviewed_model_artifacts_configured": artifacts_ready,
+        "trained_model_summary": training_summary,
+        "ledger_db_configured": bool(os.environ.get("ELIA_QUANT_LEDGER_DB")),
+        "rate_differential_live_feed_configured": False,
+        "market_data_note": "Snapshot باید با timestamp معتبر و منبع داده تأییدشده به API ارسال شود.",
+        "warning": "مدل‌های پژوهشی تا بررسی artifact، کالیبراسیون و آزمون زنده رأی معاملاتی نمی‌دهند."
+    }
+
