@@ -45,13 +45,18 @@ def resolve_forecast(ident: str, outcome_return: float, path: str|None=None) -> 
     except (TypeError,ValueError): return {"state":"INVALID"}
     con=_connect(path)
     try:
-        row=con.execute("SELECT id FROM forecasts WHERE id=?",(ident,)).fetchone()
+        row=con.execute("SELECT symbol,spread_pips,slippage_pips FROM forecasts WHERE id=?",(ident,)).fetchone()
         if not row: return {"state":"NOT_FOUND"}
-        cls="UP" if value>0 else "DOWN" if value<0 else "FLAT"
+        # Both supported pairs are quoted to four decimal places: 1 pip = 0.0001.
+        costs_pips=float(row[1] or 0)+float(row[2] or 0)
+        net_value=value-costs_pips*0.0001
+        cls="UP" if net_value>0 else "DOWN" if net_value<0 else "FLAT"
         con.execute("UPDATE forecasts SET outcome_return=?,outcome_class=?,resolved_ms=? WHERE id=?",
-                    (value,cls,int(time.time()*1000),ident)); con.commit()
+                    (net_value,cls,int(time.time()*1000),ident)); con.commit()
     finally: con.close()
-    return {"state":"RESOLVED","id":ident,"outcome_class":cls}
+    return {"state":"RESOLVED","id":ident,"outcome_class":cls,
+            "gross_outcome_return":value,"net_outcome_return":net_value,
+            "estimated_cost_return":costs_pips*0.0001}
 
 def ledger_metrics(path: str|None=None) -> dict[str,Any]:
     con=_connect(path)
