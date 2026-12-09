@@ -339,7 +339,6 @@ body[data-theme="light-premium"] .theme-picker select{background:#fff;color:#172
  <button class="btn secondary" type="button" id="saveRiskSettings" style="margin-top:10px">ذخیره تنظیمات ریسک روی گوشی</button>
 </section>
 <section class="panel" id="dailyAuditPanel" data-screen="home"><div class="history-meta" id="dailyAuditStatus">گزارش روزانه پس از شروع تحلیل ساخته می‌شود.</div><div class="actions"><button class="btn secondary" id="shareDailyAudit">کپی / اشتراک گزارش برای اصلاح</button></div></section>
-<h2 class="section" data-screen="signal-history">تاریخچه اسکن‌ها</h2><section class="panel" id="scanHistory" data-screen="signal-history"><div class="empty">هنوز سابقه‌ای ثبت نشده است.</div></section>
 <h2 class="section" data-screen="signal-history">تاریخچه سیگنال‌ها و ارزیابی نتیجه</h2>
 <section class="panel" data-screen="signal-history">
  <div class="history-meta">Elia Trade پس از هر چرخه تحلیل، قیمت کندل‌های بسته‌شده را با ورود، سه هدف و حد ضرر هر سیگنال تطبیق می‌دهد. هشدار خطر برگشت برای سیگنال‌های روندی و سوئینگ نیز جداگانه بررسی می‌شود.</div>
@@ -508,15 +507,13 @@ async function refreshHistory(force=false){
  const now=Date.now();if(!localStorage.getItem('fx_access_token'))return;if(!force&&now-historyLoadedAt<25000)return;
  const readCache=(key)=>{try{const value=JSON.parse(localStorage.getItem(key)||'[]');return Array.isArray(value)?value:[]}catch{return []}};
  const merge=(remote,cached,keyFn)=>{const map=new Map();for(const x of [...(remote||[]),...(cached||[])]){const k=keyFn(x);if(k&&!map.has(k))map.set(k,x)}return [...map.values()].sort((a,b)=>new Date(b.recorded_at||0)-new Date(a.recorded_at||0)).slice(0,200)};
- const scanKey=x=>String(x.id??x.recorded_at??'');
  const signalKey=x=>[x.symbol,x.mode,x.side,x.entry,x.recorded_at].join('|');
- let scans=readCache('elia_scan_history_cache_v1'),signals=readCache('elia_signal_history_cache_v1'),serverOk=false;
+ let signals=readCache('elia_signal_history_cache_v1'),serverOk=false;
  try{
-  const [scanResponse,signalResponse]=await Promise.all([api('/api/scans?limit=20'),api('/api/history?limit=20')]);
-  scans=merge(scanResponse.items||[],scans,scanKey);signals=merge(signalResponse.items||[],signals,signalKey);serverOk=true;historyLoadedAt=Date.now();
-  localStorage.setItem('elia_scan_history_cache_v1',JSON.stringify(scans));localStorage.setItem('elia_signal_history_cache_v1',JSON.stringify(signals));
- }catch(e){if(!scans.length&&!signals.length){$('scanHistory').innerHTML='<div class="empty">تاریخچه از سرور دریافت نشد: '+esc(e.message)+'</div>';$('signalHistory').innerHTML='<div class="empty">تاریخچه از سرور دریافت نشد: '+esc(e.message)+'</div>';return}}
- $('scanHistory').innerHTML=scans.length?scans.map(x=>'<div class="history-item"><div class="history-head"><span>اسکن #'+esc(x.id??'—')+'</span><span>'+Number(x.signals||0)+' سیگنال · '+Number(x.waiting||0)+' انتظار</span></div><div class="history-meta">'+fmtTime(x.recorded_at)+' · نسخه '+esc(x.strategy_version||'—')+'</div></div>').join(''):'<div class="empty">هنوز سابقه اسکن ثبت نشده است.</div>';
+  const signalResponse=await api('/api/history?limit=20');
+  signals=merge(signalResponse.items||[],signals,signalKey);serverOk=true;historyLoadedAt=Date.now();
+  localStorage.setItem('elia_signal_history_cache_v1',JSON.stringify(signals));
+ }catch(e){if(!signals.length){$('signalHistory').innerHTML='<div class="empty">تاریخچه سیگنال‌ها از سرور دریافت نشد: '+esc(e.message)+'</div>';return}}
  $('signalHistory').innerHTML=signals.length?signals.map(x=>{
   const result=x.result||{},life=x.lifecycle||{},targets=(result.take_profits||result.targets||[]).map((v,i)=>'حد سود '+(i+1)+' '+esc(v)).join(' · ');
   const statusLabels={WAITING_ENTRY:'در انتظار لمس نقطه ورود',ACTIVE:'ورود تأیید شد · در جریان',TP1_HIT:'هدف اول لمس شد',TP2_HIT:'هدف دوم لمس شد',TP3_HIT:'هر سه هدف لمس شدند',STOP_LOSS:'حد ضرر فعال شد',STOP_AFTER_TP1:'حد ضرر پس از هدف اول',STOP_AFTER_TP2:'حد ضرر پس از هدف دوم',REVERSAL_WARNING:'هشدار برگشت روند؛ بررسی خروج دستی',REVERSAL_EXIT:'اعتبار سیگنال متوقف شد؛ بررسی بستن دستی',EXPIRED:'اعتبار سیگنال پایان یافت'};
