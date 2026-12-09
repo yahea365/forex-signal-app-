@@ -570,6 +570,11 @@ def _apply_macro_context(signals: Sequence[Signal], s: MarketSnapshot) -> None:
         components.append(("خبر/غافلگیری بنیادی", max(-1.0, min(1.0, float(s.news_bias))), 0.40))
     if s.news_reaction_bias is not None:
         components.append(("واکنش بسته‌شده M5", max(-1.0, min(1.0, float(s.news_reaction_bias))), 0.25))
+    if s.event_minutes is not None and 0 <= s.event_minutes <= 30:
+        for signal in signals:
+            signal.rationale.append(
+                f"هشدار احتیاط: خبر پراثر تا {s.event_minutes} دقیقه دیگر منتشر می‌شود؛ قفل زمانی صدور سیگنال اعمال نمی‌شود."
+            )
     if not components:
         return
     total_weight = sum(weight for _, _, weight in components)
