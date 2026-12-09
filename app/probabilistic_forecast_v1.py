@@ -181,6 +181,11 @@ def forecast_symbol(snapshot, symbol):
     dxy = snapshot.get("dxy") if isinstance(snapshot.get("dxy"), dict) else {}
     news = snapshot.get("news") if isinstance(snapshot.get("news"), dict) else {}
     dxy_state = str(dxy.get("trend", "UNKNOWN")).upper()
+    dxy_status = str(dxy.get("status", "UNKNOWN")).lower()
+    usd_strength = dxy_state in {"BUY", "BULLISH", "UP", "STRONG", "STRONGER", "RISING"}
+    usd_weakness = dxy_state in {"SELL", "BEARISH", "DOWN", "WEAK", "WEAKER", "FALLING"}
+    dxy_valid = dxy_status in {"ok", "valid", "fresh", "received"}
+    pair_dxy_effect = ("BEARISH" if usd_strength else "BULLISH" if usd_weakness else "NEUTRAL")
     news_state = str(news.get("status", "UNKNOWN")).upper()
     news_penalty = .10 if news_state in ("HIGH_RISK", "BLOCKED") else 0.0
 
@@ -215,8 +220,9 @@ def forecast_symbol(snapshot, symbol):
         drift, scales = _drift(returns)
         volatility = _ewma_vol(returns)
         dxy_adjustment = 0.0
-        if dxy_state in ("BUY", "SELL") and str(dxy.get("status", "")).lower() in ("ok", "valid", "fresh"):
-            dxy_adjustment = (-1 if dxy_state == "BUY" else 1) * volatility * .08
+        if dxy_valid and (usd_strength or usd_weakness):
+            # Stronger USD normally pressures EURUSD and GBPUSD; weaker USD supports them.
+            dxy_adjustment = (-1 if usd_strength else 1) * volatility * .08
             drift += dxy_adjustment
 
         seed = int(hashlib.sha256(
@@ -254,6 +260,7 @@ def forecast_symbol(snapshot, symbol):
             "model_quality_score": round(quality * 100, 1),
             "regime": regime["state"], "regime_method": regime.get("model", "heuristic_threshold_fallback"),
             "directional_drift_cap_sigma": 0.25,
+            "dxy_adjustment_per_bar": round(dxy_adjustment, 9),
             "bars_used": len(closes), "bars_required": required,
             "as_of_ms": as_of_ms, "last_close": last,
             "flat_threshold": last * flat_band,
@@ -275,7 +282,7 @@ def forecast_symbol(snapshot, symbol):
         "regimes_by_timeframe": regimes,
         "drift_components_per_timeframe": drift_components,
         "ewma_volatility_by_timeframe": volatility_by_timeframe,
-        "dxy_context": {"trend": dxy_state},
+        "dxy_context": {"trend": dxy_state, "status": dxy_status, "effect_on_eur_gbp": pair_dxy_effect},
         "news_context": {"status": news_state, "uncertainty_penalty": news_penalty},
         "horizons": forecasts, "calibration": "NOT_CALIBRATED",
         "warning": "احتمال‌ها مدل‌محور و کالیبره‌نشده‌اند؛ احتمال برد معامله نیستند.",
