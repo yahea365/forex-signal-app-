@@ -98,3 +98,18 @@ def test_predictive_ai_high_reversal_risk_creates_advisory_alert(tmp_path, monke
     assert item["lifecycle"]["risk_alert"]["execution_enabled"] is False
     assert item["lifecycle"]["status"] == "REVERSAL_WARNING"
     assert "بستن دستی" in item["lifecycle"]["terminal_reason"]
+
+
+def test_history_marks_fresh_bid_side_quote_and_estimated_pnl(tmp_path, monkeypatch):
+    signal_ts = 1_800_000_000_000
+    _record(tmp_path, monkeypatch, signal_ts=signal_ts)
+    quote_ts = signal_ts + 600_000
+    review_signal_outcomes(
+        {"bars": {"EURUSD": {"M5": [_candle(signal_ts + 300_000, 1.0998, 1.1005)]}},
+         "quotes": {"EURUSD": {"bid": 1.1010, "ask": 1.1012, "ts": quote_ts}}},
+        now_ms=quote_ts + 10_000,
+    )
+    life = get_signal_history()["items"][0]["lifecycle"]
+    assert life["last_price"] == 1.1010
+    assert life["last_price_status"] == "FRESH"
+    assert life["floating_pnl_pips_estimate"] == 10.0
