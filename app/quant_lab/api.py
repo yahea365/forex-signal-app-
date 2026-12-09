@@ -158,7 +158,9 @@ def quant_diagnostics() -> dict[str, Any]:
                 {"symbol": item.get("symbol"), "cycle": item.get("cycle"),
                  "status": item.get("status"),
                  "cnn_bilstm_trained": bool((item.get("cnn_bilstm") or {}).get("trained")),
-                 "xgboost_trained": bool((item.get("xgboost") or {}).get("trained"))}
+                 "cnn_bilstm_inference_eligible": bool((item.get("cnn_bilstm") or {}).get("inference_eligible")),
+                 "xgboost_trained": bool((item.get("xgboost") or {}).get("trained")),
+                 "xgboost_inference_eligible": bool((item.get("xgboost") or {}).get("inference_eligible"))}
                 for item in report.get("results", [])
             ]
         except (OSError, ValueError, TypeError):
