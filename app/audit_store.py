@@ -406,7 +406,7 @@ def review_signal_outcomes(snapshot: dict[str, Any] | None,
             if has_post_signal_market_candle and status == "WAITING_ENTRY" and age_minutes > expiry_minutes:
                 status = "EXPIRED"
                 state["terminal_reason"] = "در بازه اعتبار سیگنال، نقطه ورود لمس نشد."
-            elif has_post_signal_market_candle and status == "ACTIVE" and age_minutes > expiry_minutes:
+            elif has_post_signal_market_candle and status in {"ACTIVE", "TP1_HIT", "TP2_HIT"} and age_minutes > expiry_minutes:
                 status = "EXPIRED"
                 state["terminal_reason"] = "افق زمانی سیگنال پایان یافت؛ نتیجه با قیمت بازار بسته نشد."
             risk = (_risk_review({"mode": mode, "side": side}, symbol, symbol_bars if isinstance(symbol_bars, dict) else {}, age_minutes, scan_result)
