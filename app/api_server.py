@@ -1713,7 +1713,10 @@ def _run_gated_scan(snapshot: dict[str, Any] | None) -> dict[str, Any]:
                 "spread_pips": (signal or {}).get("cost_pips"),
                 "indicators": {},
                 "score_note": (signal or {}).get("confidence_label"),
-                "market_context": (signal or {}).get("market_context") or (signal or {}).get("fundamental_context") or {},
+                "market_context": {
+                    **((signal or {}).get("fundamental_context") or {}),
+                    **((signal or {}).get("market_context") or {}),
+                },
                 "data_sources": {
                     "quote": ((analysis.get("context") or {}).get("price_source") or "نامشخص"),
                     "DXY": ((analysis.get("context") or {}).get("dxy_reason") or "زمینه مستقل"),

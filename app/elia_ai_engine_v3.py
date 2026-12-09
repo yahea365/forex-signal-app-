@@ -70,6 +70,7 @@ class Signal:
     cost_pips: float
     status: str = "ACTIVE"
     macro_alignment_score: Optional[float] = None
+    market_context: Optional[dict[str, Any]] = None
 
 def _valid_bars(bars: Sequence[Bar], n: int = 30) -> bool:
     if len(bars) < n: return False
