@@ -45,10 +45,8 @@ def test_down_impulse_followed_by_closed_bullish_reversal_is_confirmed_pullback(
     rows = []
     p = 1.12
     for i in range(80):
-        if i < 70:
+        if i < 76:
             d = -0.00020
-        elif i < 73:
-            d = -0.00003
         elif i < 79:
             d = 0.00012
         else:
