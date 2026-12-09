@@ -6,11 +6,18 @@ from types import SimpleNamespace
 from typing import Any
 import time
 
-from forward_math_candle_engine_v1 import analyze_forward_math_candles, forecast_first_passage
-from market_context_v1 import market_structure, false_breakout
-from market_context_gate_v1 import validate_dxy_context, evaluate_news_context
-from probabilistic_forecast_v1 import forecast_snapshot
-from elia_predictive_ai_v1 import predictive_ai_snapshot
+try:
+    from forward_math_candle_engine_v1 import analyze_forward_math_candles, forecast_first_passage
+    from market_context_v1 import market_structure, false_breakout
+    from market_context_gate_v1 import validate_dxy_context, evaluate_news_context
+    from probabilistic_forecast_v1 import forecast_snapshot
+    from elia_predictive_ai_v1 import predictive_ai_snapshot
+except ImportError:
+    from .forward_math_candle_engine_v1 import analyze_forward_math_candles, forecast_first_passage
+    from ..market_context_v1 import market_structure, false_breakout
+    from ..market_context_gate_v1 import validate_dxy_context, evaluate_news_context
+    from .probabilistic_forecast_v1 import forecast_snapshot
+    from .elia_predictive_ai_v1 import predictive_ai_snapshot
 
 SYMBOLS = ("EURUSD", "GBPUSD")
 TIMEFRAMES = ("M1", "M5", "M15", "H1", "H4", "D1")
@@ -96,7 +103,7 @@ def build_forward_looking_suite(snapshot: Any, latest_scan: Any = None, now_ms: 
         passage = forecast_first_passage(candle_rows, horizons=(2, 6, 16, 96), simulations=700) if len(candle_rows) >= 80 else {
             "state": "UNKNOWN", "reason": "INSUFFICIENT_M15_HISTORY", "probability_claim": False,
             "trade_signal": False, "horizons": {}}
-        news_ok, news_reason = evaluate_news_context(news_root, symbol, now_ms)
+        news_ok, news_reason, news_state = evaluate_news_context(news_root, symbol, now_ms)
         stats_item = (stats.get("symbols") or {}).get(symbol, {})
         ai_item = (ai.get("symbols") or {}).get(symbol, {})
         scan_item = scan_symbols.get(symbol, {}) if isinstance(scan_symbols, dict) else {}
@@ -118,7 +125,7 @@ def build_forward_looking_suite(snapshot: Any, latest_scan: Any = None, now_ms: 
                 {"id": 6, "name": "PROBABILISTIC_FORECAST", "status": stats_item.get("state", "WAIT"), "result": stats_item,
                  "monte_carlo_first_passage": passage},
                 {"id": 7, "name": "DXY_INTERMARKET", "status": "READY" if dxy_ok else "PARTIAL", "result": snapshot.get("dxy") or {}, "reason": dxy_reason},
-                {"id": 8, "name": "ECONOMIC_NEWS", "status": "READY" if news_ok else "PARTIAL", "result": news_root, "reason": news_reason},
+                {"id": 8, "name": "ECONOMIC_NEWS", "status": "READY" if news_ok else "PARTIAL", "result": news_state, "reason": news_reason},
             ],
             "predictive_ai_research": ai_item,
             "false_breakout": false_break,
