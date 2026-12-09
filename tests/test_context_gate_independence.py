@@ -69,7 +69,7 @@ def test_countertrend_pullback_signal_is_retained_but_flagged():
     assert signal.score < 3.0
     assert kept == [signal]
     assert rejected == []
-    assert any("اصلاح کوتاه‌مدت" in reason for reason in signal.rationale)
+    assert any("با جهت این ستاپ مخالف است" in reason for reason in signal.rationale)
 
 
 def test_missing_macro_context_does_not_change_technical_score():
