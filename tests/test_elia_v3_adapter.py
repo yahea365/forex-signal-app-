@@ -181,3 +181,44 @@ def test_macro_opposition_warns_but_does_not_veto_valid_technical_signal(monkeyp
     assert diagnostic["status"] == "SIGNAL"
     assert any("ستاپ فنی مستقل حفظ شد" in reason
                for reason in result["signals"][0]["rationale"])
+
+
+from app.elia_v3_adapter import _news_effect_overlay
+
+
+def test_news_effect_overlay_uses_confirmed_m5_reaction_and_five_minute_window():
+    event = {
+        "currency": "USD", "event_at_ms": 1_000_000,
+        "actual_forecast_available": True, "pair_bias": "negative",
+        "reaction": {"status": "measured", "direction": "DOWN",
+                     "change_pips": -2.4, "observed_candle_open_ms": 1_000_000},
+    }
+    confirmed_at = 1_300_000
+    active = _news_effect_overlay(event, "EURUSD", confirmed_at + 60_000)
+    assert active["active"] is True
+    assert active["effect"] == "STRENGTHENING"
+    assert active["currency"] == "USD"
+    assert active["expires_at_ms"] == confirmed_at + 300_000
+    expired = _news_effect_overlay(event, "EURUSD", confirmed_at + 300_000)
+    assert expired["active"] is False
+    assert expired["state"] == "EXPIRED"
+
+
+def test_news_effect_overlay_fails_closed_when_actual_or_reaction_is_missing():
+    event = {"currency": "USD", "event_at_ms": 1_000_000,
+             "actual_forecast_available": False, "pair_bias": "negative",
+             "reaction": {"status": "measured", "direction": "DOWN",
+                          "observed_candle_open_ms": 1_000_000}}
+    result = _news_effect_overlay(event, "EURUSD", 1_400_000)
+    assert result["active"] is False
+    assert result["state"] == "UNVERIFIED"
+
+
+def test_news_effect_overlay_marks_semantic_reaction_conflict_as_mixed():
+    event = {"currency": "USD", "event_at_ms": 1_000_000,
+             "actual_forecast_available": True, "pair_bias": "positive",
+             "reaction": {"status": "measured", "direction": "DOWN",
+                          "observed_candle_open_ms": 1_000_000}}
+    result = _news_effect_overlay(event, "EURUSD", 1_400_000)
+    assert result["active"] is True
+    assert result["effect"] == "MIXED"
