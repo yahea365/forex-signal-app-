@@ -7,6 +7,8 @@ on:
       - "app/first_passage_model_v1.py"
       - "app/regime_shift_monitor_v1.py"
       - "app/elia_multi_engine_v1.py"
+      - "app/static/index.html"
+      - "PROJECT_ROADMAP_FA.md"
       - "tests/test_elia_multi_engine_v1.py"
       - "tests/test_first_passage_model_v1.py"
       - "tests/test_regime_shift_monitor_v1.py"
