@@ -8,10 +8,13 @@ on:
       - "app/elia_ai_engine_v3.py"
       - "app/elia_eight_core.py"
       - "app/elia_v3_adapter.py"
+      - "market_context_gate_v1.py"
+      - "news_signal_context_v1.py"
+      - "tests/test_quant_news_release_policy.py"
       - "tests/test_quant_lab_engine.py"
       - "tests/test_quant_lab_nonlinear.py"
       - "tests/test_eight_core_quality_overlay.py"
-      - "tests/test_elia_v3_adapter.py"
+      - "tests/test_elia_v3_adapter.py tests/test_quant_news_release_policy.py"
       - ".github/workflows/elia-quant-ci.yml"
   pull_request:
     branches: [elia-quant-independent]
