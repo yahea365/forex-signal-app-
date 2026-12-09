@@ -39,6 +39,14 @@ def _initialize(con: sqlite3.Connection) -> None:
         updated_at INTEGER NOT NULL
     )""")
     con.execute("CREATE INDEX IF NOT EXISTS idx_app_users_role_enabled ON app_users(role, enabled)")
+    # The bootstrap rotation path revokes old bearer sessions. Initialize the
+    # session table here as well, so first-time admin recovery works even before
+    # the first token has ever been issued.
+    con.execute("""CREATE TABLE IF NOT EXISTS auth_sessions (
+        jti TEXT PRIMARY KEY, username TEXT NOT NULL, expires_at INTEGER NOT NULL,
+        created_at INTEGER NOT NULL, revoked_at INTEGER
+    )""")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(username, created_at)")
 
 
 def _password_hash(password: str, salt: bytes, iterations: int = _ITERATIONS) -> bytes:
