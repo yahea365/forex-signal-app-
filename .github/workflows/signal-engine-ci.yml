@@ -13,6 +13,9 @@ on:
       - "test_signal_engine_v2_gates.py"
       - "test_signal_service_v1.py"
       - "tests/test_audit_store.py"
+      - "app/forward_math_candle_engine_v1.py"
+      - "app/elia_v3_adapter.py"
+      - "tests/test_forward_math_candle_engine_v1.py"
       - ".github/workflows/signal-engine-ci.yml"
   workflow_dispatch:
 
