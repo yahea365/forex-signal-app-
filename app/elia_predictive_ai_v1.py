@@ -105,7 +105,7 @@ def _rows(snapshot, symbol, timeframe="M15"):
             near_interval = abs(gap_ms - interval_ms) <= 2000
             if timeframe in ("M15", "H1", "H4"):
                 session_gap = (
-                    older_dt.weekday() == 4 and newer_dt.weekday() == 6
+                    older_dt.weekday() == 4 and newer_dt.weekday() in (6, 0)
                     and 36 * 3600000 <= gap_ms <= 72 * 3600000
                 )
             else:
