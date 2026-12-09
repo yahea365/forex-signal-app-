@@ -1576,8 +1576,12 @@ def _scan_and_store(snapshot: dict[str, Any]) -> dict[str, Any]:
     with _lock:
         current_snapshot = _state.get("snapshot")
     with _FORECAST_CACHE_LOCK:
-        predictive_data = copy.deepcopy(_FORECAST_CACHE["predictive_ai"].get("data"))
-    if isinstance(predictive_data, dict):
+        predictive_slot = _FORECAST_CACHE["predictive_ai"]
+        predictive_data = copy.deepcopy(predictive_slot.get("data"))
+        predictive_generated_at = predictive_slot.get("generated_at_ms")
+    forecast_fresh = (isinstance(predictive_generated_at, int) and
+                      0 <= int(time.time() * 1000) - predictive_generated_at <= 30 * 60 * 1000)
+    if isinstance(predictive_data, dict) and forecast_fresh:
         result["research_forecasts"] = {
             "predictive_ai_by_symbol": {
                 symbol: {"reversal_risk_pct": item.get("reversal_risk_pct"),
