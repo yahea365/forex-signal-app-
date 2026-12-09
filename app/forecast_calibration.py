@@ -146,14 +146,20 @@ def record_and_resolve(engine, result, snapshot):
                 con.execute("""UPDATE forecast_calibration_ledger SET outcome=?,resolved_ts=?
                     WHERE engine=? AND symbol=? AND horizon=? AND origin_ts=? AND outcome IS NULL""",
                     (actual, future[0], e, sym, hor, origin_ts))
-            origin_ts = int(item.get("as_of_ms") or rows[-1][0])
-            origin = by_ts.get(origin_ts) or rows[-1]
-            close = float(item.get("last_close") or origin[1])
             ranges = [(r[2] - r[3]) / r[1] for r in rows[-20:] if r[1] > 0]
             atr = sum(ranges) / len(ranges) if ranges else 0.0001
             for horizon, payload in (item.get("horizons") or {}).items():
                 steps = STEPS.get(horizon)
                 if not steps:
+                    continue
+                # Native-timeframe forecasts may have a different origin close
+                # from the M15 snapshot. Use per-horizon metadata when supplied.
+                origin_ts = int(payload.get("as_of_ms") or item.get("as_of_ms") or rows[-1][0])
+                origin = by_ts.get(origin_ts) or rows[-1]
+                close = float(payload.get("last_close") or item.get("last_close") or origin[1])
+                flat_threshold = float(payload.get("flat_threshold") or
+                                       max(atr * math.sqrt(steps) * 0.12, 0.00004))
+                if not math.isfinite(close) or close <= 0 or not math.isfinite(flat_threshold) or flat_threshold <= 0:
                     continue
                 if engine == "statistical":
                     probs = [float(payload.get("model_probability_down_pct", 0)),
@@ -170,7 +176,7 @@ def record_and_resolve(engine, result, snapshot):
                     (engine,symbol,horizon,origin_ts,target_ts,origin_close,flat_threshold,probabilities,created_at)
                     VALUES(?,?,?,?,?,?,?,?,?)""",
                     (engine, symbol, horizon, origin_ts, origin_ts + steps * 900000,
-                     close, max(atr * math.sqrt(steps) * 0.12, 0.00004),
+                     close, flat_threshold,
                      json.dumps(probs, separators=(",", ":")), datetime.now(timezone.utc).isoformat()))
             for horizon, payload in (item.get("horizons") or {}).items():
                 rows_eval = con.execute("""SELECT probabilities,outcome FROM forecast_calibration_ledger
