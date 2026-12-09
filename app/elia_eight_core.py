@@ -30,21 +30,28 @@ def attach_eight_core(
         from .probabilistic_forecast_v1 import forecast_snapshot
         from .elia_predictive_ai_v1 import predictive_ai_snapshot
 
+    # Research models receive price history only. DXY/news are validated and
+    # displayed by separate context cores; they never become forecast votes.
+    forecast_input = dict(snapshot) if isinstance(snapshot, dict) else {}
+    forecast_input.pop("dxy", None)
+    forecast_input.pop("news", None)
     try:
-        statistical = forecast_snapshot(snapshot)
+        statistical = forecast_snapshot(forecast_input)
     except Exception as exc:  # fail closed; never break the main API response
         statistical = {"state": "WAIT", "error": type(exc).__name__, "symbols": {}}
     try:
-        predictive = predictive_ai_snapshot(snapshot)
+        predictive = predictive_ai_snapshot(forecast_input)
     except Exception as exc:
         predictive = {"state": "SILENCE", "error": type(exc).__name__, "symbols": {}}
 
     for symbol, result in symbols.items():
         stats_symbol = (statistical.get("symbols") or {}).get(symbol) or {
-            "state": statistical.get("state", "WAIT"), "calibration": "NOT_CALIBRATED"
+            "state": "WAIT", "calibration": "NOT_CALIBRATED",
+            "reason": "موتور پیش‌بینی آماری در دسترس نیست." if statistical.get("error") else "داده کافی نیست.",
         }
         ai_symbol = (predictive.get("symbols") or {}).get(symbol) or {
-            "state": predictive.get("state", "SILENCE")
+            "state": "SILENCE" if predictive.get("error") else "WAIT",
+            "reason": "موتور پیش‌بینی هوشمند در دسترس نیست." if predictive.get("error") else "داده کافی نیست.",
         }
         news = news_context.get(symbol, {})
         signals = result.get("signals") or []
