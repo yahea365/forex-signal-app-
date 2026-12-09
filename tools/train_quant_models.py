@@ -68,7 +68,10 @@ def xgb_fold_trainer(Xtr,ytr,Xv,yv):
     model=XGBClassifier(n_estimators=140,max_depth=3,learning_rate=.03,
         subsample=.8,colsample_bytree=.8,objective="multi:softprob",
         num_class=3,eval_metric="mlogloss",random_state=17,n_jobs=2)
-    model.fit(trs,ytr,eval_set=[(vas,yv)],verbose=False)
+    counts={k:sum(1 for label in ytr if int(label)==k) for k in (0,1,2)}
+    weights={k:(len(ytr)/(3*max(1,counts[k]))) for k in (0,1,2)}
+    sample_weight=[min(weights[int(label)],6.0) for label in ytr]
+    model.fit(trs,ytr,sample_weight=sample_weight,eval_set=[(vas,yv)],verbose=False)
     return XGBPredictor(model,scaler["mean"],scaler["scale"])
 
 
@@ -105,8 +108,14 @@ def main():
                 item["xgboost"]={k:v for k,v in xgb.items() if k not in ("model","scaler")}
                 item["xgboost"]["artifact"]=name
                 item["xgboost"]["scaler"]=xgb.get("scaler")
+                met=xgb.get("metrics") or {}
+                classes=met.get("per_class") or {}
+                eligible=(met.get("balanced_accuracy",0)>=0.38 and
+                          classes.get("0",{}).get("recall",0)>=0.08 and
+                          classes.get("2",{}).get("recall",0)>=0.08)
+                item["xgboost"]["inference_eligible"]=bool(eligible)
             else: item["xgboost"]=xgb
-            cnn=train_cnn_bilstm_chronological(X,y,epochs=12,patience=3)
+            cnn=train_cnn_bilstm_chronological(X,y,epochs=30,patience=6)
             if cnn.get("trained"):
                 name=f"{symbol.lower()}_{cycle.lower()}_cnn_bilstm.pt"
                 import torch
@@ -118,9 +127,15 @@ def main():
                     "cycle":cycle,"symbol":symbol},OUT/name)
                 item["cnn_bilstm"]={k:v for k,v in cnn.items() if k!="model"}
                 item["cnn_bilstm"]["artifact"]=name
+                met=cnn.get("metrics") or {}
+                classes=met.get("per_class") or {}
+                eligible=(met.get("balanced_accuracy",0)>=0.38 and
+                          classes.get("0",{}).get("recall",0)>=0.08 and
+                          classes.get("2",{}).get("recall",0)>=0.08)
+                item["cnn_bilstm"]["inference_eligible"]=bool(eligible)
             else: item["cnn_bilstm"]=cnn
-            item["status"]="TRAINED_RESEARCH_ONLY" if (
-                item["xgboost"].get("trained") or item["cnn_bilstm"].get("trained")) else "TRAINING_UNAVAILABLE"
+            item["status"]="RESEARCH_MODEL_PASSED_DIRECTIONAL_VALIDATION" if (
+                item["xgboost"].get("inference_eligible") or item["cnn_bilstm"].get("inference_eligible")) else "NO_MODEL_PASSED_DIRECTIONAL_VALIDATION"
             report["results"].append(item)
             (OUT/"training_report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False))
     (OUT/"training_report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False))
