@@ -109,6 +109,8 @@ def main():
                 torch.save({"state_dict":cnn["model"].state_dict(),
                     "feature_count":12,"sequence_length":24,
                     "class_map":{"DOWN":0,"FLAT":1,"UP":2},
+                    "feature_mean":cnn["feature_mean"],
+                    "feature_scale":cnn["feature_scale"],
                     "cycle":cycle,"symbol":symbol},OUT/name)
                 item["cnn_bilstm"]={k:v for k,v in cnn.items() if k!="model"}
                 item["cnn_bilstm"]["artifact"]=name
