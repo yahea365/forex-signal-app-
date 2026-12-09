@@ -54,31 +54,41 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
             bid,ask,age = 0.0,0.0,1e9
         news_ok, news_reason, news_state = evaluate_news_context(news,symbol,now_ms)
         bars = {tf:_bars(snapshot,symbol,tf,now_ms) for tf in TIMEFRAMES}
-        # Only a verified, timestamped high-impact event is a hard entry
-        # blocker. Missing/partial DXY or calendar data is surfaced as a
-        # context warning and must not erase independent technical setups.
-        event_minutes = None
+        news_context = build_news_signal_context(
+            news, symbol, (snapshot.get("bars") or {}).get(symbol, {}), now_ms)
+        # Select the most recent verified high-impact release. Explicit,
+        # event-specific currency semantics are required for fundamental bias;
+        # raw actual-vs-forecast numbers are never guessed to be bullish/bearish.
+        recent_events = [x for x in news_context.get("events", [])
+                         if x.get("impact") == "high" and isinstance(x.get("event_at_ms"), int)
+                         and 0 <= (now_ms - x["event_at_ms"]) / 60000 <= 24*60]
+        recent_events.sort(key=lambda x: x["event_at_ms"], reverse=True)
+        latest_event = recent_events[0] if recent_events else {}
+        pair_bias = latest_event.get("pair_bias")
+        news_bias = (1.0 if pair_bias == "positive" else
+                     -1.0 if pair_bias == "negative" else None)
+        reaction = latest_event.get("reaction", {})
+        reaction_direction = reaction.get("direction") if isinstance(reaction, dict) else None
+        news_reaction_bias = (1.0 if reaction_direction == "UP" else
+                              -1.0 if reaction_direction == "DOWN" else None)
+        event_at = latest_event.get("event_at_ms")
+        news_age = max(0.0, (now_ms - event_at) / 60000) if isinstance(event_at, int) else None
+        # Event timing is retained as context, never used as a blind signal veto.
         event_at_ms = news_state.get("event_at_ms") if isinstance(news_state, dict) else None
-        if news_state.get("status") == "blocked":
-            # A confirmed high-impact event with no reliable clock (e.g. an
-            # all-day release) remains blocked conservatively for this scan.
-            event_minutes = (int(round((event_at_ms - now_ms) / 60000))
-                             if isinstance(event_at_ms, int) else 0)
+        event_minutes = (int(round((event_at_ms - now_ms) / 60000))
+                         if isinstance(event_at_ms, int) else None)
         market = MarketSnapshot(symbol=symbol,bid=bid,ask=ask,
             m5=bars["M5"],m15=bars["M15"],h1=bars["H1"],h4=bars["H4"],d1=bars["D1"],
             dxy_bias=dxy_bias,news_risk=1.0 if not news_ok else 0.0,
-            event_minutes=event_minutes,
+            event_minutes=event_minutes, news_bias=news_bias,
+            news_reaction_bias=news_reaction_bias, news_event_age_minutes=news_age,
+            news_event_name=str(latest_event.get("name") or ""),
             data_age_seconds=age,source=str(q.get("source","unknown")))
         result = analyze(market)
-        # Attach timestamp-verified economic release surprises and measured
-        # first closed M5 reaction as a shadow fundamental overlay. This does
-        # not create direction or change the technical engine's score.
-        result["news_research_context"] = build_news_signal_context(
-            news, symbol, (snapshot.get("bars") or {}).get(symbol, {}), now_ms)
-        # Context providers are independent from technical setup generation.
-        # Keep their health visible without converting missing context into a
-        # blanket technical veto. Verified high-impact event windows are
-        # already enforced by the technical engine via event_minutes.
+        result["news_research_context"] = news_context
+        # DXY and verified event context influence scores and rationale in the
+        # technical engines, but neither a pre/post-release timer nor missing
+        # macro data can blanket-disable otherwise valid local setups.
         context_warnings=[]
         if not dxy_ok: context_warnings.append(dxy_reason or "زمینه DXY معتبر نیست")
         if not news_ok: context_warnings.append(news_reason or "وضعیت خبر معتبر نیست")
@@ -89,9 +99,8 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
                 brain["macro_context_complete"]=False
                 brain["context_warnings"]=context_warnings
                 brain["label"]=(brain.get("label","") + " · زمینه کلان ناقص است؛ توافق فنی مستقل است").strip(" ·")
-        # Fundamental/macro context is shown explicitly per signal. It is
-        # informational and never manufactures a trade or overrides the
-        # technical setup; DXY/news validity is reported independently; only a verified high-impact event blocks entry.
+        # Expose exactly which macro inputs influenced each signal. They can
+        # modestly strengthen/weaken a setup but never manufacture its trigger.
         for sig in result.get("signals", []):
             direction = sig.get("direction")
             dxy_aligned = None
@@ -103,7 +112,10 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
                 "dxy_alignment": dxy_aligned,
                 "calendar_status": news_state.get("status", "unknown"),
                 "calendar_source": news.get("source") if news_ok else None,
-                "role": "context_only_not_a_trade_vote"
+                "news_pair_bias": pair_bias if pair_bias in ("positive", "negative", "neutral") else "unavailable",
+                "measured_m5_reaction": reaction if isinstance(reaction, dict) else {},
+                "macro_alignment_score": sig.get("macro_alignment_score"),
+                "role": "weighted_context_not_a_standalone_entry_trigger"
             }
         result["context"]={"dxy_ready":dxy_ok,"dxy_reason":dxy_reason,
                            "news_ready":news_ok,"news_state":news_state,
