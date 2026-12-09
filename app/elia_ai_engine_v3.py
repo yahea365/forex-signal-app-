@@ -224,7 +224,7 @@ def _post_news_impulse_direction(s: MarketSnapshot) -> int:
     M5 pullback trigger against that impulse.
     """
     age = s.news_event_age_minutes
-    recent_event = ((age is not None and 0 <= age <= 60) or
+    recent_event = ((age is not None and 0 <= age <= 60) if age is not None else
                     (bool(s.news_event_name) and s.news_reaction_bias is not None))
     if not recent_event or s.news_reaction_bias is None or not _valid_bars(s.m15, 30):
         return 0
