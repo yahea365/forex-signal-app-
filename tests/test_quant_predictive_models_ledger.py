@@ -1,0 +1,30 @@
+from quant_lab.predictive_models import build_cycle_features, model_readiness, chronological_split
+from quant_lab.forward_ledger import record_forecast, resolve_forecast, ledger_metrics
+
+def test_three_cycle_feature_builder():
+    bars=[]
+    for i in range(80):
+        c=1.1+i*0.00001
+        bars.append({"open":c-0.00002,"high":c+0.00005,"low":c-0.00005,"close":c,"volume":100+i})
+    snap={"bars":{"EURUSD":{"M5":bars,"H1":bars,"D1":bars}}}
+    for cycle in ("SCALP","SWING","MULTI_DAY"):
+        out=build_cycle_features(snap,"EURUSD",cycle)
+        assert out["state"]=="FEATURES_READY"
+        assert len(out["features"])==len(out["feature_names"])
+        assert out["model_status"]=="NOT_TRAINED"
+
+def test_chronological_split_preserves_order():
+    import numpy as np
+    X=np.arange(100).reshape(50,2); y=np.arange(50)
+    (a,_),(b,_),(c,_)=chronological_split(X,y)
+    assert a[-1,0]<b[0,0]<c[0,0]
+
+def test_forward_ledger_record_resolve_metrics(tmp_path):
+    db=str(tmp_path/"ledger.sqlite")
+    r=record_forecast({"symbol":"EURUSD","cycle":"SWING","horizon":"8h",
+       "reference_price":1.08,"probabilities":{"DOWN":.2,"FLAT":.2,"UP":.6},
+       "spread_pips":0.8,"slippage_pips":0.1},db)
+    assert r["state"]=="RECORDED"
+    assert resolve_forecast(r["id"],.001,db)["state"]=="RESOLVED"
+    m=ledger_metrics(db)
+    assert m["resolved"]==1 and m["state"]=="METRICS_AVAILABLE"
