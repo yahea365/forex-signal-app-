@@ -215,10 +215,45 @@ def market_regime(bars: Sequence[Bar]) -> dict:
     return {"state":state,"adx":round(adx,1),"chop":round(chop,1),
             "efficiency":round(er,2),"kama":kama}
 
+def _post_news_impulse_direction(s: MarketSnapshot) -> int:
+    """Return the verified post-release M15 impulse direction, or 0.
+
+    A recent high-impact event is not a blackout. It becomes a directional
+    context only when the first measured closed-M5 reaction agrees with a
+    strong, closed M15 impulse. The scalp entry itself must then be a local
+    M5 pullback trigger against that impulse.
+    """
+    age = s.news_event_age_minutes
+    recent_event = ((age is not None and 0 <= age <= 60) or
+                    (bool(s.news_event_name) and s.news_reaction_bias is not None))
+    if not recent_event or s.news_reaction_bias is None or not _valid_bars(s.m15, 30):
+        return 0
+    reaction_dir = 1 if s.news_reaction_bias > 0 else (-1 if s.news_reaction_bias < 0 else 0)
+    if reaction_dir == 0:
+        return 0
+    # Search the latest three completed M15 candles; compare each body with
+    # ATR calculated before that candle so the impulse cannot inflate its own baseline.
+    for index in range(len(s.m15) - 1, max(0, len(s.m15) - 4), -1):
+        history = s.m15[:index]
+        baseline_atr = _atr(history, 14)
+        candle = s.m15[index]
+        body = candle.close - candle.open
+        if baseline_atr <= 0 or abs(body) < max(1.25 * baseline_atr, _pip(s.symbol) * 8):
+            continue
+        direction = 1 if body > 0 else -1
+        candle_range = max(candle.high - candle.low, _pip(s.symbol))
+        close_location = ((candle.close - candle.low) / candle_range
+                          if direction > 0 else
+                          (candle.high - candle.close) / candle_range)
+        if direction == reaction_dir and close_location >= 0.70:
+            return direction
+    return 0
+
+
 def scalp(s: MarketSnapshot) -> Optional[Signal]:
     """Counter-trend is allowed. Only local M5/M15 setup determines direction."""
     ok,blocked=_quality(s)
-    if not ok or _scalp_news_block_reason(s) or not _valid_bars(s.m5) or not _valid_bars(s.m15): return None
+    if not ok or not _valid_bars(s.m5) or not _valid_bars(s.m15): return None
     bars=s.m5; last=bars[-1]; prev=bars[-2]
     regime5,regime15=market_regime(s.m5),market_regime(s.m15)
     atr=_atr(bars)
@@ -239,6 +274,13 @@ def scalp(s: MarketSnapshot) -> Optional[Signal]:
     if max(buy_score,sell_score)<2.5 or abs(buy_score-sell_score)<0.5: return None
     direction="BUY" if buy_score>sell_score else "SELL"
     score=max(buy_score,sell_score)
+    post_news_impulse = _post_news_impulse_direction(s)
+    if post_news_impulse:
+        # After a confirmed news impulse, only the counter-direction M5
+        # pullback scalp is eligible; continuation belongs to swing engines.
+        expected_pullback = "SELL" if post_news_impulse > 0 else "BUY"
+        if direction != expected_pullback:
+            return None
     entry=(s.ask if direction=="BUY" else s.bid)
     # Preserve a positive net reward/risk after spread: target >= 1.15R
     # and comfortably larger than transaction cost.
@@ -254,6 +296,9 @@ def scalp(s: MarketSnapshot) -> Optional[Signal]:
     why=["ستاپ محلی M5؛ روند بزرگ‌تر شرط اجباری نیست",
          "شناسایی sweep/reclaim یا شکست شتاب‌دار محلی",
          f"RSI محلی={rsi:.1f}",f"هزینه تقریبی={_cost_pips(s):.2f} پیپ"]
+    if post_news_impulse:
+        impulse_label = "صعودی" if post_news_impulse > 0 else "نزولی"
+        why.append(f"پولبک خلاف جهت حرکت شدید {impulse_label} پس از خبر؛ اعتبار اسکالپ حداکثر ۱۵ دقیقه")
     why.append(f"رژیم M5/M15={regime5['state']}/{regime15['state']}؛ ADX={regime5['adx']}/{regime15['adx']}")
     # dxy_bias is expressed in the traded pair's direction:
     # +1 means a weaker USD / supportive for EURUSD and GBPUSD longs.
@@ -412,31 +457,6 @@ def analyst_overlay(s: MarketSnapshot, forecast: Optional[AnalystForecast]) -> d
     return {"available":True,**asdict(forecast),
             "note":"این دیدگاه مستقل است؛ confidence احتمال برد نیست و بدون کالیبراسیون نباید مبنای ورود باشد."}
 
-def _scalp_news_block_reason(s: MarketSnapshot) -> Optional[str]:
-    """Protect short-horizon entries around high-impact releases.
-
-    The adapter supplies event_minutes only for a verified event in the
-    calendar's restricted window. After the immediate post-release window,
-    require both a measured closed-M5 reaction and a validated DXY bias for
-    the first hour; never infer direction from Actual/Forecast numbers alone.
-    """
-    minutes = s.event_minutes
-    if minutes is not None and 0 <= minutes <= 30:
-        return f"اسکالپ تا ۳۰ دقیقه پیش از خبر پراثر متوقف است؛ زمان باقی‌مانده {minutes} دقیقه."
-    if minutes is not None and -15 <= minutes < 0:
-        return f"اسکالپ تا تکمیل ۱۵ دقیقه پس از خبر پراثر متوقف است؛ {abs(minutes)} دقیقه از انتشار گذشته."
-    age = s.news_event_age_minutes
-    if age is not None and 0 <= age <= 60:
-        missing = []
-        if s.news_reaction_bias is None:
-            missing.append("واکنش کندل بسته‌شده M5")
-        if s.dxy_bias is None:
-            missing.append("جهت معتبر DXY")
-        if missing:
-            return "پس از خبر پراثر، اسکالپ تا تأیید " + " و ".join(missing) + " مسدود است."
-    return None
-
-
 def _engine_diagnostics(s: MarketSnapshot) -> dict:
     """Explain why each horizon is waiting; diagnostics never alter decisions."""
     ok, quality_reasons = _quality(s)
@@ -444,12 +464,7 @@ def _engine_diagnostics(s: MarketSnapshot) -> dict:
         return {name: {"status": "BLOCKED", "reasons": list(quality_reasons)}
                 for name in ("SCALP", "SWING", "MULTI_DAY", "REVERSAL")}
     out = {}
-    news_block = _scalp_news_block_reason(s)
-    if news_block:
-        out["SCALP"] = {"status":"BLOCKED","reasons":[news_block],"facts":{
-            "event_minutes":s.event_minutes,"news_event_age_minutes":s.news_event_age_minutes,
-            "dxy_bias":s.dxy_bias,"news_reaction_bias":s.news_reaction_bias}}
-    elif not _valid_bars(s.m5) or not _valid_bars(s.m15):
+    if not _valid_bars(s.m5) or not _valid_bars(s.m15):
         out["SCALP"] = {"status":"WAIT","reasons":["برای اسکالپ حداقل ۳۰ کندل معتبر M5 و M15 لازم است."]}
     else:
         last, prev = s.m5[-1], s.m5[-2]
@@ -469,7 +484,10 @@ def _engine_diagnostics(s: MarketSnapshot) -> dict:
             "regime_m15":market_regime(s.m15),"sweep_reclaim":bool(sweep),
             "impulse_break":bool(impulse),"spread_pips":round(_cost_pips(s),2),
             "quote_age_seconds":round(s.data_age_seconds,1),
-            "required":"sweep/reclaim یا impulse معتبر؛ هزینه و کیفیت قیمت نیز باید تأیید شود"
+            "post_news_impulse_direction":_post_news_impulse_direction(s),
+            "event_minutes":s.event_minutes,
+            "news_event_age_minutes":s.news_event_age_minutes,
+            "required":"sweep/reclaim یا impulse معتبر؛ خبر قفل زمانی ندارد و در صورت حرکت شدید، فقط پولبک خلاف جهت برای اسکالپ بررسی می‌شود"
         }}
     if not _valid_bars(s.h1) or not _valid_bars(s.h4):
         out["SWING"] = {"status":"WAIT","reasons":["برای سوئینگ داده معتبر H1 و H4 کافی نیست."]}
