@@ -1573,8 +1573,6 @@ def _scan_and_store(snapshot: dict[str, Any]) -> dict[str, Any]:
     result = _run_gated_scan(snapshot)
     recorded_at = datetime.now(timezone.utc).isoformat()
     saved = record_scan(result, recorded_at)
-    with _lock:
-        current_snapshot = _state.get("snapshot")
     with _FORECAST_CACHE_LOCK:
         predictive_slot = _FORECAST_CACHE["predictive_ai"]
         predictive_data = copy.deepcopy(predictive_slot.get("data"))
@@ -1591,7 +1589,7 @@ def _scan_and_store(snapshot: dict[str, Any]) -> dict[str, Any]:
             }
         }
     if (result.get("candle_integrity") or {}).get("analysis_permitted"):
-        result["outcome_review"] = review_signal_outcomes(current_snapshot, result)
+        result["outcome_review"] = review_signal_outcomes(snapshot, result)
     else:
         result["outcome_review"] = {"reviewed": 0, "updated": 0, "alerts": [],
                                     "message": "کندل‌های تازه و معتبر برای ارزیابی نتیجه سیگنال‌ها موجود نیستند.",
