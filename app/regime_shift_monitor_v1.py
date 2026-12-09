@@ -7,7 +7,6 @@ instruction. Thresholds are heuristics requiring walk-forward calibration.
 """
 from __future__ import annotations
 from math import isfinite, log, sqrt
-from statistics import median
 from typing import Any, Sequence
 
 
@@ -24,10 +23,6 @@ def _closes(bars: Sequence[Any]) -> list[float] | None:
             return None
         out.append(c)
     return out
-
-
-def _median_abs(values):
-    return median([abs(x) for x in values]) if values else 0.0
 
 
 def regime_shift_monitor(bars: Sequence[Any], *, baseline_window: int=80,
