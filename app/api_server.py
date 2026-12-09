@@ -1771,6 +1771,10 @@ def scan_v3_now():
         modes = {}
         for horizon in ("SCALP", "SWING", "MULTI_DAY", "REVERSAL"):
             signal = next((x for x in analysis.get("signals", []) if x.get("engine") == horizon), None)
+            timeframe = {"SCALP": "M5", "SWING": "H1", "MULTI_DAY": "H4", "REVERSAL": "M15"}[horizon]
+            symbol_bars = ((snapshot or {}).get("bars") or {}).get(symbol, {}) if isinstance(snapshot, dict) else {}
+            tf_rows = symbol_bars.get(timeframe, []) if isinstance(symbol_bars, dict) else []
+            candle_ts = (tf_rows[-1].get("ts") if signal and isinstance(tf_rows, list) and tf_rows and isinstance(tf_rows[-1], dict) else None)
             modes[horizon] = {
                 "status": "SIGNAL" if signal else "WAIT",
                 "side": (signal or {}).get("direction", "WAIT"),
@@ -1778,7 +1782,8 @@ def scan_v3_now():
                 "entry": (signal or {}).get("entry"),
                 "stop_loss": (signal or {}).get("stop_loss"),
                 "take_profits": (signal or {}).get("take_profits", []),
-                "signal_id": f"v3:{symbol}:{horizon}:{result.get('generated_at','')}",
+                "signal_id": f"v3:{symbol}:{horizon}:{candle_ts or (signal or {}).get('signal_id') or result.get('generated_at','')}",
+                "signal_candle_ts_ms": candle_ts,
                 "v3_signal": signal,
             }
         audit_symbols[symbol] = modes
