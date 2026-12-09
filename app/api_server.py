@@ -3,7 +3,7 @@
 from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
-from threading import RLock, Thread, Event
+from threading import RLock, Lock, Thread, Event
 from typing import Any
 import copy
 import json
@@ -246,6 +246,9 @@ SCAN_INTERVAL_SECONDS = 60
 _worker_guard = RLock()
 _worker_stop = Event()
 _worker_thread: Thread | None = None
+_guardian_stop = Event()
+_guardian_thread: Thread | None = None
+_lifecycle_review_lock = Lock()
 _tiingo_stream: TiingoFxStream | None = None
 _tiingo_candles: TiingoCandleManager | None = None
 _biquote_fx_feed: BiQuoteFxFeed | None = None
@@ -801,6 +804,7 @@ def start_forecast_data_services() -> None:
     _start_tiingo_stream()
     _start_dxy_refresh()
     _start_finance_calendar_refresh()
+    _start_position_risk_guardian()
 
 def _accept_tiingo_quote(symbol: str, quote: dict[str, Any]) -> None:
     """Merge a fresh stream quote into the latest snapshot without inventing context."""
@@ -1673,7 +1677,7 @@ def _scan_and_store(snapshot: dict[str, Any]) -> dict[str, Any]:
             }
         }
     if (result.get("candle_integrity") or {}).get("analysis_permitted"):
-        result["outcome_review"] = review_signal_outcomes(snapshot, result)
+        result["outcome_review"] = _review_lifecycle_safely(snapshot, result)
     else:
         result["outcome_review"] = {"reviewed": 0, "updated": 0, "alerts": [],
                                     "message": "کندل‌های تازه و معتبر برای ارزیابی نتیجه سیگنال‌ها موجود نیستند.",
@@ -1686,6 +1690,67 @@ def _scan_and_store(snapshot: dict[str, Any]) -> dict[str, Any]:
         _state["last_scan_error"] = None
         _state["last_scan_error_at"] = None
     return result
+
+
+def _review_lifecycle_safely(snapshot: dict[str, Any] | None,
+                             scan_result: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Serialize lifecycle reviews shared by the signal scanner and guardian."""
+    with _lifecycle_review_lock:
+        return _review_lifecycle_safely(snapshot, scan_result)
+
+
+def _position_risk_guardian_worker(stop_event: Event) -> None:
+    """Review open signal lifecycles independently of user-triggered new scans."""
+    while not stop_event.wait(60):
+        with _lock:
+            snapshot = copy.deepcopy(_state.get("snapshot"))
+            scan_result = copy.deepcopy(_state.get("last_scan") or {})
+        checked_at = datetime.now(timezone.utc).isoformat()
+        if not isinstance(snapshot, dict):
+            with _lock:
+                _state["position_risk_guardian"] = {
+                    "status": "WAITING_FOR_MARKET_DATA", "checked_at": checked_at,
+                    "message": "برای پایش موقعیت‌ها هنوز snapshot بازار موجود نیست.",
+                    "execution_enabled": False}
+            continue
+        gate = evaluate_scan_candle_gate(snapshot, now_ms=int(time.time() * 1000))
+        if not gate.get("analysis_permitted"):
+            with _lock:
+                _state["position_risk_guardian"] = {
+                    "status": "WAITING_FOR_VALID_CANDLES", "checked_at": checked_at,
+                    "message": "کندل‌ها از ممیزی سلامت عبور نکردند؛ هشدار برگشت و نتیجه‌ها به‌روز نشدند.",
+                    "candle_integrity": gate, "execution_enabled": False}
+            continue
+        try:
+            review = _review_lifecycle_safely(snapshot, scan_result)
+            with _lock:
+                _state["position_risk_guardian"] = {
+                    "status": "ACTIVE", "checked_at": checked_at,
+                    "reviewed": int(review.get("reviewed", 0)),
+                    "updated": int(review.get("updated", 0)),
+                    "new_alerts": len(review.get("alerts", [])),
+                    "last_alerts": review.get("alerts", []),
+                    "message": "پایش مستقل سیگنال‌های باز انجام شد؛ هیچ معامله‌ای خودکار اجرا یا بسته نمی‌شود.",
+                    "execution_enabled": False}
+        except Exception as exc:
+            with _lock:
+                _state["position_risk_guardian"] = {
+                    "status": "ERROR", "checked_at": checked_at,
+                    "message": "خطای پایش مستقل (" + type(exc).__name__ + ")",
+                    "execution_enabled": False}
+
+
+def _start_position_risk_guardian() -> str:
+    global _guardian_thread
+    with _worker_guard:
+        if _guardian_thread is not None and _guardian_thread.is_alive():
+            return "پایش مستقل ریسک موقعیت‌ها از قبل فعال است."
+        _guardian_stop.clear()
+        _guardian_thread = Thread(target=_position_risk_guardian_worker,
+                                  args=(_guardian_stop,), name="elia-position-risk-guardian",
+                                  daemon=True)
+        _guardian_thread.start()
+    return "پایش مستقل ریسک موقعیت‌ها هر ۶۰ ثانیه فعال شد."
 
 
 def _periodic_scan_worker(stop_event: Event) -> None:
@@ -1842,6 +1907,14 @@ def review_history_now():
                 "candle_integrity": gate, "execution_enabled": False}
     return review_signal_outcomes(snapshot, scan_result)
 
+@app.get("/api/position-risk/status")
+def position_risk_guardian_status():
+    with _lock:
+        return copy.deepcopy(_state.get("position_risk_guardian") or {
+            "status": "NOT_STARTED", "execution_enabled": False,
+            "message": "پایش مستقل هنوز شروع نشده است."})
+
+
 @app.get("/api/history/outcomes")
 def history_outcomes(limit: int = 200):
     return get_signal_history(limit)
@@ -1915,7 +1988,7 @@ def scan_v3_now():
     recorded_at = datetime.now(timezone.utc).isoformat()
     saved = record_scan(audit_payload, recorded_at)
     gate = evaluate_scan_candle_gate(snapshot, now_ms=int(time.time() * 1000))
-    result["outcome_review"] = (review_signal_outcomes(snapshot, result) if gate.get("analysis_permitted") else
+    result["outcome_review"] = (_review_lifecycle_safely(snapshot, result) if gate.get("analysis_permitted") else
                                 {"reviewed": 0, "updated": 0, "alerts": [],
                                  "message": "کندل‌ها از ممیزی سلامت عبور نکردند؛ نتیجه سیگنال‌ها تغییر نکرد.",
                                  "candle_integrity": gate, "execution_enabled": False})
