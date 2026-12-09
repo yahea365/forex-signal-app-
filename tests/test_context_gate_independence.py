@@ -98,3 +98,39 @@ def test_valid_high_impact_news_window_is_caution_not_blackout():
         assert ok is True
         assert state["status"] == "caution"
         assert "قفل زمانی ندارد" in reason
+
+
+def test_reaction_only_context_never_claims_dxy_or_fundamental_news_alignment():
+    signal = _signal("SELL")
+    snapshot = MarketSnapshot(
+        symbol="EURUSD", bid=1.0800, ask=1.0801,
+        dxy_bias=None, news_bias=None, news_reaction_bias=-1.0,
+        data_age_seconds=1.0,
+    )
+    _apply_macro_context([signal], snapshot)
+    context = signal.market_context
+    assert context["context_components_used"] == ["واکنش اندازه‌گیری‌شده M5"]
+    assert context["dxy_context_used"] is False
+    assert context["verified_news_surprise_used"] is False
+    assert context["measured_post_release_reaction_used"] is True
+    rationale = " ".join(signal.rationale)
+    assert "واکنش اندازه‌گیری‌شده M5" in rationale
+    assert "DXY/خبر و واکنش قیمت" not in rationale
+
+
+def test_dxy_only_context_is_named_without_claiming_news_confirmation():
+    signal = _signal("SELL")
+    snapshot = MarketSnapshot(
+        symbol="EURUSD", bid=1.0800, ask=1.0801,
+        dxy_bias=-1.0, news_bias=None, news_reaction_bias=None,
+        data_age_seconds=1.0,
+    )
+    _apply_macro_context([signal], snapshot)
+    context = signal.market_context
+    assert context["context_components_used"] == ["DXY"]
+    assert context["dxy_context_used"] is True
+    assert context["verified_news_surprise_used"] is False
+    assert context["measured_post_release_reaction_used"] is False
+    rationale = " ".join(signal.rationale)
+    assert "DXY" in rationale
+    assert "غافلگیری بنیادی خبر" not in rationale
