@@ -117,14 +117,27 @@ def directional_change(bars: Sequence[Any], threshold_atr: float = 1.0,
     extreme_index = 0
     event_index = None
     for i, price in enumerate(closes[1:], 1):
-        if direction >= 0:
+        if direction == 0:
+            if price >= extreme + threshold:
+                direction = 1
+                event_index = i
+                extreme, extreme_index = price, i
+            elif price <= extreme - threshold:
+                direction = -1
+                event_index = i
+                extreme, extreme_index = price, i
+            elif price > extreme:
+                extreme, extreme_index = price, i
+            elif price < extreme:
+                extreme, extreme_index = price, i
+        elif direction > 0:
             if price > extreme:
                 extreme, extreme_index = price, i
             elif extreme - price >= threshold:
                 direction = -1
                 event_index = i
                 extreme, extreme_index = price, i
-        if direction <= 0:
+        else:
             if price < extreme:
                 extreme, extreme_index = price, i
             elif price - extreme >= threshold:
