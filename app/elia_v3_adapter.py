@@ -52,9 +52,17 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
             bid,ask,age = 0.0,0.0,1e9
         news_ok, news_reason, news_state = evaluate_news_context(news,symbol,now_ms)
         bars = {tf:_bars(snapshot,symbol,tf,now_ms) for tf in TIMEFRAMES}
+        # Only a verified, timestamped high-impact event is a hard entry
+        # blocker. Missing/partial DXY or calendar data is surfaced as a
+        # context warning and must not erase independent technical setups.
+        event_minutes = None
+        event_at_ms = news_state.get("event_at_ms") if isinstance(news_state, dict) else None
+        if news_state.get("status") == "blocked" and isinstance(event_at_ms, int):
+            event_minutes = int(round((event_at_ms - now_ms) / 60000))
         market = MarketSnapshot(symbol=symbol,bid=bid,ask=ask,
             m5=bars["M5"],m15=bars["M15"],h1=bars["H1"],h4=bars["H4"],d1=bars["D1"],
             dxy_bias=dxy_bias,news_risk=1.0 if not news_ok else 0.0,
+            event_minutes=event_minutes,
             data_age_seconds=age,source=str(q.get("source","unknown")))
         result = analyze(market)
         # Attach timestamp-verified economic release surprises and measured
@@ -62,17 +70,20 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         # not create direction or change the technical engine's score.
         result["news_research_context"] = build_news_signal_context(
             news, symbol, (snapshot.get("bars") or {}).get(symbol, {}), now_ms)
-        # Production context gates are stricter than the alpha engine's basic quote checks.
-        blockers=[]
-        if not dxy_ok: blockers.append(dxy_reason or "زمینه DXY معتبر نیست")
-        if not news_ok: blockers.append(news_reason or "وضعیت خبر معتبر نیست")
-        if blockers:
-            result["signals"]=[]
-            result["market_status"]="WAIT"
-            result["blocked_reasons"]=blockers
-            result["predictive_brain"]={"state":"BLOCKED","direction":"WAIT","agreement":0.0,
-                "probability":None,"label":"زمینه DXY/اخبار معتبر نیست؛ پیش‌بینی مسدود شد",
-                "reasons":blockers}
+        # Context providers are independent from technical setup generation.
+        # Keep their health visible without converting missing context into a
+        # blanket technical veto. Verified high-impact event windows are
+        # already enforced by the technical engine via event_minutes.
+        context_warnings=[]
+        if not dxy_ok: context_warnings.append(dxy_reason or "زمینه DXY معتبر نیست")
+        if not news_ok: context_warnings.append(news_reason or "وضعیت خبر معتبر نیست")
+        if context_warnings:
+            result["context_warnings"]=context_warnings
+            brain=result.get("predictive_brain")
+            if isinstance(brain,dict):
+                brain["macro_context_complete"]=False
+                brain["context_warnings"]=context_warnings
+                brain["label"]=(brain.get("label","") + " · زمینه کلان ناقص است؛ توافق فنی مستقل است").strip(" ·")
         # Fundamental/macro context is shown explicitly per signal. It is
         # informational and never manufactures a trade or overrides the
         # technical setup; the fail-closed DXY/news validity gates remain intact.
