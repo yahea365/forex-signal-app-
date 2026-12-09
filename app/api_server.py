@@ -1879,6 +1879,7 @@ def scan_v3_now():
     with _lock:
         snapshot = _state.get("snapshot")
     result = run_v3(snapshot)
+    result["generated_at_ms"] = int(time.time() * 1000)
     result["provider_startup"] = {"prices": provider_start, "news": news_start, "dxy": dxy_start}
     if not isinstance(snapshot, dict):
         result["operator_diagnostic"] = "هنوز snapshot قیمت دریافت نشده است؛ جریان داده تازه راه‌اندازی شد. پس از ورود قیمت و کندل معتبر دوباره تحلیل می‌شود."
