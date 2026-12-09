@@ -1718,6 +1718,44 @@ def _review_lifecycle_safely(snapshot: dict[str, Any] | None,
         return review_signal_outcomes(snapshot, scan_result)
 
 
+def _shadow_forecast_summary() -> dict[str, Any]:
+    with _FORECAST_CACHE_LOCK:
+        cache = copy.deepcopy(_FORECAST_CACHE)
+    summary = {}
+    keep = (
+        "state", "direction", "probability_down_pct", "probability_flat_pct",
+        "probability_up_pct", "validation_accuracy_pct", "validation_baseline_pct",
+        "confidence_pct", "expected_return_pct", "range_estimate_pct_1sigma",
+    )
+    for engine, slot in cache.items():
+        data = slot.get("data") or {}
+        symbols = {}
+        for symbol, item in (data.get("symbols") or {}).items():
+            horizons = {}
+            for name, value in (item.get("horizons") or {}).items():
+                horizons[name] = {key: value.get(key) for key in keep if key in value}
+                recommendation = value.get("recommendation")
+                if isinstance(recommendation, dict):
+                    horizons[name]["recommendation"] = {
+                        key: recommendation.get(key)
+                        for key in ("action", "state", "reason", "confidence_pct")
+                        if key in recommendation
+                    }
+            symbols[symbol] = {
+                "state": item.get("state"),
+                "reason": item.get("reason"),
+                "reversal_risk_pct": item.get("reversal_risk_pct"),
+                "horizons": horizons,
+            }
+        summary[engine] = {
+            "cache_state": slot.get("state"),
+            "generated_at_ms": slot.get("generated_at_ms"),
+            "reason": slot.get("reason"),
+            "symbols": symbols,
+        }
+    return summary
+
+
 def _shadow_scan_worker(stop_event: Event) -> None:
     """Paper-only live scan loop, enabled explicitly on the isolated staging service."""
     interval = max(30, min(300, int(os.environ.get("ELIA_SHADOW_SCAN_INTERVAL_SECONDS", "60"))))
@@ -1770,6 +1808,7 @@ def _shadow_scan_worker(stop_event: Event) -> None:
                         "updated": review.get("updated", 0),
                         "alerts": review.get("alerts", []),
                     },
+                    "forecast_models": _shadow_forecast_summary(),
                     "duration_ms": round((time.monotonic() - started) * 1000, 1),
                     "execution_enabled": False,
                 }
