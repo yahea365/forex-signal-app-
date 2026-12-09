@@ -28,3 +28,17 @@ def test_model_inference_fails_closed_without_reviewed_artifacts(monkeypatch):
     response=client.post("/api/quant/models/predict",json={
         "snapshot":{},"symbol":"EURUSD","cycle":"SCALP"})
     assert response.status_code==503
+
+
+def test_quant_dashboard_assets_and_diagnostics_are_served():
+    client=TestClient(app)
+    page=client.get("/")
+    assert page.status_code==200
+    assert "ELIA QUANT" in page.text
+    script=client.get("/static/quant.js")
+    assert script.status_code==200 and "runEight" in script.text
+    diagnostics=client.get("/api/quant/diagnostics")
+    assert diagnostics.status_code==200
+    data=diagnostics.json()
+    assert data["service"]=="ELIA_QUANT"
+    assert data["execution_enabled"] is False
