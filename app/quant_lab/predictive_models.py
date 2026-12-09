@@ -122,7 +122,7 @@ def build_supervised_dataset(snapshot: dict[str,Any], symbol: str, cycle: str,
     training_snapshot.pop("rate_differentials",None)
     training_snapshot.pop("news",None)
     horizon=cfg["horizon_bars"]
-    start=max(40,sequence_length)
+    start=max(30+sequence_length-1,sequence_length)
     stride=max(1,int(sample_stride))
     for end in range(start,len(clean)-horizon,stride):
         # Each feature calculation only needs the most recent lookback window.
