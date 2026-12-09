@@ -69,8 +69,20 @@ APK and no live service deployment or real-market validation is claimed.
   integrity remain fail-closed. A missing/invalid data source is not treated
   as a neutral market condition.
 
-Still not implemented: trained CNN-BiLSTM/XGBoost models, live yield-differential
-feeds, a validated largest-Lyapunov estimator, and any production-grade model
-voting. The current predictive AI remains a lightweight chronological
-multinomial model and the statistical engine remains a bootstrap research
-model. No accuracy or return claims are made.
+The optional CNN-BiLSTM and XGBoost architectures, chronological training utilities,
+purged splits, walk-forward evaluation, artifact loading and research-only
+inference endpoint have since been added. Model weights are not part of the
+runtime until a training artifact has completed, been reviewed and explicitly
+configured. Live 2Y yield feeds and a validated largest-Lyapunov estimator remain
+unimplemented. No accuracy or return claims are made.
+
+
+## ELIA QUANT Android dashboard and package
+
+- A dedicated Persian dashboard now lives in `app/quant_lab/mobile/` and is served by the independent Quant API at `/`.
+- Dashboard areas include eight-core analysis, probabilistic horizons/regime summaries, trained-model inference, model readiness diagnostics, and forward-ledger metrics.
+- A snapshot JSON can be imported and passed to the Quant endpoints. The API does not yet run its own self-contained live market-data collector; live use needs a trusted timestamped snapshot source.
+- `.github/workflows/elia-quant-android.yml` builds an audited Android package with application ID `app.elia.quant.debug`.
+- The offline APK is an installable preview only. It deliberately has no Internet permission and cannot fetch live prices, submit snapshots, or query model artifacts.
+- An online APK is produced only when the repository secret `ELIA_QUANT_ANDROID_API_BASE_URL` contains the real HTTPS origin of a deployed Quant API. No placeholder host is accepted.
+- The current service Blueprint is prepared in `render.quant.yaml`, but a Quant web service is not yet confirmed as deployed. The persistent forward ledger also needs a durable storage path before long-term hosted use.
