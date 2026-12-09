@@ -763,7 +763,10 @@ def _dukascopy_history_worker(stop_event: Event) -> None:
             except Exception as exc:
                 print("Yahoo M15 history partial/unavailable: " + type(exc).__name__)
 
-            deficient = [s for s in combined if len(_continuous_m15_tail(combined[s])) < 520]
+            # The statistical engine needs 160 continuous M15 bars; predictive
+            # AI has its own M15/D1 per-horizon requirements. Do not hammer
+            # Dukascopy for 520 bars when Yahoo already supplies enough history.
+            deficient = [s for s in combined if len(_continuous_m15_tail(combined[s])) < 160]
             if deficient:
                 try:
                     dukascopy = fetch_dukascopy_m15(days=30)
