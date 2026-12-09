@@ -6,6 +6,8 @@ on:
     paths:
       - "app/first_passage_model_v1.py"
       - "app/regime_shift_monitor_v1.py"
+      - "app/elia_multi_engine_v1.py"
+      - "tests/test_elia_multi_engine_v1.py"
       - "tests/test_first_passage_model_v1.py"
       - "tests/test_regime_shift_monitor_v1.py"
       - ".github/workflows/elia-v3-research-ci.yml"
@@ -51,9 +53,9 @@ jobs:
         run: python -m pip install --upgrade pip pytest
       - name: Compile research modules
         run: |
-          python -m py_compile app/forecast_features_v1.py app/forecast_features_v2.py app/market_path_v3.py app/pre_move_watch_v1.py app/sweep_break_trigger_v1.py app/elia_indicator_v1.py app/elia_indicator_v2.py app/scenario_forecast_v1.py app/first_passage_model_v1.py app/regime_shift_monitor_v1.py
+          python -m py_compile app/forecast_features_v1.py app/forecast_features_v2.py app/market_path_v3.py app/pre_move_watch_v1.py app/sweep_break_trigger_v1.py app/elia_indicator_v1.py app/elia_indicator_v2.py app/scenario_forecast_v1.py app/first_passage_model_v1.py app/regime_shift_monitor_v1.py app/elia_multi_engine_v1.py
       - name: Run ELIA research tests
         env:
           PYTHONPATH: .
         run: |
-          python -m pytest -q tests/test_forecast_features_v1.py tests/test_forecast_features_v2.py tests/test_market_path_v3.py tests/test_pre_move_watch_v1.py tests/test_sweep_break_trigger_v1.py tests/test_elia_indicator_v1.py tests/test_elia_indicator_v2.py tests/test_scenario_forecast_v1.py tests/test_first_passage_model_v1.py tests/test_regime_shift_monitor_v1.py
+          python -m pytest -q tests/test_forecast_features_v1.py tests/test_forecast_features_v2.py tests/test_market_path_v3.py tests/test_pre_move_watch_v1.py tests/test_sweep_break_trigger_v1.py tests/test_elia_indicator_v1.py tests/test_elia_indicator_v2.py tests/test_scenario_forecast_v1.py tests/test_first_passage_model_v1.py tests/test_regime_shift_monitor_v1.py tests/test_elia_multi_engine_v1.py
