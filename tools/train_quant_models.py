@@ -15,7 +15,7 @@ from app.quant_lab.predictive_models import (
 
 ROOT=Path(__file__).resolve().parents[1]
 OUT=Path(os.environ.get("ELIA_QUANT_ARTIFACT_DIR","quant-training-output"))
-OUT.mkdir(parents=True,exist_ok=True)
+OUT.mkdir(parents=True,exist_ok=True)  # training artifacts stay outside production code
 FILES={
  "EURUSD":{
   "M15":["history/eurusd-m15-bid-2024-12-01-2026-12-05T07-08.csv"],
@@ -40,7 +40,7 @@ def load_bars(symbol, tf):
                     ts=int(row.get("timestamp") or row.get("ts"))
                     bar={k:float(row[k]) for k in ("open","high","low","close")}
                     bar["volume"]=float(row.get("volume") or 0)
-                    if min(bar.values())<=0 and any(bar[k]<=0 for k in ("open","high","low","close")):
+                    if any(bar[k]<=0 for k in ("open","high","low","close")):
                         continue
                     if bar["high"]<max(bar["open"],bar["close"],bar["low"]): continue
                     if bar["low"]>min(bar["open"],bar["close"],bar["high"]): continue
