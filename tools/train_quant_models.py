@@ -91,8 +91,12 @@ def main():
                 report["results"].append(item); continue
             X,y=dataset["X"],dataset["y"]
             item["class_counts"]={str(k):y.count(k) for k in (0,1,2)}
+            # Scale fold sizes with sample count to cap repeated fitting cost.
+            wf_window=max(40,len(X)//20)
+            wf_step=max(40,len(X)//12)
             wf=evaluate_walk_forward(X,y,xgb_fold_trainer,
-                min_train=160,validation_size=40,test_size=40,step=40,purge_gap=3)
+                min_train=160,validation_size=wf_window,test_size=wf_window,
+                step=wf_step,purge_gap=3)
             item["xgboost_walk_forward"]=wf
             xgb=train_xgboost_chronological(X,y,purge_gap=3)
             if xgb.get("trained"):
