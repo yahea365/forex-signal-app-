@@ -1,5 +1,5 @@
-from quant_lab.predictive_models import build_cycle_features, model_readiness, chronological_split
-from quant_lab.forward_ledger import record_forecast, resolve_forecast, ledger_metrics
+from app.quant_lab.predictive_models import build_cycle_features, model_readiness, chronological_split
+from app.quant_lab.forward_ledger import record_forecast, resolve_forecast, ledger_metrics
 
 def test_three_cycle_feature_builder():
     bars=[]
