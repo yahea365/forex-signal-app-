@@ -252,7 +252,10 @@ def scalp(s: MarketSnapshot) -> Optional[Signal]:
          "شناسایی sweep/reclaim یا شکست شتاب‌دار محلی",
          f"RSI محلی={rsi:.1f}",f"هزینه تقریبی={_cost_pips(s):.2f} پیپ"]
     why.append(f"رژیم M5/M15={regime5['state']}/{regime15['state']}؛ ADX={regime5['adx']}/{regime15['adx']}")
-    if s.dxy_bias is not None and ((direction=="BUY" and s.dxy_bias>0.5) or (direction=="SELL" and s.dxy_bias< -0.5)):
+    # dxy_bias is expressed in the traded pair's direction:
+    # +1 means a weaker USD / supportive for EURUSD and GBPUSD longs.
+    if s.dxy_bias is not None and ((direction=="BUY" and s.dxy_bias < -0.5) or
+                                   (direction=="SELL" and s.dxy_bias > 0.5)):
         why.append("جهت DXY با معامله ناسازگار است؛ سیگنال با احتیاط ارزیابی شود")
     if aligned is False: why.append("معامله خلاف روند H1 است؛ به‌دلیل ساختار محلی رد نشده")
     return Signal(s.symbol,"SCALP",direction,entry,sl,[tp],60,score,
