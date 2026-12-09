@@ -14,10 +14,10 @@ def event(**extra):
 
 
 class NewsSignalContextTests(unittest.TestCase):
-    def test_is_shadow_only_and_never_changes_decision_contract(self):
+    def test_verified_news_context_can_weight_but_never_create_a_trade(self):
         result = build_news_signal_context({"events": [event()]}, "EURUSD", {}, NOW)
         self.assertEqual(result["state"], "AVAILABLE")
-        self.assertFalse(result["affects_signal_score"])
+        self.assertTrue(result["affects_signal_score"])
         self.assertFalse(result["creates_trade_direction"])
 
     def test_raw_surprise_requires_published_timestamp(self):
@@ -58,6 +58,21 @@ class NewsSignalContextTests(unittest.TestCase):
         reaction = result["events"][0]["reaction"]
         self.assertEqual(reaction["status"], "measured")
         self.assertEqual(reaction["direction"], "UP")
+        self.assertAlmostEqual(reaction["change_pips"], 10.0)
+
+    def test_first_complete_m5_candle_containing_release_is_measured(self):
+        event_at = NOW - 8*60_000
+        bars = [
+            {"ts": NOW-3*M5, "close": 1.1000, "complete": True},
+            {"ts": NOW-2*M5, "close": 1.1010, "complete": True},
+            {"ts": NOW-M5, "close": 1.1020, "complete": True},
+        ]
+        result = build_news_signal_context(
+            {"events": [event(event_at_ms=event_at)]}, "EURUSD",
+            {"M5": bars}, NOW)
+        reaction = result["events"][0]["reaction"]
+        self.assertEqual(reaction["status"], "measured")
+        self.assertEqual(reaction["observed_candle_open_ms"], NOW-2*M5)
         self.assertAlmostEqual(reaction["change_pips"], 10.0)
 
     def test_future_event_is_not_used(self):
