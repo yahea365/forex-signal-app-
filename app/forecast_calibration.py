@@ -292,16 +292,25 @@ def record_and_resolve(engine, result, snapshot):
                 status = "COLLECTING"
                 temp = 1.0
                 metrics_before = _metrics(eval_records)
+                test_metrics_before = None
                 metrics_after = metrics_before
                 if len(eval_records) >= MIN_CALIBRATION_SAMPLES and min(counts) >= MIN_PER_CLASS:
                     split = max(1, int(len(eval_records) * 0.8))
                     fit_records, test_records = eval_records[:split], eval_records[split:]
                     fit_counts = [sum(1 for _, y in fit_records if y == k) for k in range(3)]
                     if len(test_records) >= 20 and min(fit_counts) >= MIN_PER_CLASS:
-                        temp = _fit_temperature(fit_records)
-                        metrics_after = _metrics(test_records, temp)
-                        status = "CALIBRATED" if metrics_after else "COLLECTING"
-                        if status == "CALIBRATED":
+                        test_metrics_before = _metrics(test_records)
+                        candidate_temp = _fit_temperature(fit_records)
+                        candidate_metrics = _metrics(test_records, candidate_temp)
+                        improved = bool(
+                            candidate_metrics and test_metrics_before
+                            and candidate_metrics["log_loss"] < test_metrics_before["log_loss"] - 0.00001
+                            and candidate_metrics["brier_score"] <= test_metrics_before["brier_score"] + 0.001
+                        )
+                        if improved:
+                            temp = candidate_temp
+                            metrics_after = candidate_metrics
+                            status = "CALIBRATED"
                             if engine == "statistical":
                                 raw = [float(payload.get("model_probability_down_pct", 0)),
                                        float(payload.get("model_probability_flat_pct", 0)),
@@ -316,16 +325,26 @@ def record_and_resolve(engine, result, snapshot):
                             calibrated = _softmax_temperature([x / total for x in raw], temp)
                             for key, value in zip(keys, calibrated):
                                 payload[key] = round(value * 100, 1)
+                        else:
+                            status = "NO_IMPROVEMENT"
+                            temp = 1.0
+                            metrics_after = test_metrics_before
                 payload["calibration"] = status
                 payload["calibration_samples"] = len(eval_records)
                 payload["calibration_class_counts"] = counts
                 payload["calibration_temperature"] = round(temp, 3) if status == "CALIBRATED" else None
+                payload["calibration_metrics_before"] = test_metrics_before
                 payload["calibration_metrics"] = metrics_after
-                payload["calibration_note"] = (
-                    "کالیبراسیون دمایی با داده‌های پیش‌بینی ثبت‌شده و آزمون زمانی مستقل انجام شده است."
-                    if status == "CALIBRATED" else
-                    f"در حال جمع‌آوری پیش‌بینی‌های زنده و نتیجه واقعی؛ برای کالیبراسیون حداقل {MIN_CALIBRATION_SAMPLES} نمونه و پوشش هر سه کلاس لازم است.")
-                report[f"{symbol}:{horizon}"] = {"status": status, "samples": len(eval_records), "class_counts": counts}
+                if status == "CALIBRATED":
+                    payload["calibration_note"] = "کالیبراسیون دمایی فقط پس از بهبود معیارهای log-loss و Brier روی بخش زمانی مستقل اعمال شد."
+                elif status == "NO_IMPROVEMENT":
+                    payload["calibration_note"] = "آزمون مستقل بهبود کالیبراسیون را تأیید نکرد؛ احتمال خام بدون تغییر نگه داشته شد."
+                else:
+                    payload["calibration_note"] = f"در حال جمع‌آوری پیش‌بینی‌های زنده و نتیجه واقعی؛ برای کالیبراسیون حداقل {MIN_CALIBRATION_SAMPLES} نمونه و پوشش هر سه کلاس لازم است."
+                report[f"{symbol}:{horizon}"] = {
+                    "status": status, "samples": len(eval_records), "class_counts": counts,
+                    "test_metrics_before": test_metrics_before, "test_metrics_after": metrics_after,
+                }
             con.commit()
     result["calibration_engine"] = "online_temperature_scaling_v2_native_timeframe"
     result["calibration_status"] = "CALIBRATED" if report and all(v["status"] == "CALIBRATED" for v in report.values()) else "COLLECTING"

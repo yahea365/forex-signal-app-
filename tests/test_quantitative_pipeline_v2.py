@@ -284,3 +284,39 @@ def test_persisted_ohlc_history_extends_forecast_model_input(tmp_path, monkeypat
     assert len(short["bars"]["EURUSD"]["M15"]) == 5
     assert merged["bars"]["EURUSD"]["M15"][0]["open"] > 0
     assert merged["bars"]["EURUSD"]["M15"][0]["complete"] is True
+
+
+def test_temperature_calibration_is_rejected_when_holdout_metrics_worsen(tmp_path, monkeypatch):
+    import json
+    import app.forecast_calibration as calibration
+    db_path = tmp_path / "no-worse-calibration.sqlite3"
+    monkeypatch.setenv("FX_APP_DB_PATH", str(db_path))
+    with calibration.closing(calibration._connect()) as con:
+        for index in range(150):
+            actual = index % 3
+            probs = [0.01, 0.01, 0.01]
+            probs[actual] = 0.98
+            con.execute(
+                """INSERT INTO forecast_calibration_ledger
+                (engine,symbol,horizon,origin_ts,target_ts,origin_close,flat_threshold,
+                 probabilities,created_at,timeframe,outcome,resolved_ts)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                ("predictive_ai", "EURUSD", "24h", 1_700_000_000_000 + index * 900_000,
+                 1_700_000_000_000 + (index + 96) * 900_000, 1.1, 0.0001,
+                 json.dumps(probs), "test", "M15", actual, 1_700_000_000_000 + index * 900_000),
+            )
+        con.commit()
+    monkeypatch.setattr(calibration, "_fit_temperature", lambda _records: 10.0)
+    snapshot = _snapshot(20, 30)
+    payload = {
+        "timeframe": "M15", "as_of_ms": snapshot["bars"]["EURUSD"]["M15"][-1]["ts"] + 900_000,
+        "last_close": 1.1, "flat_threshold": 0.0001,
+        "probability_down_pct": 90, "probability_flat_pct": 5, "probability_up_pct": 5,
+    }
+    result = {"symbols": {"EURUSD": {"horizons": {"24h": payload}}}}
+    record_and_resolve("predictive_ai", result, snapshot)
+    assert payload["calibration"] == "NO_IMPROVEMENT"
+    assert payload["calibration_temperature"] is None
+    assert payload["probability_down_pct"] == 90
+    assert payload["probability_flat_pct"] == 5
+    assert payload["probability_up_pct"] == 5
