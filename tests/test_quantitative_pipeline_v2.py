@@ -168,3 +168,41 @@ def test_calibration_uses_per_horizon_origin_for_daily_forecast(tmp_path, monkey
     assert row[1] == origin_ts + 96 * 900_000
     assert abs(row[2] - 1.23456) < 1e-10
     assert abs(row[3] - 0.0007) < 1e-10
+
+
+def test_calibration_resolves_by_bar_count_across_weekend_gap(tmp_path, monkeypatch):
+    db_path = tmp_path / "weekend-calibration.sqlite3"
+    monkeypatch.setenv("FX_APP_DB_PATH", str(db_path))
+    snapshot = _snapshot(130, 180)
+    m15 = snapshot["bars"]["EURUSD"]["M15"]
+    # Simulate the Friday-close to Sunday-open gap after bar 50.
+    for index in range(51, len(m15)):
+        m15[index]["ts"] += 48 * 60 * 60 * 1000
+    origin_ts = m15[10]["ts"] + 900_000
+    result = {
+        "symbols": {
+            "EURUSD": {
+                "as_of_ms": m15[-1]["ts"] + 900_000,
+                "last_close": m15[-1]["close"],
+                "horizons": {
+                    "24h": {
+                        "probability_down_pct": 20,
+                        "probability_flat_pct": 30,
+                        "probability_up_pct": 50,
+                        "as_of_ms": origin_ts,
+                        "last_close": 1.0,
+                        "flat_threshold": 0.0001,
+                    }
+                },
+            }
+        }
+    }
+    record_and_resolve("predictive_ai", result, snapshot)
+    record_and_resolve("predictive_ai", result, snapshot)
+    with sqlite3.connect(db_path) as con:
+        row = con.execute(
+            "SELECT outcome,resolved_ts FROM forecast_calibration_ledger"
+        ).fetchone()
+    expected_index = 11 + 96
+    assert row[0] == 2
+    assert row[1] == m15[expected_index]["ts"]
