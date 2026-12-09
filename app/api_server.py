@@ -466,11 +466,13 @@ def forecast_data_status():
         history = snapshot.get("forecast_history", {}) if isinstance(snapshot, dict) else {}
         bars = snapshot.get("bars", {}) if isinstance(snapshot, dict) else {}
         counts = {symbol: {
-            "M15": len(((bars.get(symbol) or {}).get("M15") or [])),
-            "D1": len(((bars.get(symbol) or {}).get("D1") or [])),
+            timeframe: len(((bars.get(symbol) or {}).get(timeframe) or []))
+            for timeframe in ("M15", "H1", "H4", "D1")
         } for symbol in ("EURUSD", "GBPUSD")}
-        counts_m15 = {symbol: counts[symbol]["M15"] for symbol in counts}
-        counts_d1 = {symbol: counts[symbol]["D1"] for symbol in counts}
+        counts_by_timeframe = {
+            timeframe: {symbol: counts[symbol][timeframe] for symbol in counts}
+            for timeframe in ("M15", "H1", "H4", "D1")
+        }
     with _dukascopy_guard:
         running = bool(_dukascopy_thread and _dukascopy_thread.is_alive())
         provider_state = dict(_dukascopy_status)
@@ -480,17 +482,25 @@ def forecast_data_status():
             "source": provider_state.get("source") or history.get("source"),
             "last_error": provider_state.get("last_error"),
             "provider_bars_m15": provider_state.get("bars", {}),
-            "bars_m15": counts_m15, "bars_d1": counts_d1, "worker_running": running,
+            "bars_m15": counts_by_timeframe["M15"], "bars_h1": counts_by_timeframe["H1"], "bars_h4": counts_by_timeframe["H4"], "bars_d1": counts_by_timeframe["D1"], "worker_running": running,
             "forecast_engines": {name: {"state": slot.get("state"),
                 "generated_at_ms": slot.get("generated_at_ms"),
                 "refresh_in_progress": slot.get("running"),
                 "has_last_valid_result": isinstance(slot.get("data"), dict)}
                 for name, slot in _FORECAST_CACHE.items()},
-            "minimum_statistical": 160, "minimum_predictive_ai": 173,
+            "minimum_statistical": 160, "minimum_predictive_ai": 174,
+            "minimum_statistical_by_horizon": {
+                "6h": {"timeframe": "M15", "bars": 160},
+                "24h": {"timeframe": "M15", "bars": 160},
+                "3d": {"timeframe": "H1", "bars": 160},
+                "7d": {"timeframe": "H4", "bars": 160},
+                "14d": {"timeframe": "H4", "bars": 160},
+                "30d": {"timeframe": "H4", "bars": 180},
+            },
             "minimum_predictive_ai_by_horizon": {
                 "30m": {"timeframe": "M15", "bars": 174},
                 "4h": {"timeframe": "M15", "bars": 188},
-                "24h": {"timeframe": "D1", "bars": 173},
+                "24h": {"timeframe": "H4", "bars": 178},
             },
             "execution_enabled": False}
 
