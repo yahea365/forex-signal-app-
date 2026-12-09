@@ -120,7 +120,7 @@ public final class MainActivity extends Activity {
         }
         @JavascriptInterface public boolean showNotification(String rawTitle, String rawBody) {
             if (!hasPermission()) return false;
-            final String title = safeText(rawTitle, "Elia Trade", 64);
+            final String title = safeText(rawTitle, BuildConfig.APP_LABEL, 64);
             final String body = safeText(rawBody, "هشدار بازار", 180);
             runOnUiThread(() -> {
                 Notification.Builder builder = new Notification.Builder(MainActivity.this, CHANNEL_ID)
@@ -134,7 +134,7 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public boolean scheduleNotification(long atMillis, String rawTitle, String rawBody, String stableKey) {
             if (!hasPermission() || atMillis <= System.currentTimeMillis() + 1000L) return false;
             String key = safeText(stableKey, "news-alert", 180);
-            String title = safeText(rawTitle, "Elia Trade", 64);
+            String title = safeText(rawTitle, BuildConfig.APP_LABEL, 64);
             String body = safeText(rawBody, "هشدار خبر مهم", 180);
             int requestCode = (key.hashCode() & 0x7fffffff);
             Intent intent = new Intent(MainActivity.this, NewsAlertReceiver.class);
