@@ -1563,7 +1563,19 @@ def _run_gated_scan(snapshot: dict[str, Any] | None) -> dict[str, Any]:
     predictive_brains: dict[str, Any] = {}
     market_contexts: dict[str, Any] = {}
     eight_core_by_symbol: dict[str, Any] = {}
-    for symbol, analysis in (v3.get("symbols") or {}).items():
+    v3_symbols = v3.get("symbols") or {}
+    for symbol in ("EURUSD", "GBPUSD"):
+        analysis = v3_symbols.get(symbol) or {
+            "signals": [],
+            "engine_diagnostics": {
+                mode: {"status": "WAIT", "reasons": [v3.get("reason") or "داده بازار هنوز دریافت نشده است."]}
+                for mode in timeframe_by_mode
+            },
+            "market_regime": {},
+            "predictive_brain": {"state": "WAIT", "reasons": [v3.get("reason") or "داده بازار هنوز دریافت نشده است."]},
+            "context": {},
+            "eight_core": {},
+        }
         signals = analysis.get("signals") or []
         diagnostics = analysis.get("engine_diagnostics") or {}
         symbol_bars = (((snapshot or {}).get("bars") or {}).get(symbol) or {}) if isinstance(snapshot, dict) else {}
