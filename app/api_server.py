@@ -1739,7 +1739,7 @@ def _shadow_forecast_summary() -> dict[str, Any]:
         "validation_accuracy_pct", "validation_baseline_pct", "confidence_pct",
         "expected_return_pct", "expected_change_pct", "uncertainty_pct_1sigma",
         "range_estimate_pct_1sigma", "model_quality_score", "regime", "median_price",
-        "price_interval_80", "flat_threshold",
+        "price_interval_80", "flat_threshold", "dxy_adjustment_per_bar",
     )
     for engine, slot in cache.items():
         data = slot.get("data") or {}
@@ -1827,6 +1827,14 @@ def _shadow_scan_worker(stop_event: Event) -> None:
                         "alerts": review.get("alerts", []),
                     },
                     "forecast_models": _shadow_forecast_summary(),
+                    "macro_context": {
+                        "dxy": {key: (snapshot.get("dxy") or {}).get(key)
+                                for key in ("status", "trend", "value", "timeframe", "source", "reason", "ts")},
+                        "news": {key: (snapshot.get("news") or {}).get(key)
+                                 for key in ("status", "source", "checked_at", "reason", "high_impact_count")},
+                        "provider_status": {key: (snapshot.get("provider_status") or {}).get(key)
+                                            for key in ("dxy", "news", "dxy_source", "complete_for_signals")},
+                    },
                     "duration_ms": round((time.monotonic() - started) * 1000, 1),
                     "execution_enabled": False,
                 }
