@@ -66,13 +66,19 @@ def test_market_status_explains_missing_provider():
     assert r.json()['connected'] is False
     assert 'M5' in r.json()['message']
 
-def test_readiness_without_snapshot_explains_missing_feed():
+def test_readiness_without_quote_feed_explains_missing_inputs():
+    # The TestClient startup hook may already have populated DXY-only context
+    # asynchronously. Regardless, no quote/candle feed must never be reported ready.
     r = client.get('/api/readiness')
     assert r.status_code == 200
     j = r.json()
     assert j['ready'] is False
-    assert j['symbols'] == {}
-    assert j['context'] == {'dxy': False, 'news': False}
+    assert j['context']['news'] is False
+    for symbol in ('EURUSD', 'GBPUSD'):
+        if symbol in j['symbols']:
+            assert j['symbols'][symbol]['quote_ready'] is False
+            assert j['symbols'][symbol]['scalp_ready'] is False
+            assert j['symbols'][symbol]['swing_ready'] is False
 
 
 def test_readiness_does_not_call_empty_snapshot_ready():
