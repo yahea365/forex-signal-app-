@@ -4,25 +4,24 @@ from math import exp, log, sqrt
 import time
 from datetime import datetime, timezone
 
-MODEL_VERSION = "elia-predictive-ai-v1.0"
-HORIZONS = {"30m": 2, "4h": 16, "24h": 96}
-MIN_TRAIN_SAMPLES = 180
-MIN_BARS = 246
+MODEL_VERSION = "elia-predictive-ai-v1.1-mtf"
+HORIZONS = {"30m": ("M15", 2), "4h": ("M15", 16), "24h": ("D1", 1)}
+FEATURE_LOOKBACK = 32
+MIN_TRAIN_SAMPLES = 140
+MIN_TRAIN_END = 90
+MIN_VALIDATION_SAMPLES = 25
+TIMEFRAME_MS = {"M15": 900_000, "D1": 86_400_000}
 CLASSES = ("DOWN", "FLAT", "UP")
 
 def _minimum_rows_for_horizon(horizon: int) -> int:
-    """Minimum continuous bars for the purged chronological holdout.
-
-    Requires >=180 labelled examples, >=120 pre-validation training examples
-    after purging the horizon overlap, and >=35 validation examples.
-    """
+    """Minimum bars for the purged chronological train/validation split."""
     labelled = MIN_TRAIN_SAMPLES
     while labelled < 10000:
-        split = max(120, int(labelled * 0.78))
+        split = max(MIN_TRAIN_END + int(horizon), int(labelled * 0.78))
         train_end = split - int(horizon)
         validation_count = labelled - split
-        if train_end >= 120 and validation_count >= 35:
-            return 64 + int(horizon) + labelled
+        if train_end >= MIN_TRAIN_END and validation_count >= MIN_VALIDATION_SAMPLES:
+            return FEATURE_LOOKBACK + int(horizon) + labelled
         labelled += 1
     raise ValueError("horizon requires an unsupported amount of history")
 
