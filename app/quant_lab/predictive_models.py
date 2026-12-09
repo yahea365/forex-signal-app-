@@ -425,12 +425,13 @@ def predict_from_trained_artifacts(snapshot: dict[str,Any], symbol: str, cycle: 
         xgb_meta=entry.get("xgboost") or {}
         if xgb_meta.get("inference_eligible") is True and xgb_meta.get("artifact") and xgb_meta.get("scaler"):
             try:
-                from xgboost import XGBClassifier
+                import xgboost as xgb
                 scaler=xgb_meta["scaler"]; rows=_tabularize([sequence])
                 mean=scaler["mean"]; scale=scaler["scale"]
                 scaled=[[(row[j]-mean[j])/scale[j] for j in range(len(mean))] for row in rows]
-                model=XGBClassifier(); model.load_model(str(root/xgb_meta["artifact"]))
-                probs=model.predict_proba(scaled)[0]
+                booster=xgb.Booster()
+                booster.load_model(str(root/xgb_meta["artifact"]))
+                probs=booster.predict(xgb.DMatrix(scaled))[0]
                 output["models"]["xgboost"]={"DOWN":float(probs[0]),"FLAT":float(probs[1]),"UP":float(probs[2])}
             except Exception as exc:
                 output["model_errors"]["xgboost"]=type(exc).__name__
