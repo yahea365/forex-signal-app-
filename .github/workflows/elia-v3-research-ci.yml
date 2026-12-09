@@ -24,6 +24,8 @@ on:
       - "app/scenario_forecast_v1.py"
       - "app/first_passage_model_v1.py"
       - "app/regime_shift_monitor_v1.py"
+      - "app/elia_multi_engine_v1.py"
+      - "tests/test_elia_multi_engine_v1.py"
       - "tests/test_forecast_features_v1.py"
       - "tests/test_forecast_features_v2.py"
       - "tests/test_market_path_v3.py"
