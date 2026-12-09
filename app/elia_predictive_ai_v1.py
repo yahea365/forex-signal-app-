@@ -286,7 +286,12 @@ def predictive_ai_snapshot(snapshot):
         return {"engine":MODEL_VERSION,"state":"WAIT","symbols":{},"execution_enabled":False}
     symbols={s:predict_symbol(snapshot,s) for s in ("EURUSD","GBPUSD")}
     ready=any(x["state"]=="AVAILABLE" for x in symbols.values())
-    return {"engine":MODEL_VERSION,"state":"AVAILABLE" if ready else "SILENCE",
+    all_wait=all(x["state"]=="WAIT" for x in symbols.values())
+    overall_state="AVAILABLE" if ready else ("WAIT" if all_wait else "SILENCE")
+    overall_reason=("حداقل یک افق از آزمون زمانی عبور کرد." if ready else
+                    "تاریخچه پیوسته برای افق‌های پیش‌بینی کافی نیست." if all_wait else
+                    "داده کافی است، اما مدل در آزمون زمانی مزیت قابل اتکا نشان نداد.")
+    return {"engine":MODEL_VERSION,"state":overall_state,"reason":overall_reason,
       "symbols":symbols,"horizons":list(HORIZONS),
       "capabilities":["direction_before_move","early_reversal_risk","abstain_when_uncertain"],
       "model":"multinomial_logistic_regression_with_l2_shrinkage",
