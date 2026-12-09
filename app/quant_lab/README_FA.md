@@ -28,3 +28,28 @@ from silently changing ELIA TRADE signals.
 4. Integrate the quant branch into a separate app/service and compare both systems
    on identical market snapshots.
 5. Produce Android package only after the independent app passes build and device checks.
+
+## Eight-core research upgrade — v0.2 development
+
+The isolated Quant service now exposes `POST /api/quant/eight-core`, which
+runs the copied eight-core analysis stack against the same snapshot contract:
+four technical setup engines (SCALP, SWING, MULTI_DAY, REVERSAL), two research
+forecast engines, DXY context, and economic-news context.
+
+The eight-core report now includes a shadow quality overlay:
+- Cross-engine technical direction conflict detection.
+- 24-hour agreement/disagreement between the statistical and predictive-AI
+  research engines, only when both provide directional outputs.
+- Pair-aware DXY alignment diagnostics (a stronger DXY normally maps to
+  downward pressure on EURUSD/GBPUSD, and vice versa).
+- Permutation entropy and a nearest-neighbour divergence-slope proxy as
+  exploratory nonlinear predictability diagnostics.
+
+Important safety boundary: these overlays do not vote, create a signal, change
+entry/SL/TP, or block a technical setup. The divergence value is explicitly a
+finite-sample proxy, not a validated largest Lyapunov exponent. Thresholds
+must be tested in chronological walk-forward and live paper evaluation before
+any gating role is considered.
+
+The original ELIA TRADE `main` branch remains untouched. This is still not an
+APK and no live service deployment or real-market validation is claimed.
