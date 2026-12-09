@@ -1590,7 +1590,12 @@ def _scan_and_store(snapshot: dict[str, Any]) -> dict[str, Any]:
                 if isinstance(item, dict)
             }
         }
-    result["outcome_review"] = review_signal_outcomes(current_snapshot, result)
+    if (result.get("candle_integrity") or {}).get("analysis_permitted"):
+        result["outcome_review"] = review_signal_outcomes(current_snapshot, result)
+    else:
+        result["outcome_review"] = {"reviewed": 0, "updated": 0, "alerts": [],
+                                    "message": "کندل‌های تازه و معتبر برای ارزیابی نتیجه سیگنال‌ها موجود نیستند.",
+                                    "execution_enabled": False}
     daily_audit = get_daily_signal_audit()
     result["audit"] = {**saved, "strategy_version": "signal-engine-v2.1", "daily_signal_audit": {"date": daily_audit["audit_date_utc"], "status": daily_audit["status"], "reviewed_signals": daily_audit["reviewed_signals"], "finding_count": daily_audit["finding_count"]}}
     with _lock:
@@ -1757,6 +1762,11 @@ def review_history_now():
         return {"reviewed": 0, "updated": 0, "alerts": [],
                 "message": "داده بازار برای بررسی نتیجه سیگنال‌ها موجود نیست.",
                 "execution_enabled": False}
+    gate = evaluate_scan_candle_gate(snapshot, now_ms=int(time.time() * 1000))
+    if not gate.get("analysis_permitted"):
+        return {"reviewed": 0, "updated": 0, "alerts": [],
+                "message": "کندل‌ها از ممیزی سلامت عبور نکردند؛ نتیجه سیگنال‌ها فعلاً تغییر نمی‌کند.",
+                "candle_integrity": gate, "execution_enabled": False}
     return review_signal_outcomes(snapshot, scan_result)
 
 @app.get("/api/history/outcomes")
@@ -1812,7 +1822,11 @@ def scan_v3_now():
     }
     recorded_at = datetime.now(timezone.utc).isoformat()
     saved = record_scan(audit_payload, recorded_at)
-    result["outcome_review"] = review_signal_outcomes(snapshot, result)
+    gate = evaluate_scan_candle_gate(snapshot, now_ms=int(time.time() * 1000))
+    result["outcome_review"] = (review_signal_outcomes(snapshot, result) if gate.get("analysis_permitted") else
+                                {"reviewed": 0, "updated": 0, "alerts": [],
+                                 "message": "کندل‌ها از ممیزی سلامت عبور نکردند؛ نتیجه سیگنال‌ها تغییر نکرد.",
+                                 "candle_integrity": gate, "execution_enabled": False})
     result["audit"] = {**saved, "strategy_version": "signal-engine-v4.0"}
     return result
 
