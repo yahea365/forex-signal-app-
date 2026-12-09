@@ -54,7 +54,7 @@ def _features(rows, end, atr_period=14):
     path = sum(abs(b-a) for a, b in zip(w, w[1:]))
     efficiency = abs(w[-1]-w[0]) / path if path else 0.0
     recent_atrs = [_atr(rows, j, atr_period)
-                   for j in range(max(atr_period+1, end-50), end+1)]
+                   for j in range(max(atr_period+1, end-50), end)]
     valid_atrs = [x for x in recent_atrs if x > 0]
     vol_ratio = atr / median(valid_atrs) if valid_atrs else 1.0
     # ATR-normalized momentum prevents price-scale dependence.
