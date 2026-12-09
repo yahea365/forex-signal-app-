@@ -22,7 +22,10 @@ def attach_eight_core(
     dxy_context: dict[str, Any],
     news_context: dict[str, dict[str, Any]],
 ) -> dict[str, Any]:
-    """Run both forecast cores once and attach an auditable eight-core view."""
+    """Run both forecast cores once and attach an auditable eight-core view.
+
+Forecast exceptions are surfaced as SILENCE/WAIT rather than a directional guess.
+"""
     try:
         from probabilistic_forecast_v1 import forecast_snapshot
         from elia_predictive_ai_v1 import predictive_ai_snapshot
