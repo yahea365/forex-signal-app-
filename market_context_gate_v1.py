@@ -35,6 +35,9 @@ def validate_dxy_context(dxy: Any, now_ms: int) -> tuple[bool, str]:
     """Require sourced, fresh DXY level and a declared calculation timeframe."""
     if not isinstance(dxy, dict):
         return False, "ساختار DXY موجود نیست"
+    status = dxy.get("status")
+    if status is not None and status not in ("valid", "ok", "fresh", "received"):
+        return False, "وضعیت منبع DXY معتبر نیست"
     if dxy.get("trend") not in ("BUY", "SELL", "NEUTRAL"):
         return False, "جهت DXY معتبر نیست"
     if not _valid_ts(dxy.get("ts"), now_ms, MAX_DXY_AGE_MS):

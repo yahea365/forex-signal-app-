@@ -407,3 +407,37 @@ def test_position_risk_guardian_status_is_advisory_only():
     r = client.get('/api/position-risk/status')
     assert r.status_code == 200
     assert r.json()['execution_enabled'] is False
+
+
+def test_dxy_refresh_keeps_fresh_last_valid_value_on_provider_failure(monkeypatch):
+    import time
+    now = int(time.time() * 1000)
+    old_snapshot = {
+        "quotes": {},
+        "news": {"status": "clear"},
+        "bars": {},
+        "dxy": {"status": "valid", "trend": "SELL", "value": 104.5,
+                "timeframe": "D1", "method": "BiQuote DXY daily change",
+                "ts": now - 5 * 60_000, "source": "BiQuote DXY"},
+        "dxy_candles": [{"ts": now - 3_600_000, "close": 104.5}],
+    }
+    monkeypatch.setitem(api_server._state, "snapshot", old_snapshot)
+    monkeypatch.setattr(api_server, "_get_dxy_client", lambda: None)
+    monkeypatch.setattr(api_server, "_schedule_forecast_refresh", lambda: None)
+
+    class FailedBiQuoteDxy:
+        def fetch(self, now_ms=None):
+            return {"status": "unknown", "trend": "UNKNOWN", "value": None,
+                    "timeframe": "D1", "method": "BiQuote DXY daily change",
+                    "ts": None, "source": "BiQuote DXY", "reason": "temporary provider failure"}
+        def fetch_candles(self, timeframe, limit):
+            return {"valid": False, "candles": [], "reason": "temporary candle failure"}
+
+    monkeypatch.setattr(api_server, "_get_biquote_dxy_client", lambda: FailedBiQuoteDxy())
+    api_server._refresh_dxy()
+    updated = api_server._state["snapshot"]
+    assert updated["dxy"]["status"] == "valid"
+    assert updated["dxy"]["trend"] == "SELL"
+    assert updated["dxy"]["refresh_status"] == "cached_valid_fallback"
+    assert updated["provider_status"]["dxy"] == "cached_valid"
+    assert updated["dxy_candles"] == old_snapshot["dxy_candles"]

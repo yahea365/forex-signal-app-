@@ -665,14 +665,32 @@ def _refresh_dxy() -> None:
         snapshot = _state.get("snapshot")
         if not isinstance(snapshot, dict):
             snapshot = {"quotes": {}, "news": {"status": "unknown", "checked_at": None, "source": None}, "bars": {}}
+        previous_dxy = snapshot.get("dxy")
+        result_valid, _ = validate_dxy_context(result, now_ms)
+        previous_valid, _ = validate_dxy_context(previous_dxy, now_ms)
+        dxy_state = "received" if result_valid else "unverified"
+        if not result_valid and previous_valid:
+            # A short provider timeout must not erase a still-fresh last-known-good DXY.
+            provider_reason = result.get("reason") or "دریافت جدید DXY ناموفق بود"
+            result = dict(previous_dxy)
+            result["refresh_status"] = "cached_valid_fallback"
+            result["last_refresh_attempt_at_ms"] = now_ms
+            result["last_refresh_error"] = provider_reason
+            dxy_state = "cached_valid"
+        new_candles = candles.get("candles", []) if candles.get("valid") else []
+        previous_candles = snapshot.get("dxy_candles") or []
+        candles_state = "received" if candles.get("valid") else "unverified"
+        if not new_candles and previous_candles:
+            new_candles = previous_candles
+            candles_state = "cached_valid"
         snapshot["dxy"] = result
-        snapshot["dxy_candles"] = candles.get("candles", [])
+        snapshot["dxy_candles"] = new_candles
         snapshot["provider_status"] = {
             **(snapshot.get("provider_status") or {}),
-            "dxy": "received" if result.get("status") == "valid" else "unverified",
+            "dxy": dxy_state,
             "dxy_source": result.get("source"),
             "dxy_checked_at": now_ms,
-            "dxy_candles": "received" if candles.get("valid") else "unverified",
+            "dxy_candles": candles_state,
             "complete_for_signals": False,
         }
         _state["snapshot"] = snapshot
