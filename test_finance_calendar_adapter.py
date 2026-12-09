@@ -52,9 +52,7 @@ class FinanceCalendarAdapterTests(unittest.TestCase):
                "release_at_utc":"2026-12-05T12:10:00Z", "all_day":False}
         result = self.adapt(payload([row]))
         self.assertFalse(result["coverage_complete"])
-        ok, _reason, state = evaluate_news_context(result, "EURUSD", NOW)
-        self.assertTrue(ok)
-        self.assertEqual(state["status"], "caution")
+        self.assertFalse(evaluate_news_context(result, "EURUSD", NOW)[0])
 
     def test_more_paid_records_fails_closed(self):
         result = self.adapt(payload(more_on_paid_plans=2))
@@ -87,12 +85,14 @@ class FinanceCalendarAdapterTests(unittest.TestCase):
         result = self.adapt(payload([row]))
         self.assertEqual(result["events"], [])
 
-    def test_all_day_high_impact_preserves_date_only(self):
+    def test_all_day_high_impact_preserves_date_only_as_caution(self):
         row = {"id":"holiday", "name":"US release", "country":"US", "impact":"high", "date":"2026-12-05",
                "release_at_utc":None, "all_day":True, "status":"confirmed"}
         result = self.adapt(payload([row]))
         self.assertIsNone(result["events"][0]["event_at_ms"])
-        self.assertFalse(evaluate_news_context(result, "EURUSD", NOW)[0])
+        ok, _reason, state = evaluate_news_context(result, "EURUSD", NOW)
+        self.assertTrue(ok)
+        self.assertEqual(state["status"], "caution")
 
     def test_unsupported_pair_fails_closed(self):
         result = self.adapt(payload(), "USDJPY")
