@@ -21,7 +21,7 @@ def _record(tmp_path, monkeypatch, mode="SCALP", signal_ts=1_800_000_000_000):
     return recorded
 
 
-def _candle(ts, low, high, close=1.1010, open_=1.1005):
+def _candle(ts, low, high, close=1.1002, open_=1.1000):
     return {"ts": ts, "open": open_, "high": high, "low": low, "close": close}
 
 
@@ -30,9 +30,9 @@ def test_lifecycle_marks_each_target_and_terminal_tp3(tmp_path, monkeypatch):
     _record(tmp_path, monkeypatch, signal_ts=signal_ts)
     candles = [
         _candle(signal_ts + 300_000, 1.0998, 1.1005),  # entry only
-        _candle(signal_ts + 600_000, 1.1004, 1.1022),  # TP1
-        _candle(signal_ts + 900_000, 1.1010, 1.1042),  # TP2
-        _candle(signal_ts + 1_200_000, 1.1030, 1.1062),  # TP3
+        _candle(signal_ts + 600_000, 1.1004, 1.1022, close=1.1020, open_=1.1006),  # TP1
+        _candle(signal_ts + 900_000, 1.1010, 1.1042, close=1.1040, open_=1.1020),  # TP2
+        _candle(signal_ts + 1_200_000, 1.1030, 1.1062, close=1.1060, open_=1.1040),  # TP3
     ]
     result = review_signal_outcomes(
         {"bars": {"EURUSD": {"M5": candles}}, "quotes": {}},
@@ -61,7 +61,7 @@ def test_stop_loss_wins_ambiguous_same_candle_as_conservative_rule(tmp_path, mon
 def test_scalp_expires_if_entry_was_never_touched(tmp_path, monkeypatch):
     signal_ts = 1_800_000_000_000
     _record(tmp_path, monkeypatch, signal_ts=signal_ts)
-    candles = [_candle(signal_ts + 300_000, 1.0970, 1.0990)]
+    candles = [_candle(signal_ts + 300_000, 1.0970, 1.0990, close=1.0985, open_=1.0980)]
     review_signal_outcomes(
         {"bars": {"EURUSD": {"M5": candles}}, "quotes": {}},
         now_ms=signal_ts + 20 * 60_000,
