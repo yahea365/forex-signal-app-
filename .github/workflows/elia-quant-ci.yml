@@ -6,7 +6,8 @@ on:
     paths:
       - "Dockerfile.quant"
       - "app/quant_lab/**"
-      - "tests/test_quant_ensemble_attractors.py"
+      - "tests/test_quant_predictive_models_ledger.py"
+      - "tests/test_quant_ensemble_attractors.py tests/test_quant_predictive_models_ledger.py"
       - "app/elia_ai_engine_v3.py"
       - "app/elia_eight_core.py"
       - "app/elia_v3_adapter.py"
