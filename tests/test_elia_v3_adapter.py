@@ -131,3 +131,21 @@ def test_post_news_swing_direction_requires_dxy_surprise_and_m5_reaction_alignme
     assert _confirmed_macro_direction(aligned) == -1
     assert _confirmed_macro_direction(mixed) == 0
     assert _confirmed_macro_direction(incomplete) == 0
+
+
+def test_wait_diagnostics_expose_each_technical_core_gate():
+    bars = [
+        Bar(str(i), 1.0800, 1.0802, 1.0798, 1.0800)
+        for i in range(80)
+    ]
+    market = MarketSnapshot(
+        symbol="EURUSD", bid=1.0800, ask=1.08005,
+        m5=bars, m15=bars, h1=bars, h4=bars, d1=bars,
+        data_age_seconds=1.0, source="diagnostic-test",
+    )
+    diagnostic = _engine_diagnostics(market)
+    assert set(diagnostic) == {"SCALP", "SWING", "MULTI_DAY", "REVERSAL"}
+    assert "buy_sweep" in diagnostic["SCALP"]["facts"]
+    assert "macro_override" in diagnostic["SWING"]["facts"]
+    assert "extension_atr" in diagnostic["MULTI_DAY"]["facts"]
+    assert "lower_wick_ratio" in diagnostic["REVERSAL"]["facts"]

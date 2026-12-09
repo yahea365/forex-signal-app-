@@ -513,14 +513,23 @@ def analyst_overlay(s: MarketSnapshot, forecast: Optional[AnalystForecast]) -> d
             "note":"این دیدگاه مستقل است؛ confidence احتمال برد نیست و بدون کالیبراسیون نباید مبنای ورود باشد."}
 
 def _engine_diagnostics(s: MarketSnapshot) -> dict:
-    """Explain why each horizon is waiting; diagnostics never alter decisions."""
+    """Mirror every live engine gate and expose the exact facts behind WAIT."""
     ok, quality_reasons = _quality(s)
+    names = ("SCALP", "SWING", "MULTI_DAY", "REVERSAL")
     if not ok:
-        return {name: {"status": "BLOCKED", "reasons": list(quality_reasons)}
-                for name in ("SCALP", "SWING", "MULTI_DAY", "REVERSAL")}
+        return {name: {"status": "BLOCKED", "reasons": list(quality_reasons),
+                       "facts": {"spread_pips": round(_cost_pips(s), 2),
+                                 "quote_age_seconds": round(s.data_age_seconds, 1)}}
+                for name in names}
+
     out = {}
+    pip = _pip(s.symbol)
+
+    # SCALP: mirror the M5 sweep/impulse, RSI, direction-gap and cost gates.
     if not _valid_bars(s.m5) or not _valid_bars(s.m15):
-        out["SCALP"] = {"status":"WAIT","reasons":["برای اسکالپ حداقل ۳۰ کندل معتبر M5 و M15 لازم است."]}
+        out["SCALP"] = {"status": "WAIT",
+                        "reasons": ["برای اسکالپ حداقل ۳۰ کندل معتبر M5 و M15 لازم است."],
+                        "facts": {"m5_bars": len(s.m5), "m15_bars": len(s.m15), "required_bars": 30}}
     else:
         last, prev = s.m5[-1], s.m5[-2]
         rsi = _rsi(s.m5)
@@ -530,77 +539,157 @@ def _engine_diagnostics(s: MarketSnapshot) -> dict:
         sell_sweep = last.high > high and last.close < high and last.close < last.open
         buy_impulse = last.close > prev.high and last.close > last.open and 42 <= rsi <= 72
         sell_impulse = last.close < prev.low and last.close < last.open and 28 <= rsi <= 58
-        sweep = buy_sweep or sell_sweep
-        impulse = buy_impulse or sell_impulse
+        sweep, impulse = buy_sweep or sell_sweep, buy_impulse or sell_impulse
         buy_score, sell_score = _scalp_scores(buy_sweep, sell_sweep, buy_impulse, sell_impulse, rsi)
-        pip = _pip(s.symbol)
-        cost_price = _cost_pips(s) * pip
-        scalp_sl, scalp_tp, cost_ratio = _scalp_cost_metrics(_atr(s.m5), pip, cost_price)
-        if market_regime(s.m5)["state"] == "RANGE" and market_regime(s.m15)["state"] == "RANGE" and not sweep:
-            why = ["هر دو تایم‌فریم کوتاه در رنج‌اند و sweep/reclaim معتبر دیده نشد."]
-        elif not (sweep or impulse):
-            why = ["شکست/بازپس‌گیری معتبر یا کندل شتاب‌دار در M5 تشکیل نشده است."]
-        elif max(buy_score, sell_score) < 2.5:
-            why = [f"محرک اولیه وجود دارد، اما امتیاز {max(buy_score, sell_score):.2f} کمتر از 2.50 است؛ RSI={rsi:.1f}."]
-        elif abs(buy_score - sell_score) < 0.5:
-            why = [f"امتیاز خرید و فروش نزدیک است؛ اختلاف {abs(buy_score-sell_score):.2f} کمتر از 0.50."]
-        elif cost_ratio > 0.35:
-            why = [f"هزینه معامله {cost_ratio*100:.1f}% فاصله هدف است؛ سقف مجاز 35%."]
-        else:
-            why = ["ستاپ اولیه عبور کرده؛ تأیید نهایی یا محدودیت دیگری مانع صدور شده است."]
-        out["SCALP"] = {"status":"WAIT","reasons":why,"facts":{
-            "rsi_m5":round(rsi,1),"regime_m5":market_regime(s.m5),
-            "regime_m15":market_regime(s.m15),"sweep_reclaim":bool(sweep),
-            "impulse_break":bool(impulse),"buy_score":round(buy_score,2),
-            "sell_score":round(sell_score,2),"score_gap":round(abs(buy_score-sell_score),2),
-            "atr_pips":round(_atr(s.m5)/pip,2),
-            "stop_distance_pips":round(scalp_sl/pip,2),
-            "target_distance_pips":round(scalp_tp/pip,2),
-            "cost_to_target_pct":round(cost_ratio*100,1),"cost_filter_pass":cost_ratio<=0.35,
-            "spread_pips":round(_cost_pips(s),2),
-            "quote_age_seconds":round(s.data_age_seconds,1),
-            "post_news_impulse_direction":_post_news_impulse_direction(s),
-            "event_minutes":s.event_minutes,
-            "news_event_age_minutes":s.news_event_age_minutes,
-            "required":"sweep/reclaim یا impulse معتبر؛ خبر قفل زمانی ندارد و در صورت حرکت شدید، فقط پولبک خلاف جهت برای اسکالپ بررسی می‌شود"
+        regime5, regime15 = market_regime(s.m5), market_regime(s.m15)
+        sl_dist, tp_dist, cost_ratio = _scalp_cost_metrics(_atr(s.m5), pip, _cost_pips(s) * pip)
+        selected = "BUY" if buy_score > sell_score else ("SELL" if sell_score > buy_score else "WAIT")
+        post_news_impulse = _post_news_impulse_direction(s)
+        expected_pullback = ("SELL" if post_news_impulse > 0 else "BUY") if post_news_impulse else None
+        why = []
+        if regime5["state"] == "RANGE" and regime15["state"] == "RANGE" and not sweep:
+            why.append("هر دو تایم‌فریم کوتاه در رنج‌اند و sweep/reclaim معتبر دیده نشد.")
+        if not (sweep or impulse):
+            why.append("شکست/بازپس‌گیری معتبر یا کندل شتاب‌دار در M5 تشکیل نشده است.")
+        if max(buy_score, sell_score) < 2.5:
+            why.append(f"امتیاز بهترین سمت {max(buy_score, sell_score):.2f} کمتر از 2.50 است؛ RSI={rsi:.1f}.")
+        if abs(buy_score - sell_score) < 0.5:
+            why.append(f"اختلاف امتیاز خرید/فروش {abs(buy_score-sell_score):.2f} کمتر از 0.50 است.")
+        if post_news_impulse and selected != expected_pullback:
+            why.append(f"پس از حرکت شدید خبر، فقط پولبک {expected_pullback} مجاز است؛ ستاپ فعلی {selected} است.")
+        if cost_ratio > 0.35:
+            why.append(f"هزینه معامله {cost_ratio*100:.1f}% فاصله هدف است؛ سقف مجاز 35%.")
+        if not why:
+            why.append("شرایط تشخیصی عبور کرده؛ علت باقی‌مانده باید در خروجی مستقیم موتور بررسی شود.")
+        out["SCALP"] = {"status": "WAIT", "reasons": why, "facts": {
+            "rsi_m5": round(rsi, 1), "regime_m5": regime5, "regime_m15": regime15,
+            "buy_sweep": bool(buy_sweep), "sell_sweep": bool(sell_sweep),
+            "buy_impulse": bool(buy_impulse), "sell_impulse": bool(sell_impulse),
+            "buy_score": round(buy_score, 2), "sell_score": round(sell_score, 2),
+            "score_gap": round(abs(buy_score-sell_score), 2), "selected_direction": selected,
+            "atr_pips": round(_atr(s.m5)/pip, 2),
+            "stop_distance_pips": round(sl_dist/pip, 2),
+            "target_distance_pips": round(tp_dist/pip, 2),
+            "cost_to_target_pct": round(cost_ratio*100, 1), "cost_filter_pass": cost_ratio <= 0.35,
+            "spread_pips": round(_cost_pips(s), 2), "quote_age_seconds": round(s.data_age_seconds, 1),
+            "post_news_impulse_direction": post_news_impulse,
+            "required_pullback_direction": expected_pullback,
+            "event_minutes": s.event_minutes, "news_event_age_minutes": s.news_event_age_minutes,
         }}
+
+    # SWING: H4 bias, H1/M15 continuation, post-news macro override and exhaustion.
     if not _valid_bars(s.h1) or not _valid_bars(s.h4):
-        out["SWING"] = {"status":"WAIT","reasons":["برای سوئینگ داده معتبر H1 و H4 کافی نیست."]}
+        out["SWING"] = {"status": "WAIT", "reasons": ["برای سوئینگ داده معتبر H1 و H4 کافی نیست."],
+                        "facts": {"h1_bars": len(s.h1), "h4_bars": len(s.h4), "required_bars": 30}}
     else:
         h1, h4 = _trend(s.h1), _trend(s.h4)
-        r4 = market_regime(s.h4)
+        r1, r4 = market_regime(s.h1), market_regime(s.h4)
+        macro_direction = _confirmed_macro_direction(s)
+        post_news_impulse = _post_news_impulse_direction(s)
+        macro_override = macro_direction != 0 and macro_direction == post_news_impulse
+        direction = macro_direction if macro_override else h4
+        countertrend = direction != 0 and (h1 == -direction or r1["kama"] == -direction)
+        pullback_resumed = (_pullback_resumption_trigger(s.m15, direction)
+                            if countertrend or macro_override else False)
+        last, previous = s.h1[-1], s.h1[-2]
+        breakout = ((last.close > last.open and last.close > previous.high) if direction > 0 else
+                    (last.close < last.open and last.close < previous.low)) if direction else False
+        atr, rsi = _atr(s.h1), _rsi(s.h1)
+        extension, vol_ratio = _extension_atr(s.h1), _volatility_ratio(s.h1)
         why = []
-        if h4 == 0: why.append("جهت روند H4 مشخص نیست.")
-        if h1 == -h4 and h4 != 0: why.append("روند H1 با جهت اصلی H4 تعارض دارد.")
+        if direction == 0: why.append("جهت H4 خنثی است و تأیید کامل DXY/غافلگیری خبر/واکنش M5 برای جایگزینی آن وجود ندارد.")
         if r4["state"] == "RANGE": why.append("رژیم H4 رنج است.")
-        if not why: why.append("ماشه ورود H1، پولبک و محدودیت فرسودگی/امتداد هنوز هم‌زمان تأیید نشده‌اند.")
-        out["SWING"] = {"status":"WAIT","reasons":why,"facts":{
-            "h1_trend":h1,"h4_trend":h4,"h4_regime":r4,
-            "h1_regime":market_regime(s.h1),"spread_pips":round(_cost_pips(s),2),
-            "quote_age_seconds":round(s.data_age_seconds,1),
-            "required":"روند H4 مشخص، تعارض H1 رفع، رژیم H4 غیررنج، ماشه کندل H1 و فیلتر فرسودگی"
+        if direction and not macro_override and r4["kama"] not in (0, direction):
+            why.append("شیب KAMA در H4 با جهت سوئینگ هم‌سو نیست.")
+        if countertrend and not pullback_resumed:
+            why.append("H1 هنوز خلاف جهت سوئینگ پولبک می‌زند و شکست بسته‌شده M15 تأیید نشده است.")
+        if direction and not macro_override and not countertrend and r1["kama"] not in (0, direction):
+            why.append("شیب KAMA در H1 با جهت سوئینگ هم‌سو نیست.")
+        if direction and h1 == 0 and not breakout and not pullback_resumed:
+            why.append("روند H1 خنثی است و ماشه شکست کندل H1/M15 تشکیل نشده است.")
+        if r1["state"] == "RANGE" and not breakout and not pullback_resumed:
+            why.append("رژیم H1 رنج است و شکست/ادامه حرکت تأیید نشده است.")
+        if atr <= 0: why.append("ATR تایم‌فریم H1 معتبر نیست.")
+        if direction and ((direction > 0 and rsi > 76) or (direction < 0 and rsi < 24)):
+            why.append("ورود به‌علت اشباع/فرسودگی شدید RSI مسدود شد.")
+        if extension > 2.0: why.append(f"امتداد قیمت {extension:.2f} ATR از EMA20 بیشتر از سقف 2.00 است.")
+        if vol_ratio > 2.8: why.append(f"نسبت نوسان {vol_ratio:.2f} از سقف 2.80 بیشتر است.")
+        if not why: why.append("همه شروط تشخیصی عبور کرده‌اند؛ خروجی مستقیم موتور باید بررسی شود.")
+        out["SWING"] = {"status": "WAIT", "reasons": why, "facts": {
+            "h1_trend": h1, "h4_trend": h4, "swing_direction": direction,
+            "macro_direction": macro_direction, "macro_override": macro_override,
+            "post_news_impulse_direction": post_news_impulse,
+            "h1_countertrend": countertrend, "pullback_resumed_m15": pullback_resumed,
+            "h1_breakout": breakout, "h1_regime": r1, "h4_regime": r4,
+            "rsi_h1": round(rsi, 1), "atr_h1_pips": round(atr/pip, 2),
+            "extension_atr": round(extension, 2), "volatility_ratio": round(vol_ratio, 2),
+            "spread_pips": round(_cost_pips(s), 2), "quote_age_seconds": round(s.data_age_seconds, 1),
+            "dxy_bias": s.dxy_bias, "news_bias": s.news_bias,
+            "news_reaction_bias": s.news_reaction_bias,
         }}
+
+    # MULTI_DAY: H4/D1 alignment, KAMA regime, RSI exhaustion and ATR extension.
     if not _valid_bars(s.h4) or not _valid_bars(s.d1):
-        out["MULTI_DAY"] = {"status":"WAIT","reasons":["برای معامله چندروزه داده معتبر H4 و D1 کافی نیست."]}
+        out["MULTI_DAY"] = {"status": "WAIT", "reasons": ["برای معامله چندروزه داده معتبر H4 و D1 کافی نیست."],
+                            "facts": {"h4_bars": len(s.h4), "d1_bars": len(s.d1), "required_bars": 30}}
     else:
         h4, d1 = _trend(s.h4), _trend(s.d1)
+        r4, rd = market_regime(s.h4), market_regime(s.d1)
+        atr, rsi = _atr(s.d1), _rsi(s.d1)
+        extension, vol_ratio = _extension_atr(s.d1), _volatility_ratio(s.d1)
         why = []
         if not h4 or h4 != d1: why.append("جهت H4 و D1 هم‌سو نیست.")
-        if market_regime(s.h4)["state"] == "RANGE" or market_regime(s.d1)["state"] == "RANGE":
+        if r4["state"] == "RANGE" or rd["state"] == "RANGE":
             why.append("حداقل یکی از تایم‌فریم‌های H4/D1 در رژیم رنج است.")
-        if not why: why.append("فیلترهای امتداد، نوسان یا فرسودگی روند مانع ورود شده‌اند.")
-        out["MULTI_DAY"] = {"status":"WAIT","reasons":why,"facts":{
-            "h4_trend":h4,"d1_trend":d1,"h4_regime":market_regime(s.h4),
-            "d1_regime":market_regime(s.d1),"spread_pips":round(_cost_pips(s),2),
-            "quote_age_seconds":round(s.data_age_seconds,1),
-            "required":"هم‌جهتی H4/D1، هر دو غیررنج، بدون فرسودگی یا نوسان غیرعادی"
+        if rd["kama"] not in (0, d1): why.append("شیب KAMA در D1 با جهت روند هم‌سو نیست.")
+        if h4 and ((h4 > 0 and rsi > 78) or (h4 < 0 and rsi < 22)):
+            why.append("RSI روزانه وارد ناحیه فرسودگی شده است.")
+        if extension > 2.5: why.append(f"امتداد D1 برابر {extension:.2f} ATR و بالاتر از سقف 2.50 است.")
+        if vol_ratio > 3.0: why.append(f"نسبت نوسان D1 برابر {vol_ratio:.2f} و بالاتر از سقف 3.00 است.")
+        if atr <= 0: why.append("ATR روزانه معتبر نیست.")
+        if not why: why.append("همه شروط تشخیصی عبور کرده‌اند؛ خروجی مستقیم موتور باید بررسی شود.")
+        out["MULTI_DAY"] = {"status": "WAIT", "reasons": why, "facts": {
+            "h4_trend": h4, "d1_trend": d1, "h4_regime": r4, "d1_regime": rd,
+            "rsi_d1": round(rsi, 1), "atr_d1_pips": round(atr/pip, 2),
+            "extension_atr": round(extension, 2), "volatility_ratio": round(vol_ratio, 2),
+            "spread_pips": round(_cost_pips(s), 2), "quote_age_seconds": round(s.data_age_seconds, 1),
         }}
-    if not _valid_bars(s.m15) or not _valid_bars(s.h1):
-        out["REVERSAL"] = {"status":"WAIT","reasons":["برای تشخیص برگشت، داده معتبر M15 و H1 کافی نیست."]}
-    else:
-        out["REVERSAL"] = {"status":"WAIT","reasons":["sweep/reclaim همراه با سایه رد قیمت و تأیید RSI هنوز کامل نشده است."]}
-    return out
 
+    # REVERSAL: M15 sweep/reclaim, rejection wick and RSI confirmation.
+    if not _valid_bars(s.m15) or not _valid_bars(s.h1):
+        out["REVERSAL"] = {"status": "WAIT", "reasons": ["برای تشخیص برگشت، داده معتبر M15 و H1 کافی نیست."],
+                           "facts": {"m15_bars": len(s.m15), "h1_bars": len(s.h1), "required_bars": 30}}
+    else:
+        bars = s.m15
+        last = bars[-1]
+        atr, rsi = _atr(bars), _rsi(bars)
+        recent = bars[-9:-1]
+        prior_low = min(x.low for x in recent) if recent else last.low
+        prior_high = max(x.high for x in recent) if recent else last.high
+        candle_range = max(last.high-last.low, pip)
+        lower_wick = min(last.open, last.close)-last.low
+        upper_wick = last.high-max(last.open, last.close)
+        lower_ratio, upper_ratio = lower_wick/candle_range, upper_wick/candle_range
+        buy = (len(recent) >= 7 and last.low < prior_low and last.close > prior_low
+               and last.close > last.open and lower_ratio >= 0.30 and rsi <= 48)
+        sell = (len(recent) >= 7 and last.high > prior_high and last.close < prior_high
+                and last.close < last.open and upper_ratio >= 0.30 and rsi >= 52)
+        why = []
+        if len(recent) < 7: why.append("حداقل ۷ کندل پیشین M15 برای سنجش sweep موجود نیست.")
+        if not buy and not sell:
+            why.append("sweep/reclaim با سایه رد قیمت و RSI هم‌زمان تأیید نشده است.")
+        if buy and sell: why.append("شرط برگشت خرید و فروش هم‌زمان فعال شده؛ جهت مبهم است.")
+        if atr <= 0: why.append("ATR در M15 معتبر نیست.")
+        if not why: why.append("ستاپ برگشت تشخیصی عبور کرده؛ خروجی مستقیم موتور باید بررسی شود.")
+        out["REVERSAL"] = {"status": "WAIT", "reasons": why, "facts": {
+            "buy_reversal": bool(buy), "sell_reversal": bool(sell),
+            "prior_low": prior_low, "prior_high": prior_high,
+            "last_low": last.low, "last_high": last.high,
+            "lower_wick_ratio": round(lower_ratio, 3), "upper_wick_ratio": round(upper_ratio, 3),
+            "rsi_m15": round(rsi, 1), "atr_m15_pips": round(atr/pip, 2),
+            "h1_trend": _trend(s.h1), "spread_pips": round(_cost_pips(s), 2),
+        }}
+    return out
 
 def _apply_macro_context(signals: Sequence[Signal], s: MarketSnapshot) -> None:
     """Let DXY, event surprise and measured price reaction inform—not veto—setups."""
