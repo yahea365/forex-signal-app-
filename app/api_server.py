@@ -304,11 +304,45 @@ _FORECAST_CACHE: dict[str, dict[str, Any]] = {
 
 
 def _forecast_signature(snapshot: dict[str, Any] | None) -> tuple:
-    bars = (snapshot or {}).get("bars") or {}
-    return tuple((symbol, max((int(row.get("ts", row.get("timestamp", 0)) or 0)
-                               for row in ((bars.get(symbol) or {}).get("M15") or [])
-                               if isinstance(row, dict)), default=0))
-                 for symbol in ("EURUSD", "GBPUSD"))
+    """Fingerprint every input that can change either forecast engine."""
+    source = snapshot or {}
+    bars = source.get("bars") or {}
+    bar_state = []
+    for symbol in ("EURUSD", "GBPUSD"):
+        symbol_bars = bars.get(symbol) or {}
+        for timeframe in ("M15", "H1", "H4", "D1"):
+            rows = symbol_bars.get(timeframe) or []
+            tail = tuple(
+                tuple(str(row.get(key)) for key in ("ts", "timestamp", "open", "high", "low", "close"))
+                for row in rows[-3:] if isinstance(row, dict)
+            )
+            last_ts = 0
+            if rows and isinstance(rows[-1], dict):
+                try:
+                    last_ts = int(rows[-1].get("ts", rows[-1].get("timestamp", 0)) or 0)
+                except (TypeError, ValueError):
+                    last_ts = 0
+            bar_state.append((symbol, timeframe, len(rows), last_ts, tail))
+
+    dxy = source.get("dxy") or {}
+    dxy_state = tuple(str(dxy.get(key)) for key in
+                      ("status", "trend", "value", "timeframe", "ts", "source"))
+    news = source.get("news") or {}
+    events = []
+    for event in news.get("events") or []:
+        if not isinstance(event, dict):
+            continue
+        events.append(tuple(str(event.get(key)) for key in (
+            "currency", "impact", "event_at_ms", "provider_event_id", "name",
+            "actual", "forecast", "previous", "status"
+        )))
+    news_state = (
+        str(news.get("status")), str(news.get("source")), str(news.get("checked_at")),
+        str(news.get("coverage_complete")), str(news.get("truncated")),
+        str(news.get("coverage_start_ms")), str(news.get("coverage_end_ms")),
+        tuple(sorted(events)),
+    )
+    return ("bars", tuple(bar_state), "dxy", dxy_state, "news", news_state)
 
 
 def _forecast_result_valid(engine: str, result: dict[str, Any]) -> bool:
@@ -334,7 +368,11 @@ def _forecast_refresh_worker() -> None:
         with _lock:
             snapshot = copy.deepcopy(_state.get("snapshot"))
         signature = _forecast_signature(snapshot)
-        if not isinstance(snapshot, dict) or not any(ts for _, ts in signature):
+        has_m15 = isinstance(snapshot, dict) and any(
+            bool(((snapshot.get("bars") or {}).get(symbol) or {}).get("M15"))
+            for symbol in ("EURUSD", "GBPUSD")
+        )
+        if not has_m15:
             with _FORECAST_CACHE_LOCK:
                 for slot in _FORECAST_CACHE.values():
                     slot["running"] = False
@@ -407,7 +445,10 @@ def _schedule_forecast_refresh(force: bool = False) -> None:
     if not isinstance(snapshot, dict):
         return
     signature = _forecast_signature(snapshot)
-    if not any(ts for _, ts in signature):
+    if not any(
+        bool(((snapshot.get("bars") or {}).get(symbol) or {}).get("M15"))
+        for symbol in ("EURUSD", "GBPUSD")
+    ):
         return
     with _FORECAST_CACHE_LOCK:
         if _FORECAST_REFRESH_THREAD is not None and _FORECAST_REFRESH_THREAD.is_alive():
@@ -635,6 +676,7 @@ def _refresh_dxy() -> None:
             "complete_for_signals": False,
         }
         _state["snapshot"] = snapshot
+    _schedule_forecast_refresh()
 
 
 def _start_dxy_refresh() -> str:
@@ -671,6 +713,7 @@ def _refresh_finance_calendar() -> None:
                 "news_source": news.get("source"), "news_checked_at": now_ms,
                 "complete_for_signals": False}
             _state["snapshot"] = snapshot
+        _schedule_forecast_refresh()
         return
     eur = client.fetch("EURUSD", now_ms=now_ms)
     gbp = client.fetch("GBPUSD", now_ms=now_ms)
@@ -704,6 +747,7 @@ def _refresh_finance_calendar() -> None:
             "complete_for_signals": False,
         }
         _state["snapshot"] = snapshot
+    _schedule_forecast_refresh()
 
 
 def _start_finance_calendar_refresh() -> str:

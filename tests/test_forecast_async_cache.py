@@ -37,3 +37,43 @@ def test_forecast_endpoint_returns_cached_result_without_running_model(monkeypat
         with api_server._FORECAST_CACHE_LOCK:
             api_server._FORECAST_CACHE["statistical"].clear()
             api_server._FORECAST_CACHE["statistical"].update(old)
+
+
+def _forecast_test_snapshot():
+    return {
+        "bars": {
+            "EURUSD": {
+                "M15": [{"ts": 1000, "open": 1.1, "high": 1.2, "low": 1.0, "close": 1.1}],
+                "H1": [{"ts": 2000, "open": 1.1, "high": 1.2, "low": 1.0, "close": 1.1}],
+                "H4": [{"ts": 3000, "open": 1.1, "high": 1.2, "low": 1.0, "close": 1.1}],
+                "D1": [{"ts": 4000, "open": 1.1, "high": 1.2, "low": 1.0, "close": 1.1}],
+            },
+            "GBPUSD": {"M15": [], "H1": [], "H4": [], "D1": []},
+        },
+        "dxy": {"status": "valid", "trend": "SELL", "value": 104.2,
+                "timeframe": "D1", "ts": 5000, "source": "test"},
+        "news": {"status": "clear", "source": "test", "checked_at": 6000,
+                 "coverage_complete": True, "truncated": False,
+                 "coverage_start_ms": 1000, "coverage_end_ms": 10000,
+                 "events": [{"currency": "USD", "impact": "high", "event_at_ms": 7000,
+                             "provider_event_id": "cpi", "name": "CPI",
+                             "actual": 3.1, "forecast": 3.0, "previous": 2.9,
+                             "status": "released"}]},
+    }
+
+
+def test_forecast_signature_tracks_native_timeframes_and_macro_context():
+    snapshot = _forecast_test_snapshot()
+    baseline = api_server._forecast_signature(snapshot)
+    snapshot["bars"]["EURUSD"]["H4"][-1]["ts"] += 14_400_000
+    assert api_server._forecast_signature(snapshot) != baseline
+
+    snapshot = _forecast_test_snapshot()
+    baseline = api_server._forecast_signature(snapshot)
+    snapshot["dxy"]["trend"] = "BUY"
+    assert api_server._forecast_signature(snapshot) != baseline
+
+    snapshot = _forecast_test_snapshot()
+    baseline = api_server._forecast_signature(snapshot)
+    snapshot["news"]["events"][0]["actual"] = 2.7
+    assert api_server._forecast_signature(snapshot) != baseline
