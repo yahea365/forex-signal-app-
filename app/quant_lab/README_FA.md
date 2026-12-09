@@ -53,3 +53,24 @@ any gating role is considered.
 
 The original ELIA TRADE `main` branch remains untouched. This is still not an
 APK and no live service deployment or real-market validation is claimed.
+
+## Strategy and event-policy changes in the Quant copy
+
+- SWING now requires an H1 pullback into the EMA20 area and a separate closed
+  candle reclaim/rejection in the H4 trend direction. A late breakout alone is
+  not an entry trigger. SELL is withheld below RSI 30 and BUY above RSI 70;
+  ATR-based SL/TP includes a spread-cost floor.
+- High-impact news no longer creates a pre-release blackout in this branch.
+  Before release it is watch-only. In the first 15 minutes after release, the
+  Quant adapter waits for actual-vs-forecast data, explicit currency impact
+  semantics, and a measured closed M5 reaction aligned with the pair bias.
+  Missing or conflicting post-release evidence keeps the result at WAIT.
+- Calendar coverage, timestamps, DXY freshness, quote quality and candle
+  integrity remain fail-closed. A missing/invalid data source is not treated
+  as a neutral market condition.
+
+Still not implemented: trained CNN-BiLSTM/XGBoost models, live yield-differential
+feeds, a validated largest-Lyapunov estimator, and any production-grade model
+voting. The current predictive AI remains a lightweight chronological
+multinomial model and the statistical engine remains a bootstrap research
+model. No accuracy or return claims are made.
