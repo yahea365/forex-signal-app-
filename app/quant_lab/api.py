@@ -1,11 +1,13 @@
 """Standalone ELIA QUANT research API; intentionally isolated from production ELIA routes."""
 from __future__ import annotations
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Header
 from pydantic import BaseModel, Field
 from typing import Any
 from pathlib import Path
 import sys
+import os
+import secrets
 
 ROOT = Path(__file__).resolve().parents[2]
 APP_DIR = ROOT / "app"
@@ -70,8 +72,16 @@ def forecast(request: SnapshotRequest) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail=f"Forecast unavailable: {type(exc).__name__}") from exc
 
 @app.post("/api/quant/ledger/record")
-def ledger_record(request: LedgerRecordRequest) -> dict[str, Any]:
+def _authorize_ledger(x_elia_ledger_key: str | None) -> None:
+    expected = os.environ.get("ELIA_QUANT_LEDGER_KEY")
+    if not expected or not x_elia_ledger_key or not secrets.compare_digest(expected, x_elia_ledger_key):
+        raise HTTPException(status_code=401, detail="Ledger authorization required")
+
+
+def ledger_record(request: LedgerRecordRequest,
+                  x_elia_ledger_key: str | None = Header(default=None)) -> dict[str, Any]:
     """Persist a forecast issued by a caller; no forecast is auto-invented."""
+    _authorize_ledger(x_elia_ledger_key)
     result = record_forecast(request.payload)
     if result.get("state") == "INVALID":
         raise HTTPException(status_code=422, detail=result.get("reason"))
@@ -79,7 +89,9 @@ def ledger_record(request: LedgerRecordRequest) -> dict[str, Any]:
 
 
 @app.post("/api/quant/ledger/{forecast_id}/resolve")
-def ledger_resolve(forecast_id: str, request: LedgerResolveRequest) -> dict[str, Any]:
+def ledger_resolve(forecast_id: str, request: LedgerResolveRequest,
+                   x_elia_ledger_key: str | None = Header(default=None)) -> dict[str, Any]:
+    _authorize_ledger(x_elia_ledger_key)
     result = resolve_forecast(forecast_id, request.outcome_return)
     if result.get("state") == "NOT_FOUND":
         raise HTTPException(status_code=404, detail="Forecast not found")
@@ -89,5 +101,6 @@ def ledger_resolve(forecast_id: str, request: LedgerResolveRequest) -> dict[str,
 
 
 @app.get("/api/quant/ledger/metrics")
-def ledger_get_metrics() -> dict[str, Any]:
+def ledger_get_metrics(x_elia_ledger_key: str | None = Header(default=None)) -> dict[str, Any]:
+    _authorize_ledger(x_elia_ledger_key)
     return ledger_metrics()
