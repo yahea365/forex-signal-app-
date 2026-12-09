@@ -21,6 +21,47 @@ except ImportError:  # package-style test/import
 
 TIMEFRAMES = {"M5": "m5", "M15": "m15", "H1": "h1", "H4": "h4", "D1": "d1"}
 
+
+def _news_effect_overlay(event: dict[str, Any], pair: str, now_ms: int) -> dict[str, Any]:
+    """Five-minute, observed-only currency effect; never predicts or vetoes a setup."""
+    reaction = event.get("reaction") if isinstance(event.get("reaction"), dict) else {}
+    event_at = event.get("event_at_ms")
+    observed_open = reaction.get("observed_candle_open_ms")
+    pair_bias = event.get("pair_bias")
+    currency = event.get("currency")
+    if (event.get("actual_forecast_available") is not True
+            or reaction.get("status") != "measured"
+            or not isinstance(event_at, int) or not isinstance(observed_open, int)
+            or pair not in ("EURUSD", "GBPUSD")
+            or currency not in (("EUR", "USD") if pair == "EURUSD" else ("GBP", "USD"))
+            or pair_bias not in ("positive", "negative", "neutral")):
+        return {"active": False, "state": "UNVERIFIED", "currency": currency,
+                "effect": "UNKNOWN", "reason": "Actual/Forecast یا واکنش کامل M5 تأیید نشده است."}
+    confirmed_at = observed_open + 5 * 60_000
+    expires_at = confirmed_at + 5 * 60_000
+    if now_ms < confirmed_at:
+        return {"active": False, "state": "WAITING_CONFIRMATION", "currency": currency,
+                "effect": "UNKNOWN", "confirmed_at_ms": confirmed_at,
+                "reason": "در انتظار بسته‌شدن کندل واکنش M5."}
+    if now_ms >= expires_at:
+        return {"active": False, "state": "EXPIRED", "currency": currency,
+                "effect": "UNKNOWN", "expires_at_ms": expires_at,
+                "reason": "پنجره پنج‌دقیقه‌ای اثر خبر پایان یافته است."}
+    direction = str(reaction.get("direction") or "FLAT").upper()
+    expected_pair_direction = {"positive": "UP", "negative": "DOWN", "neutral": "FLAT"}[pair_bias]
+    if direction != expected_pair_direction:
+        effect = "MIXED"
+    elif direction == "FLAT":
+        effect = "NEUTRAL"
+    else:
+        currency_up = direction == "UP" if currency in ("EUR", "GBP") else direction == "DOWN"
+        effect = "STRENGTHENING" if currency_up else "WEAKENING"
+    return {"active": True, "state": "CONFIRMED", "currency": currency,
+            "effect": effect, "pair": pair, "pair_reaction": direction,
+            "change_pips": reaction.get("change_pips"), "confirmed_at_ms": confirmed_at,
+            "expires_at_ms": expires_at,
+            "reason": "اثر فقط از Actual/Forecast معتبر و واکنش مشاهده‌شده کندل بسته M5 استخراج شده؛ پیش‌بینی یا محرک مستقل معامله نیست."}
+
 def _bars(snapshot: dict[str, Any], symbol: str, tf: str, now_ms: int) -> list[Bar]:
     raw = (((snapshot.get("bars") or {}).get(symbol) or {}).get(tf))
     try:
@@ -108,6 +149,7 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
                     signal["signal_candle_ts_ms"] = None
                     signal["signal_id"] = None
         result["news_research_context"] = news_context
+        result["news_effect_overlay"] = _news_effect_overlay(latest_event, symbol, now_ms)
         # DXY and verified event context influence scores and rationale in the
         # technical engines, but neither a pre/post-release timer nor missing
         # macro data can blanket-disable otherwise valid local setups.
