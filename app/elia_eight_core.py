@@ -9,6 +9,11 @@ from __future__ import annotations
 
 from typing import Any
 
+try:
+    from quant_lab.nonlinear_diagnostics import analyze_predictability
+except ImportError:
+    from .quant_lab.nonlinear_diagnostics import analyze_predictability
+
 
 def _state(value: Any) -> str:
     if not isinstance(value, dict):
@@ -98,6 +103,47 @@ def attach_eight_core(
         }
         cores = technical_cores + [statistical_core, ai_core, dxy_core, news_core]
         ready_core_count = sum(1 for core in cores if str(core.get("status", "")).upper() in {"SIGNAL", "AVAILABLE", "READY", "CLEAR"})
+
+        # Research-only nonlinear layer: it measures whether the recent price
+        # path looks structurally noisy. It does not veto or manufacture signals.
+        try:
+            nonlinear = analyze_predictability(snapshot, symbol, "M15")
+        except Exception as exc:
+            nonlinear = {"state": "UNKNOWN", "reason": type(exc).__name__,
+                         "trade_gate": "NOT_APPLIED"}
+        # Cross-model agreement is displayed only when both independent
+        # research engines actually emit a directional forecast for 24h.
+        def _research_side(payload: dict[str, Any], ai: bool) -> str:
+            h = (payload.get("horizons") or {}).get("24h") or {}
+            state = str(h.get("state", "")).upper()
+            if ai and state != "PREDICTION":
+                return "WAIT"
+            if not ai and payload.get("state") not in {"FORECAST_AVAILABLE", "FORECAST"}:
+                return "WAIT"
+            up = float(h.get("probability_up_pct", h.get("model_probability_up_pct", 0)) or 0)
+            down = float(h.get("probability_down_pct", h.get("model_probability_down_pct", 0)) or 0)
+            if max(up, down) < 55 or abs(up-down) < 10:
+                return "WAIT"
+            return "BUY" if up > down else "SELL"
+        stat_side = _research_side(stats_symbol, False)
+        ai_side = _research_side(ai_symbol, True)
+        if stat_side != "WAIT" and ai_side != "WAIT":
+            model_agreement = "AGREE" if stat_side == ai_side else "DISAGREE"
+        elif stat_side != "WAIT" or ai_side != "WAIT":
+            model_agreement = "ONE_MODEL_ONLY"
+        else:
+            model_agreement = "NO_DIRECTIONAL_MODEL"
+        active_sides = sorted({str(s.get("direction", "")).upper() for s in signals
+                               if str(s.get("direction", "")).upper() in {"BUY", "SELL"}})
+        technical_alignment = ("CONFLICT" if len(active_sides) > 1 else
+                               "UNANIMOUS" if len(active_sides) == 1 and len(signals) > 1 else
+                               "SINGLE_SETUP" if len(active_sides) == 1 else "NO_TECHNICAL_SIGNAL")
+        dxy_trend = str(dxy_context.get("trend", "UNKNOWN")).upper()
+        expected_pair_side = "SELL" if dxy_trend == "BUY" else "BUY" if dxy_trend == "SELL" else "UNKNOWN"
+        dxy_signal_alignment = ("ALIGNED" if expected_pair_side in active_sides else
+                                "OPPOSED" if active_sides and expected_pair_side != "UNKNOWN" else
+                                "UNKNOWN")
+
         result["eight_core"] = {
             "version": "elia-eight-core-v1",
             "core_count": 8,
@@ -109,6 +155,16 @@ def attach_eight_core(
             "macro_and_news_vote": False,
             "execution_enabled": False,
             "policy": "فقط چهار موتور فنی ستاپ می‌سازند؛ دو پیش‌بینی پژوهشی و دو زمینه کلان مستقل و غیررأیی هستند.",
+            "quality_overlay": {
+                "nonlinear_predictability": nonlinear,
+                "research_model_24h_agreement": model_agreement,
+                "research_model_sides": {"statistical": stat_side, "predictive_ai": ai_side},
+                "technical_signal_alignment": technical_alignment,
+                "dxy_pair_alignment": dxy_signal_alignment,
+                "directional_research_vote_enabled": False,
+                "nonlinear_signal_block_enabled": False,
+                "note": "این لایه‌ها برای تشخیص کیفیت و تعارض‌اند؛ تا آزمون آینده‌نگر، منطق ورود هسته‌های اصلی را تغییر نمی‌دهند."
+            },
         }
         result["research_forecasts"] = {
             "probabilistic": stats_symbol,
