@@ -1777,19 +1777,22 @@ def scan_v3_now():
     result["audit"] = {**saved, "strategy_version": "signal-engine-v4.0"}
     return result
 
-if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run("api_server:app", host="127.0.0.1", port=8765, reload=False)
-
 @app.get("/api/forward-analysis")
 def forward_analysis_suite():
-    """Expose the integrated forward-looking eight-core research/diagnostic view."""
-    from forward_looking_suite_v1 import build_forward_looking_suite
+    """Expose forward analysis together with the latest real scan result."""
     with _lock:
         snapshot = copy.deepcopy(_state.get("snapshot"))
+        latest_scan = copy.deepcopy(_state.get("last_scan"))
     if not isinstance(snapshot, dict):
         return {"version": "elia-forward-suite-v1.0", "state": "WAIT",
                 "reason": "هیچ داده بازار دریافت نشده است.",
                 "symbols": {}, "execution_enabled": False}
-    return build_forward_looking_suite(snapshot, now_ms=int(time.time() * 1000))
+    return build_forward_looking_suite(
+        snapshot, latest_scan=latest_scan, now_ms=int(time.time() * 1000)
+    )
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("api_server:app", host="127.0.0.1", port=8765, reload=False)
 
