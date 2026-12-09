@@ -312,23 +312,37 @@ def scalp(s: MarketSnapshot) -> Optional[Signal]:
                   "اگر قیمت سطح sweep را پس بگیرد/بشکند، سناریوی مخالف بررسی شود",
                   _cost_pips(s))
 
+def _pullback_resumption_trigger(bars: Sequence[Bar], direction: int) -> bool:
+    """Closed M15 break in the H4 direction after an H1 counter-trend pullback."""
+    if direction not in (-1, 1) or not _valid_bars(bars):
+        return False
+    last, previous = bars[-1], bars[-2]
+    if direction < 0:
+        return last.close < last.open and last.close < previous.low
+    return last.close > last.open and last.close > previous.high
+
+
 def swing(s: MarketSnapshot) -> Optional[Signal]:
     """H4 sets the swing bias; H1 supplies the entry trigger; D1 is context only."""
     ok,_=_quality(s)
     if not ok or not _valid_bars(s.h1) or not _valid_bars(s.h4): return None
     h1_trend,h4_trend=_trend(s.h1),_trend(s.h4)
     r1,r4=market_regime(s.h1),market_regime(s.h4)
-    # H4 is the primary direction. H1 may be neutral during a pullback,
-    # but a clear H1 trend against H4 remains a hard conflict.
-    if h4_trend==0 or h1_trend==-h4_trend: return None
+    # H4 remains the swing bias. An opposite H1 trend is treated as a
+    # pullback—not an automatic veto—but M15 must confirm resumption in H4 direction.
+    if h4_trend==0: return None
     if r4["state"]=="RANGE" or r4["kama"] not in (0,h4_trend): return None
-    if r1["kama"] not in (0,h4_trend): return None
+    h1_countertrend = h1_trend == -h4_trend or r1["kama"] == -h4_trend
+    pullback_resumed = (_pullback_resumption_trigger(s.m15, h4_trend)
+                        if h1_countertrend else False)
+    if h1_countertrend and not pullback_resumed: return None
+    if not h1_countertrend and r1["kama"] not in (0,h4_trend): return None
     bars=s.h1
     last,previous=bars[-1],bars[-2]
     h1_breakout=(last.close>last.open and last.close>previous.high) if h4_trend>0 else (last.close<last.open and last.close<previous.low)
     # A neutral H1 is acceptable only after a closed-candle trigger.
-    if h1_trend==0 and not h1_breakout: return None
-    if r1["state"]=="RANGE" and not h1_breakout: return None
+    if h1_trend==0 and not h1_breakout and not pullback_resumed: return None
+    if r1["state"]=="RANGE" and not h1_breakout and not pullback_resumed: return None
     atr=_atr(bars); rsi=_rsi(bars)
     extension=_extension_atr(bars)
     vol_ratio=_volatility_ratio(bars)
@@ -346,7 +360,8 @@ def swing(s: MarketSnapshot) -> Optional[Signal]:
              f"RSI وایلدر H1={rsi:.1f}",f"فاصله از EMA20={extension:.2f} ATR",
              f"نسبت نوسان={vol_ratio:.2f}","فیلتر جلوگیری از ورود دیرهنگام",
              "حد ضرر و هدف بر پایه ATR با نسبت سود به زیان مناسب"]
-    if h1_trend==0: reasons.append("H1 خنثی بود؛ کندل بسته‌شده شکست/بازپس‌گیری ورود را تأیید کرد")
+    if h1_countertrend: reasons.append("H1 در پولبک خلاف جهت H4 بود؛ شکست کندل بسته‌شده M15 بازگشت به روند اصلی را تأیید کرد")
+    elif h1_trend==0: reasons.append("H1 خنثی بود؛ کندل بسته‌شده شکست/بازپس‌گیری ورود را تأیید کرد")
     if d1_trend and d1_trend!=h4_trend: reasons.append("D1 خلاف جهت H4 است؛ هشدار زمینه‌ای، نه رد خودکار سیگنال")
     return Signal(s.symbol,"SWING",d,entry,entry-sl_dist if h4_trend>0 else entry+sl_dist,
         [entry+tp_dist if h4_trend>0 else entry-tp_dist],1440,3.0,"نیازمند آزمون زنده",
