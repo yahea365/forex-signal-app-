@@ -312,11 +312,16 @@ def _forecast_result_valid(engine: str, result: dict[str, Any]) -> bool:
     if engine == "statistical":
         return any(isinstance(item, dict) and item.get("state") == "FORECAST_AVAILABLE"
                    and bool(item.get("horizons")) for item in symbols.values())
-    # The AI may deliberately abstain on direction while still returning its
-    # tested horizon states and reversal-risk diagnostics from real 520+ bars.
-    return any(isinstance(item, dict) and int(item.get("bars_used") or 0) >= 520
-               and isinstance(item.get("horizons"), dict) and bool(item.get("horizons"))
-               for item in symbols.values())
+    # Each AI horizon has its own native timeframe and minimum continuous
+    # history. Retain a result as soon as at least one horizon was evaluated.
+    return any(
+        isinstance(item, dict)
+        and isinstance(item.get("horizon_readiness"), dict)
+        and any(isinstance(readiness, dict) and readiness.get("ready") is True
+                for readiness in item["horizon_readiness"].values())
+        and isinstance(item.get("horizons"), dict) and bool(item.get("horizons"))
+        for item in symbols.values()
+    )
 
 
 def _forecast_refresh_worker() -> None:
@@ -434,7 +439,7 @@ def _forecast_api_payload(engine: str) -> dict[str, Any]:
         data["cache_reason"] = slot.get("reason")
         data["execution_enabled"] = False
         return data
-    model_name = "probabilistic-forecast-v1.0" if engine == "statistical" else "elia-predictive-ai-v1.0"
+    model_name = "probabilistic-forecast-v1.0" if engine == "statistical" else "elia-predictive-ai-v1.1-mtf"
     return {"engine": model_name, "state": "COMPUTING" if slot.get("running") else "WAIT",
             "symbols": {}, "refresh_in_progress": bool(slot.get("running")),
             "cache_state": slot.get("state"), "cache_reason": slot.get("reason") or
@@ -456,8 +461,12 @@ def forecast_data_status():
         snapshot = _state.get("snapshot")
         history = snapshot.get("forecast_history", {}) if isinstance(snapshot, dict) else {}
         bars = snapshot.get("bars", {}) if isinstance(snapshot, dict) else {}
-        counts = {symbol: len(((bars.get(symbol) or {}).get("M15") or []))
-                  for symbol in ("EURUSD", "GBPUSD")}
+        counts = {symbol: {
+            "M15": len(((bars.get(symbol) or {}).get("M15") or [])),
+            "D1": len(((bars.get(symbol) or {}).get("D1") or [])),
+        } for symbol in ("EURUSD", "GBPUSD")}
+        counts_m15 = {symbol: counts[symbol]["M15"] for symbol in counts}
+        counts_d1 = {symbol: counts[symbol]["D1"] for symbol in counts}
     with _dukascopy_guard:
         running = bool(_dukascopy_thread and _dukascopy_thread.is_alive())
         provider_state = dict(_dukascopy_status)
@@ -467,13 +476,18 @@ def forecast_data_status():
             "source": provider_state.get("source") or history.get("source"),
             "last_error": provider_state.get("last_error"),
             "provider_bars_m15": provider_state.get("bars", {}),
-            "bars_m15": counts, "worker_running": running,
+            "bars_m15": counts_m15, "bars_d1": counts_d1, "worker_running": running,
             "forecast_engines": {name: {"state": slot.get("state"),
                 "generated_at_ms": slot.get("generated_at_ms"),
                 "refresh_in_progress": slot.get("running"),
                 "has_last_valid_result": isinstance(slot.get("data"), dict)}
                 for name, slot in _FORECAST_CACHE.items()},
-            "minimum_statistical": 160, "minimum_predictive_ai": 520,
+            "minimum_statistical": 160, "minimum_predictive_ai": 173,
+            "minimum_predictive_ai_by_horizon": {
+                "30m": {"timeframe": "M15", "bars": 174},
+                "4h": {"timeframe": "M15", "bars": 188},
+                "24h": {"timeframe": "D1", "bars": 173},
+            },
             "execution_enabled": False}
 
 
@@ -765,9 +779,9 @@ def _dukascopy_history_worker(stop_event: Event) -> None:
             source = " + ".join(source_parts) if source_parts else "historical FX providers"
             if any(counts.values()):
                 _accept_dukascopy_candles(candles, source=source)
-            complete = all(counts[s] >= 520 for s in combined)
+            complete = all(counts[s] >= 160 for s in combined)
             status = "READY" if complete else ("PARTIAL" if any(counts.values()) else "INSUFFICIENT_HISTORY")
-            note = None if complete else "520 uninterrupted real M15 candles are not yet available for both pairs"
+            note = None if complete else "160 uninterrupted real M15 candles are not yet available for both pairs"
             with _dukascopy_guard:
                 _dukascopy_status.update({"status": status, "source": source,
                     "updated_at": datetime.now(timezone.utc).isoformat(),
