@@ -4,6 +4,7 @@ on:
   push:
     branches: [elia-quant-independent]
     paths:
+      - "Dockerfile.quant"
       - "app/quant_lab/**"
       - "app/elia_ai_engine_v3.py"
       - "app/elia_eight_core.py"
