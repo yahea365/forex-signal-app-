@@ -3,10 +3,17 @@ name: Build Elia Trade Android APKs
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, research/elia-first-passage-model-v1]
     paths:
       - 'android-offline-shell/**'
       - 'app/static/**'
+      - 'app/first_passage_model_v1.py'
+      - 'app/regime_shift_monitor_v1.py'
+      - 'app/elia_multi_engine_v1.py'
+      - 'app/forecast_features_v1.py'
+      - 'app/forecast_features_v2.py'
+      - 'app/elia_indicator_v2.py'
+      - 'PROJECT_ROADMAP_FA.md'
       - 'scripts/build_android_offline_shell.py'
       - 'scripts/generate_native_runtime_config.py'
       - 'signal_engine_v2.py'
