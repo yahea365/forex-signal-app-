@@ -1,6 +1,6 @@
 """Persistent, deduplicated ELIA QUANT signal lifecycle tracker (research only)."""
 from __future__ import annotations
-import hashlib, json, os, sqlite3, time, uuid
+import hashlib, json, os, sqlite3, time, uuid, math
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +45,13 @@ def _price(snapshot: dict[str, Any], symbol: str, direction: str) -> float | Non
     except (KeyError, TypeError, ValueError):
         return None
 
+def _finite_price(value: Any) -> float | None:
+    try:
+        number = float(value)
+        return number if number > 0 and math.isfinite(number) else None
+    except (TypeError, ValueError, OverflowError):
+        return None
+
 def _crossed(direction: str, price: float, level: float, is_stop: bool) -> bool:
     if direction == "BUY":
         return price <= level if is_stop else price >= level
@@ -57,6 +64,7 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
     created = []
     transitions = []
     reversal_alerts = []
+    exit_events = []
     try:
         # First resolve currently open records using the latest executable quote side.
         rows = con.execute("SELECT * FROM signals WHERE status IN ('OPEN','TP1','TP2')").fetchall()
@@ -69,7 +77,49 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
             reason = None
             raw = json.loads(row["raw_json"])
             ttl = max(1, int(raw.get("expires_minutes") or 1440))
-            # Expiry is time-based and still applies when a quote is temporarily missing.
+            # Evaluate the research-only Exit Committee on every fresh quote cycle.
+            # The trailing stop is monotonic and advisory; no broker order is sent.
+            exit_committee = None
+            try:
+                from .exit_committee import evaluate_exit_committee
+                symbol_bars = (snapshot.get("bars") or {}).get(row["symbol"]) or {}
+                exit_committee = evaluate_exit_committee(
+                    symbol_bars, row["direction"], stop,
+                    news=snapshot.get("news"), now_ms=snapshot.get("now_ms") or now
+                )
+            except Exception:
+                exit_committee = {"version": "elia-exit-committee-v1", "state": "UNAVAILABLE",
+                                  "execution_enabled": False, "can_close_position": False}
+            prior_exit = raw.get("exit_committee") or {}
+            candidate = ((exit_committee.get("components") or {}).get("atr_chandelier") or {}).get("candidate_stop")
+            proposed_stop = _finite_price(candidate)
+            if proposed_stop is not None:
+                stop = proposed_stop
+            raw["exit_committee"] = exit_committee
+            con.execute("UPDATE signals SET stop_loss=?,raw_json=?,updated_ms=? WHERE id=?",
+                        (stop, json.dumps(raw, ensure_ascii=False), now, row["id"]))
+            changed = (prior_exit.get("state") != exit_committee.get("state")
+                       or prior_exit.get("score") != exit_committee.get("score")
+                       or (proposed_stop is not None and
+                           (row["stop_loss"] is None or abs(proposed_stop - float(row["stop_loss"])) > 1e-10)))
+            if changed and exit_committee.get("state") not in ("HOLD", "UNAVAILABLE", None):
+                event_type = ("EXIT_RECOMMENDED" if exit_committee.get("state") == "EXIT_RECOMMENDED"
+                              else "EXIT_COMMITTEE_UPDATE")
+                message = ("کمیته خروج: پیشنهاد خروج کامل پژوهشی؛ تأیید چند مدل مستقل ثبت شده است."
+                           if event_type == "EXIT_RECOMMENDED" else
+                           "کمیته خروج: " + str(exit_committee.get("state")) +
+                           "؛ حد ضرر متحرک فقط در دفتر پژوهشی به‌روزرسانی شد.")
+                event_id = str(uuid.uuid4())
+                con.execute("""INSERT INTO signal_events
+                  (id,created_ms,symbol,signal_id,event_type,previous_direction,proposed_direction,price,message,details_json)
+                  VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                  (event_id, now, row["symbol"], row["id"], event_type, row["direction"],
+                   None, _price(snapshot, row["symbol"], row["direction"]), message,
+                   json.dumps(exit_committee, ensure_ascii=False)))
+                exit_events.append({"id": event_id, "symbol": row["symbol"], "event": event_type,
+                                    "signal_id": row["id"], "message": message,
+                                    "details": exit_committee})
+            # Expiry remains time-based even when quotes or candles are temporarily missing.
             price = _price(snapshot, row["symbol"], row["direction"])
             if now - int(row["created_ms"]) >= ttl * 60_000:
                 new_status, reason = "EXPIRED", "اعتبار زمانی سیگنال پایان یافت"
@@ -185,8 +235,9 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
     finally:
         con.close()
     return {"created": created, "transitions": transitions, "reversal_alerts": reversal_alerts,
-            "created_count": len(created), "transition_count": len(transitions),
-            "reversal_alert_count": len(reversal_alerts), "execution_enabled": False}
+            "exit_events": exit_events, "created_count": len(created), "transition_count": len(transitions),
+            "reversal_alert_count": len(reversal_alerts), "exit_event_count": len(exit_events),
+            "execution_enabled": False}
 
 def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = None) -> dict[str, Any]:
     con = _connect(path)
@@ -246,7 +297,7 @@ def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = 
               "model_version": raw.get("model_version"), "motor_observers": raw.get("motor_observers") or [],
               "entry": r["entry"], "stop_loss": r["stop_loss"], "take_profits": json.loads(r["take_profits_json"]),
               "current_target": r["current_target"], "status": r["status"], "outcome_price": r["outcome_price"],
-              "reason": r["reason"]})
+              "reason": r["reason"], "exit_committee": raw.get("exit_committee") or {}})
     finally:
         con.close()
     return {"total": total, "open": open_count, "items": items,
