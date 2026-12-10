@@ -48,7 +48,7 @@ async function loadSignalHistory(){
   if(!historyPrimed){localStorage.setItem('elia_quant_last_signal_notice',newest.id);historyPrimed=true;}
   else if(previous&&newest.id!==previous){
    const b=window.FXAndroidBridge;
-   const fresh=items.filter(x=>x.id!==previous&&x.status==='OPEN').slice(0,3);
+   const fresh=items.filter(x=>x.id!==previous&&['OPEN','TP1','TP2'].includes(x.status)).slice(0,3);
    if(b&&fresh.length){try{if(!b.hasNotificationPermission())b.requestNotificationPermission();fresh.forEach(x=>b.showNotification('ELIA QUANT · '+x.symbol,x.direction+' · '+x.cycle+' · ورود '+Number(x.entry).toFixed(5)));}catch(_){}}
    localStorage.setItem('elia_quant_last_signal_notice',newest.id);
   }
