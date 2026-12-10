@@ -120,8 +120,9 @@ def build_readonly_snapshot() -> dict[str, Any]:
                               {"allowStale": "false"})
                 ts = _timestamp(q.get("timestamp") or q.get("lastQuoteAt"))
                 bid, ask = float(q.get("bid")), float(q.get("ask"))
+                quote_now_ms = int(time.time() * 1000)
                 if (ts is None or bid <= 0 or ask < bid or q.get("stale") is True
-                        or q.get("marketState") != "open" or not 0 <= now_ms-ts <= 30_000
+                        or q.get("marketState") != "open" or not 0 <= quote_now_ms-ts <= 30_000
                         or not str(q.get("source") or "").strip()):
                     raise ValueError("quote stale, closed, or unattributed")
                 quote = {"bid": bid, "ask": ask, "ts": ts,
@@ -130,7 +131,7 @@ def build_readonly_snapshot() -> dict[str, Any]:
                          "spread_pips": round((ask-bid)/0.0001, 3)}
                 snapshot["quotes"][symbol] = quote
                 report["quotes"][symbol] = {
-                    "state": "FRESH", "age_ms": now_ms-ts,
+                    "state": "FRESH", "age_ms": quote_now_ms-ts,
                     "spread_pips": quote["spread_pips"], "source": quote["source"]}
             except Exception as exc:
                 report["quotes"][symbol] = {"state": "UNAVAILABLE",
@@ -175,7 +176,8 @@ def build_readonly_snapshot() -> dict[str, Any]:
     report["total_timeframes"] = len(SYMBOLS) * len(TIMEFRAMES)
     report["fresh_quotes"] = quotes_ready
     report["state"] = "READY" if candle_ready == 10 and quotes_ready == 2 else "PARTIAL"
-    report["snapshot_created_at"] = now_ms
+    snapshot["now_ms"] = int(time.time() * 1000)
+    report["snapshot_created_at"] = snapshot["now_ms"]
     report["note"] = ("داده کندل از API فقط‌خواندنی ELIA TRADE؛ قیمت لحظه‌ای از BiQuote؛ "
                       "DXY و تقویم از زمینه بازار ELIA TRADE. داده ناقص به‌صورت مصنوعی تکمیل نمی‌شود.")
     return {"state": report["state"], "snapshot": snapshot, "report": report}
