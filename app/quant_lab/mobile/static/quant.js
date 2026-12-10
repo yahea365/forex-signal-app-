@@ -447,7 +447,23 @@ function renderCompositeBrain(brain){
  const rows=Object.entries(brain.horizons||{}).map(([h,v])=>'<div class="metric"><div><small>افق '+escapeHtml(h)+'</small><b>'+escapeHtml(names[v.direction]||v.direction)+'</b></div><div><small>سهم صعود</small><b>'+Math.round((v.distribution?.UP||0)*100)+'%</b></div><div><small>سهم نزول</small><b>'+Math.round((v.distribution?.DOWN||0)*100)+'%</b></div><div><small>خنثی</small><b>'+Math.round((v.distribution?.FLAT||0)*100)+'%</b></div></div><div class="small">منابع: '+escapeHtml((v.model_sources||[]).join(' + '))+' · اینرسی: '+(v.inertia_applied?'فعال':'خاموش')+' · '+escapeHtml(v.state)+'</div>').join('');
  return '<div class="core"><strong>جمع‌بندی ۲۴ساعته: '+escapeHtml(names[brain.consensus_24h]||brain.consensus_24h)+'</strong>'+rows+'<p class="small">هسته‌های فنی مستقل: '+escapeHtml(JSON.stringify(brain.technical_evidence||{}))+'</p><p class="small">'+escapeHtml(brain.warning||'پژوهشی و کالیبره‌نشده')+'</p></div>';
 }
-$('runModels').onclick=()=>{const symbol=$('modelSymbol').value;const item=((lastAnalysis||{}).symbols||{})[symbol]||{};$('modelOutput').innerHTML=renderCompositeBrain(item.predictive_brain||((item.research_forecasts||{}).composite_brain));};
+function renderIndependentModelPredictions(symbol,cycle){
+ const report=((((lastAnalysis||{}).quant_predictive_models||{})[symbol]||{})[cycle]||{});
+ const names={'CNN-BiLSTM':'CNN-BiLSTM','XGBoost':'XGBoost'};
+ const rows=Object.entries(report.outputs||{}).map(([name,value])=>{
+  const p=value.probabilities||{};
+  const probs=p.UP!==undefined?'صعود '+(p.UP*100).toFixed(1)+'٪ · نزول '+(p.DOWN*100).toFixed(1)+'٪ · خنثی '+(p.FLAT*100).toFixed(1)+'٪':'وزن آموزش‌دیده و تأییدشده روی سرور موجود نیست.';
+  const direction=value.direction==='BUY'?'BUY':value.direction==='SELL'?'SELL':'WAIT';
+  const state=value.state==='READY'?'آماده · پژوهشی':value.state==='ERROR'?'خطای مدل':'آموزش/اعتبارسنجی/وزن در دسترس نیست';
+  return '<div class="core"><strong>'+escapeHtml(names[name]||name)+' · '+escapeHtml(state)+'</strong><div class="metric"><div><small>خروجی مستقل</small><b>'+direction+'</b></div><div><small>اطمینان</small><b>'+(value.confidence==null?'—':(value.confidence*100).toFixed(1)+'٪')+'</b></div></div><div class="small">'+escapeHtml(probs)+'</div><div class="small">این خروجی پژوهشی است و رأی معاملاتی ندارد.</div></div>';
+ }).join('');
+ return '<div class="core"><strong>'+escapeHtml(symbol)+' · '+escapeHtml(cycle)+'</strong><div class="small">وضعیت: '+escapeHtml(report.state||'در انتظار تحلیل')+'</div></div>'+(rows||'<div class="empty">مدل آموزش‌دیده و اعتبارسنجی‌شده برای این جفت‌ارز و افق روی سرور نصب نشده است؛ خروجی ساختگی تولید نمی‌شود.</div>');
+}
+$('runModels').onclick=()=>{
+ const symbol=$('modelSymbol').value,cycle=$('modelCycle').value;
+ const item=((lastAnalysis||{}).symbols||{})[symbol]||{};
+ $('modelOutput').innerHTML=renderIndependentModelPredictions(symbol,cycle)+renderCompositeBrain(item.predictive_brain||((item.research_forecasts||{}).composite_brain));
+};
 async function diagnostics(){
  try{
   const [health,info]=await Promise.all([api('/health'),api('/api/quant/diagnostics')]);
