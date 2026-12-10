@@ -74,7 +74,7 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                 reason = f"هدف {target_index + 1} لمس شد"
                 target_index += 1
                 if target_index >= len(targets):
-                    new_status = "TP_DONE"
+                    new_status = f"TP{target_index}_DONE"
             if new_status != status:
                 con.execute("UPDATE signals SET status=?,current_target=?,updated_ms=?,outcome_price=?,reason=? WHERE id=?",
                     (new_status, target_index, now, price, reason, row["id"]))
