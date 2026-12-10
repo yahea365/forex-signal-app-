@@ -376,5 +376,5 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         "summary": {"signals": signals, "waiting": max(0, 8 - signals)},
         "execution_enabled": False,
         "product_scope": list(SUPPORTED_SYMBOLS),
-        "note": "ELIA QUANT مستقل: فقط EUR/USD و GBP/USD؛ MoE وزن‌دار است، خبر و DXY فیلتر مسدودکننده نیستند و هیچ معامله‌ای اجرا نمی‌شود.",
+        "note": "ELIA QUANT مستقل: EUR/USD، GBP/USD و USD/JPY؛ MoE وزن‌دار است، خبر و DXY فیلتر مسدودکننده نیستند و هیچ معامله‌ای اجرا نمی‌شود.",
     }
