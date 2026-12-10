@@ -110,15 +110,15 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
                     except (TypeError, ValueError, OverflowError):
                         return {"state": "INVALID_OUTPUT", "direction": "WAIT",
                                 "probabilities": None, "confidence": None, "trade_vote": False}
+                cnn_output = _research_direction("cnn_bilstm")
+                xgb_output = _research_direction("xgboost")
                 model_statuses[symbol][cycle] = {
                     "state": prediction.get("state", "WAIT"),
-                    "cnn_bilstm": "READY" if isinstance(models.get("cnn_bilstm"), dict) else
-                        ("ERROR" if "cnn_bilstm" in errors else "NOT_TRAINED_OR_NOT_VALIDATED"),
-                    "xgboost": "READY" if isinstance(models.get("xgboost"), dict) else
-                        ("ERROR" if "xgboost" in errors else "NOT_TRAINED_OR_NOT_VALIDATED"),
+                    "cnn_bilstm": cnn_output["state"],
+                    "xgboost": xgb_output["state"],
                     "outputs": {
-                        "CNN-BiLSTM": _research_direction("cnn_bilstm"),
-                        "XGBoost": _research_direction("xgboost"),
+                        "CNN-BiLSTM": cnn_output,
+                        "XGBoost": xgb_output,
                     },
                     "probabilities": prediction.get("ensemble") or models,
                     "trade_vote": False,
