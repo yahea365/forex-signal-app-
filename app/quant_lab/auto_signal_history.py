@@ -100,6 +100,9 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
         # Insert only genuinely new engine-specific signals. Identical active setups are deduplicated.
         for symbol, item in (analysis.get("symbols") or {}).items():
             for sig in item.get("signals") or []:
+                meta_state = str((sig.get("meta_decision") or {}).get("state") or "ACCEPTED").upper()
+                if meta_state in ("WATCHLIST", "REJECTED", "VETOED"):
+                    continue
                 direction = str(sig.get("direction", "")).upper()
                 if direction not in ("BUY", "SELL"):
                     continue
@@ -316,7 +319,8 @@ def record_signal_decisions(analysis: dict[str, Any], signature: str,
                 continue
             symbol = str(decision.get("symbol") or "UNKNOWN")
             decision_state = str(decision.get("decision") or "REVIEW").upper()
-            event_type = ("VETOED" if decision_state == "VETOED"
+            event_type = ("VETOED" if decision_state in ("VETOED", "REJECTED")
+                          else "META_WATCHLIST" if decision_state == "WATCHLIST"
                           else "META_REVIEW" if decision_state == "REVIEW"
                           else "META_ACCEPTED")
             identity = "|".join((str(signature), symbol, str(decision.get("candidate_index", index)),
@@ -327,7 +331,8 @@ def record_signal_decisions(analysis: dict[str, Any], signature: str,
             if exists:
                 continue
             reasons = decision.get("reason_codes") or []
-            message = ("سیگنال توسط وتوی قطعی رد شد: " if event_type == "VETOED"
+            message = ("سیگنال توسط کنترل قطعی رد شد: " if event_type == "VETOED"
+                       else "سیگنال فقط در واچ‌لیست نگه داشته شد: " if event_type == "META_WATCHLIST"
                        else "سیگنال نیازمند بازبینی است: " if event_type == "META_REVIEW"
                        else "تصمیم متا: سیگنال از کنترل سلامت عبور کرد.")
             con.execute(
@@ -373,6 +378,7 @@ def record_signal_decisions(analysis: dict[str, Any], signature: str,
     finally:
         con.close()
     return {"recorded": recorded, "candidate_count": len(decisions),
-            "vetoed": sum(1 for x in decisions if isinstance(x, dict) and x.get("decision") == "VETOED"),
+            "vetoed": sum(1 for x in decisions if isinstance(x, dict) and x.get("decision") in ("VETOED", "REJECTED")),
+            "watchlist": sum(1 for x in decisions if isinstance(x, dict) and x.get("decision") == "WATCHLIST"),
             "engine_blocked_recorded": blocked_recorded,
             "execution_enabled": False}
