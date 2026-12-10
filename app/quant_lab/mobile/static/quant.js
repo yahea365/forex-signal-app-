@@ -19,8 +19,43 @@ const api=async(path,body)=>{
 function show(id,value){$(id).textContent=typeof value==='string'?value:JSON.stringify(value,null,2);}
 function escapeHtml(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function status(text,good){$('connection').textContent=text;$('connection').className='pill '+(good?'good':'bad');}
-function activeTab(name){document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('active',x.dataset.tab===name));document.querySelectorAll('[data-panel]').forEach(x=>x.hidden=x.dataset.panel!==name);}
-document.querySelectorAll('[data-tab]').forEach(x=>x.onclick=()=>activeTab(x.dataset.tab));
+function activeTab(name){
+ const panels=Array.from(document.querySelectorAll('[data-panel]'));
+ if(!panels.some(panel=>panel.dataset.panel===name))return false;
+ document.querySelectorAll('[data-tab]').forEach(button=>{
+  const selected=button.dataset.tab===name;
+  button.classList.toggle('active',selected);
+  button.setAttribute('aria-selected',selected?'true':'false');
+  button.tabIndex=selected?0:-1;
+ });
+ panels.forEach(panel=>{
+  const selected=panel.dataset.panel===name;
+  panel.hidden=!selected;
+  panel.setAttribute('aria-hidden',selected?'false':'true');
+ });
+ document.body.dataset.activeTab=name;
+ return true;
+}
+window.eliaQuantNavigate=activeTab;
+// Use delegated capture handlers as well as native button handlers. This avoids
+// WebView tap/click quirks when the sticky navigation is repainted or scrolled.
+function handleQuantTabActivation(event){
+ const target=event.target instanceof Element?event.target:event.target?.parentElement;
+ const button=target?.closest('.tabs [data-tab]');
+ if(!button)return;
+ if(event.type==='pointerup' && event.pointerType==='mouse')return;
+ event.preventDefault();
+ activeTab(button.dataset.tab);
+}
+document.addEventListener('click',handleQuantTabActivation,true);
+document.addEventListener('pointerup',handleQuantTabActivation,true);
+document.querySelectorAll('.tabs [data-tab]').forEach(button=>{
+ button.type='button';
+ button.setAttribute('role','tab');
+ button.setAttribute('aria-selected',button.classList.contains('active')?'true':'false');
+ button.onclick=()=>activeTab(button.dataset.tab);
+});
+document.documentElement.dataset.quantNavigation='ready';
 (()=>{const picker=$('eliaThemeSelect');if(!picker)return;const allowed=['dark-pro','midnight-blue','light-premium'];let saved='dark-pro';try{saved=localStorage.getItem('elia_trade_theme')||saved}catch(_){}const apply=value=>{const theme=allowed.includes(value)?value:'dark-pro';document.body.dataset.theme=theme;picker.value=theme;const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=theme==='light-premium'?'#f1f5fa':theme==='midnight-blue'?'#071426':'#090909';try{localStorage.setItem('elia_trade_theme',theme)}catch(_){}};apply(saved);picker.addEventListener('change',()=>apply(picker.value));})();
 function sampleTemplate(){return {bars:{EURUSD:{M5:[],M15:[],H1:[],H4:[],D1:[]},GBPUSD:{M5:[],M15:[],H1:[],H4:[],D1:[]}},quotes:{EURUSD:{bid:0,ask:0,ts:0,source:'provider'},GBPUSD:{bid:0,ask:0,ts:0,source:'provider'}},dxy:{status:'unknown',trend:'UNKNOWN'},news:{status:'unknown',events:[]},rate_differentials:{}};}
 function parseSnapshot(){const raw=$('snapshotInput').value.trim();if(!raw)throw new Error('ابتدا فایل JSON را انتخاب یا داده را در کادر وارد کن.');const data=JSON.parse(raw);if(!data||typeof data!=='object'||!data.bars)throw new Error('ساختار snapshot معتبر نیست؛ بخش bars وجود ندارد.');snapshot=data;renderMarketPages(data);$('snapshotStatus').textContent='Snapshot خوانده شد؛ نمادها: '+Object.keys(data.bars).join('، ');return data;}
