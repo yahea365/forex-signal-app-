@@ -18,11 +18,11 @@ class NewsSpikeModel:
         tr=pd.concat([high-low,(high-prev).abs(),(low-prev).abs()],axis=1).max(axis=1)
         return tr.rolling(period,min_periods=max(5,period//2)).mean()
 
-    def detect_spike(self, df_m5: pd.DataFrame, atr_mult: float=2.0) -> dict:
+    def detect_spike(self, df_m5: pd.DataFrame, atr_mult: float=2.0, max_bars: int=12) -> dict:
         if df_m5 is None or len(df_m5)<20:return {"detected":False,"reason":"INSUFFICIENT_M5_HISTORY"}
         df=df_m5.copy()
         atrs=pd.to_numeric(df["atr"],errors="coerce") if "atr" in df else self._atr(df)
-        for offset in range(1,min(3,len(df))+1):
+        for offset in range(1,min(max(1,int(max_bars)),len(df))+1):
             row=df.iloc[-offset]
             atr=float(atrs.iloc[-offset]) if pd.notna(atrs.iloc[-offset]) else 0.0
             move=float(row.close)-float(row.open)
