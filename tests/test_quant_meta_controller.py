@@ -35,3 +35,21 @@ def test_hidden_self_hedge_vetoes_both_candidates():
     }}, 1000)
     assert result["summary"]["vetoed"] == 2
     assert symbols["EURUSD"]["signals"] == []
+
+
+def test_signal_ledger_persists_vetoed_and_accepted_candidates(tmp_path):
+    from app.quant_lab.auto_signal_history import record_signal_decisions, list_signal_history
+    analysis = {"meta_governance": {"decisions": [
+        {"symbol": "EURUSD", "candidate_index": 0, "motor_id": "CORE-SCALP",
+         "direction": "BUY", "entry": 1.1, "decision": "VETOED",
+         "reason_codes": ["INVALID_STOP"]},
+        {"symbol": "GBPUSD", "candidate_index": 1, "motor_id": "Q-MOE",
+         "direction": "SELL", "entry": 1.25, "decision": "ACCEPTED",
+         "reason_codes": []},
+    ]}}
+    db = str(tmp_path / "ledger.sqlite3")
+    result = record_signal_decisions(analysis, "scan-001", db)
+    assert result["recorded"] == 2
+    assert result["vetoed"] == 1
+    history = list_signal_history(path=db)
+    assert {event["event"] for event in history["events"]} == {"VETOED", "META_ACCEPTED"}
