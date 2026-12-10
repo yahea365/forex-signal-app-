@@ -71,13 +71,13 @@ public final class SignalNotificationWorker extends Worker {
                 JSONObject item = items.getJSONObject(i);
                 String id = item.optString("id", "");
                 if (previous.equals(id)) { foundPrevious = true; break; }
-                if ("OPEN".equals(item.optString("status", ""))) notifySignal(item);
+                notifySignal(item);
             }
             prefs.edit().putString(LAST_ID, newest).apply();
             // If history rolled past the stored cursor, only notify the newest open setup once.
             if (!foundPrevious && items.length() > 0) {
                 JSONObject item = items.getJSONObject(0);
-                if ("OPEN".equals(item.optString("status", ""))) notifySignal(item);
+                notifySignal(item);
             }
             return Result.success();
         } catch (Exception ex) {
