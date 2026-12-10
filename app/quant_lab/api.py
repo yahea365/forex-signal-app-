@@ -102,7 +102,8 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
                             raise ValueError("probabilities are not normalized")
                         probs = {"DOWN": down / total, "FLAT": flat / total, "UP": up / total}
                         winner = max(probs, key=probs.get)
-                        direction = "BUY" if winner == "UP" else "SELL" if winner == "DOWN" else "WAIT"
+                        direction = ("BUY" if winner == "UP" and probs["UP"] >= 0.40 else
+                                     "SELL" if winner == "DOWN" and probs["DOWN"] >= 0.40 else "WAIT")
                         return {"state": "READY", "direction": direction,
                                 "probabilities": probs, "confidence": round(probs[winner], 4),
                                 "trade_vote": False}
