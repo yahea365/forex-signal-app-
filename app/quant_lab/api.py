@@ -216,10 +216,16 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
         }
         # Signal Ledger records accepted, review and vetoed candidates independently.
         decision_ledger = await asyncio.to_thread(record_signal_decisions, analysis, signature)
-        observer_record = await asyncio.to_thread(observer_record_candidates, analysis, signature)
         lifecycle = await asyncio.to_thread(update_signal_history, analysis, snapshot)
-        observer_snapshot = await asyncio.to_thread(observer_update_counterfactuals, snapshot)
-        observer_state = await asyncio.to_thread(observer_report)
+        try:
+            observer_record = await asyncio.to_thread(observer_record_candidates, analysis, signature)
+            observer_snapshot = await asyncio.to_thread(observer_update_counterfactuals, snapshot)
+            observer_state = await asyncio.to_thread(observer_report)
+        except Exception as observer_exc:
+            logger.exception("observer_feedback_unavailable")
+            observer_record = {"state": "UNAVAILABLE", "reason": type(observer_exc).__name__}
+            observer_snapshot = {"state": "UNAVAILABLE"}
+            observer_state = {"state": "UNAVAILABLE", "execution_enabled": False}
         scan_record = await asyncio.to_thread(record_scan, analysis, snapshot, signature)
         payload["meta_governance"] = analysis.get("meta_governance") or {}
         payload["decision_ledger"] = decision_ledger
