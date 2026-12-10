@@ -240,7 +240,7 @@ function renderProCandleChart(targetId,metaId,rawBars,symbol,tf,windowSize){
 function eventTimeMs(event){
  let value=Number(event.event_at_ms??event.timestamp_ms??event.time_ms);
  if(Number.isFinite(value)&&value>0)return value<1e11?value*1000:value;
- const raw=event.event_at||event.time||event.date;
+ const raw=event.event_at||event.time||event.date_utc||event.date;
  const parsed=raw?Date.parse(String(raw)):NaN;
  return Number.isFinite(parsed)?parsed:0;
 }
@@ -261,6 +261,7 @@ function scheduleQuantNewsAlerts(events){
   if(newsImpact(event)!=='high')continue;
   const currency=String(event.currency||event.country||'').toUpperCase();
   if(!['USD','EUR','GBP'].includes(currency))continue;
+  if(event.all_day===true||String(event.time_mode||event.time_precision||'').toLowerCase()==='date')continue;
   const at=eventTimeMs(event);if(!at||at<=now)continue;
   const name=String(event.name||event.title||'خبر مهم').slice(0,100);
   const identity=String(event.id||event.event_id||currency+':'+name+':'+at);
@@ -282,7 +283,7 @@ function renderGlobalNewsImpact(data){
   const target=$('globalNewsImpactBanner');if(!target)return;
   const news=(data&&data.news)||{},rows=Array.isArray(news.events)?news.events:[];
   const events=rows.filter(e=>['USD','EUR','GBP'].includes(String(e.currency||e.country||'').toUpperCase()))
-    .filter(e=>eventTimeMs(e)>0).sort((a,b)=>eventTimeMs(a)-eventTimeMs(b));
+    .filter(e=>event.all_day!==true&&eventTimeMs(e)>0).sort((a,b)=>eventTimeMs(a)-eventTimeMs(b));
   const now=Date.now();
   const recent=events.filter(e=>now>=eventTimeMs(e)&&now-eventTimeMs(e)<30*60_000)
     .sort((a,b)=>eventTimeMs(b)-eventTimeMs(a))[0];
@@ -309,6 +310,7 @@ function renderGlobalNewsImpact(data){
 function renderNewsPage(data){
  const news=(data&&data.news)||{},all=Array.isArray(news.events)?news.events:[];
  const events=all.filter(e=>['USD','EUR','GBP'].includes(String(e.currency||e.country||'').toUpperCase()))
+  .filter(e=>eventTimeMs(e)>0||/^\\d{4}-\\d{2}-\\d{2}$/.test(String(e.date_utc||'')))
   .sort((a,b)=>eventTimeMs(a)-eventTimeMs(b));
  scheduleQuantNewsAlerts(events);
  const now=Date.now();
@@ -345,7 +347,8 @@ function renderNewsPage(data){
   const pairs=currency==='USD'?'EUR/USD و GBP/USD':currency==='EUR'?'EUR/USD':'GBP/USD';
   const date=at?new Date(at).toLocaleString('fa-IR',{timeZone:'Asia/Tehran'}):'زمان نامشخص';
   const left=at-now;
-  const countdown=left>0?'تا انتشار: '+(left<60*60_000?Math.max(1,Math.round(left/60_000))+' دقیقه':Math.floor(left/3_600_000)+' ساعت و '+Math.floor((left%3_600_000)/60_000)+' دقیقه'):'منتشر شده / زمان گذشته';
+  const allDay=e.all_day===true||String(e.time_mode||e.time_precision||'').toLowerCase()==='date';
+  const countdown=allDay?'رویداد تمام‌روز · ساعت دقیق انتشار اعلام نشده':left>0?'تا انتشار: '+(left<60*60_000?Math.max(1,Math.round(left/60_000))+' دقیقه':Math.floor(left/3_600_000)+' ساعت و '+Math.floor((left%3_600_000)/60_000)+' دقیقه'):'منتشر شده / زمان گذشته';
   const label=impact==='high'?'زیاد':impact==='medium'?'متوسط':impact==='low'?'کم':'نامشخص';
   const actual=e.actual??'—',forecast=e.forecast??'—',previous=e.previous??'—';
   return '<article class="news-event-card impact-'+impact+'"><div class="news-card-head"><strong>'+escapeHtml(e.name||e.title||'رویداد اقتصادی')+'</strong><b>'+label+'</b></div><div class="small">'+currency+' · مرتبط با '+pairs+' · '+escapeHtml(date)+'</div><div class="news-countdown">'+escapeHtml(countdown)+'</div><div class="news-values"><span>واقعی: '+escapeHtml(actual)+'</span><span>پیش‌بینی: '+escapeHtml(forecast)+'</span><span>قبلی: '+escapeHtml(previous)+'</span></div><div class="small">اثر خبر باید با دادهٔ واقعی و واکنش قیمت ارزیابی شود؛ این رویداد به‌تنهایی سیگنال را مسدود نمی‌کند.</div></article>';
