@@ -18,24 +18,36 @@ class NewsSpikeModel:
         tr=pd.concat([high-low,(high-prev).abs(),(low-prev).abs()],axis=1).max(axis=1)
         return tr.rolling(period,min_periods=max(5,period//2)).mean()
 
-    def detect_spike(self, df_m5: pd.DataFrame, atr_mult: float=2.0, max_bars: int=12) -> dict:
-        if df_m5 is None or len(df_m5)<20:return {"detected":False,"reason":"INSUFFICIENT_M5_HISTORY"}
+    def detect_spike(self, df_m5: pd.DataFrame, atr_mult: float=2.0,
+                     max_bars: int=12, event_ts_ms: int|None=None) -> dict:
+        if df_m5 is None or len(df_m5)<20:
+            return {"detected":False,"reason":"INSUFFICIENT_M5_HISTORY"}
         df=df_m5.copy()
         atrs=pd.to_numeric(df["atr"],errors="coerce") if "atr" in df else self._atr(df)
         for offset in range(1,min(max(1,int(max_bars)),len(df))+1):
             row=df.iloc[-offset]
+            if event_ts_ms is not None:
+                try:
+                    ts=float(row["ts"])
+                    if ts<10_000_000_000:ts*=1000
+                    if ts<float(event_ts_ms):continue
+                except (KeyError,TypeError,ValueError,OverflowError):
+                    continue
             atr=float(atrs.iloc[-offset]) if pd.notna(atrs.iloc[-offset]) else 0.0
             move=float(row.close)-float(row.open)
             if atr>0 and abs(move)>=atr_mult*atr:
                 pre=float(df.close.iloc[-offset-1])
                 post=float(row.close)
                 spike=post-pre
-                return {"detected":True,"candles_ago":offset,"direction":"UP" if spike>0 else "DOWN",
+                return {"detected":True,"candles_ago":offset,
+                        "direction":"UP" if spike>0 else "DOWN",
                         "spike_size":spike,"spike_pips":abs(spike)/self.pip,
-                        "pre_price":pre,"post_price":post,"spike_high":float(row.high),
-                        "spike_low":float(row.low),"atr_m5":atr,
-                        "spike_atr_ratio":abs(spike)/atr,"bar_ts":int(row.ts) if "ts" in row and pd.notna(row.ts) else None}
-        return {"detected":False,"reason":"NO_2_ATR_JUMP"}
+                        "pre_price":pre,"post_price":post,
+                        "spike_high":float(row.high),"spike_low":float(row.low),
+                        "atr_m5":atr,"spike_atr_ratio":abs(spike)/atr,
+                        "bar_ts":int(row.ts) if "ts" in row and pd.notna(row.ts) else None,
+                        "event_ts_ms":event_ts_ms}
+        return {"detected":False,"reason":"NO_POST_EVENT_2_ATR_JUMP"}
 
     def estimate_fair_value(self, spike_info: dict, surprise_zscore: float|None=None) -> float:
         pre=float(spike_info["pre_price"])
