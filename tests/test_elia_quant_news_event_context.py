@@ -22,12 +22,12 @@ def test_upcoming_high_impact_news_exposes_alert_milestone_and_tehran_timezone()
     assert result["events"][0]["impact"] == "high"
 
 
-def test_news_milestones_do_not_fire_past_their_window():
+def test_news_milestone_selects_the_nearest_remaining_reminder():
     now = 10_000_000
     result = build_news_signal_context(
-        {"events": [_event(20)]}, "EURUSD", {"M5": []}, now
+        {"events": [_event(4)]}, "EURUSD", {"M5": []}, now
     )
-    assert [x["milestone"] for x in result["upcoming_alerts"]] == ["30m"]
+    assert [x["milestone"] for x in result["upcoming_alerts"]] == ["5m"]
 
 
 def test_news_context_never_blocks_signals_when_calendar_is_missing():
@@ -39,6 +39,6 @@ def test_news_context_never_blocks_signals_when_calendar_is_missing():
 
 def test_irrelevant_currency_event_is_not_attached_to_pair():
     result = build_news_signal_context(
-        {"events": [_event(-10)]}, "GBPUSD", {"M5": []}, 10_000_000
+        {"events": [{**_event(-10), "currency": "EUR"}]}, "GBPUSD", {"M5": []}, 10_000_000
     )
     assert result["events"] == []
