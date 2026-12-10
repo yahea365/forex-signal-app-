@@ -25,6 +25,27 @@ function sampleTemplate(){return {bars:{EURUSD:{M5:[],M15:[],H1:[],H4:[],D1:[]},
 function parseSnapshot(){const raw=$('snapshotInput').value.trim();if(!raw)throw new Error('ابتدا فایل JSON را انتخاب یا داده را در کادر وارد کن.');const data=JSON.parse(raw);if(!data||typeof data!=='object'||!data.bars)throw new Error('ساختار snapshot معتبر نیست؛ بخش bars وجود ندارد.');snapshot=data;$('snapshotStatus').textContent='Snapshot خوانده شد؛ نمادها: '+Object.keys(data.bars).join('، ');return data;}
 $('loadFile').onclick=async()=>{try{const f=$('snapshotFile').files[0];if(!f)throw new Error('فایل JSON را انتخاب کن.');$('snapshotInput').value=await f.text();parseSnapshot();}catch(e){show('snapshotStatus',e.message);}};
 $('snapshotFile').onchange=()=>{const f=$('snapshotFile').files[0];if(f)$('snapshotStatus').textContent='انتخاب شد: '+f.name+' · برای بارگذاری دکمه خواندن فایل را بزن.';};
+$('loadMarketData').onclick=async()=>{
+ try{
+  $('marketDataStatus').textContent='در حال دریافت داده‌های فقط‌خواندنی از ELIA TRADE و اعتبارسنجی کندل‌ها…';
+  const result=await api('/api/quant/market-data');
+  if(!result.snapshot||!result.snapshot.bars)throw new Error('ساختار داده دریافتی معتبر نیست.');
+  snapshot=result.snapshot;
+  $('snapshotInput').value=JSON.stringify(snapshot,null,2);
+  const report=result.report||{};
+  const parts=[];
+  for(const sym of ['EURUSD','GBPUSD']){
+   const frames=(report.candles||{})[sym]||{};
+   parts.push(sym+': '+['M5','M15','H1','H4','D1'].map(tf=>tf+' '+((frames[tf]||{}).count||0)).join(' · '));
+  }
+  const q=report.fresh_quotes||0;
+  $('marketDataStatus').textContent=(result.state==='READY'?'داده کامل دریافت شد':'داده ناقص دریافت شد')+
+   ' · کندل‌های آماده: '+(report.ready_timeframes||0)+'/10 · قیمت‌های تازه: '+q+'/2 · '+parts.join(' | ')+
+   ' · منبع: '+(report.context&&report.context.dxy&&report.context.dxy.source||'DXY نامشخص');
+  $('snapshotStatus').textContent='Snapshot خودکار بارگذاری شد؛ اکنون اجرای هشت هسته یا پیش‌بینی احتمالاتی را بزن.';
+ }catch(e){$('marketDataStatus').textContent='دریافت ناموفق: '+e.message;}
+};
+
 $('runEight').onclick=async()=>{try{const data=snapshot||parseSnapshot();$('eightCoreOutput').textContent='تحلیل هشت‌هسته‌ای در حال اجرا…';const result=await api('/api/quant/eight-core',{snapshot:data});lastAnalysis=result;renderAnalysis(result);$('eightCoreOutput').innerHTML=renderEight(result);}catch(e){show('eightCoreOutput','خطا: '+e.message);}};
 $('runForecast').onclick=async()=>{try{const data=snapshot||parseSnapshot();$('forecastOutput').textContent='محاسبه توزیع احتمالاتی…';const result=await api('/api/quant/forecast',{snapshot:data});lastForecast=result;$('forecastOutput').innerHTML=renderForecast(result);}catch(e){show('forecastOutput','خطا: '+e.message);}};
 function renderAnalysis(r){for(const [sym,prefix] of [['EURUSD','eur'],['GBPUSD','gbp']]){const item=((r.symbols||{})[sym]||{});const signals=item.signals||[];$ (prefix+'State').textContent=signals.length?signals.map(s=>s.direction+' · '+(s.cycle||s.strategy||'SETUP')).join(' | '):'WAIT · سیگنال تأییدشده‌ای وجود ندارد';$(prefix+'Detail').textContent=(item.blocked_reasons||[]).join(' | ')||'وضعیت: '+(item.market_status||item.status||'نامشخص')+' · تعداد سیگنال: '+signals.length;}}
@@ -36,7 +57,7 @@ function renderEight(r){const core=r.eight_core||{};const summary=core.summary||
 function renderForecast(r){const out=[];for(const [sym,item] of Object.entries(r.symbols||{})){out.push('<div class="core"><strong>'+escapeHtml(sym)+'</strong> · '+escapeHtml(item.state||'WAIT')+' · رژیم: '+escapeHtml((item.regime||{}).state||'نامشخص')+'</div>');for(const [h,v] of Object.entries(item.horizons||{})){if(v.status)out.push('<div class="metric"><div><small>'+escapeHtml(h)+' · جهت</small><b>'+escapeHtml(v.direction)+'</b></div><div><small>احتمال صعود</small><b>'+escapeHtml(v.model_probability_up_pct)+'%</b></div><div><small>احتمال نزول</small><b>'+escapeHtml(v.model_probability_down_pct)+'%</b></div><div><small>عدم‌قطعیت ۱σ</small><b>'+escapeHtml(v.uncertainty_pct_1sigma)+'%</b></div></div>');}}
  return out.join('')||'<div class="empty">داده کافی برای پیش‌بینی وجود ندارد.</div>';}
 $('runModels').onclick=async()=>{try{const data=snapshot||parseSnapshot();const symbol=$('modelSymbol').value,cycle=$('modelCycle').value;const out=await api('/api/quant/models/predict',{snapshot:data,symbol,cycle});$('modelOutput').innerHTML='<pre>'+escapeHtml(JSON.stringify(out,null,2))+'</pre>'; }catch(e){show('modelOutput','خطا: '+e.message);}};
-async function diagnostics(){try{const [health,info]=await Promise.all([api('/health'),api('/api/quant/diagnostics')]);status('سرور متصل است',true);$('buildMode').textContent='سرویس: '+health.service+' · اجرای معامله خودکار: خاموش';$('modelReadiness').innerHTML='<pre>'+escapeHtml(JSON.stringify(info.predictive_models,null,2))+'</pre>';$('systemInfo').innerHTML='<pre>'+escapeHtml(JSON.stringify(info,null,2))+'</pre>';$('apiOrigin').textContent='مبدأ API: '+(cfg.apiBaseUrl||location.origin);}catch(e){status('اتصال برقرار نیست',false);$('buildMode').textContent=e.message;$('modelReadiness').textContent=e.message;$('systemInfo').textContent=e.message;}}
+async function diagnostics(){try{const [health,info]=await Promise.all([api('/health'),api('/api/quant/diagnostics')]);status('سرور متصل است',true);$('buildMode').textContent='سرویس: '+health.service+' · اجرای معامله خودکار: خاموش';$('modelReadiness').innerHTML='<pre>'+escapeHtml(JSON.stringify(info.predictive_models,null,2))+'</pre>';$('systemInfo').innerHTML='<pre>'+escapeHtml(JSON.stringify(info,null,2))+'</pre>';$('apiOrigin').textContent='مبدأ API: '+(cfg.apiBaseUrl||location.origin)+' · منبع بازار فقط‌خواندنی: '+(info.elia_trade_readonly_source_configured?'تنظیم‌شده':'تنظیم‌نشده');}catch(e){status('اتصال برقرار نیست',false);$('buildMode').textContent=e.message;$('modelReadiness').textContent=e.message;$('systemInfo').textContent=e.message;}}
 $('checkServer').onclick=diagnostics;$('healthAgain').onclick=diagnostics;
 $('loadLedger').onclick=async()=>{try{const r=await api('/api/quant/ledger/metrics');show('ledgerOutput',r);}catch(e){show('ledgerOutput','دفتر ارزیابی در دسترس نیست: '+e.message);}};
 
