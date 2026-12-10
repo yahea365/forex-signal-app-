@@ -1,14 +1,16 @@
 name: Build ELIA QUANT Android APKs
-# ELIA QUANT 1.3.1 release build
+# ELIA QUANT 1.3.2 release candidate
 
 on:
   push:
-    branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner]
+    branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.2-news-impact-cnn-xgb-markers]
     paths:
       - "app/quant_lab/api.py"
       - "app/elia_ai_engine_v3.py"
       - "app/elia_v3_adapter.py"
+      - "news_signal_context_v1.py"
       - "app/quant_lab/market_bridge.py"
+      - "biquote_calendar_client.py"
       - "app/quant_lab/predictive_models.py"
       - "app/quant_lab/mobile/**"
       - "android-offline-shell/**"
@@ -18,7 +20,7 @@ on:
       - "scripts/audit_android_offline_shell.py"
       - ".github/workflows/elia-quant-android.yml"
   pull_request:
-    branches: [elia-quant-independent, elia-quant-release-1-3-0]
+    branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal]
   workflow_dispatch:
 
 permissions:
@@ -96,7 +98,7 @@ jobs:
           gradle --no-daemon assembleOfflineDebug \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=14 -PfxVersionName=1.3.1
+            -PfxVersionCode=16 -PfxVersionName=1.3.2
 
       - name: Audit offline APK and checksum
         run: |
@@ -163,7 +165,7 @@ jobs:
           gradle --no-daemon assembleOnlineDebug \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=14 -PfxVersionName=1.3.1 \
+            -PfxVersionCode=16 -PfxVersionName=1.3.2 \
             -PfxApiBaseUrl="$ELIA_QUANT_ANDROID_API_BASE_URL"
 
       - name: Audit online APK and checksum
