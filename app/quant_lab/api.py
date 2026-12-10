@@ -264,7 +264,7 @@ async def quant_scan_now() -> dict[str, Any]:
     if not isinstance(snapshot, dict) or not snapshot.get("bars"):
         raise HTTPException(status_code=503, detail="داده بازار هنوز آماده نیست؛ دریافت خودکار ادامه دارد.")
     await _run_automatic_analysis(snapshot, force=True)
-    if not _auto_signal_cache.get("analysis"):
+    if _auto_signal_cache.get("state") != "READY" or not _auto_signal_cache.get("analysis"):
         raise HTTPException(status_code=503, detail=_auto_signal_cache.get("last_error") or "تحلیل فوری آماده نشد.")
     return {**_auto_signal_cache, "execution_enabled": False, "trigger": "USER_REQUESTED_SCAN"}
 
