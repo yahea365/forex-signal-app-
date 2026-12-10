@@ -121,10 +121,25 @@ def _refresh_predictive_m15_history(snapshot: dict[str, Any], now_ms: int) -> di
 
 
 def _timestamp(value: Any) -> int | None:
+    """Normalize provider timestamps supplied as ISO text, seconds, or milliseconds."""
+    if isinstance(value, (int, float)):
+        try:
+            numeric = int(value)
+            if numeric <= 0:
+                return None
+            return numeric * 1000 if numeric < 100_000_000_000 else numeric
+        except (TypeError, ValueError, OverflowError):
+            return None
     if not isinstance(value, str):
         return None
+    raw = value.strip()
+    if not raw:
+        return None
+    # Some OHLC APIs serialize Unix time as a numeric string.
+    if raw.isdigit():
+        return _timestamp(int(raw))
     try:
-        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
         if dt.tzinfo is None:
             return None
         return int(dt.timestamp() * 1000)
@@ -157,12 +172,16 @@ def _fetch_biquote_dxy(client: httpx.Client, now_ms: int) -> dict[str, Any]:
                         {"interval": "1h", "limit": 120})
     raw_bars = history.get("bars")
     if not isinstance(raw_bars, list):
+        raw_bars = history.get("candles")
+    if not isinstance(raw_bars, list):
+        raw_bars = history.get("data")
+    if not isinstance(raw_bars, list):
         raise ValueError("DXY H1 candle payload is invalid")
     bars = []
     for row in raw_bars:
-        if not isinstance(row, dict) or row.get("isOpen") is True:
+        if not isinstance(row, dict) or row.get("isOpen") is True or row.get("complete") is False:
             continue
-        bar_ts = _timestamp(row.get("openTime"))
+        bar_ts = _timestamp(row.get("openTime") or row.get("timestamp") or row.get("ts") or row.get("time"))
         try:
             o, h, low, close = (float(row[k]) for k in ("open", "high", "low", "close"))
         except (KeyError, TypeError, ValueError, OverflowError):
