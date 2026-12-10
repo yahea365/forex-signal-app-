@@ -235,3 +235,22 @@ html,body{height:auto!important;min-height:100%!important;overflow-x:hidden!impo
 .chart-price-tag{fill:#d9e7f5}.chart-price-tag-text{fill:#102238;font-size:10px;font-weight:700}
 .chart-rsi{fill:none;stroke:#c49bff;stroke-width:1.8}.chart-macd{fill:none;stroke:#55d9c0;stroke-width:1.6}.chart-signal{fill:none;stroke:#f3c76b;stroke-width:1.5}
 .macd-positive{fill:#42dfa0;opacity:.7}.macd-negative{fill:#ff7788;opacity:.7}
+
+
+/* ELIA QUANT FX news panel */
+.news-coverage{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:12px 14px;margin:8px 0 14px;border:1px solid var(--line,#26394b);border-radius:12px;background:rgba(20,38,56,.42);font-size:.82rem}
+.news-coverage span{color:var(--muted,#a9b8c8)}
+.news-event-card{padding:14px;margin:10px 0;border:1px solid var(--line,#26394b);border-right:4px solid #8794a2;border-radius:12px;background:rgba(12,27,42,.72)}
+.news-event-card.impact-high{border-right-color:#f05b62}
+.news-event-card.impact-medium{border-right-color:#e4b64d}
+.news-event-card.impact-low{border-right-color:#d5dde5}
+.news-event-card.impact-unknown{border-right-color:#8794a2}
+.news-card-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.news-card-head b{padding:3px 9px;border-radius:20px;background:rgba(130,145,160,.12);font-size:.78rem}
+.impact-high .news-card-head b{color:#ff737a;background:rgba(240,91,98,.12)}
+.impact-medium .news-card-head b{color:#f0c666;background:rgba(228,182,77,.12)}
+.impact-low .news-card-head b{color:#e0e7ee;background:rgba(213,221,229,.10)}
+.news-countdown{margin:8px 0;color:var(--accent,#70e7c2);font-weight:700;font-size:.88rem}
+.news-values{display:flex;flex-wrap:wrap;gap:7px;margin:8px 0;font-size:.82rem}
+.news-values span{padding:4px 8px;border-radius:7px;background:rgba(125,145,165,.10)}
+.news-alert-note{padding:10px 2px;color:var(--muted,#a9b8c8)}
