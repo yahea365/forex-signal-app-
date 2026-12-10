@@ -289,11 +289,26 @@ function renderMarketPages(data){if(!data)return;
  const dxyWindow=Number($('dxyChartWindow')?.value||60);renderProCandleChart('dxyChartOutput','dxyChartMeta',d.bars||[],'DXY','H1',dxyWindow);
 }
 $('chartSymbol')?.addEventListener('change',()=>renderMarketPages(snapshot));$('chartTimeframe')?.addEventListener('change',()=>renderMarketPages(snapshot));$('chartWindow')?.addEventListener('change',()=>renderMarketPages(snapshot));$('dxyChartWindow')?.addEventListener('change',()=>renderMarketPages(snapshot));
-function renderEight(r){const core=r.eight_core||{};const summary=core.summary||core;const pieces=[];
- for(const [sym,item] of Object.entries(r.symbols||{}))pieces.push('<div class="core"><strong>'+escapeHtml(sym)+'</strong><div>'+escapeHtml((item.signals||[]).length+' سیگنال')+'</div><div class="small">'+escapeHtml((item.blocked_reasons||[]).join('؛ ')||item.market_status||'بدون مانع ثبت‌شده')+'</div></div>');
+function renderEight(r){
+ const core=r.eight_core||{},summary=core.summary||core,pieces=[];
+ const expertNames={trend:'روند',mean_reversion:'بازگشت به میانگین',volume:'حجم و فعالیت',macro:'کلان و اخبار',intermarket:'بین‌بازاری'};
+ for(const [sym,item] of Object.entries(r.symbols||{})){
+  pieces.push('<div class="core"><strong>'+escapeHtml(sym)+'</strong><div>'+escapeHtml((item.signals||[]).length+' سیگنال')+'</div><div class="small">'+escapeHtml((item.blocked_reasons||[]).join('؛ ')||item.market_status||'بدون مانع ثبت‌شده')+'</div></div>');
+  const moe=item.fx_moe||{},experts=moe.experts||{};
+  if(moe.version){
+   const lines=[];
+   for(const name of Object.keys(expertNames)){
+    const value=experts[name]||{},selected=name==='trend'?(value.H4||value.H1||{}):name==='mean_reversion'?(value.H1||{}):name==='volume'?(value.H1||{}):value;
+    lines.push('<div class="row"><b>'+expertNames[name]+'</b><span>'+(!selected.available?'بدون داده معتبر':('امتیاز '+Number(selected.score||0).toFixed(2)))+'</span></div>');
+   }
+   const causal=moe.causal_diagnostics||{};
+   pieces.push('<div class="core"><strong>'+escapeHtml(sym)+' · پنج خبره و Meta-Learner</strong><div class="small">رژیم: '+escapeHtml(moe.regime||'نامشخص')+' · وزن‌دهی تطبیقی بر اساس رژیم؛ بدون اجماع اجباری</div>'+lines.join('')+'<div class="small">Alpha: '+escapeHtml(moe.alpha_beta?.alpha??'—')+' · Beta: '+escapeHtml(moe.alpha_beta?.beta??'—')+'</div><div class="small">علّیت: '+escapeHtml(causal.state||'در انتظار')+' · افزایش R²: '+escapeHtml(causal.granger_style_r2_lift??'—')+' · Transfer Entropy: '+escapeHtml(causal.transfer_entropy_nats??'—')+'</div><div class="small">این آزمون‌ها تشخیصی‌اند، اثبات علت نیستند. وزن‌های Meta-Learner هنوز با نتایج معاملات آموزش ندیده‌اند.</div></div>');
+  }
+ }
  pieces.push('<div class="core"><strong>Overlay هشت‌هسته‌ای</strong><pre>'+escapeHtml(JSON.stringify(summary,null,2))+'</pre></div>');
- pieces.push('<div class="small">اجرای خودکار معامله: خاموش · حالت پژوهشی: '+escapeHtml(r.comparison_mode||'SHADOW_ONLY')+'</div>');
- return pieces.join('');}
+ pieces.push('<div class="small">اجرای خودکار معامله: خاموش · محدوده محصول: EUR/USD و GBP/USD · حالت پژوهشی: '+escapeHtml(r.comparison_mode||'SHADOW_ONLY')+'</div>');
+ return pieces.join('');
+}
 function renderForecast(r){
  const out=[];
  for(const [sym,item] of Object.entries(r.symbols||{})){
