@@ -59,6 +59,9 @@ public final class MainActivity extends Activity {
         webView.setBackgroundColor(0xFF0B1220);
         webView.getSettings().setJavaScriptEnabled(true);
         webView.getSettings().setDomStorageEnabled(true);
+        // Online UI assets are served by the isolated Quant API; always fetch the latest
+        // HTML/JS/CSS on launch so a navigation fix is not hidden by stale WebView cache.
+        webView.getSettings().setCacheMode(onlineBuild ? android.webkit.WebSettings.LOAD_NO_CACHE : android.webkit.WebSettings.LOAD_DEFAULT);
         webView.getSettings().setAllowFileAccess(!onlineBuild);
         webView.getSettings().setAllowContentAccess(false);
         webView.getSettings().setAllowFileAccessFromFileURLs(false);
