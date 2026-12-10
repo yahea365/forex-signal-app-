@@ -69,7 +69,8 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
         bid, ask = _number(quote.get("bid")), _number(quote.get("ask"))
         spread = max(0.0, ask-bid) if bid is not None and ask is not None and ask >= bid else 0.0
         pip = 0.01 if symbol.endswith("JPY") else 0.0001
-        tolerance = max(spread, 0.5*pip)
+        # Hidden self-hedge requires a verified live spread; do not invent a pip tolerance when quotes are missing.
+        tolerance = spread if bid is not None and ask is not None and ask > bid else 0.0
         for index, signal in enumerate(item.get("signals") or []):
             if not isinstance(signal, dict): continue
             summary["received"] += 1
