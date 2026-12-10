@@ -132,7 +132,7 @@ def assess_signal(signal: dict[str, Any], bars: dict[str, list[Any]],
     warnings = []
     if cycle == "SCALP" and weight < 0.5:
         warnings.append("LOW_LIQUIDITY_SESSION")
-    if cycle == "SCALP" and pending_news:
+    if pending_news:
         warnings.append("UNRESOLVED_HIGH_IMPACT_RELEASE")
     if cycle == "SCALP" and opposing:
         warnings.append("STRONG_MTF_OPPOSITION")
@@ -144,10 +144,10 @@ def assess_signal(signal: dict[str, Any], bars: dict[str, list[Any]],
         uncertainty = float(uncertainty) if uncertainty is not None else None
     except (TypeError, ValueError):
         uncertainty = None
-    if cycle in ("SWING", "MULTI_DAY") and uncertainty is not None and uncertainty > 0.60:
+    if uncertainty is not None and uncertainty > 0.60:
         warnings.append("HIGH_MODEL_UNCERTAINTY")
     return {
-        "version": "governance-shadow-v1",
+        "version": "governance-shadow-v2",
         "mode": "SHADOW_ONLY",
         "recommended_state": "WATCHLIST" if warnings else "REVIEW",
         "warnings": warnings,
