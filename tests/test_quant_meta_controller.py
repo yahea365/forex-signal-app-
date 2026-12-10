@@ -54,3 +54,45 @@ def test_signal_ledger_persists_vetoed_and_accepted_candidates(tmp_path):
     assert result["engine_blocked_recorded"] == 1
     history = list_signal_history(path=db)
     assert {event["event"] for event in history["events"]} == {"VETOED", "META_ACCEPTED", "ENGINE_BLOCKED"}
+
+
+def test_uncertainty_above_point_six_is_rejected():
+    signal = _sig()
+    signal["uncertainty"] = 0.63
+    symbols = {"EURUSD": {"signals": [signal]}}
+    result = apply_meta_controller(symbols, {"quotes": {}}, 1000, prior_signals={})
+    assert result["summary"]["vetoed"] == 1
+    assert symbols["EURUSD"]["signals"] == []
+    assert result["decisions"][0]["decision"] == "REJECTED"
+    assert "HIGH_MODEL_UNCERTAINTY" in result["decisions"][0]["reason_codes"]
+
+
+def test_news_pending_and_anti_chasing_go_to_watchlist():
+    signal = _sig("SELL", 1.07643, 1.0780, [1.0740, 1.0720, 1.0700])
+    signal["governance"] = {"warnings": ["UNRESOLVED_HIGH_IMPACT_RELEASE"]}
+    symbols = {"EURUSD": {"signals": [signal]}}
+    prior = {"EURUSD": [{"direction": "SELL", "entry": 1.07924}]}
+    result = apply_meta_controller(symbols, {"quotes": {}}, 1000, prior_signals=prior)
+    assert result["summary"]["watchlist"] == 1
+    assert result["decisions"][0]["decision"] == "WATCHLIST"
+    assert "ANTI_CHASING_ENTRY" in result["decisions"][0]["reason_codes"]
+    assert "UNRESOLVED_HIGH_IMPACT_RELEASE" in result["decisions"][0]["reason_codes"]
+
+
+def test_beta_extreme_halves_risk_budget_without_execution():
+    signal = _sig()
+    signal["beta"] = -1.0
+    symbols = {"EURUSD": {"signals": [signal]}}
+    result = apply_meta_controller(symbols, {"quotes": {}}, 1000, prior_signals={})
+    assert symbols["EURUSD"]["signals"][0]["risk_governance"]["risk_budget_multiplier"] == 0.5
+    assert "REGIME_EXTREME" in result["decisions"][0]["reason_codes"]
+    assert result["execution_enabled"] is False
+
+
+def test_eurusd_and_gbpusd_sell_share_one_usd_strength_thesis():
+    symbols = {"EURUSD": {"signals": [_sig("SELL")]},
+               "GBPUSD": {"signals": [_sig("SELL", 1.2500, 1.2520, [1.2480, 1.2460, 1.2440])]}}
+    result = apply_meta_controller(symbols, {"quotes": {}}, 1000, prior_signals={})
+    assert result["summary"]["independent_thesis_count"] == 1
+    assert result["theses"][0]["thesis_id"] == "USD_STRENGTH"
+    assert result["theses"][0]["risk_budget_units"] == 1
