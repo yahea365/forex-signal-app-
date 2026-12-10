@@ -96,6 +96,18 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
                 "state": "UNAVAILABLE", "reason": type(swing_exc).__name__,
                 "execution_enabled": False, "can_block_or_modify_signals": False
             }
+        # Economic event-impact research: event study + standardized surprise
+        # regression. Shadow-only by contract; it cannot change signal decisions.
+        try:
+            from .economic_impact import evaluate_economic_event_impact
+            analysis["economic_event_impact"] = await asyncio.to_thread(
+                evaluate_economic_event_impact, snapshot
+            )
+        except Exception as impact_exc:
+            analysis["economic_event_impact"] = {
+                "state": "UNAVAILABLE", "reason": type(impact_exc).__name__,
+                "can_block_or_modify_signals": False, "execution_enabled": False
+            }
         try:
             forecast = await asyncio.to_thread(forecast_snapshot, snapshot)
         except Exception as forecast_exc:
