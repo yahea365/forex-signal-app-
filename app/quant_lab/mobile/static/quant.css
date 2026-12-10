@@ -270,3 +270,11 @@ html,body{height:auto!important;min-height:100%!important;overflow-x:hidden!impo
 .news-impact-ribbon.red{border-right-color:#ff596b}.news-impact-ribbon.red b,.news-impact-ribbon.red>strong{color:#ff596b}
 .news-impact-ribbon.yellow{border-right-color:#ffd34f}.news-impact-ribbon.yellow b,.news-impact-ribbon.yellow>strong{color:#ffd34f}
 .news-impact-ribbon.white{border-right-color:#f4f7fb}.news-impact-ribbon.white b,.news-impact-ribbon.white>strong{color:#f4f7fb}
+
+
+/* Operational Exit Committee severity */
+.exit-action{display:block;margin-top:8px;padding:8px 10px;border-radius:9px;background:rgba(255,255,255,.035);font-weight:600;line-height:1.8}
+.exit-action.CRITICAL{color:#ff7777;border:1px solid rgba(255,90,90,.5);background:rgba(180,35,35,.12)}
+.exit-action.HIGH{color:#ffbd75;border:1px solid rgba(255,170,70,.4)}
+.exit-action.WARNING{color:#f6dc75;border:1px solid rgba(246,220,117,.35)}
+.exit-action.INFO{color:#8edfc8;border:1px solid rgba(110,220,185,.3)}
