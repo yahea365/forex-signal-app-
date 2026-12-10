@@ -85,7 +85,7 @@ def unresolved_high_impact_news(news: Any, symbol: str, now_ms: int,
                                 window_minutes: int = 60) -> list[dict[str, Any]]:
     if not isinstance(news, dict) or not isinstance(news.get("events"), list):
         return []
-    currencies = {"EURUSD": {"EUR", "USD"}, "GBPUSD": {"GBP", "USD"}}.get(symbol, set())
+    currencies = {"EURUSD": {"EUR", "USD"}, "GBPUSD": {"GBP", "USD"}, "USDJPY": {"USD", "JPY"}}.get(symbol, set())
     found = []
     for event in news["events"]:
         if not isinstance(event, dict) or str(event.get("impact", "")).lower() != "high":
