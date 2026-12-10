@@ -241,7 +241,7 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         news_context = build_news_signal_context(
             news, symbol, (snapshot.get("bars") or {}).get(symbol, {}), now_ms
         )
-        unresolved_releases = unresolved_high_impact_news(news, symbol, now_ms, 60)
+        unresolved_releases = unresolved_high_impact_news(news_context, symbol, now_ms, 60)
         recent_high_releases = [
             event for event in news_context.get("events", [])
             if event.get("impact") == "high"
