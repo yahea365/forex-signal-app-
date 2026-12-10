@@ -194,16 +194,60 @@ def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = 
         open_count = con.execute("SELECT COUNT(*) FROM signals WHERE status IN ('OPEN','TP1','TP2')").fetchone()[0]
         events = con.execute("SELECT * FROM signal_events ORDER BY created_ms DESC LIMIT ?",
                              (max(1, min(int(limit), 100)),)).fetchall()
+        # Aggregate each signal-producing engine independently across the full archive.
+        all_rows = con.execute("SELECT engine,cycle,status,current_target,raw_json FROM signals").fetchall()
+        engine_stats: dict[str, dict[str, Any]] = {}
+        for record in all_rows:
+            try:
+                raw = json.loads(record["raw_json"])
+            except (TypeError, ValueError):
+                raw = {}
+            source = str(raw.get("source") or "")
+            motor_id = str(raw.get("motor_id") or (
+                "Q-MOE" if source == "QUANT_FX_MOE"
+                else "CORE-" + str(record["cycle"] or record["engine"] or "SCALP").upper()
+            ))
+            stats = engine_stats.setdefault(motor_id, {
+                "motor_id": motor_id, "total": 0, "open": 0, "tp1_reached": 0,
+                "tp2_reached": 0, "tp3_completed": 0, "stop_losses": 0,
+                "invalidated": 0, "expired": 0,
+            })
+            status = str(record["status"] or "").upper()
+            target = int(record["current_target"] or 0)
+            stats["total"] += 1
+            stats["open"] += int(status in ("OPEN", "TP1", "TP2"))
+            stats["tp1_reached"] += int(target >= 1)
+            stats["tp2_reached"] += int(target >= 2)
+            stats["tp3_completed"] += int(status == "TP3_DONE" or target >= 3)
+            stats["stop_losses"] += int(status == "SL")
+            stats["invalidated"] += int(status == "INVALIDATED")
+            stats["expired"] += int(status == "EXPIRED")
+        for stats in engine_stats.values():
+            resolved = stats["tp3_completed"] + stats["stop_losses"]
+            stats["tp3_completion_rate_pct"] = round(100 * stats["tp3_completed"] / resolved, 1) if resolved else None
+
         items = []
         for r in rows:
+            try:
+                raw = json.loads(r["raw_json"])
+            except (TypeError, ValueError):
+                raw = {}
+            source = str(raw.get("source") or "")
+            motor_id = str(raw.get("motor_id") or (
+                "Q-MOE" if source == "QUANT_FX_MOE"
+                else "CORE-" + str(r["cycle"] or r["engine"] or "SCALP").upper()
+            ))
             items.append({"id": r["id"], "created_ms": r["created_ms"], "updated_ms": r["updated_ms"],
               "symbol": r["symbol"], "cycle": r["cycle"], "engine": r["engine"], "direction": r["direction"],
+              "motor_id": motor_id, "source": source or "BASE_ENGINE",
+              "model_version": raw.get("model_version"), "motor_observers": raw.get("motor_observers") or [],
               "entry": r["entry"], "stop_loss": r["stop_loss"], "take_profits": json.loads(r["take_profits_json"]),
               "current_target": r["current_target"], "status": r["status"], "outcome_price": r["outcome_price"],
               "reason": r["reason"]})
     finally:
         con.close()
     return {"total": total, "open": open_count, "items": items,
+            "engine_stats": sorted(engine_stats.values(), key=lambda x: x["motor_id"]),
             "events": [{"id": e["id"], "created_ms": e["created_ms"], "symbol": e["symbol"],
               "signal_id": e["signal_id"], "event": e["event_type"],
               "previous_direction": e["previous_direction"], "proposed_direction": e["proposed_direction"],
