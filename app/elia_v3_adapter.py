@@ -64,6 +64,76 @@ def _bars(snapshot: dict[str, Any], symbol: str, tf: str, now_ms: int) -> list[B
     return output
 
 
+
+def _adaptive_scalp_levels(signal: dict[str, Any], bars: list[Bar],
+                           news: dict[str, Any], now_ms: int) -> dict[str, Any]:
+    """Set scalp-only candle/ATR-based levels; never uses lot size or cash targets."""
+    if str(signal.get("engine") or signal.get("cycle") or "").upper() != "SCALP":
+        return {"applied": False, "reason": "NON_SCALP"}
+    direction = str(signal.get("direction") or "").upper()
+    if direction not in ("BUY", "SELL") or len(bars) < 15:
+        return {"applied": False, "reason": "INSUFFICIENT_CLOSED_CANDLES"}
+    try:
+        entry = float(signal["entry"])
+        stop = float(signal["stop_loss"])
+        targets = [float(value) for value in (signal.get("take_profits") or [])]
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return {"applied": False, "reason": "INVALID_BASE_LEVELS"}
+    if entry <= 0 or not targets:
+        return {"applied": False, "reason": "INVALID_BASE_LEVELS"}
+
+    true_ranges = []
+    for index in range(len(bars) - 14, len(bars)):
+        bar = bars[index]
+        previous_close = bars[index - 1].close
+        true_ranges.append(max(bar.high - bar.low,
+                               abs(bar.high - previous_close),
+                               abs(bar.low - previous_close)))
+    atr = sum(true_ranges) / len(true_ranges)
+    if atr <= 0:
+        return {"applied": False, "reason": "ATR_UNAVAILABLE"}
+
+    event_nearby = False
+    events = news.get("events") if isinstance(news, dict) else []
+    if isinstance(events, list):
+        for event in events:
+            if not isinstance(event, dict) or str(event.get("impact") or "").lower() != "high":
+                continue
+            try:
+                event_ms = int(event.get("event_at_ms") or event.get("timestamp_ms") or event.get("ts") or 0)
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if event_ms and -15 * 60_000 <= event_ms - now_ms <= 30 * 60_000:
+                event_nearby = True
+                break
+
+    recent_ranges = sorted(max(0.0, bar.high - bar.low) for bar in bars[-7:])
+    median_range = recent_ranges[len(recent_ranges) // 2] if recent_ranges else atr
+    volatility_ratio = atr / max(median_range, atr * 0.25, 1e-12)
+    volatility_buffer = min(0.08, max(0.0, volatility_ratio - 1.0) * 0.04)
+    event_buffer = 0.08 if event_nearby else 0.0
+    stop_floor = atr * (1.00 + volatility_buffer + event_buffer)
+    target_floor = atr * (1.35 + volatility_buffer + event_buffer)
+
+    sign = 1.0 if direction == "BUY" else -1.0
+    stop_distance = max(abs(entry - stop), stop_floor)
+    target_distances = [max(abs(value - entry), target_floor) for value in targets]
+    signal["stop_loss"] = round(entry - sign * stop_distance, 8)
+    signal["take_profits"] = [round(entry + sign * distance, 8) for distance in target_distances]
+    result = {
+        "applied": True,
+        "method": "CLOSED_M5_ATR14_CANDLE_RANGE",
+        "atr": round(atr, 8),
+        "volatility_ratio": round(volatility_ratio, 4),
+        "high_impact_event_nearby": event_nearby,
+        "stop_distance": round(stop_distance, 8),
+        "target_distances": [round(value, 8) for value in target_distances],
+        "cash_target_used": False,
+        "lot_size_used": False,
+    }
+    signal["risk_model"] = result
+    return result
+
 def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
     now_ms = int(time.time() * 1000)
     if not isinstance(snapshot, dict):
@@ -106,6 +176,10 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
             data_age_seconds=age, source=str(q.get("source", "unknown")),
         )
         result = analyze(market)
+        # Scalp exits adapt modestly to closed M5 candle range and ATR.
+        # Nearby high-impact releases widen only the scalp volatility buffer.
+        for signal in result.get("signals", []):
+            _adaptive_scalp_levels(signal, bars["M5"], news, now_ms)
 
         result["forward_math_research"] = analyze_multitimeframe_forward_math(
             bars["M5"], bars["M15"], bars["H1"]
