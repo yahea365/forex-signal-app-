@@ -294,3 +294,73 @@ def format_score(score: Any, scale_max: float | None = None,
         "verdict": verdict, "above_active_threshold": abs(value) >= active_threshold,
         "is_probability": False,
     }
+
+
+
+class SignalResolver:
+    """Thin adapter over the existing OBSERVER ledger resolver.
+
+    The ledger already stores every candidate decision (including REJECTED and
+    WATCHLIST) separately from the live signal-history table. This adapter makes
+    pending/resolved state explicit without mixing counterfactual outcomes with
+    executed trades.
+    """
+
+    def __init__(self, ledger: Any = None, max_age_hours: int = 48, path: str | None = None):
+        self.ledger = ledger
+        self.max_age_hours = max(1, int(max_age_hours))
+        self.path = path
+
+    def get_pending_signals(self) -> list[dict[str, Any]]:
+        con = _connect(self.path)
+        try:
+            exists = con.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='observer_candidates'"
+            ).fetchone()
+            if not exists:
+                return []
+            rows = con.execute(
+                """SELECT candidate_id AS id,symbol AS pair,direction,entry,stop_loss AS sl,
+                          take_profits_json AS tps,created_ms,decision AS status,expiry_ms
+                   FROM observer_candidates WHERE outcome IS NULL ORDER BY created_ms"""
+            ).fetchall()
+            return [dict(row) for row in rows]
+        finally:
+            con.close()
+
+    def resolve_batch(self, snapshot: dict[str, Any], now: datetime | None = None) -> dict[str, Any]:
+        from .observer import update_counterfactuals
+        if now is not None:
+            snapshot = dict(snapshot)
+            snapshot["now_ms"] = int(now.timestamp() * 1000)
+        return update_counterfactuals(snapshot, self.path)
+
+    def counterfactual_full_report(self) -> dict[str, Any]:
+        con = _connect(self.path)
+        try:
+            exists = con.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='observer_candidates'"
+            ).fetchone()
+            if not exists:
+                return {}
+            rows = con.execute(
+                """SELECT decision,outcome,COUNT(*) n,AVG(mfe_pips) avg_mfe,
+                          AVG(mae_pips) avg_mae
+                   FROM observer_candidates WHERE outcome IS NOT NULL
+                   GROUP BY decision,outcome ORDER BY decision,outcome"""
+            ).fetchall()
+        finally:
+            con.close()
+        report: dict[str, Any] = {}
+        for row in rows:
+            status = str(row["decision"])
+            item = report.setdefault(status, {"total": 0, "outcomes": {}, "win_rate": None,
+                                               "avg_mfe_pips": None, "avg_mae_pips": None})
+            item["outcomes"][str(row["outcome"])] = int(row["n"])
+            item["total"] += int(row["n"])
+            item["avg_mfe_pips"] = row["avg_mfe"]
+            item["avg_mae_pips"] = row["avg_mae"]
+        for item in report.values():
+            wins = sum(n for outcome, n in item["outcomes"].items() if outcome.startswith("TP"))
+            item["win_rate"] = round(wins / item["total"], 4) if item["total"] else None
+        return report
