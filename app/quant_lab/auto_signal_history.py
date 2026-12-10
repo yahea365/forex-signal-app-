@@ -57,7 +57,11 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
             status = row["status"]
             new_status = status
             reason = None
-            if stop is not None and _crossed(row["direction"], price, float(stop), True):
+            raw = json.loads(row["raw_json"])
+            ttl = max(1, int(raw.get("expires_minutes") or 1440))
+            if now - int(row["created_ms"]) >= ttl * 60_000:
+                new_status, reason = "EXPIRED", "اعتبار زمانی سیگنال پایان یافت"
+            elif stop is not None and _crossed(row["direction"], price, float(stop), True):
                 new_status, reason = "SL", "حد ضرر لمس شد"
             elif target_index < len(targets) and _crossed(row["direction"], price, float(targets[target_index]), False):
                 new_status = f"TP{target_index + 1}"
@@ -86,10 +90,14 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                     continue
                 cycle = str(sig.get("cycle") or sig.get("engine") or "SCALP").upper()
                 engine = str(sig.get("engine") or cycle).upper()
-                # Round entry to 0.1 pip for stable fingerprinting across quote ticks.
-                fp = "|".join((symbol, cycle, engine, direction, f"{entry:.5f}"))
+                # One active setup per symbol/cycle/engine/direction; tick-level entry drift must not duplicate it.
+                fp = "|".join((symbol, cycle, engine, direction))
                 existing = con.execute("SELECT id FROM signals WHERE fingerprint=? AND status IN ('OPEN','TP1','TP2')", (fp,)).fetchone()
                 if existing:
+                    continue
+                cooldown = 15 if "SCALP" in cycle else 240 if "SWING" in cycle else 1440
+                recent = con.execute("SELECT created_ms FROM signals WHERE fingerprint=? ORDER BY created_ms DESC LIMIT 1", (fp,)).fetchone()
+                if recent and now - int(recent["created_ms"]) < cooldown * 60_000:
                     continue
                 ident = str(uuid.uuid4())
                 con.execute("""INSERT INTO signals(id,created_ms,updated_ms,symbol,cycle,engine,direction,entry,
