@@ -65,26 +65,49 @@ async function loadSignalHistory(){
  historyFetchInFlight=true;
  try{
   const result=await api('/api/quant/signals/history?limit=100');
-  const items=result.items||[];
-  $('signalHistorySummary').textContent='کل ثبت‌شده: '+result.total+' · باز: '+result.open;
-  if(!items.length){$('signalHistoryList').innerHTML='<div class="empty">هنوز سیگنال خودکاری ثبت نشده است؛ پس از دریافت داده معتبر، سامانه به‌طور خودکار بررسی می‌کند.</div>';return;}
-  const labels={OPEN:'باز',TP1:'هدف اول',TP2:'هدف دوم',TP3:'هدف سوم',TP1_DONE:'هدف اول کامل شد',TP2_DONE:'هدف دوم کامل شد',TP3_DONE:'هدف سوم کامل شد',TP_DONE:'همه اهداف',SL:'حد ضرر',EXPIRED:'منقضی'};
-  $('signalHistoryList').innerHTML=items.map(x=>{
+  const items=result.items||[],events=result.events||[];
+  $('signalHistorySummary').textContent='کل ثبت‌شده: '+result.total+' · باز: '+result.open+' · هشدارهای برگشت: '+events.length;
+  const labels={OPEN:'باز',TP1:'هدف اول',TP2:'هدف دوم',TP3:'هدف سوم',TP1_DONE:'هدف اول کامل شد',TP2_DONE:'هدف دوم کامل شد',TP3_DONE:'هدف سوم کامل شد',TP_DONE:'همه اهداف',SL:'حد ضرر',EXPIRED:'منقضی',INVALIDATED:'باطل‌شده'};
+  const signalCards=items.map(x=>{
    const time=new Date(x.created_ms).toLocaleString('fa-IR');
    const evaluated=x.updated_ms?new Date(x.updated_ms).toLocaleString('fa-IR'):'—';
    const exitPrice=x.outcome_price==null?'—':Number(x.outcome_price).toFixed(5);
    const targets=(x.take_profits||[]).map((v,i)=>'TP'+(i+1)+': '+Number(v).toFixed(5)).join(' · ');
-   return '<article class="signal-card"><div class="signal-head"><strong>'+escapeHtml(x.symbol)+' · '+escapeHtml(x.direction)+' · '+escapeHtml(x.cycle)+'</strong><b class="'+(x.status==='SL'?'badText':x.status==='OPEN'?'wait':'goodText')+'">'+escapeHtml(labels[x.status]||x.status)+'</b></div><div class="signal-grid"><span>ورود: '+Number(x.entry).toFixed(5)+'</span><span>حد ضرر: '+(x.stop_loss==null?'—':Number(x.stop_loss).toFixed(5))+'</span><span>'+escapeHtml(targets||'هدف ثبت نشده')+'</span><span>موتور: '+escapeHtml(x.engine)+'</span></div><div class="small">ثبت: '+escapeHtml(time)+' · آخرین ارزیابی: '+escapeHtml(evaluated)+' · قیمت ارزیابی: '+escapeHtml(exitPrice)+(x.reason?' · '+escapeHtml(x.reason):'')+'</div></article>';
+   return '<article class="signal-card"><div class="signal-head"><strong>'+escapeHtml(x.symbol)+' · '+escapeHtml(x.direction)+' · '+escapeHtml(x.cycle)+'</strong><b class="'+(x.status==='SL'||x.status==='INVALIDATED'?'badText':x.status==='OPEN'?'wait':'goodText')+'">'+escapeHtml(labels[x.status]||x.status)+'</b></div><div class="signal-grid"><span>ورود: '+Number(x.entry).toFixed(5)+'</span><span>حد ضرر: '+(x.stop_loss==null?'—':Number(x.stop_loss).toFixed(5))+'</span><span>'+escapeHtml(targets||'هدف ثبت نشده')+'</span><span>موتور: '+escapeHtml(x.engine)+'</span></div><div class="small">ثبت: '+escapeHtml(time)+' · آخرین ارزیابی: '+escapeHtml(evaluated)+' · قیمت ارزیابی: '+escapeHtml(exitPrice)+(x.reason?' · '+escapeHtml(x.reason):'')+'</div></article>';
   }).join('');
+  const eventLabels={REVERSAL_WATCH:'هشدار احتمال برگشت روند',REVERSAL_CONFIRMED:'برگشت روند تأیید شد · سیگنال قبلی باطل شد'};
+  const eventCards=events.map(e=>{
+   const time=e.created_ms?new Date(e.created_ms).toLocaleString('fa-IR'):'—';
+   const directions=(e.previous_direction||'—')+' ← '+(e.proposed_direction||'—');
+   return '<article class="signal-card reversal-event"><div class="signal-head"><strong>'+escapeHtml(e.symbol)+' · '+escapeHtml(eventLabels[e.event]||e.event)+'</strong><b class="'+(e.event==='REVERSAL_CONFIRMED'?'badText':'wait')+'">'+(e.event==='REVERSAL_CONFIRMED'?'تأیید شد':'در حال بررسی')+'</b></div><div class="signal-grid"><span>جهت قبلی ← پیشنهادی: '+escapeHtml(directions)+'</span><span>قیمت بررسی: '+(e.price==null?'—':Number(e.price).toFixed(5))+'</span></div><div class="small">'+escapeHtml(e.message||'')+' · '+escapeHtml(time)+'</div></article>';
+  }).join('');
+  $('signalHistoryList').innerHTML=(signalCards||'<div class="empty">هنوز سیگنال خودکاری ثبت نشده است؛ پس از دریافت داده معتبر، سامانه به‌طور خودکار بررسی می‌کند.</div>')+(eventCards?'<div class="section-title">هشدارهای ابطال و برگشت روند</div>'+eventCards:'');
   const newest=items[0];
-  const previous=localStorage.getItem('elia_quant_last_signal_notice');
-  if(!historyPrimed){localStorage.setItem('elia_quant_last_signal_notice',newest.id);historyPrimed=true;}
-  else if(previous&&newest.id!==previous){
-   const b=window.FXAndroidBridge;
-   const fresh=items.filter(x=>x.id!==previous).slice(0,3);
-   if(b&&fresh.length){try{if(!b.hasNotificationPermission())b.requestNotificationPermission();fresh.forEach(x=>b.showNotification('ELIA QUANT · '+x.symbol,x.direction+' · '+x.cycle+' · ورود '+Number(x.entry).toFixed(5)));}catch(_){}}
-   localStorage.setItem('elia_quant_last_signal_notice',newest.id);
+  if(newest){
+   const previous=localStorage.getItem('elia_quant_last_signal_notice');
+   if(!historyPrimed){localStorage.setItem('elia_quant_last_signal_notice',newest.id);historyPrimed=true;}
+   else if(previous&&newest.id!==previous){
+    const b=window.FXAndroidBridge;
+    const fresh=items.filter(x=>x.id!==previous).slice(0,3);
+    if(b&&fresh.length){try{if(!b.hasNotificationPermission())b.requestNotificationPermission();fresh.forEach(x=>b.showNotification('ELIA QUANT · '+x.symbol,x.direction+' · '+x.cycle+' · ورود '+Number(x.entry).toFixed(5)));}catch(_){}}
+    localStorage.setItem('elia_quant_last_signal_notice',newest.id);
+   }
   }
+  const seenKey='elia_quant_seen_reversal_event_ids';
+  let seen=[];try{seen=JSON.parse(localStorage.getItem(seenKey)||'[]')||[];}catch(_){}
+  if(!Array.isArray(seen))seen=[];
+  const freshEvents=events.filter(e=>e.id&&!seen.includes(e.id)).slice(0,5);
+  if(!localStorage.getItem(seenKey)){seen=events.map(e=>e.id).filter(Boolean);}
+  else if(freshEvents.length){
+   const b=window.FXAndroidBridge;
+   if(b){try{if(!b.hasNotificationPermission())b.requestNotificationPermission();freshEvents.reverse().forEach(e=>{
+    const title=e.event==='REVERSAL_CONFIRMED'?'ELIA QUANT · ابطال و برگشت تأیید شد':'ELIA QUANT · هشدار احتمال برگشت';
+    const body=e.symbol+' · '+(e.previous_direction||'—')+' ← '+(e.proposed_direction||'—')+' · '+(e.message||'');
+    b.showNotification(title,body);
+   });}catch(_){}}
+   seen=seen.concat(freshEvents.map(e=>e.id));
+  }
+  localStorage.setItem(seenKey,JSON.stringify(seen.slice(-150)));
  }catch(e){$('signalHistoryList').textContent='تاریخچه در دسترس نیست: '+e.message;}
  finally{historyFetchInFlight=false;}
 }
