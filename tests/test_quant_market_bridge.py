@@ -111,3 +111,22 @@ def test_predictive_history_supplements_300_bar_mirror_and_caches(tmp_path, monk
     second = market_bridge._refresh_predictive_m15_history(snapshot, now + 60_000)
     assert second["cache_refreshed"] is False
     assert len(calls) == 1
+
+
+
+def test_predictive_history_failure_is_backed_off(tmp_path, monkeypatch):
+    now = int(time.time() * 1000)
+    calls = []
+    def unavailable(*, days, now_ms):
+        calls.append(now_ms)
+        return {"EURUSD": [], "GBPUSD": []}
+    monkeypatch.setattr(dukascopy_history_provider, "fetch_dukascopy_m15", unavailable)
+    monkeypatch.setattr(market_bridge, "M15_HISTORY_PATH", tmp_path / "m15.json")
+    monkeypatch.setattr(market_bridge, "_m15_history_cache", None)
+    snapshot = {"bars": {"EURUSD": {"M15": []}, "GBPUSD": {"M15": []}}}
+
+    first = market_bridge._refresh_predictive_m15_history(snapshot, now)
+    second = market_bridge._refresh_predictive_m15_history(snapshot, now + 60_000)
+    assert first["refresh_error"] == "INSUFFICIENT_DUKASCOPY_HISTORY"
+    assert second["cache_refreshed"] is False
+    assert len(calls) == 1
