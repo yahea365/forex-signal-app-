@@ -27,6 +27,12 @@ def _connect(path: str | None = None):
       signal_count INTEGER NOT NULL, quote_summary_json TEXT NOT NULL,
       analysis_summary_json TEXT NOT NULL)""")
     con.execute("CREATE INDEX IF NOT EXISTS idx_scans_created ON scans(created_ms DESC)")
+    con.execute("""CREATE TABLE IF NOT EXISTS signal_events(
+      id TEXT PRIMARY KEY, created_ms INTEGER NOT NULL, symbol TEXT NOT NULL,
+      signal_id TEXT, event_type TEXT NOT NULL, previous_direction TEXT,
+      proposed_direction TEXT, price REAL, message TEXT NOT NULL,
+      details_json TEXT NOT NULL)""")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_signal_events_created ON signal_events(created_ms DESC)")
     con.commit()
     return con
 
@@ -50,6 +56,7 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
     con = _connect(path)
     created = []
     transitions = []
+    reversal_alerts = []
     try:
         # First resolve currently open records using the latest executable quote side.
         rows = con.execute("SELECT * FROM signals WHERE status IN ('OPEN','TP1','TP2')").fetchall()
@@ -106,7 +113,54 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                     continue
                 cycle = str(sig.get("cycle") or sig.get("engine") or "SCALP").upper()
                 engine = str(sig.get("engine") or cycle).upper()
-                # One active setup per symbol/cycle/engine/direction; tick-level entry drift must not duplicate it.
+                # One active SWING direction per pair across engines. Opposite proposals
+                # alert first and cannot replace the thesis until independent confirmation.
+                if cycle == "SWING":
+                    active_swing = con.execute(
+                        "SELECT * FROM signals WHERE symbol=? AND cycle='SWING' AND status IN ('OPEN','TP1','TP2') ORDER BY created_ms DESC LIMIT 1",
+                        (symbol,)
+                    ).fetchone()
+                    if active_swing and active_swing["direction"] != direction:
+                        confirmation = sig.get("reversal_confirmation") or {}
+                        if not bool(confirmation.get("confirmed")):
+                            already = con.execute(
+                                "SELECT id FROM signal_events WHERE signal_id=? AND event_type='REVERSAL_WATCH' AND proposed_direction=?",
+                                (active_swing["id"], direction)
+                            ).fetchone()
+                            if not already:
+                                message = "هشدار احتمال برگشت روند؛ سیگنال سویینگ قبلی هنوز معتبر است و سیگنال معکوس صادر نشد."
+                                event_id = str(uuid.uuid4())
+                                con.execute("""INSERT INTO signal_events
+                                  (id,created_ms,symbol,signal_id,event_type,previous_direction,proposed_direction,price,message,details_json)
+                                  VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                                  (event_id, now, symbol, active_swing["id"], "REVERSAL_WATCH",
+                                   active_swing["direction"], direction, _price(snapshot, symbol, direction),
+                                   message, json.dumps(confirmation, ensure_ascii=False)))
+                                reversal_alerts.append({"id": event_id, "symbol": symbol,
+                                  "event": "REVERSAL_WATCH", "previous_direction": active_swing["direction"],
+                                  "proposed_direction": direction, "message": message,
+                                  "signal_id": active_swing["id"], "details": confirmation})
+                            continue
+                        old_price = _price(snapshot, symbol, active_swing["direction"])
+                        close_reason = "ابطال سیگنال سویینگ قبلی پس از تأیید برگشت ساختار بازار"
+                        con.execute("UPDATE signals SET status='INVALIDATED',updated_ms=?,outcome_price=?,reason=? WHERE id=?",
+                                    (now, old_price, close_reason, active_swing["id"]))
+                        transitions.append({"id": active_swing["id"], "symbol": symbol,
+                          "direction": active_swing["direction"], "status": "INVALIDATED",
+                          "price": old_price, "reason": close_reason, "updated_ms": now})
+                        event_id = str(uuid.uuid4())
+                        message = "برگشت روند تأیید شد؛ سیگنال سویینگ قبلی باطل شد."
+                        con.execute("""INSERT INTO signal_events
+                          (id,created_ms,symbol,signal_id,event_type,previous_direction,proposed_direction,price,message,details_json)
+                          VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                          (event_id, now, symbol, active_swing["id"], "REVERSAL_CONFIRMED",
+                           active_swing["direction"], direction, old_price, message,
+                           json.dumps(confirmation, ensure_ascii=False)))
+                        reversal_alerts.append({"id": event_id, "symbol": symbol,
+                          "event": "REVERSAL_CONFIRMED", "previous_direction": active_swing["direction"],
+                          "proposed_direction": direction, "message": message,
+                          "signal_id": active_swing["id"], "details": confirmation})
+                # Existing active setup and cooldown still deduplicate same-direction entries.
                 fp = "|".join((symbol, cycle, engine, direction))
                 existing = con.execute("SELECT id FROM signals WHERE fingerprint=? AND status IN ('OPEN','TP1','TP2')", (fp,)).fetchone()
                 if existing:
@@ -127,8 +181,9 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
         con.commit()
     finally:
         con.close()
-    return {"created": created, "transitions": transitions, "created_count": len(created),
-            "transition_count": len(transitions), "execution_enabled": False}
+    return {"created": created, "transitions": transitions, "reversal_alerts": reversal_alerts,
+            "created_count": len(created), "transition_count": len(transitions),
+            "reversal_alert_count": len(reversal_alerts), "execution_enabled": False}
 
 def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = None) -> dict[str, Any]:
     con = _connect(path)
@@ -137,6 +192,8 @@ def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = 
                            (int(since_ms), max(1, min(int(limit), 300)))).fetchall()
         total = con.execute("SELECT COUNT(*) FROM signals").fetchone()[0]
         open_count = con.execute("SELECT COUNT(*) FROM signals WHERE status IN ('OPEN','TP1','TP2')").fetchone()[0]
+        events = con.execute("SELECT * FROM signal_events ORDER BY created_ms DESC LIMIT ?",
+                             (max(1, min(int(limit), 100)),)).fetchall()
         items = []
         for r in rows:
             items.append({"id": r["id"], "created_ms": r["created_ms"], "updated_ms": r["updated_ms"],
@@ -146,7 +203,13 @@ def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = 
               "reason": r["reason"]})
     finally:
         con.close()
-    return {"total": total, "open": open_count, "items": items, "execution_enabled": False}
+    return {"total": total, "open": open_count, "items": items,
+            "events": [{"id": e["id"], "created_ms": e["created_ms"], "symbol": e["symbol"],
+              "signal_id": e["signal_id"], "event": e["event_type"],
+              "previous_direction": e["previous_direction"], "proposed_direction": e["proposed_direction"],
+              "price": e["price"], "message": e["message"],
+              "details": json.loads(e["details_json"])} for e in events],
+            "execution_enabled": False}
 
 def record_scan(analysis: dict[str, Any], snapshot: dict[str, Any],
                 signature: str, path: str | None = None) -> dict[str, Any]:
