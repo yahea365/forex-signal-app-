@@ -145,7 +145,16 @@ def build_readonly_snapshot() -> dict[str, Any]:
             if isinstance(dxy, dict):
                 snapshot["dxy"] = dxy
             if isinstance(calendar, dict):
-                snapshot["news"] = calendar
+                normalized_news = dict(calendar)
+                # The shared gate consumes the common normalized "clear" state.
+                # BiQuote uses "available" for a complete, validated calendar.
+                if (normalized_news.get("status") == "available"
+                        and normalized_news.get("coverage_complete") is True
+                        and normalized_news.get("truncated") is not True):
+                    normalized_news["status"] = "clear"
+                normalized_news.setdefault("checked_at", context.get("fetched_at", now_ms))
+                normalized_news.setdefault("truncated", False)
+                snapshot["news"] = normalized_news
             report["context"] = {
                 "dxy": {"state": dxy.get("status", "unknown") if isinstance(dxy, dict) else "unknown",
                         "source": dxy.get("source") if isinstance(dxy, dict) else None,
