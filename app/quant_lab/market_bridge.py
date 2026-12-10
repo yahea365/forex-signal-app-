@@ -392,10 +392,7 @@ def build_readonly_snapshot() -> dict[str, Any]:
     try:
         calendar_client = globals().get("_biquote_calendar_client")
         if calendar_client is None:
-            try:
-                from biquote_calendar_client import BiQuoteCalendarClient
-            except ImportError:
-                from ...biquote_calendar_client import BiQuoteCalendarClient
+            from biquote_calendar_client import BiQuoteCalendarClient
             calendar_client = BiQuoteCalendarClient()
             globals()["_biquote_calendar_client"] = calendar_client
         fallback_news = calendar_client.fetch(now_ms=int(time.time() * 1000))
