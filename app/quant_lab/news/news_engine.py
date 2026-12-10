@@ -119,6 +119,9 @@ class NewsEngine:
         ticks_root=snapshot.get("ticks") or {}
         for symbol in ("EURUSD","GBPUSD","USDJPY"):
             symbol_bars=bars.get(symbol) or {}
+            pip_size=0.01 if symbol=="USDJPY" else 0.0001
+            self.pre.pip=pip_size
+            self.post.pip=pip_size
             m5=self._ohlc_frame(symbol_bars.get("M5") or [])
             raw_ticks=ticks_root.get(symbol) or []
             ticks=self._tick_frame(raw_ticks)
@@ -197,4 +200,4 @@ class NewsEngine:
         return result
 
 def evaluate_news_intelligence(snapshot:dict)->dict:
-    return NewsEngine({"pip_size":0.01}).evaluate(snapshot)
+    return NewsEngine({"pip_size":0.0001}).evaluate(snapshot)
