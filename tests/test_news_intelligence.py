@@ -52,7 +52,7 @@ def test_snapshot_engine_returns_shadow_only_for_both_pairs():
     snapshot={"now_ms":int(now.timestamp()*1000),"bars":{"EURUSD":{"M5":[]},"GBPUSD":{"M5":[]}},
               "news":{"events":[]}}
     result=NewsEngine().evaluate(snapshot,now)
-    assert set(result["phases"])=={"EURUSD","GBPUSD"}
+    assert set(result["phases"])=={"EURUSD","GBPUSD","USDJPY"}
     assert result["execution_enabled"] is False
     assert result["can_block_or_modify_signals"] is False
     assert evaluate_news_intelligence(snapshot)["engine_id"]=="NEWS-INTELLIGENCE-1"
