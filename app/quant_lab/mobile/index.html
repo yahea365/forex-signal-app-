@@ -28,7 +28,7 @@
 <section data-panel="analysis">
  <div class="panel">
   <h2>ورود داده بازار</h2>
-  <p class="muted">می‌توانی داده معتبر را از ELIA TRADE به‌صورت فقط‌خواندنی دریافت کنی یا فایل JSON وارد کنی. نمادها: EURUSD و GBPUSD؛ تایم‌فریم‌ها: M5/M15/H1/H4/D1.</p>
+  <p class="muted">سرور ELIA QUANT داده‌ها را به‌صورت خودکار و فقط‌خواندنی، حتی وقتی برنامه بسته است، هر ۶۰ ثانیه به‌روزرسانی می‌کند. برنامه هنگام باز بودن، آخرین داده ذخیره‌شده را خودکار دریافت می‌کند. ورود فایل JSON نیز اختیاری است.</p>
   <div class="row"><button id="loadMarketData" class="btn primary">دریافت خودکار داده از ELIA TRADE</button><input type="file" id="snapshotFile" accept=".json,application/json"><button id="loadFile" class="btn secondary">خواندن فایل</button></div>\n  <div id="marketDataStatus" class="small">داده خودکار هنوز دریافت نشده است.</div>
   <textarea id="snapshotInput" spellcheck="false" placeholder='{"bars":{"EURUSD":{"M5":[],"M15":[],"H1":[],"H4":[],"D1":[]},"GBPUSD":{"M5":[],"M15":[],"H1":[],"H4":[],"D1":[]}}}'></textarea>
   <div class="row"><button id="runEight" class="btn primary">اجرای هشت هسته</button><button id="runForecast" class="btn secondary">پیش‌بینی احتمالاتی</button><button id="recordForecasts" class="btn secondary">ثبت پیش‌بینی‌های ۲۴ساعته</button></div>
