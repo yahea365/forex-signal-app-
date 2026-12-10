@@ -291,11 +291,18 @@ function renderGlobalNewsImpact(data){
   const target=$('globalNewsImpactBanner');if(!target)return;
   const news=(data&&data.news)||{},rows=Array.isArray(news.events)?news.events:[];
   const events=rows.filter(e=>['USD','EUR','GBP'].includes(String(e.currency||e.country||'').toUpperCase()))
-    .filter(e=>e.all_day!==true&&String(e.time_mode||e.time_precision||'').toLowerCase()!=='date'&&eventTimeMs(e)>0).sort((a,b)=>eventTimeMs(a)-eventTimeMs(b));
+    .filter(e=>eventTimeMs(e)>0||/^\\d{4}-\\d{2}-\\d{2}$/.test(String(e.date_utc||'')))
+    .sort((a,b)=>eventDisplayMs(a)-eventDisplayMs(b));
   const now=Date.now();
   const recent=events.filter(e=>now>=eventTimeMs(e)&&now-eventTimeMs(e)<30*60_000)
     .sort((a,b)=>eventTimeMs(b)-eventTimeMs(a))[0];
-  const next=events.find(e=>eventTimeMs(e)>now);
+  const todayKey=new Date(now).toLocaleDateString('en-CA',{timeZone:'Asia/Tehran'});
+  const next=events.find(e=>{
+    const at=eventTimeMs(e);
+    if(at>now&&String(e.time_mode||'exact').toLowerCase()==='exact'&&e.all_day!==true)return true;
+    const day=String(e.date_utc||'');
+    return (e.all_day===true||!at||String(e.time_mode||'').toLowerCase()!=='exact')&&day>=todayKey;
+  });
   const impactLabel=e=>{const x=newsImpact(e);return x==='high'?'اثر زیاد':x==='medium'?'اثر متوسط':x==='low'?'اثر کم':'اثر نامشخص';};
   const color=e=>{const x=newsImpact(e);return x==='high'?'red':x==='medium'?'yellow':'white';};
   if(recent){
@@ -307,9 +314,13 @@ function renderGlobalNewsImpact(data){
     return;
   }
   if(next){
-    const currency=String(next.currency||next.country||'').toUpperCase(),left=eventTimeMs(next)-now;
-    const mins=Math.max(1,Math.ceil(left/60000)),countdown=mins>=60?Math.floor(mins/60)+' ساعت و '+(mins%60)+' دقیقه':mins+' دقیقه';
-    target.innerHTML='<div class="news-impact-title">نوار زنده اثر خبر · شمارش معکوس</div><div class="news-impact-ribbon '+color(next)+'"><div><b>'+impactLabel(next)+'</b><span>'+escapeHtml(currency+' · '+(next.name||next.title||'خبر اقتصادی'))+'</span></div><strong>تا انتشار: '+countdown+'</strong><small>این هشدار زمینه تحلیلی است و به‌تنهایی سیگنال را مسدود نمی‌کند.</small></div>';
+    const currency=String(next.currency||next.country||'').toUpperCase(),at=eventTimeMs(next),left=at-now;
+    const day=String(next.date_utc||'');
+    const exact=at>now&&String(next.time_mode||'exact').toLowerCase()==='exact'&&next.all_day!==true;
+    const mins=Math.max(1,Math.ceil(left/60000));
+    const countdown=exact?(mins>=60?Math.floor(mins/60)+' ساعت و '+(mins%60)+' دقیقه':mins+' دقیقه')
+      :(day===todayKey?'امروز · ساعت دقیق انتشار اعلام نشده':'تاریخ '+day+' · ساعت دقیق اعلام نشده');
+    target.innerHTML='<div class="news-impact-title">نوار زنده اثر خبر · شمارش معکوس</div><div class="news-impact-ribbon '+color(next)+'"><div><b>'+impactLabel(next)+'</b><span>'+escapeHtml(currency+' · '+(next.name||next.title||'خبر اقتصادی'))+'</span></div><strong>'+(exact?'تا انتشار: ':'')+countdown+'</strong><small>این هشدار زمینه تحلیلی است و به‌تنهایی سیگنال را مسدود نمی‌کند.</small></div>';
     return;
   }
   const coverage=news.coverage_complete===true&&!news.truncated;
