@@ -298,8 +298,28 @@ def _pullback_reclaim(bars: Sequence[Bar], direction: int) -> tuple[bool, dict]:
     }
 
 
+def _trend_continuation(bars: Sequence[Bar], direction: int,
+                        max_extension: float = 1.8) -> tuple[bool, dict]:
+    """Moderate continuation trigger: aligned trend + fresh closed-bar pressure, without demanding a perfect wick pattern."""
+    if direction not in (-1, 1) or len(bars) < 30:
+        return False, {"reason": "INSUFFICIENT_BARS"}
+    atr = _atr(bars, 14)
+    if atr <= 0:
+        return False, {"reason": "ATR_UNAVAILABLE"}
+    ema20 = _ema_value(bars, 20)
+    last, prev = bars[-1], bars[-2]
+    extension = abs((last.close - ema20) / atr)
+    trend_ok = _trend(bars) == direction
+    candle_ok = (last.close < last.open or last.close < prev.close) if direction < 0 else (last.close > last.open or last.close > prev.close)
+    near_mean = extension <= max_extension
+    ok = bool(trend_ok and candle_ok and near_mean)
+    return ok, {"trend_aligned": trend_ok, "closed_bar_pressure": candle_ok,
+                "ema20_distance_atr": round(extension, 3), "within_extension_limit": near_mean,
+                "reason": "TREND_CONTINUATION_CONFIRMED" if ok else "WAIT_FOR_TREND_CONTINUATION"}
+
+
 def swing(s: MarketSnapshot) -> Optional[Signal]:
-    """H4 sets direction; H1 must pull back to EMA20 and reclaim on a closed bar."""
+    """H4 sets direction; H1 entry accepts a classic pullback/reclaim OR a measured trend continuation."""
     ok,_=_quality(s)
     if not ok or not _valid_bars(s.h1) or not _valid_bars(s.h4): return None
     h4_trend=_trend(s.h4)
@@ -308,13 +328,12 @@ def swing(s: MarketSnapshot) -> Optional[Signal]:
     if r4["state"]=="RANGE" or r4["kama"] not in (0,h4_trend): return None
     bars=s.h1
     pullback_ok,pullback_detail=_pullback_reclaim(bars,h4_trend)
-    if not pullback_ok: return None
+    continuation_ok,continuation_detail=_trend_continuation(bars,h4_trend,1.8)
+    if not pullback_ok and not continuation_ok: return None
     atr=_atr(bars); rsi=_rsi(bars)
     extension=_extension_atr(bars)
     vol_ratio=_volatility_ratio(bars)
     if atr<=0: return None
-    # Block late entries into exhaustion, especially selling an already
-    # oversold market or buying an already overbought extension.
     if (h4_trend<0 and rsi<30) or (h4_trend>0 and rsi>70): return None
     if extension>2.0 or vol_ratio>2.8: return None
     entry=s.ask if h4_trend>0 else s.bid
@@ -324,11 +343,13 @@ def swing(s: MarketSnapshot) -> Optional[Signal]:
     d="BUY" if h4_trend>0 else "SELL"
     d1_trend=_trend(s.d1) if _valid_bars(s.d1) else 0
     aligned=(d1_trend==h4_trend) if d1_trend else None
-    reasons=["جهت اصلی سوئینگ از H4 تعیین شد؛ ورود فقط پس از پولبک H1",
-             "بازگشت قیمت به ناحیه EMA20 و تأیید کندل بسته‌شده الزامی بود",
+    trigger="پولبک و بازپس‌گیری EMA20" if pullback_ok else "ادامه روند با تأیید کندل بسته H1 و فاصله کنترل‌شده از EMA20"
+    reasons=["جهت اصلی سوئینگ از H4 تعیین شد؛ ورود در جهت روند",
+             "ماشه ورود: "+trigger,
              f"RSI وایلدر H1={rsi:.1f}",f"فاصله از EMA20={extension:.2f} ATR",
              f"نسبت نوسان={vol_ratio:.2f}",
              f"جزئیات پولبک: {pullback_detail}",
+             f"جزئیات ادامه روند: {continuation_detail}",
              "فیلتر فرسودگی: فروش زیر RSI 30 و خرید بالای RSI 70 ممنوع",
              "حد ضرر و هدف بر پایه ATR، با لحاظ حداقل حاشیه هزینه"]
     if d1_trend and d1_trend!=h4_trend: reasons.append("D1 خلاف جهت H4 است؛ هشدار زمینه‌ای، نه رد خودکار سیگنال")
@@ -337,8 +358,9 @@ def swing(s: MarketSnapshot) -> Optional[Signal]:
         aligned,reasons,"شکست ساختار H4 یا لمس حد ضرر",
         "اگر پولبک عمیق‌تر شود یا H4 تغییر رژیم دهد، سناریو باطل است",_cost_pips(s))
 
+
 def multi_day(s: MarketSnapshot) -> Optional[Signal]:
-    """D1 defines the multi-day trend; H4 must confirm a pullback and reclaim."""
+    """D1 defines the multi-day trend; H4 confirms with pullback/reclaim or controlled continuation."""
     ok,_=_quality(s)
     if not ok or not _valid_bars(s.h4) or not _valid_bars(s.d1): return None
     h4,d1=_trend(s.h4),_trend(s.d1)
@@ -347,27 +369,29 @@ def multi_day(s: MarketSnapshot) -> Optional[Signal]:
     if r4["state"]=="RANGE" or rd["state"]=="RANGE": return None
     if rd["kama"] not in (0,d1): return None
     pullback_ok,pullback_detail=_pullback_reclaim(s.h4,d1)
-    if not pullback_ok: return None
+    continuation_ok,continuation_detail=_trend_continuation(s.h4,d1,2.0)
+    if not pullback_ok and not continuation_ok: return None
     bars=s.d1; atr=_atr(bars); rsi=_rsi(bars)
     extension=_extension_atr(bars); vol_ratio=_volatility_ratio(bars)
-    # Avoid entering after a mature/overextended move, especially a late SELL.
     if (d1<0 and rsi<30) or (d1>0 and rsi>70): return None
     if extension>2.0 or vol_ratio>2.8: return None
     d="BUY" if d1>0 else "SELL"; entry=s.ask if d1>0 else s.bid
     distances=[2.6*atr,3.8*atr,5.2*atr]
     tps=[entry+x if d1>0 else entry-x for x in distances]
     sl_dist=max(2.0*atr,_pip(s.symbol)*25)
+    trigger="پولبک و reclaim در H4" if pullback_ok else "تداوم روند با کندل بسته H4 و فاصله کنترل‌شده از EMA20"
     return Signal(s.symbol,"MULTI_DAY",d,entry,
         entry-sl_dist if d1>0 else entry+sl_dist,tps,5*24*60,4.0,
         "نیازمند کالیبراسیون؛ هدف‌ها تطبیقی",True,
         ["تأیید جهت در H4 و D1",
-         "ورود چندروزه فقط پس از پولبک و reclaim کندل بسته H4",
+         "ورود چندروزه در جهت روند؛ "+trigger,
          f"RSI وایلدر D1={rsi:.1f}",f"فاصله از EMA20={extension:.2f} ATR",
-         f"نسبت نوسان={vol_ratio:.2f}",f"جزئیات پولبک H4: {pullback_detail}",
+         f"نسبت نوسان={vol_ratio:.2f}",
+         f"جزئیات پولبک H4: {pullback_detail}",
+         f"جزئیات ادامه روند H4: {continuation_detail}",
          "TPهای مرحله‌ای بر اساس ATR و حد ضرر تطبیقی"],
         "ابطال ساختار D1 یا لمس SL","تغییر رژیم/شکست سطح کلیدی در جهت مخالف",
         _cost_pips(s))
-
 
 
 def reversal(s: MarketSnapshot) -> Optional[Signal]:
@@ -478,7 +502,7 @@ def _engine_diagnostics(s: MarketSnapshot) -> dict:
         if h4 == 0: why.append("جهت روند H4 مشخص نیست.")
         if h1 == -h4 and h4 != 0: why.append("روند H1 با جهت اصلی H4 تعارض دارد.")
         if r4["state"] == "RANGE": why.append("رژیم H4 رنج است.")
-        if not why: why.append("ماشه ورود H1، پولبک و محدودیت فرسودگی/امتداد هنوز هم‌زمان تأیید نشده‌اند.")
+        if not why: why.append("روند H4/H1 هم‌جهت است یا نیست؛ ماشه ادامه روند/پولبک، RSI و فاصله EMA20 را بررسی کن. اگر روند هم‌جهت باشد ولی کندل بسته تأیید ندهد، منتظر ماشه ورود بمان.")
         out["SWING"] = {"status":"WAIT","reasons":why}
     if not _valid_bars(s.h4) or not _valid_bars(s.d1):
         out["MULTI_DAY"] = {"status":"WAIT","reasons":["برای معامله چندروزه داده معتبر H4 و D1 کافی نیست."]}
@@ -488,7 +512,7 @@ def _engine_diagnostics(s: MarketSnapshot) -> dict:
         if not h4 or h4 != d1: why.append("جهت H4 و D1 هم‌سو نیست.")
         if market_regime(s.h4)["state"] == "RANGE" or market_regime(s.d1)["state"] == "RANGE":
             why.append("حداقل یکی از تایم‌فریم‌های H4/D1 در رژیم رنج است.")
-        if not why: why.append("فیلترهای امتداد، نوسان یا فرسودگی روند مانع ورود شده‌اند.")
+        if not why: why.append("روند H4/D1 هم‌جهت است؛ منتظر کندل بسته تأییدکننده ادامه روند یا پولبک H4 هستیم، یا محدودیت RSI/امتداد/نوسان هنوز برقرار است.")
         out["MULTI_DAY"] = {"status":"WAIT","reasons":why}
     if not _valid_bars(s.m15) or not _valid_bars(s.h1):
         out["REVERSAL"] = {"status":"WAIT","reasons":["برای تشخیص برگشت، داده معتبر M15 و H1 کافی نیست."]}
