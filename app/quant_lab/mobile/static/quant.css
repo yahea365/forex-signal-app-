@@ -262,3 +262,6 @@ html,body{height:auto!important;min-height:100%!important;overflow-x:hidden!impo
 .motor-stats{margin:12px 0;padding:12px;border:1px solid rgba(123,112,255,.28);border-radius:12px;background:rgba(123,112,255,.045)}
 .motor-stats>.row{gap:10px;align-items:flex-start;padding:7px 0;border-bottom:1px solid rgba(127,127,127,.16);font-size:12px}
 .motor-stats>.row:last-of-type{border-bottom:0}
+
+.motor-observers{display:flex;flex-wrap:wrap;gap:4px;margin:3px 0 9px;font-size:9px;color:var(--muted)}
+.motor-observer{display:inline-block;border:1px dashed rgba(123,112,255,.35);border-radius:7px;padding:2px 6px;background:rgba(123,112,255,.06);font-size:9px;line-height:1.6}
