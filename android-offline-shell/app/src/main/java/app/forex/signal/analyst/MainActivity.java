@@ -21,6 +21,14 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import androidx.work.Constraints;
+import androidx.work.ExistingPeriodicWorkPolicy;
+import androidx.work.NetworkType;
+import androidx.work.PeriodicWorkRequest;
+import androidx.work.WorkManager;
+
+import java.util.concurrent.TimeUnit;
+
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class MainActivity extends Activity {
@@ -43,6 +51,7 @@ public final class MainActivity extends Activity {
                 return;
             }
             onlineOrigin = new Uri.Builder().scheme("https").encodedAuthority(configured.getEncodedAuthority()).build();
+            scheduleBackgroundSignalChecks();
         }
         webView = new WebView(this);
         webView.setBackgroundColor(0xFF0B1220);
@@ -77,6 +86,12 @@ public final class MainActivity extends Activity {
         if (!restored) {
             webView.loadUrl(onlineBuild ? BuildConfig.FX_API_BASE_URL : "file:///android_asset/www/index.html");
         }
+    }
+
+    private void scheduleBackgroundSignalChecks() {
+        Constraints constraints = new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build();
+        PeriodicWorkRequest request = new PeriodicWorkRequest.Builder(SignalNotificationWorker.class, 15, TimeUnit.MINUTES).setConstraints(constraints).build();
+        WorkManager.getInstance(getApplicationContext()).enqueueUniquePeriodicWork("elia-quant-background-signal-notifications", ExistingPeriodicWorkPolicy.KEEP, request);
     }
 
     private boolean isPackagedAsset(Uri uri) {
