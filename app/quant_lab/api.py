@@ -18,6 +18,7 @@ from pathlib import Path
 import sys
 import os
 import secrets
+import hashlib
 
 ROOT = Path(__file__).resolve().parents[2]
 APP_DIR = ROOT / "app"
@@ -38,16 +39,49 @@ app = FastAPI(title="ELIA QUANT Research API", version=MODEL_VERSION,
 # even when no phone/browser is currently open.
 MARKET_POLL_SECONDS = max(30, int(os.environ.get("ELIA_QUANT_MARKET_POLL_SECONDS", "60")))
 MARKET_CACHE_PATH = Path(os.environ.get("ELIA_QUANT_MARKET_CACHE", "/data/elia_quant_market_snapshot.json"))
+AUTO_SIGNAL_PATH = Path(os.environ.get("ELIA_QUANT_AUTO_SIGNAL_CACHE", "/data/elia_quant_auto_signals.json"))
+_auto_signal_cache: dict[str, Any] = {"state": "WAITING", "analysis": None, "updated_at_ms": None, "snapshot_signature": None}
 _market_cache: dict[str, Any] = {"state": "WAITING", "snapshot": None, "report": None,
                                  "updated_at_ms": None, "last_error": None}
 _market_refresh_task: asyncio.Task | None = None
 
 
+def _persist_json(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    temporary.replace(path)
+
+
 def _persist_market_cache(payload: dict[str, Any]) -> None:
     MARKET_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    temporary = MARKET_CACHE_PATH.with_suffix(MARKET_CACHE_PATH.suffix + ".tmp")
-    temporary.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-    temporary.replace(MARKET_CACHE_PATH)
+    _persist_json(MARKET_CACHE_PATH, payload)
+
+
+async def _run_automatic_analysis(snapshot: dict[str, Any]) -> None:
+    """Run the independent eight-core research stack after each changed snapshot."""
+    global _auto_signal_cache
+    canonical = json.dumps(snapshot, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    signature = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    if signature == _auto_signal_cache.get("snapshot_signature"):
+        return
+    try:
+        try:
+            from app.elia_v3_adapter import run_v3
+        except ImportError:
+            from elia_v3_adapter import run_v3
+        analysis = await asyncio.to_thread(run_v3, snapshot)
+        payload = {
+            "state": "READY", "analysis": analysis,
+            "updated_at_ms": int(time.time() * 1000),
+            "snapshot_signature": signature,
+            "execution_enabled": False,
+            "mode": "AUTOMATIC_RESEARCH_ONLY",
+        }
+        _auto_signal_cache = payload
+        await asyncio.to_thread(_persist_json, AUTO_SIGNAL_PATH, payload)
+    except Exception as exc:
+        _auto_signal_cache["last_error"] = type(exc).__name__
 
 
 async def _market_poll_loop() -> None:
@@ -64,6 +98,7 @@ async def _market_poll_loop() -> None:
                     "last_error": None,
                 }
                 await asyncio.to_thread(_persist_market_cache, _market_cache)
+                await _run_automatic_analysis(_market_cache["snapshot"])
             else:
                 _market_cache["last_error"] = result.get("reason", "منبع داده آماده نیست")
                 _market_cache["last_attempt_ms"] = int(time.time() * 1000)
@@ -77,6 +112,14 @@ async def _market_poll_loop() -> None:
 @app.on_event("startup")
 async def start_market_polling() -> None:
     global _market_refresh_task, _market_cache
+    global _auto_signal_cache
+    try:
+        if AUTO_SIGNAL_PATH.is_file():
+            saved_auto = json.loads(AUTO_SIGNAL_PATH.read_text(encoding="utf-8"))
+            if isinstance(saved_auto, dict) and saved_auto.get("analysis"):
+                _auto_signal_cache = saved_auto
+    except (OSError, ValueError, TypeError):
+        pass
     try:
         if MARKET_CACHE_PATH.is_file():
             saved = json.loads(MARKET_CACHE_PATH.read_text(encoding="utf-8"))
@@ -167,6 +210,14 @@ def quant_latest_market_data() -> dict[str, Any]:
     age = max(0, int(time.time() * 1000) - int(_market_cache.get("updated_at_ms") or 0))
     return {**_market_cache, "cache_age_ms": age,
             "poll_interval_seconds": MARKET_POLL_SECONDS}
+
+
+@app.get("/api/quant/signals/latest")
+def quant_latest_automatic_signals() -> dict[str, Any]:
+    """Return the last server-generated eight-core analysis; never places orders."""
+    if not _auto_signal_cache.get("analysis"):
+        raise HTTPException(status_code=503, detail="تحلیل خودکار هنوز آماده نیست؛ سرور پس از دریافت snapshot آن را اجرا می‌کند.")
+    return {**_auto_signal_cache, "execution_enabled": False}
 
 
 @app.get("/health")
@@ -270,6 +321,9 @@ def quant_diagnostics() -> dict[str, Any]:
         "market_cache_available": bool(_market_cache.get("snapshot")),
         "market_cache_updated_at_ms": _market_cache.get("updated_at_ms"),
         "market_cache_last_error": _market_cache.get("last_error"),
+        "automatic_eight_core_analysis": "enabled_on_changed_snapshot",
+        "automatic_analysis_available": bool(_auto_signal_cache.get("analysis")),
+        "automatic_analysis_updated_at_ms": _auto_signal_cache.get("updated_at_ms"),
         "rate_differential_live_feed_configured": False,
         "market_data_note": "Snapshot باید با timestamp معتبر و منبع داده تأییدشده به API ارسال شود.",
         "warning": "مدل‌های پژوهشی تا بررسی artifact، کالیبراسیون و آزمون زنده رأی معاملاتی نمی‌دهند."
