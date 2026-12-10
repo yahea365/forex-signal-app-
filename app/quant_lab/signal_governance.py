@@ -18,7 +18,7 @@ def session_weight(now_ms: int) -> tuple[float, str]:
     london = utc_now.astimezone(ZoneInfo("Europe/London"))
     new_york = utc_now.astimezone(ZoneInfo("America/New_York"))
     ny_minute = new_york.hour * 60 + new_york.minute
-    if 16 * 60 + 45 <= ny_minute < 17 * 60 + 15:
+    if 16 * 60 + 15 <= ny_minute < 17 * 60 + 15:
         return 0.0, "ROLLOVER"
     london_active = 8 <= london.hour < 17
     ny_active = 8 <= new_york.hour < 17
