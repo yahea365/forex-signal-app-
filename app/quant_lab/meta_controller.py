@@ -1,7 +1,11 @@
 """ELIA QUANT meta-controller with enforced uncertainty and risk governance."""
 from __future__ import annotations
 import math
+import os
+import time
+from datetime import datetime, timezone
 from typing import Any
+from .quality_governance import VetoBalancer, PromotionRule
 HARD_VETOES = {"INVALID_DIRECTION", "INVALID_ENTRY", "INVALID_STOP", "INVALID_TARGETS", "HIDDEN_SELF_HEDGE_WITHIN_SPREAD", "HIGH_MODEL_UNCERTAINTY"}
 def _number(value: Any) -> float | None:
     try:
@@ -46,6 +50,17 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
     decisions = []
     summary = {"received": 0, "accepted": 0, "review": 0, "watchlist": 0, "vetoed": 0}
     history = prior_signals if prior_signals is not None else _active_entries()
+    now_ms = int(generated_at_ms or time.time() * 1000)
+    veto_balancer = VetoBalancer(max_reject_pct=float(os.environ.get('ELIA_QUANT_VETO_REJECT_CAP', '0.40')))
+    try:
+        veto_health = veto_balancer.check_veto_health(datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc))
+    except Exception:
+        veto_health = {}
+    promotion_rule = PromotionRule(
+        score_threshold=float(os.environ.get('ELIA_QUANT_ACTIVE_SCORE_THRESHOLD', '3.50')),
+        uncertainty_max=float(os.environ.get('ELIA_QUANT_ACTIVE_UNCERTAINTY_MAX', '0.50')),
+        require_corroboration=True,
+    )
     thesis_groups: dict[str, list[dict[str, Any]]] = {}
     for symbol, item in symbols.items():
         if not isinstance(item, dict): continue
@@ -69,12 +84,23 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                     if str(previous.get("direction", "")).upper() != str(signal.get("direction", "")).upper(): continue
                     old = _number(previous.get("entry"))
                     if old is None: continue
+                    previous_ms = _number(previous.get("created_ms"))
+                    # Anti-chasing compares only with a same-direction setup from the last 60 minutes.
+                    if previous_ms is None or now_ms - int(previous_ms) > 60 * 60 * 1000 or now_ms < int(previous_ms):
+                        continue
                     move = (entry-old)/pip
                     worse = (signal.get("direction") == "SELL" and move < -15) or (signal.get("direction") == "BUY" and move > 15)
                     if worse:
-                        reasons.append("ANTI_CHASING_ENTRY")
-                        signal["anti_chasing"] = {"previous_entry": old, "new_entry": entry, "adverse_entry_move_pips": round(abs(move), 1)}
-                        state = "WATCHLIST"
+                        anti_health = veto_health.get("ANTI_CHASING_ENTRY", {})
+                        signal["anti_chasing"] = {"previous_entry": old, "new_entry": entry,
+                            "adverse_entry_move_pips": round(abs(move), 1), "lookback_minutes": 60,
+                            "veto_health": anti_health.get("status", "OK")}
+                        if anti_health.get("status") == "SOFT_MODE":
+                            reasons.append("ANTI_CHASING_ENTRY_SOFT_MODE")
+                            signal.setdefault("soft_vetoes", []).append("ANTI_CHASING_ENTRY")
+                        else:
+                            reasons.append("ANTI_CHASING_ENTRY")
+                            state = "WATCHLIST"
                         break
             prepared.append({"symbol": symbol, "index": index, "signal": signal, "reasons": reasons, "decision": state})
         for i, left in enumerate(prepared):
@@ -94,7 +120,42 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
             if beta is None: beta = _number((signal.get("governance") or {}).get("beta"))
             multiplier = 0.5 if beta is not None and abs(beta) >= 0.95 else 1.0
             if multiplier < 1: reasons.append("REGIME_EXTREME")
-            signal["risk_governance"] = {"regime_extreme": multiplier < 1, "risk_budget_multiplier": multiplier, "beta": beta, "execution_enabled": False}
+            soft_vetoes = list(dict.fromkeys(signal.get("soft_vetoes") or []))
+            if soft_vetoes: multiplier = min(multiplier, 0.5)
+            signal["risk_governance"] = {"regime_extreme": multiplier < 1, "risk_budget_multiplier": multiplier,
+                "beta": beta, "soft_vetoes": soft_vetoes, "execution_enabled": False}
+            # REVERSAL candidates remain shadow-only until at least 50 resolved TP outcomes.
+            engine_name = str(signal.get("motor_id") or signal.get("engine") or signal.get("source") or "").upper()
+            if "REVERSAL" in engine_name:
+                try:
+                    from .observer import _connect as _observer_connect
+                    _oc = _observer_connect()
+                    try:
+                        _tp_n = _oc.execute("SELECT COUNT(*) FROM observer_candidates WHERE engine LIKE ? AND outcome IN ('TP1','TP2','TP3')", (f"%{engine_name}%",)).fetchone()[0]
+                    finally:
+                        _oc.close()
+                except Exception:
+                    _tp_n = 0
+                signal["reversal_engine_status"] = {"state": "DISABLED_PENDING_SAMPLES" if _tp_n < 50 else "SHADOW_EVALUATION_READY",
+                    "resolved_tp_samples": int(_tp_n), "required_tp_samples": 50}
+                if _tp_n < 50:
+                    state = "WATCHLIST"
+                    reasons.append("REVERSAL_PENDING_50_TP_SAMPLES")
+            # Promotion is explicit and auditable; a score alone cannot activate a signal.
+            if state == "WATCHLIST":
+                try:
+                    utc_now = datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc)
+                    fx_week_open = utc_now.weekday() < 5 and not (utc_now.weekday() == 4 and utc_now.hour >= 22)
+                    fx_week_open = fx_week_open or (utc_now.weekday() == 6 and utc_now.hour >= 22)
+                    promotion = promotion_rule.evaluate(signal, {
+                        "session_ok": bool(signal.get("session_ok", fx_week_open)),
+                        "gates_blocked": "UNRESOLVED_HIGH_IMPACT_RELEASE" in reasons or "REVERSAL_PENDING_50_TP_SAMPLES" in reasons,
+                    })
+                    signal["promotion"] = promotion
+                    if promotion.get("status") == "ACTIVE" and not signal.get("soft_vetoes"):
+                        state = "ACTIVE"
+                except Exception:
+                    signal["promotion"] = {"status": "WATCHLIST", "failed": ["PROMOTION_CHECK_UNAVAILABLE"]}
             thesis = _thesis_key(symbol, str(signal.get("direction") or "").upper())
             signal["thesis"] = {"id": thesis, "risk_budget_unit": "ONE_RISK_PER_THESIS"}
             motor = str(signal.get("motor_id") or signal.get("source") or signal.get("engine") or signal.get("cycle") or "CORE")
@@ -112,7 +173,10 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
             if state == "REJECTED": summary["vetoed"] += 1
             elif state == "WATCHLIST": summary["watchlist"] += 1; active.append(signal)
             elif state == "REVIEW": summary["review"] += 1; active.append(signal)
-            else: summary["accepted"] += 1; active.append(signal)
+            else:
+                summary["accepted"] += 1
+                if state == "ACTIVE": summary.setdefault("active", 0); summary["active"] += 1
+                active.append(signal)
         item["signals"] = active
     theses = [{"thesis_id": key, "rendered_signals": len(rows), "independent_thesis_count": 1, "risk_budget_units": 1, "symbols": sorted({r["symbol"] for r in rows}), "risk_budget_multiplier": min(r["risk_budget_multiplier"] for r in rows)} for key, rows in sorted(thesis_groups.items())]
     return {"version": "elia-meta-controller-v2", "mode": "GOVERNED_RESEARCH_NO_EXECUTION", "summary": {**summary, "rendered_signal_count": summary["received"], "independent_thesis_count": len(thesis_groups)}, "decisions": decisions, "theses": theses, "hard_veto_codes": sorted(HARD_VETOES), "watchlist_codes": ["UNRESOLVED_HIGH_IMPACT_RELEASE", "ANTI_CHASING_ENTRY"], "execution_enabled": False}
