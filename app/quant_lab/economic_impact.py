@@ -109,7 +109,8 @@ def evaluate_economic_event_impact(snapshot: dict[str, Any]) -> dict[str, Any]:
         row["standardized_surprise"] = None
 
     return {
-        "version": "economic-impact-shadow-v1",
+        "motor_id": "NEWS-IMPACT",
+        "version": "economic-impact-v1",
         "state": "RESEARCH_ONLY",
         "events_evaluated": len(results),
         "events_pending_or_unresolved": pending,
