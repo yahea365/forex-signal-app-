@@ -64,3 +64,32 @@ def test_exit_committee_issues_exit_now_after_multi_factor_confirmation(monkeypa
     assert "پژوهشی" not in result["action_label_fa"]
     assert result["execution_enabled"] is False
     assert result["broker_order_sent"] is False
+
+
+def test_exit_now_closes_virtual_signal_record_without_broker_order(monkeypatch, tmp_path):
+    import app.quant_lab.exit_committee as committee
+    from app.quant_lab.auto_signal_history import update_signal_history, list_signal_history
+    db=str(tmp_path/"exit-lifecycle.sqlite3")
+    analysis={"symbols":{"EURUSD":{"signals":[{
+        "direction":"BUY","cycle":"SWING","engine":"CORE-SWING",
+        "entry":1.1000,"stop_loss":1.0950,
+        "take_profits":[1.1100,1.1200,1.1300],
+        "expires_minutes":1440,
+    }]}}}
+    snapshot={"now_ms":1_700_000_000_000,
+              "quotes":{"EURUSD":{"bid":1.1050,"ask":1.1051}},
+              "bars":{"EURUSD":{"M15":[],"H1":[],"H4":[]}}}
+    created=update_signal_history(analysis,snapshot,path=db)
+    assert created["created_count"]==1
+    monkeypatch.setattr(committee,"evaluate_exit_committee",
+        lambda *args,**kwargs:{"version":"elia-exit-committee-v2","state":"EXIT_NOW",
+          "action":"EXIT_NOW","action_label_fa":"خروج کامل لازم است",
+          "severity":"CRITICAL","score":6,"manual_execution_required":True,
+          "execution_enabled":False,"broker_order_sent":False,"components":{}})
+    result=update_signal_history({},snapshot,path=db)
+    assert result["transition_count"]==1
+    history=list_signal_history(path=db)
+    assert history["open"]==0
+    assert history["items"][0]["status"]=="EXIT_BY_COMMITTEE"
+    assert history["execution_enabled"] is False
+    assert any(event["event"]=="EXIT_NOW" for event in history["events"])
