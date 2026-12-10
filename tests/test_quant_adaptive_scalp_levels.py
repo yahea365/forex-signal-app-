@@ -21,6 +21,9 @@ def test_scalp_levels_are_candle_based_without_lot_or_cash_targets():
     assert result["applied"] is True
     assert result["cash_target_used"] is False
     assert result["lot_size_used"] is False
+    assert result["risk_model"] == "MAX_ATR14_AND_EWMA_LOG_RETURN_SIGMA_SQRT14"
+    assert result["ewma_log_return_sigma"] is not None
+    assert result["volatility_floor"] >= result["atr"]
     assert signal["stop_loss"] < 1.1010
     assert all(value > 1.1010 for value in signal["take_profits"])
 
