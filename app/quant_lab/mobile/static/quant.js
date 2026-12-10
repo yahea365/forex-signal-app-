@@ -87,6 +87,23 @@ async function loadSignalHistory(){
  finally{historyFetchInFlight=false;}
 }
 $('refreshSignalHistory').onclick=loadSignalHistory;
+$('scanMarketNow')?.addEventListener('click',async()=>{
+ const button=$('scanMarketNow'),label=$('scanNowStatus');
+ if(!button||button.disabled)return;
+ button.disabled=true;button.textContent='در حال بررسی بازار…';label.textContent='دریافت آخرین تحلیل هشت هسته';
+ try{
+  const result=await api('/api/quant/scan-now',{});
+  if(!result.analysis)throw new Error('تحلیل جدید از سرور دریافت نشد.');
+  lastAnalysis=result.analysis;lastAnalysisAtMs=Number(result.updated_at_ms)||Date.now();
+  renderAnalysis(lastAnalysis);
+  $('eightCoreOutput').innerHTML=renderEight(lastAnalysis);
+  renderSignalPage(lastAnalysis,lastAnalysisAtMs);
+  if(result.forecast){lastForecast=result.forecast;$('forecastOutput').innerHTML=renderForecast(result.forecast);}
+  $('scanNowStatus').textContent='بررسی انجام شد · '+new Date(lastAnalysisAtMs).toLocaleTimeString('fa-IR');
+  await Promise.all([loadSignalHistory(),loadScanHistory()]);
+ }catch(e){label.textContent='خطا: '+e.message;}
+ finally{button.disabled=false;button.textContent='بررسی بازار و سیگنال‌یابی';}
+});
 
 async function loadLatestAutomaticSignals(){
  if(autoSignalFetchInFlight||document.hidden)return;
