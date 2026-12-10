@@ -171,7 +171,7 @@ def classify_signal_clusters(signals: list[dict[str, Any]], spread_pips: float |
         valid.append((item, entry))
     clusters: list[dict[str, Any]] = []
     used: set[int] = set()
-    tolerance = max((spread_pips or 0.0) * pip_size, 0.5 * pip_size)
+    tolerance = max((spread_pips or 0.0) * pip_size, 0.5 * pip_size) + pip_size * 1e-5
     for index, (item, entry) in enumerate(valid):
         if index in used:
             continue
