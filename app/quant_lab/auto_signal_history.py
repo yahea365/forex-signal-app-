@@ -88,8 +88,8 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                     news=snapshot.get("news"), now_ms=snapshot.get("now_ms") or now
                 )
             except Exception:
-                exit_committee = {"version": "elia-exit-committee-v1", "state": "UNAVAILABLE",
-                                  "execution_enabled": False, "can_close_position": False}
+                exit_committee = {"version": "elia-exit-committee-v2", "state": "UNAVAILABLE", "action": "UNAVAILABLE",
+                                  "execution_enabled": False, "broker_order_sent": False, "can_close_position": False}
             prior_exit = raw.get("exit_committee") or {}
             candidate = ((exit_committee.get("components") or {}).get("atr_chandelier") or {}).get("candidate_stop")
             proposed_stop = _finite_price(candidate)
@@ -98,8 +98,7 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
             raw["exit_committee"] = exit_committee
             con.execute("UPDATE signals SET stop_loss=?,raw_json=?,updated_ms=? WHERE id=?",
                         (stop, json.dumps(raw, ensure_ascii=False), now, row["id"]))
-            changed = (prior_exit.get("state") != exit_committee.get("state")
-                       or prior_exit.get("score") != exit_committee.get("score")
+            changed = (prior_exit.get("action") != exit_committee.get("action")
                        or (proposed_stop is not None and
                            (row["stop_loss"] is None or abs(proposed_stop - float(row["stop_loss"])) > 1e-10)))
             if changed and exit_committee.get("state") not in ("HOLD", "UNAVAILABLE", None):
