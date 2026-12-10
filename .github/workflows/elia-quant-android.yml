@@ -121,7 +121,6 @@ jobs:
 
       - name: Generate online web assets
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' && env.ELIA_QUANT_ANDROID_API_BASE_URL != '' }}
-        if: ${{ env.ELIA_QUANT_ANDROID_API_BASE_URL != '' }}
         env:
           FX_NATIVE_API_BASE_URL: ${{ env.ELIA_QUANT_ANDROID_API_BASE_URL }}
           FX_NATIVE_OFFLINE_SHELL: "false"
@@ -168,7 +167,7 @@ jobs:
           gradle --no-daemon assembleOnlineDebug \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=16 -PfxVersionName=1.3.2 \
+            -PfxVersionCode=17 -PfxVersionName=1.3.3 \
             -PfxApiBaseUrl="$ELIA_QUANT_ANDROID_API_BASE_URL"
 
       - name: Audit online APK and checksum
