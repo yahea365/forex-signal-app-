@@ -62,6 +62,12 @@ public final class MainActivity extends Activity {
         // Online UI assets are served by the isolated Quant API; always fetch the latest
         // HTML/JS/CSS on launch so a navigation fix is not hidden by stale WebView cache.
         webView.getSettings().setCacheMode(onlineBuild ? android.webkit.WebSettings.LOAD_NO_CACHE : android.webkit.WebSettings.LOAD_DEFAULT);
+        if (onlineBuild) {
+            // Refresh the online UI automatically; users should never need to clear app cache manually.
+            webView.clearCache(true);
+            webView.clearHistory();
+            webView.clearFormData();
+        }
         webView.getSettings().setAllowFileAccess(!onlineBuild);
         webView.getSettings().setAllowContentAccess(false);
         webView.getSettings().setAllowFileAccessFromFileURLs(false);
@@ -84,7 +90,7 @@ public final class MainActivity extends Activity {
         });
         setContentView(webView);
         boolean restored = false;
-        if (savedInstanceState != null) {
+        if (!onlineBuild && savedInstanceState != null) {
             Bundle webState = savedInstanceState.getBundle("elia_webview_state");
             if (webState != null) restored = webView.restoreState(webState) != null;
         }
