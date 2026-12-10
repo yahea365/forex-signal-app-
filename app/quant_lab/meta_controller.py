@@ -22,33 +22,37 @@ def _number(value: Any) -> float | None:
         return None
 
 
-def _validate_candidate(signal: dict[str, Any]) -> list[str]:
-    reasons: list[str] = []
+def _validate_candidate(signal: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """Return hard integrity failures separately from incomplete-data warnings."""
+    hard: list[str] = []
+    soft: list[str] = []
     direction = str(signal.get("direction") or "").upper()
     if direction not in ("BUY", "SELL"):
-        return ["INVALID_DIRECTION"]
+        return ["INVALID_DIRECTION"], []
     entry = _number(signal.get("entry"))
     stop = _number(signal.get("stop_loss"))
     targets = signal.get("take_profits")
     if entry is None or entry <= 0:
-        reasons.append("INVALID_ENTRY")
-    if stop is None or stop <= 0 or entry is None:
-        reasons.append("INVALID_STOP")
-    elif (direction == "BUY" and stop >= entry) or (direction == "SELL" and stop <= entry):
-        reasons.append("INVALID_STOP")
-    if not isinstance(targets, list) or not targets:
-        reasons.append("INVALID_TARGETS")
+        hard.append("INVALID_ENTRY")
+    if stop is None:
+        soft.append("MISSING_STOP")
+    elif stop <= 0 or entry is None or (direction == "BUY" and stop >= entry) or (direction == "SELL" and stop <= entry):
+        hard.append("INVALID_STOP")
+    if targets is None or targets == []:
+        soft.append("MISSING_TARGETS")
+    elif not isinstance(targets, list):
+        hard.append("INVALID_TARGETS")
     else:
         parsed = [_number(x) for x in targets]
         if any(x is None for x in parsed):
-            reasons.append("INVALID_TARGETS")
-        elif direction == "BUY":
+            hard.append("INVALID_TARGETS")
+        elif entry is not None and direction == "BUY":
             if any(x <= entry for x in parsed) or parsed != sorted(parsed):
-                reasons.append("INVALID_TARGETS")
-        elif direction == "SELL":
+                hard.append("INVALID_TARGETS")
+        elif entry is not None and direction == "SELL":
             if any(x >= entry for x in parsed) or parsed != sorted(parsed, reverse=True):
-                reasons.append("INVALID_TARGETS")
-    return reasons
+                hard.append("INVALID_TARGETS")
+    return hard, soft
 
 
 def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any],
@@ -71,9 +75,10 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any],
             if not isinstance(signal, dict):
                 continue
             summary["received"] += 1
-            reasons = _validate_candidate(signal)
+            reasons, incomplete = _validate_candidate(signal)
             prepared.append({"symbol": symbol, "index": index, "signal": signal,
-                             "reasons": reasons, "decision": "VETOED" if reasons else "ACCEPTED"})
+                             "reasons": reasons, "warnings": incomplete,
+                             "decision": "VETOED" if reasons else "REVIEW" if incomplete else "ACCEPTED"})
         # Opposite candidates at effectively the same executable price are a
         # hidden self-hedge, not two independent opportunities. Veto both.
         for i, left in enumerate(prepared):
@@ -98,7 +103,7 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any],
             decision = candidate["decision"]
             if decision != "VETOED" and warnings:
                 decision = "REVIEW"
-            reason_codes = list(dict.fromkeys(candidate["reasons"] + warnings))
+            reason_codes = list(dict.fromkeys(candidate["reasons"] + candidate.get("warnings", []) + warnings))
             motor_id = str(signal.get("motor_id") or signal.get("source") or
                            signal.get("engine") or signal.get("cycle") or "CORE")
             record = {
