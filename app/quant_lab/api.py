@@ -5,6 +5,10 @@ SQLite path configured by ELIA_QUANT_LEDGER_DB.
 """
 from __future__ import annotations
 
+import asyncio
+import json
+import time
+from contextlib import suppress
 from fastapi import FastAPI, HTTPException, Header
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -29,6 +33,70 @@ from .market_bridge import build_readonly_snapshot
 
 app = FastAPI(title="ELIA QUANT Research API", version=MODEL_VERSION,
               description="Independent research forecasts only; no trading or broker execution.")
+
+# Server-side market polling: keeps the latest validated read-only snapshot fresh
+# even when no phone/browser is currently open.
+MARKET_POLL_SECONDS = max(30, int(os.environ.get("ELIA_QUANT_MARKET_POLL_SECONDS", "60")))
+MARKET_CACHE_PATH = Path(os.environ.get("ELIA_QUANT_MARKET_CACHE", "/data/elia_quant_market_snapshot.json"))
+_market_cache: dict[str, Any] = {"state": "WAITING", "snapshot": None, "report": None,
+                                 "updated_at_ms": None, "last_error": None}
+_market_refresh_task: asyncio.Task | None = None
+
+
+def _persist_market_cache(payload: dict[str, Any]) -> None:
+    MARKET_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    temporary = MARKET_CACHE_PATH.with_suffix(MARKET_CACHE_PATH.suffix + ".tmp")
+    temporary.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    temporary.replace(MARKET_CACHE_PATH)
+
+
+async def _market_poll_loop() -> None:
+    global _market_cache
+    while True:
+        started = int(time.time() * 1000)
+        try:
+            result = await asyncio.to_thread(build_readonly_snapshot)
+            if result.get("snapshot") and result.get("report"):
+                _market_cache = {
+                    **result,
+                    "updated_at_ms": int(time.time() * 1000),
+                    "poll_interval_seconds": MARKET_POLL_SECONDS,
+                    "last_error": None,
+                }
+                await asyncio.to_thread(_persist_market_cache, _market_cache)
+            else:
+                _market_cache["last_error"] = result.get("reason", "منبع داده آماده نیست")
+                _market_cache["last_attempt_ms"] = int(time.time() * 1000)
+        except Exception as exc:
+            _market_cache["last_error"] = type(exc).__name__
+            _market_cache["last_attempt_ms"] = int(time.time() * 1000)
+        elapsed = max(0, (int(time.time() * 1000) - started) / 1000)
+        await asyncio.sleep(max(5, MARKET_POLL_SECONDS - elapsed))
+
+
+@app.on_event("startup")
+async def start_market_polling() -> None:
+    global _market_refresh_task, _market_cache
+    try:
+        if MARKET_CACHE_PATH.is_file():
+            saved = json.loads(MARKET_CACHE_PATH.read_text(encoding="utf-8"))
+            if isinstance(saved, dict) and saved.get("snapshot"):
+                _market_cache = saved
+    except (OSError, ValueError, TypeError):
+        pass
+    if _market_refresh_task is None or _market_refresh_task.done():
+        _market_refresh_task = asyncio.create_task(_market_poll_loop())
+
+
+@app.on_event("shutdown")
+async def stop_market_polling() -> None:
+    global _market_refresh_task
+    if _market_refresh_task is not None:
+        _market_refresh_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await _market_refresh_task
+        _market_refresh_task = None
+
 
 MOBILE_DIR = Path(__file__).resolve().parent / "mobile"
 app.mount("/static", StaticFiles(directory=str(MOBILE_DIR / "static")), name="quant-static")
@@ -87,6 +155,18 @@ def quant_market_data() -> dict[str, Any]:
     if result.get("state") in ("NOT_CONFIGURED", "INVALID_CONFIGURATION"):
         raise HTTPException(status_code=503, detail=result.get("reason", "منبع داده تنظیم نشده است."))
     return result
+
+
+
+@app.get("/api/quant/market-data/latest")
+def quant_latest_market_data() -> dict[str, Any]:
+    """Return the continuously refreshed server-side snapshot without polling providers."""
+    if not _market_cache.get("snapshot"):
+        raise HTTPException(status_code=503,
+                            detail="داده خودکار هنوز دریافت نشده؛ سرویس در حال تلاش مجدد است.")
+    age = max(0, int(time.time() * 1000) - int(_market_cache.get("updated_at_ms") or 0))
+    return {**_market_cache, "cache_age_ms": age,
+            "poll_interval_seconds": MARKET_POLL_SECONDS}
 
 
 @app.get("/health")
@@ -185,6 +265,11 @@ def quant_diagnostics() -> dict[str, Any]:
         "ledger_db_configured": bool(os.environ.get("ELIA_QUANT_LEDGER_DB")),
         "elia_trade_readonly_source_configured": bool(os.environ.get("ELIA_TRADE_READONLY_BASE_URL")),
         "automatic_market_data": "read_only_GET_mirror",
+        "market_polling_active": _market_refresh_task is not None and not _market_refresh_task.done(),
+        "market_poll_interval_seconds": MARKET_POLL_SECONDS,
+        "market_cache_available": bool(_market_cache.get("snapshot")),
+        "market_cache_updated_at_ms": _market_cache.get("updated_at_ms"),
+        "market_cache_last_error": _market_cache.get("last_error"),
         "rate_differential_live_feed_configured": False,
         "market_data_note": "Snapshot باید با timestamp معتبر و منبع داده تأییدشده به API ارسال شود.",
         "warning": "مدل‌های پژوهشی تا بررسی artifact، کالیبراسیون و آزمون زنده رأی معاملاتی نمی‌دهند."
