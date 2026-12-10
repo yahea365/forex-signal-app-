@@ -1,4 +1,4 @@
-"""Persistent, deduplicated ELIA QUANT signal lifecycle tracker (research only)."""
+"""Persistent ELIA QUANT signal lifecycle and operational exit-alert tracker."""
 from __future__ import annotations
 import hashlib, json, os, sqlite3, time, uuid, math
 from pathlib import Path
@@ -77,8 +77,8 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
             reason = None
             raw = json.loads(row["raw_json"])
             ttl = max(1, int(raw.get("expires_minutes") or 1440))
-            # Evaluate the research-only Exit Committee on every fresh quote cycle.
-            # The trailing stop is monotonic and advisory; no broker order is sent.
+            # Evaluate the operational Exit Committee on every fresh quote cycle.
+            # Actions are surfaced as phone/dashboard alerts; no broker order is sent.
             exit_committee = None
             try:
                 from .exit_committee import evaluate_exit_committee
@@ -103,12 +103,12 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                        or (proposed_stop is not None and
                            (row["stop_loss"] is None or abs(proposed_stop - float(row["stop_loss"])) > 1e-10)))
             if changed and exit_committee.get("state") not in ("HOLD", "UNAVAILABLE", None):
-                event_type = ("EXIT_RECOMMENDED" if exit_committee.get("state") == "EXIT_RECOMMENDED"
+                event_type = ("EXIT_NOW" if exit_committee.get("action") == "EXIT_NOW"
                               else "EXIT_COMMITTEE_UPDATE")
-                message = ("کمیته خروج: پیشنهاد خروج کامل پژوهشی؛ تأیید چند مدل مستقل ثبت شده است."
-                           if event_type == "EXIT_RECOMMENDED" else
-                           "کمیته خروج: " + str(exit_committee.get("state")) +
-                           "؛ حد ضرر متحرک فقط در دفتر پژوهشی به‌روزرسانی شد.")
+                message = str(exit_committee.get("action_label_fa") or
+                              ("کمیته خروج: " + str(exit_committee.get("action") or exit_committee.get("state"))))
+                if exit_committee.get("manual_execution_required"):
+                    message += " اقدام دستی لازم است؛ هیچ سفارش کارگزاری ارسال نشده است."
                 event_id = str(uuid.uuid4())
                 con.execute("""INSERT INTO signal_events
                   (id,created_ms,symbol,signal_id,event_type,previous_direction,proposed_direction,price,message,details_json)
