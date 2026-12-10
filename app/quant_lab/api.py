@@ -36,6 +36,7 @@ from .auto_signal_history import (update_signal_history, list_signal_history, re
                                     list_scan_history, record_signal_decisions)
 from .observer import record_candidates as observer_record_candidates, update_counterfactuals as observer_update_counterfactuals, observer_report, recalibrate as observer_recalibrate
 from .news.news_engine import evaluate_news_intelligence
+# Quality governance remains annotation-only; no execution path is imported here.
 from .quality_governance import (VetoBalancer, DirectionDiagnostic, PairEngineCheck,
     SignalResolver, dedupe_signals, format_score)
 
