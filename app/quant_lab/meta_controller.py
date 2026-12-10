@@ -41,6 +41,7 @@ def _active_entries() -> dict[str, list[dict[str, Any]]]:
     except Exception: return {}
 def _thesis_key(symbol: str, direction: str) -> str:
     if symbol in ("EURUSD", "GBPUSD"): return "USD_STRENGTH" if direction == "SELL" else "USD_WEAKNESS"
+    if symbol == "USDJPY": return "USD_STRENGTH" if direction == "BUY" else "USD_WEAKNESS"
     return f"{symbol}_{direction}"
 def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], generated_at_ms: int | None = None, prior_signals: dict[str, list[dict[str, Any]]] | None = None) -> dict[str, Any]:
     decisions = []
