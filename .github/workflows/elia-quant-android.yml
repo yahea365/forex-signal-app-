@@ -5,6 +5,7 @@ on:
     branches: [elia-quant-independent]
     paths:
       - "app/quant_lab/api.py"
+      - "app/quant_lab/market_bridge.py"
       - "app/quant_lab/predictive_models.py"
       - "app/quant_lab/mobile/**"
       - "android-offline-shell/**"
