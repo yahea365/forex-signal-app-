@@ -116,8 +116,12 @@ def _adaptive_scalp_levels(signal: dict[str, Any], bars: list[Bar],
     target_floor = atr * (1.35 + volatility_buffer + event_buffer)
 
     sign = 1.0 if direction == "BUY" else -1.0
-    stop_distance = max(abs(entry - stop), stop_floor)
-    target_distances = [max(abs(value - entry), target_floor) for value in targets]
+    base_stop_distance = abs(entry - stop)
+    base_target_distances = [abs(value - entry) for value in targets]
+    event_multiplier = 1.08 if event_nearby else 1.0
+    stop_distance = max(base_stop_distance * event_multiplier, stop_floor)
+    target_distances = [max(distance * event_multiplier, target_floor)
+                        for distance in base_target_distances]
     signal["stop_loss"] = round(entry - sign * stop_distance, 8)
     signal["take_profits"] = [round(entry + sign * distance, 8) for distance in target_distances]
     result = {
