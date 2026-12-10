@@ -54,9 +54,6 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
         # First resolve currently open records using the latest executable quote side.
         rows = con.execute("SELECT * FROM signals WHERE status IN ('OPEN','TP1','TP2')").fetchall()
         for row in rows:
-            price = _price(snapshot, row["symbol"], row["direction"])
-            if price is None:
-                continue
             targets = json.loads(row["take_profits_json"])
             target_index = int(row["current_target"])
             stop = row["stop_loss"]
@@ -65,16 +62,29 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
             reason = None
             raw = json.loads(row["raw_json"])
             ttl = max(1, int(raw.get("expires_minutes") or 1440))
+            # Expiry is time-based and still applies when a quote is temporarily missing.
+            price = _price(snapshot, row["symbol"], row["direction"])
             if now - int(row["created_ms"]) >= ttl * 60_000:
                 new_status, reason = "EXPIRED", "اعتبار زمانی سیگنال پایان یافت"
+            elif price is None:
+                continue
+            # Conservative ordering: a quote beyond SL is recorded as SL.
+            # A single quote cannot prove the intraperiod order of SL/TP.
             elif stop is not None and _crossed(row["direction"], price, float(stop), True):
                 new_status, reason = "SL", "حد ضرر لمس شد"
-            elif target_index < len(targets) and _crossed(row["direction"], price, float(targets[target_index]), False):
-                new_status = f"TP{target_index + 1}"
-                reason = f"هدف {target_index + 1} لمس شد"
-                target_index += 1
-                if target_index >= len(targets):
-                    new_status = f"TP{target_index}_DONE"
+            else:
+                # One polling interval may jump across several target levels.
+                while target_index < len(targets) and _crossed(
+                    row["direction"], price, float(targets[target_index]), False
+                ):
+                    target_index += 1
+                if target_index > int(row["current_target"]):
+                    if target_index >= len(targets):
+                        new_status = f"TP{target_index}_DONE"
+                        reason = f"تمام {target_index} هدف لمس شد"
+                    else:
+                        new_status = f"TP{target_index}"
+                        reason = f"هدف {target_index} لمس شد"
             if new_status != status:
                 con.execute("UPDATE signals SET status=?,current_target=?,updated_ms=?,outcome_price=?,reason=? WHERE id=?",
                     (new_status, target_index, now, price, reason, row["id"]))

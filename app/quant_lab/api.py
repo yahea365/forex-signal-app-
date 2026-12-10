@@ -75,6 +75,27 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
         except ImportError:
             from elia_v3_adapter import run_v3
         analysis = await asyncio.to_thread(run_v3, snapshot)
+        # Shadow-only diagnostics: never modify, suppress, or rewrite baseline signals.
+        try:
+            from .shadow_quality import evaluate_shadow_quality
+            shadow_quality = await asyncio.to_thread(evaluate_shadow_quality, analysis, snapshot)
+            analysis["shadow_quality"] = shadow_quality
+        except Exception as shadow_exc:
+            analysis["shadow_quality"] = {"state": "UNAVAILABLE", "reason": type(shadow_exc).__name__,
+                                          "execution_enabled": False}
+        # Swing-core HMM regime diagnostics are shadow-only. Triple-barrier and
+        # meta-label dataset construction remain offline until historical base
+        # signal candidates are available; this layer cannot gate baseline signals.
+        try:
+            from .swing_research import evaluate_swing_shadow
+            analysis["swing_research"] = await asyncio.to_thread(
+                evaluate_swing_shadow, analysis, snapshot
+            )
+        except Exception as swing_exc:
+            analysis["swing_research"] = {
+                "state": "UNAVAILABLE", "reason": type(swing_exc).__name__,
+                "execution_enabled": False, "can_block_or_modify_signals": False
+            }
         try:
             forecast = await asyncio.to_thread(forecast_snapshot, snapshot)
         except Exception as forecast_exc:
@@ -121,6 +142,17 @@ async def _market_poll_loop() -> None:
                 await asyncio.to_thread(_persist_market_cache, _market_cache)
                 logger.info("market_snapshot_refreshed age_ms=%s report_ready=%s",
                             _market_cache.get("updated_at_ms"), _market_cache.get("report", {}).get("state"))
+                # Evaluate existing open signals on every fresh quote cycle, independently
+                # of the predictive-analysis pipeline; lifecycle must not wait for run_v3.
+                try:
+                    lifecycle_check = await asyncio.to_thread(
+                        update_signal_history, {}, _market_cache["snapshot"]
+                    )
+                    if lifecycle_check.get("transition_count"):
+                        logger.info("signal_lifecycle_quote_check transitions=%s",
+                                    lifecycle_check.get("transition_count"))
+                except Exception:
+                    logger.exception("signal_lifecycle_quote_check_failed")
                 await _run_automatic_analysis(_market_cache["snapshot"])
             else:
                 _market_cache["last_error"] = result.get("reason", "منبع داده آماده نیست")

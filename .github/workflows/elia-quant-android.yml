@@ -15,6 +15,8 @@ on:
       - "scripts/audit_android_apk.py"
       - "scripts/audit_android_offline_shell.py"
       - ".github/workflows/elia-quant-android.yml"
+  pull_request:
+    branches: [elia-quant-independent]
   workflow_dispatch:
 
 permissions:
@@ -92,7 +94,7 @@ jobs:
           gradle --no-daemon assembleOfflineDebug \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=8 -PfxVersionName=1.2.5
+            -PfxVersionCode=9 -PfxVersionName=1.2.6
 
       - name: Audit offline APK and checksum
         run: |
@@ -159,7 +161,7 @@ jobs:
           gradle --no-daemon assembleOnlineDebug \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=8 -PfxVersionName=1.2.5 \
+            -PfxVersionCode=9 -PfxVersionName=1.2.6 \
             -PfxApiBaseUrl="$ELIA_QUANT_ANDROID_API_BASE_URL"
 
       - name: Audit online APK and checksum
