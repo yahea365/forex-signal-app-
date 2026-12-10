@@ -398,6 +398,39 @@ def causal_diagnostics(pair_bars: Sequence[Any], dxy_bars: Any) -> dict[str, Any
     }
 
 
+def _swing_reversal_confirmation(market: Any, direction: str) -> dict[str, Any]:
+    """Require H1/H4 alignment plus a completed H1 structure break before reversal."""
+    h1, h4, d1 = market.h1, market.h4, market.d1
+    t1, t4, td = _trend_expert(h1), _trend_expert(h4), _trend_expert(d1)
+    sign = 1.0 if direction == "BUY" else -1.0
+    s1, s4, sd = _num(t1.get("score")), _num(t4.get("score")), _num(td.get("score"))
+    aligned = bool(t1.get("available") and t4.get("available") and
+                   s1 * sign >= 0.25 and s4 * sign >= 0.25)
+    structure_break = False
+    if len(h1) >= 14:
+        last_close = _num(getattr(h1[-1], "close", 0))
+        prior = h1[-13:-1]
+        if direction == "BUY":
+            structure_break = last_close > max(_num(getattr(b, "high", 0)) for b in prior)
+        else:
+            structure_break = last_close < min(_num(getattr(b, "low", 0)) for b in prior)
+    d1_conflict = bool(td.get("available") and sd * sign <= -0.55)
+    confirmed = aligned and structure_break and not d1_conflict
+    return {
+        "watch": bool(aligned or structure_break),
+        "confirmed": confirmed,
+        "checks": {
+            "h1_trend_score": round(s1, 4), "h4_trend_score": round(s4, 4),
+            "d1_trend_score": round(sd, 4) if td.get("available") else None,
+            "h1_h4_aligned": aligned, "h1_structure_break": structure_break,
+            "d1_strongly_opposed": d1_conflict,
+        },
+        "required": ["H1/H4 trend alignment >= 0.25", "completed H1 12-bar structure break",
+                     "D1 must not strongly oppose (score <= -0.55)"],
+        "note": "این تأیید برای ابطال/تغییر جهت سویینگ است؛ به‌تنهایی تضمین برگشت قطعی بازار نیست.",
+    }
+
+
 def _candidate(market: Any, symbol: str, cycle: str, experts: dict[str, dict[str, Any]],
                snapshot: dict[str, Any]) -> dict[str, Any] | None:
     h1, h4, d1 = market.h1, market.h4, market.d1
@@ -502,6 +535,8 @@ def _candidate(market: Any, symbol: str, cycle: str, experts: dict[str, dict[str
         "alternative_scenario": "در صورت تغییر رژیم یا تضعیف امتیاز خبره‌ها، سناریوی مخالف بازبینی شود.",
         "cost_pips": round(max(0.0, (_num(market.ask)-_num(market.bid))/0.0001), 3),
         "status": "ACTIVE",
+        "reversal_confirmation": (_swing_reversal_confirmation(market, direction)
+                                  if cycle == "SWING" else None),
         "source": "QUANT_FX_MOE",
         "model_version": MODEL_VERSION,
         "moe": {"score": score, "raw_score": round(raw_score, 4), "cost_factor": round(cost_factor, 4),
