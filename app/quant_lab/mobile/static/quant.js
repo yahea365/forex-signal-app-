@@ -73,13 +73,16 @@ async function loadSignalHistory(){
    const evaluated=x.updated_ms?new Date(x.updated_ms).toLocaleString('fa-IR'):'—';
    const exitPrice=x.outcome_price==null?'—':Number(x.outcome_price).toFixed(5);
    const targets=(x.take_profits||[]).map((v,i)=>'TP'+(i+1)+': '+Number(v).toFixed(5)).join(' · ');
-   return '<article class="signal-card"><div class="signal-head"><strong>'+escapeHtml(x.symbol)+' · '+escapeHtml(x.direction)+' · '+escapeHtml(x.cycle)+'</strong><b class="'+(x.status==='SL'||x.status==='INVALIDATED'?'badText':x.status==='OPEN'?'wait':'goodText')+'">'+escapeHtml(labels[x.status]||x.status)+'</b></div><div class="motor-line">'+motorBadge(x)+'<span class="small">'+escapeHtml(x.source||'BASE_ENGINE')+'</span></div>'+observerBadges(x)+'<div class="signal-grid"><span>ورود: '+Number(x.entry).toFixed(5)+'</span><span>حد ضرر: '+(x.stop_loss==null?'—':Number(x.stop_loss).toFixed(5))+'</span><span>'+escapeHtml(targets||'هدف ثبت نشده')+'</span><span>موتور: '+escapeHtml(x.engine)+'</span></div><div class="small">ثبت: '+escapeHtml(time)+' · آخرین ارزیابی: '+escapeHtml(evaluated)+' · قیمت ارزیابی: '+escapeHtml(exitPrice)+(x.reason?' · '+escapeHtml(x.reason):'')+'</div></article>';
+   const exit=x.exit_committee||{},parts=exit.components||{},h=parts.hurst||{},ou=parts.ou||{},div=parts.divergence||{},atr=parts.atr_chandelier||{};
+   const exitLine=exit.version?'<div class="small">کمیته خروج · '+escapeHtml(exit.state||'—')+' · امتیاز '+Number(exit.score||0)+'/6 · Hurst '+(h.value==null?'—':Number(h.value).toFixed(2))+' · OU Z '+(ou.z_score==null?'—':Number(ou.z_score).toFixed(2))+' · واگرایی '+Number(div.confirmed_timeframes||0)+'/3 · Chandelier '+(atr.candidate_stop==null?'—':Number(atr.candidate_stop).toFixed(5))+(exit.news_priority?' · خبر مهم نزدیک':'')+' · فقط پژوهشی</div>':'';
+   return '<article class="signal-card"><div class="signal-head"><strong>'+escapeHtml(x.symbol)+' · '+escapeHtml(x.direction)+' · '+escapeHtml(x.cycle)+'</strong><b class="'+(x.status==='SL'||x.status==='INVALIDATED'?'badText':x.status==='OPEN'?'wait':'goodText')+'">'+escapeHtml(labels[x.status]||x.status)+'</b></div><div class="motor-line">'+motorBadge(x)+'<span class="small">'+escapeHtml(x.source||'BASE_ENGINE')+'</span></div>'+observerBadges(x)+'<div class="signal-grid"><span>ورود: '+Number(x.entry).toFixed(5)+'</span><span>حد ضرر: '+(x.stop_loss==null?'—':Number(x.stop_loss).toFixed(5))+'</span><span>'+escapeHtml(targets||'هدف ثبت نشده')+'</span><span>موتور: '+escapeHtml(x.engine)+'</span></div>'+exitLine+'<div class="small">ثبت: '+escapeHtml(time)+' · آخرین ارزیابی: '+escapeHtml(evaluated)+' · قیمت ارزیابی: '+escapeHtml(exitPrice)+(x.reason?' · '+escapeHtml(x.reason):'')+'</div></article>';
   }).join('');
-  const eventLabels={REVERSAL_WATCH:'هشدار احتمال برگشت روند',REVERSAL_CONFIRMED:'برگشت روند تأیید شد · سیگنال قبلی باطل شد'};
+  const eventLabels={REVERSAL_WATCH:'هشدار احتمال برگشت روند',REVERSAL_CONFIRMED:'برگشت روند تأیید شد · سیگنال قبلی باطل شد',EXIT_RECOMMENDED:'کمیته خروج · پیشنهاد خروج کامل',EXIT_COMMITTEE_UPDATE:'کمیته خروج · به‌روزرسانی مدیریت سود'};
   const eventCards=events.map(e=>{
    const time=e.created_ms?new Date(e.created_ms).toLocaleString('fa-IR'):'—';
-   const directions=(e.previous_direction||'—')+' ← '+(e.proposed_direction||'—');
-   return '<article class="signal-card reversal-event"><div class="signal-head"><strong>'+escapeHtml(e.symbol)+' · '+escapeHtml(eventLabels[e.event]||e.event)+'</strong><b class="'+(e.event==='REVERSAL_CONFIRMED'?'badText':'wait')+'">'+(e.event==='REVERSAL_CONFIRMED'?'تأیید شد':'در حال بررسی')+'</b></div><div class="signal-grid"><span>جهت قبلی ← پیشنهادی: '+escapeHtml(directions)+'</span><span>قیمت بررسی: '+(e.price==null?'—':Number(e.price).toFixed(5))+'</span></div><div class="small">'+escapeHtml(e.message||'')+' · '+escapeHtml(time)+'</div></article>';
+   const directions=(e.previous_direction||'—')+' ← '+(e.proposed_direction||'—'),d=e.details||{},parts=d.components||{},h=parts.hurst||{},ou=parts.ou||{},div=parts.divergence||{};
+   const exitDetail=(e.event==='EXIT_RECOMMENDED'||e.event==='EXIT_COMMITTEE_UPDATE')?' · امتیاز '+Number(d.score||0)+'/6 · Hurst '+(h.value==null?'—':Number(h.value).toFixed(2))+' · OU Z '+(ou.z_score==null?'—':Number(ou.z_score).toFixed(2))+' · واگرایی '+Number(div.confirmed_timeframes||0)+'/3':'';
+   return '<article class="signal-card reversal-event"><div class="signal-head"><strong>'+escapeHtml(e.symbol)+' · '+escapeHtml(eventLabels[e.event]||e.event)+'</strong><b class="'+(e.event==='REVERSAL_CONFIRMED'||e.event==='EXIT_RECOMMENDED'?'badText':'wait')+'">'+(e.event==='REVERSAL_CONFIRMED'?'تأیید شد':e.event==='EXIT_RECOMMENDED'?'پیشنهاد خروج':'در حال بررسی')+'</b></div><div class="signal-grid"><span>جهت قبلی ← پیشنهادی: '+escapeHtml(directions)+'</span><span>قیمت بررسی: '+(e.price==null?'—':Number(e.price).toFixed(5))+'</span></div><div class="small">'+escapeHtml(e.message||'')+escapeHtml(exitDetail)+' · '+escapeHtml(time)+'</div></article>';
   }).join('');
   $('signalHistoryList').innerHTML=(signalCards||'<div class="empty">هنوز سیگنال خودکاری ثبت نشده است؛ پس از دریافت داده معتبر، سامانه به‌طور خودکار بررسی می‌کند.</div>')+(eventCards?'<div class="section-title">هشدارهای ابطال و برگشت روند</div>'+eventCards:'');
   const newest=items[0];
@@ -101,8 +104,8 @@ async function loadSignalHistory(){
   else if(freshEvents.length){
    const b=window.FXAndroidBridge;
    if(b){try{if(!b.hasNotificationPermission())b.requestNotificationPermission();freshEvents.reverse().forEach(e=>{
-    const title=e.event==='REVERSAL_CONFIRMED'?'ELIA QUANT · ابطال و برگشت تأیید شد':'ELIA QUANT · هشدار احتمال برگشت';
-    const body=e.symbol+' · '+(e.previous_direction||'—')+' ← '+(e.proposed_direction||'—')+' · '+(e.message||'');
+    const title=e.event==='REVERSAL_CONFIRMED'?'ELIA QUANT · ابطال و برگشت تأیید شد':e.event==='EXIT_RECOMMENDED'?'ELIA QUANT · کمیته خروج · پیشنهاد خروج':e.event==='EXIT_COMMITTEE_UPDATE'?'ELIA QUANT · مدیریت سود و حد ضرر متحرک':'ELIA QUANT · هشدار احتمال برگشت';
+    const body=e.symbol+' · '+(e.message||'')+' · امتیاز '+Number((e.details||{}).score||0)+'/6';
     b.showNotification(title,body);
    });}catch(_){}}
    seen=seen.concat(freshEvents.map(e=>e.id));
