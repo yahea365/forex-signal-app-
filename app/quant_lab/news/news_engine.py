@@ -162,22 +162,15 @@ class NewsEngine:
                           "window_state":"POST_RELEASE_CONFIRMATION","golden_window":False,
                           "reason":"WAIT_UNTIL_T_PLUS_5"}
                 else:
-                    post_rows=[]
-                    for row in m5.to_dict("records") if not m5.empty else []:
-                        ts=row.get("ts")
-                        try:
-                            ts=float(ts)
-                            if ts<10_000_000_000:ts*=1000
-                            if ts>=event_time.timestamp()*1000:post_rows.append(row)
-                        except (TypeError,ValueError,OverflowError):continue
-                    post_frame=pd.DataFrame(post_rows) if post_rows else pd.DataFrame()
-                    spike=self.post.detect_spike(post_frame)
+                    # ATR/OU baselines use the validated full candle history, while
+                    # spike detection only accepts a candle timestamped after release.
+                    spike=self.post.detect_spike(m5,event_ts_ms=int(event_time.timestamp()*1000))
                     if not spike.get("detected"):
                         item={**base,"phase":phase,"action":"MONITOR_POST_RELEASE",
                               "window_state":"GOLDEN_RETRACE" if golden else "CONTINUATION_MONITOR",
                               "golden_window":golden,"spike":spike,"surprise_state":surprise_state}
                     else:
-                        plan=self.post.generate_entry_zones(spike,post_frame,surprise)
+                        plan=self.post.generate_entry_zones(spike,m5,surprise)
                         action=str(plan.get("action") or "")
                         is_retrace=action=="RETRACE_SETUP"
                         is_continuation=action=="CONTINUATION_SETUP"
