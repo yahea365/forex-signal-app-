@@ -426,12 +426,10 @@ def build_readonly_snapshot() -> dict[str, Any]:
         )
         if fallback_complete and (current_news.get("status") != "clear" or not current_events):
             fallback_news = dict(fallback_news)
-            # BiQuote explicitly does not guarantee complete pair coverage.
-            # Preserve the event list for display/research, but never mark the
-            # calendar clear or allow it to satisfy the signal safety gate.
-            fallback_news["status"] = "unknown"
-            fallback_news["coverage_complete"] = False
-            fallback_news["truncated"] = True
+            # Preserve the provider's scoped completeness report for the UI.
+            # Even a complete calendar remains advisory and never clears a
+            # trading gate or blocks/re-writes baseline signals.
+            fallback_news["status"] = "available" if fallback_news.get("coverage_complete") else "unknown"
             fallback_news["fallback_used"] = True
             fallback_news["advisory_only"] = True
             fallback_news["full_pair_gate_clear"] = False
