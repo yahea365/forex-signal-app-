@@ -134,7 +134,7 @@ async function loadLatestMarketData(){
   const result=await api('/api/quant/market-data/latest');
   if(!result.snapshot||!result.snapshot.bars)throw new Error('ساختار داده دریافتی معتبر نیست.');
   snapshot=result.snapshot;
-  const report=result.report||{};lastMarketReport=report;const parts=[];
+  const report=result.report||{};lastMarketReport=report;renderMarketPages(snapshot);const parts=[];
   for(const sym of ['EURUSD','GBPUSD']){
    const frames=(report.candles||{})[sym]||{};
    parts.push(sym+': '+['M5','M15','H1','H4','D1'].map(tf=>tf+' '+((frames[tf]||{}).count||0)).join(' · '));
