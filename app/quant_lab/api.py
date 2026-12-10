@@ -34,6 +34,7 @@ from .predictive_models import predict_from_trained_artifacts
 from .market_bridge import build_readonly_snapshot
 from .auto_signal_history import (update_signal_history, list_signal_history, record_scan,
                                     list_scan_history, record_signal_decisions)
+from .observer import record_candidates as observer_record_candidates, update_counterfactuals as observer_update_counterfactuals, observer_report, recalibrate as observer_recalibrate
 
 app = FastAPI(title="ELIA QUANT Research API", version=MODEL_VERSION,
               description="Independent research forecasts only; no trading or broker execution.")
@@ -47,6 +48,7 @@ _auto_signal_cache: dict[str, Any] = {"state": "WAITING", "analysis": None, "upd
 _market_cache: dict[str, Any] = {"state": "WAITING", "snapshot": None, "report": None,
                                  "updated_at_ms": None, "last_error": None}
 _market_refresh_task: asyncio.Task | None = None
+_observer_last_fit_ms = 0
 logger = logging.getLogger('elia_quant.automatic')
 
 
@@ -215,9 +217,21 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
         # Signal Ledger records accepted, review and vetoed candidates independently.
         decision_ledger = await asyncio.to_thread(record_signal_decisions, analysis, signature)
         lifecycle = await asyncio.to_thread(update_signal_history, analysis, snapshot)
+        try:
+            observer_record = await asyncio.to_thread(observer_record_candidates, analysis, signature)
+            observer_snapshot = await asyncio.to_thread(observer_update_counterfactuals, snapshot)
+            observer_state = await asyncio.to_thread(observer_report)
+        except Exception as observer_exc:
+            logger.exception("observer_feedback_unavailable")
+            observer_record = {"state": "UNAVAILABLE", "reason": type(observer_exc).__name__}
+            observer_snapshot = {"state": "UNAVAILABLE"}
+            observer_state = {"state": "UNAVAILABLE", "execution_enabled": False}
         scan_record = await asyncio.to_thread(record_scan, analysis, snapshot, signature)
         payload["meta_governance"] = analysis.get("meta_governance") or {}
         payload["decision_ledger"] = decision_ledger
+        payload["observer_record"] = observer_record
+        payload["observer_snapshot"] = observer_snapshot
+        payload["observer"] = observer_state
         payload["signal_lifecycle"] = lifecycle
         payload["scan_record"] = scan_record
         payload["last_attempt_ms"] = int(time.time() * 1000)
@@ -261,6 +275,14 @@ async def _market_poll_loop() -> None:
                                     lifecycle_check.get("transition_count"))
                 except Exception:
                     logger.exception("signal_lifecycle_quote_check_failed")
+                try:
+                    observer_check = await asyncio.to_thread(observer_update_counterfactuals, _market_cache["snapshot"])
+                    global _observer_last_fit_ms
+                    if observer_check.get("resolved") and int(time.time() * 1000) - _observer_last_fit_ms >= 6 * 60 * 60 * 1000:
+                        await asyncio.to_thread(observer_recalibrate)
+                        _observer_last_fit_ms = int(time.time() * 1000)
+                except Exception:
+                    logger.exception("observer_counterfactual_quote_check_failed")
                 await _run_automatic_analysis(_market_cache["snapshot"])
             else:
                 _market_cache["last_error"] = result.get("reason", "منبع داده آماده نیست")
@@ -395,6 +417,11 @@ def quant_scan_history(limit: int = 100) -> dict[str, Any]:
 def quant_signal_history(limit: int = 100, since_ms: int = 0) -> dict[str, Any]:
     """Return persistent automatic signal history and TP/SL lifecycle."""
     return list_signal_history(limit=limit, since_ms=since_ms)
+
+@app.get("/api/quant/observer/report")
+def quant_observer_report() -> dict[str, Any]:
+    """Return OBSERVER candidate, counterfactual and calibration diagnostics."""
+    return observer_report()
 
 
 @app.post("/api/quant/scan-now")

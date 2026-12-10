@@ -98,10 +98,17 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
             thesis = _thesis_key(symbol, str(signal.get("direction") or "").upper())
             signal["thesis"] = {"id": thesis, "risk_budget_unit": "ONE_RISK_PER_THESIS"}
             motor = str(signal.get("motor_id") or signal.get("source") or signal.get("engine") or signal.get("cycle") or "CORE")
-            record = {"symbol": symbol, "candidate_index": candidate["index"], "motor_id": motor, "cycle": signal.get("cycle") or signal.get("engine"), "direction": signal.get("direction"), "entry": signal.get("entry"), "stop_loss": signal.get("stop_loss"), "take_profits": signal.get("take_profits") or [], "decision": state, "vetoed": state == "REJECTED", "reason_codes": reasons, "thesis_id": thesis, "risk_budget_multiplier": multiplier, "created_ms": generated_at_ms}
+            record = {"symbol": symbol, "candidate_index": candidate["index"], "motor_id": motor, "engine": signal.get("engine"), "cycle": signal.get("cycle") or signal.get("engine"), "direction": signal.get("direction"), "entry": signal.get("entry"), "stop_loss": signal.get("stop_loss"), "take_profits": signal.get("take_profits") or [], "decision": state, "vetoed": state == "REJECTED", "reason_codes": reasons, "thesis_id": thesis, "risk_budget_multiplier": multiplier, "created_ms": generated_at_ms, "expires_minutes": signal.get("expires_minutes"), "uncertainty": signal.get("uncertainty"), "regime": signal.get("regime"), "beta": beta, "score": signal.get("score"), "engines_available": signal.get("engines_available") or signal.get("motor_observers") or {}}
+            try:
+                from .observer import feedback_for_engine
+                record["observer_feedback"] = feedback_for_engine(motor, signal.get("score"))
+            except Exception:
+                record["observer_feedback"] = {"calibration_state": "UNAVAILABLE",
+                    "policy": "ANNOTATION_ONLY_NO_AUTOMATIC_VETO_TUNING", "execution_enabled": False}
             decisions.append(record)
             if state != "REJECTED": thesis_groups.setdefault(thesis, []).append(record)
-            signal["meta_decision"] = {"state": state, "vetoed": state == "REJECTED", "reason_codes": reasons, "motor_id": motor, "execution_enabled": False}
+            signal["meta_decision"] = {"state": state, "vetoed": state == "REJECTED", "reason_codes": reasons,
+                "motor_id": motor, "observer_feedback": record["observer_feedback"], "execution_enabled": False}
             if state == "REJECTED": summary["vetoed"] += 1
             elif state == "WATCHLIST": summary["watchlist"] += 1; active.append(signal)
             elif state == "REVIEW": summary["review"] += 1; active.append(signal)
