@@ -24,7 +24,7 @@ def test_history_tracks_take_profit_using_executable_bid(tmp_path):
     update_signal_history(_analysis(),_snapshot(),db)
     update_signal_history({"symbols":{"EURUSD":{"signals":[]},"GBPUSD":{"signals":[]}}},_snapshot(1.1021),db)
     history=list_signal_history(path=db)
-    assert history["items"][0]["status"] == "TP_DONE"
+    assert history["items"][0]["status"] == "TP1_DONE"
     assert history["open"] == 0
 
 def test_scan_history_is_persistent_and_deduplicated(tmp_path):
