@@ -246,6 +246,28 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
             data_age_seconds=age, source=str(q.get("source", "unknown")),
         )
         result = analyze(market)
+        # Expose pair-specific data readiness without inventing candles or
+        # converting missing provider data into a tradable state.
+        required_bars = {"M5": 20, "M15": 20, "H1": 20, "H4": 20, "D1": 20}
+        missing_timeframes = [
+            tf for tf, minimum in required_bars.items() if len(bars[tf]) < minimum
+        ]
+        quote_source = str(q.get("source") or "").strip()
+        quote_valid = bool(bid > 0 and ask >= bid and age <= 90 and quote_source
+                            and quote_source.lower() != "unknown")
+        data_state = ("DATA_UNAVAILABLE" if not quote_valid or
+                      (len(bars["M15"]) < 20 and len(bars["H1"]) < 20)
+                      else "PARTIAL" if missing_timeframes else "READY")
+        result["data_readiness"] = {
+            "state": data_state,
+            "quote_valid": quote_valid,
+            "quote_age_seconds": round(age, 1) if age < 1e8 else None,
+            "quote_source": quote_source or None,
+            "timeframe_bars": {tf: len(rows) for tf, rows in bars.items()},
+            "missing_timeframes": missing_timeframes,
+            "synthetic_data_used": False,
+            "execution_enabled": False,
+        }
         # Scalp exits adapt modestly to closed M5 candle range and ATR.
         # Nearby high-impact releases widen only the scalp volatility buffer.
         for signal in result.get("signals", []):
