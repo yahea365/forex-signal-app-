@@ -187,6 +187,8 @@ function formatSignalDateTime(value){
  try{return new Date(ms).toLocaleString('fa-IR',{dateStyle:'medium',timeStyle:'medium'});}catch(_){return new Date(ms).toLocaleString('fa-IR');}
 }
 function motorCode(x){
+ const explicit=String(x?.motor_id||'').toUpperCase();
+ if(explicit)return explicit.replace(/[^A-Z0-9_-]/g,'').slice(0,24);
  const source=String(x?.source||'').toUpperCase();
  if(source==='QUANT_FX_MOE')return 'Q-MOE';
  const engine=String(x?.engine||x?.cycle||'CORE').toUpperCase();
@@ -209,7 +211,7 @@ function renderSignalPage(r,generatedAtMs){
    const tps=(x.take_profits||[]).map((v,i)=>'TP'+(i+1)+': '+Number(v).toFixed(5)).join(' · ');
    const issuedAt=x.created_ms||x.created_at_ms||x.timestamp_ms||x.ts||generatedAtMs;
    const quality=annotations[index]?.diagnostic_score;
-   const qualityText=Number.isFinite(Number(quality))?' · امتیاز تشخیصی سایه: '+Number(quality).toFixed(1)+'/100 (کالیبره‌نشده)':'';
+   out.push('<article class="signal-card"><div class="signal-head"><strong>'+escapeHtml(sym)+' · '+escapeHtml(x.direction)+' · '+escapeHtml(x.engine||x.cycle||'')+'</strong><b class="goodText">فعال</b></div><div class="signal-issued">تاریخ و ساعت ارائه: '+escapeHtml(formatSignalDateTime(issuedAt))+'</div><div class="motor-line">'+motorBadge(x)+'<span class="small">'+escapeHtml(x.source||'BASE_ENGINE')+model+qualityText+'</span></div>'+(Array.isArray(x.motor_observers)&&x.motor_observers.length?'<div class="small motor-observers">همراه‌های تشخیصی: '+x.motor_observers.map(o=>'<span class="motor-observer" title="'+escapeHtml(o.role||'')+'">'+escapeHtml(o.motor_id)+' · '+escapeHtml(o.status||'RESEARCH_ONLY')+'</span>').join(' ')+'</div>':'')+'<div class="signal-grid"><span>ورود: '+Number(x.entry).toFixed(5)+'</span><span>حد ضرر: '+(x.stop_loss==null?'—':Number(x.stop_loss).toFixed(5))+'</span><span>'+escapeHtml(tps||'هدف ثبت نشده')+'</span><span>اعتبار: '+escapeHtml(x.expires_minutes||'—')+' دقیقه</span></div><div class="small">'+escapeHtml((x.rationale||[]).join('؛ ')||x.confidence_label||'')+'</div></article>');
    const model=x.model_version?' · '+escapeHtml(x.model_version):'';
    out.push('<article class="signal-card"><div class="signal-head"><strong>'+escapeHtml(sym)+' · '+escapeHtml(x.direction)+' · '+escapeHtml(x.engine||x.cycle||'')+'</strong><b class="goodText">فعال</b></div><div class="signal-issued">تاریخ و ساعت ارائه: '+escapeHtml(formatSignalDateTime(issuedAt))+'</div><div class="motor-line">'+motorBadge(x)+'<span class="small">'+escapeHtml(x.source||'BASE_ENGINE')+model+qualityText+'</span></div>'+(Array.isArray(x.motor_observers)&&x.motor_observers.length?'<div class="small motor-observers">همراه‌های تشخیصی: '+x.motor_observers.map(o=>'<span class="motor-observer" title="'+escapeHtml(o.role||'')+'">'+escapeHtml(o.motor_id)+' · '+escapeHtml(o.status||'RESEARCH_ONLY')+'</span>').join(' ')+'</div>':'');<div class="signal-grid"><span>ورود: '+Number(x.entry).toFixed(5)+'</span><span>حد ضرر: '+(x.stop_loss==null?'—':Number(x.stop_loss).toFixed(5))+'</span><span>'+escapeHtml(tps||'هدف ثبت نشده')+'</span><span>اعتبار: '+escapeHtml(x.expires_minutes||'—')+' دقیقه</span></div><div class="small">'+escapeHtml((x.rationale||[]).join('؛ ')||x.confidence_label||'')+'</div></article>');
   });
