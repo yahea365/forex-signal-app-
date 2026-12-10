@@ -436,17 +436,25 @@ def _candidate(market: Any, symbol: str, cycle: str, experts: dict[str, dict[str
 
     weights = _weights(regime)
     blend = _weighted(combined_experts, weights)
-    score = _num(blend["score"])
+    raw_score = _num(blend["score"])
     # Moderate threshold: disagreement changes score/uncertainty; it is not a
     # unanimous-vote gate. Local trend/reversion remains the essential evidence.
     local_active = any(combined_experts[name].get("available")
                        for name in ("trend", "mean_reversion"))
-    if not local_active or abs(score) < 0.20:
+    if not local_active:
         return None
-    direction = "BUY" if score > 0 else "SELL"
+    direction = "BUY" if raw_score > 0 else "SELL"
     quote = market.ask if direction == "BUY" else market.bid
     risk = _risk_plan(main_bars, direction, holding)
     if not risk:
+        return None
+    spread_price = max(0.0, _num(market.ask) - _num(market.bid))
+    spread_to_atr = spread_price / max(_num(risk.get("atr")), 1e-12)
+    # Costs soften the score continuously; they do not impose a new hard
+    # spread cut-off that could silence otherwise useful Quant setups.
+    cost_factor = 1.0 / (1.0 + 0.75 * spread_to_atr)
+    score = raw_score * cost_factor
+    if abs(score) < 0.20:
         return None
     # Use executable side for the displayed entry, then recalculate levels from
     # the quote rather than a candle close.
@@ -496,7 +504,8 @@ def _candidate(market: Any, symbol: str, cycle: str, experts: dict[str, dict[str
         "status": "ACTIVE",
         "source": "QUANT_FX_MOE",
         "model_version": MODEL_VERSION,
-        "moe": {"score": score, "regime": regime, "active_experts": blend["active"],
+        "moe": {"score": score, "raw_score": round(raw_score, 4), "cost_factor": round(cost_factor, 4),
+                "spread_to_atr": round(spread_to_atr, 4), "regime": regime, "active_experts": blend["active"],
                 "coverage": blend["coverage"], "aleatoric_uncertainty": blend["aleatoric_uncertainty"],
                 "epistemic_uncertainty": blend["epistemic_uncertainty"],
                 "expert_scores": {k: v.get("score") for k, v in combined_experts.items()},
