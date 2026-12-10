@@ -100,7 +100,7 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
             motor = str(signal.get("motor_id") or signal.get("source") or signal.get("engine") or signal.get("cycle") or "CORE")
             record = {"symbol": symbol, "candidate_index": candidate["index"], "motor_id": motor, "cycle": signal.get("cycle") or signal.get("engine"), "direction": signal.get("direction"), "entry": signal.get("entry"), "stop_loss": signal.get("stop_loss"), "take_profits": signal.get("take_profits") or [], "decision": state, "vetoed": state == "REJECTED", "reason_codes": reasons, "thesis_id": thesis, "risk_budget_multiplier": multiplier, "created_ms": generated_at_ms}
             decisions.append(record)
-            thesis_groups.setdefault(thesis, []).append(record)
+            if state != "REJECTED": thesis_groups.setdefault(thesis, []).append(record)
             signal["meta_decision"] = {"state": state, "vetoed": state == "REJECTED", "reason_codes": reasons, "motor_id": motor, "execution_enabled": False}
             if state == "REJECTED": summary["vetoed"] += 1
             elif state == "WATCHLIST": summary["watchlist"] += 1; active.append(signal)
