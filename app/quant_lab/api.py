@@ -103,6 +103,29 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
             analysis["economic_event_impact"] = await asyncio.to_thread(
                 evaluate_economic_event_impact, snapshot
             )
+            # Diagnostic engines are attached as compact provenance labels only.
+            # They never create, veto, or rewrite the baseline signal.
+            impact_state = analysis.get("economic_event_impact") or {}
+            swing_by_symbol = (analysis.get("swing_research") or {}).get("symbols") or {}
+            for symbol, symbol_item in (analysis.get("symbols") or {}).items():
+                if not isinstance(symbol_item, dict):
+                    continue
+                swing_item = swing_by_symbol.get(symbol) or {}
+                observers = [
+                    {"motor_id": "HMM-SWING", "role": "REGIME_OBSERVER",
+                     "status": (swing_item.get("hmm") or {}).get("state", "RESEARCH_ONLY")},
+                    {"motor_id": "FM-CANDLE", "role": "CANDLE_STRUCTURE_OBSERVER",
+                     "status": (symbol_item.get("forward_math_research") or {}).get("state", "RESEARCH_ONLY")},
+                    {"motor_id": "NEWS-IMPACT", "role": "ECONOMIC_EVENT_OBSERVER",
+                     "status": impact_state.get("state", "RESEARCH_ONLY"),
+                     "events_evaluated": impact_state.get("events_evaluated", 0)},
+                    {"motor_id": "SHADOW-QUALITY", "role": "SIGNAL_QUALITY_OBSERVER",
+                     "status": (analysis.get("shadow_quality") or {}).get("state", "RESEARCH_ONLY")},
+                ]
+                for signal in (symbol_item.get("signals") or []):
+                    signal["motor_observers"] = observers
+                    signal["motor_id"] = ("Q-MOE" if signal.get("source") == "QUANT_FX_MOE"
+                                           else "CORE-" + str(signal.get("cycle") or signal.get("engine") or "SCALP").upper())
         except Exception as impact_exc:
             analysis["economic_event_impact"] = {
                 "state": "UNAVAILABLE", "reason": type(impact_exc).__name__,
