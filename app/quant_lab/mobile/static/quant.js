@@ -337,7 +337,11 @@ function renderNewsPage(data){
  const source=String(news.source||'منبع در snapshot مشخص نشده');
  const state=String(news.status||'unknown');
  const todayKey=new Date(now).toLocaleDateString('en-CA',{timeZone:'Asia/Tehran'});
- const eventDay=e=>String(e.date_utc||'')||(eventTimeMs(e)>0?new Date(eventTimeMs(e)).toLocaleDateString('en-CA',{timeZone:'Asia/Tehran'}):'');
+ const eventDay=e=>{
+  const at=eventTimeMs(e),mode=String(e.time_mode||'exact').toLowerCase();
+  if(at>0&&mode==='exact'&&e.all_day!==true)return new Date(at).toLocaleDateString('en-CA',{timeZone:'Asia/Tehran'});
+  return String(e.date_utc||'');
+ };
  const todayCount=events.filter(e=>eventDay(e)===todayKey).length;
  const upcomingCount=events.filter(e=>eventDay(e)>=todayKey).length;
  const impactMotor=(lastAnalysis||{}).economic_event_impact||{};
