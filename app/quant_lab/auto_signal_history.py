@@ -1,6 +1,6 @@
 """Persistent, deduplicated ELIA QUANT signal lifecycle tracker (research only)."""
 from __future__ import annotations
-import json, os, sqlite3, time, uuid
+import hashlib, json, os, sqlite3, time, uuid
 from pathlib import Path
 from typing import Any
 
@@ -297,3 +297,82 @@ def list_scan_history(limit: int = 100, path: str | None = None) -> dict[str, An
     finally:
         con.close()
     return {"total": total, "items": items, "execution_enabled": False}
+
+
+def record_signal_decisions(analysis: dict[str, Any], signature: str,
+                            path: str | None = None) -> dict[str, Any]:
+    """Persist every Meta-Controller candidate decision, including vetoed ones."""
+    meta = analysis.get("meta_governance") or {}
+    decisions = meta.get("decisions") if isinstance(meta, dict) else []
+    if not isinstance(decisions, list):
+        decisions = []
+    now = int(time.time() * 1000)
+    con = _connect(path)
+    recorded = 0
+    blocked_recorded = 0
+    try:
+        for index, decision in enumerate(decisions):
+            if not isinstance(decision, dict):
+                continue
+            symbol = str(decision.get("symbol") or "UNKNOWN")
+            decision_state = str(decision.get("decision") or "REVIEW").upper()
+            event_type = ("VETOED" if decision_state == "VETOED"
+                          else "META_REVIEW" if decision_state == "REVIEW"
+                          else "META_ACCEPTED")
+            identity = "|".join((str(signature), symbol, str(decision.get("candidate_index", index)),
+                                 str(decision.get("motor_id")), str(decision.get("direction")),
+                                 str(decision.get("entry")), event_type))
+            event_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:32]
+            exists = con.execute("SELECT 1 FROM signal_events WHERE id=?", (event_id,)).fetchone()
+            if exists:
+                continue
+            reasons = decision.get("reason_codes") or []
+            message = ("سیگنال توسط وتوی قطعی رد شد: " if event_type == "VETOED"
+                       else "سیگنال نیازمند بازبینی است: " if event_type == "META_REVIEW"
+                       else "تصمیم متا: سیگنال از کنترل سلامت عبور کرد.")
+            con.execute(
+                """INSERT INTO signal_events
+                (id,created_ms,symbol,signal_id,event_type,previous_direction,
+                 proposed_direction,price,message,details_json)
+                VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                (event_id, now, symbol, None, event_type, None,
+                 decision.get("direction"), decision.get("entry"),
+                 message + "، ".join(str(x) for x in reasons),
+                 json.dumps(decision, ensure_ascii=False))
+            )
+            recorded += 1
+        # Preserve engine-level WAIT/BLOCK reasons even when no directional
+        # candidate reached the Meta-Controller. These are diagnostics, not trades.
+        for symbol, item in (analysis.get("symbols") or {}).items():
+            if not isinstance(item, dict):
+                continue
+            reasons = item.get("blocked_reasons") or []
+            if isinstance(reasons, str):
+                reasons = [reasons]
+            for index, reason in enumerate(reasons):
+                identity = "|".join((str(signature), str(symbol), "ENGINE_BLOCKED",
+                                     str(index), str(reason)))
+                event_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:32]
+                exists = con.execute("SELECT 1 FROM signal_events WHERE id=?", (event_id,)).fetchone()
+                if exists:
+                    continue
+                details = {"symbol": symbol, "motor_id": "CORE-ENGINE",
+                           "decision": "WAIT", "reason_codes": [str(reason)],
+                           "candidate_available": False}
+                con.execute(
+                    """INSERT INTO signal_events
+                    (id,created_ms,symbol,signal_id,event_type,previous_direction,
+                     proposed_direction,price,message,details_json)
+                    VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                    (event_id, now, str(symbol), None, "ENGINE_BLOCKED", None,
+                     None, None, "موتور پایه سیگنال صادر نکرد: " + str(reason),
+                     json.dumps(details, ensure_ascii=False))
+                )
+                blocked_recorded += 1
+        con.commit()
+    finally:
+        con.close()
+    return {"recorded": recorded, "candidate_count": len(decisions),
+            "vetoed": sum(1 for x in decisions if isinstance(x, dict) and x.get("decision") == "VETOED"),
+            "engine_blocked_recorded": blocked_recorded,
+            "execution_enabled": False}

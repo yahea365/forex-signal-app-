@@ -27,6 +27,16 @@ try:
     from quant_lab.fx_moe_signals import enrich_fx_moe
 except ImportError:
     from .quant_lab.fx_moe_signals import enrich_fx_moe
+try:
+    from quant_lab.signal_governance import (assess_signal, classify_signal_clusters,
+        unresolved_high_impact_news, ewma_return_volatility)
+except ImportError:
+    from .quant_lab.signal_governance import (assess_signal, classify_signal_clusters,
+        unresolved_high_impact_news, ewma_return_volatility)
+try:
+    from quant_lab.meta_controller import apply_meta_controller
+except ImportError:
+    from .quant_lab.meta_controller import apply_meta_controller
 
 TIMEFRAMES = {"M5": "m5", "M15": "m15", "H1": "h1", "H4": "h4", "D1": "d1"}
 SUPPORTED_SYMBOLS = ("EURUSD", "GBPUSD")
@@ -92,6 +102,11 @@ def _adaptive_scalp_levels(signal: dict[str, Any], bars: list[Bar],
     atr = sum(true_ranges) / len(true_ranges)
     if atr <= 0:
         return {"applied": False, "reason": "ATR_UNAVAILABLE"}
+    # Blend ATR with EWMA log-return volatility. The larger realized-volatility
+    # estimate sets a floor so stops are not artificially tight in volatility bursts.
+    ewma_sigma = ewma_return_volatility([float(bar.close) for bar in bars])
+    ewma_move = entry * ewma_sigma * (14 ** 0.5) if ewma_sigma is not None else 0.0
+    volatility_floor = max(atr, ewma_move)
 
     event_nearby = False
     events = news.get("events") if isinstance(news, dict) else []
@@ -112,8 +127,8 @@ def _adaptive_scalp_levels(signal: dict[str, Any], bars: list[Bar],
     volatility_ratio = atr / max(median_range, atr * 0.25, 1e-12)
     volatility_buffer = min(0.08, max(0.0, volatility_ratio - 1.0) * 0.04)
     event_buffer = 0.08 if event_nearby else 0.0
-    stop_floor = atr * (1.00 + volatility_buffer + event_buffer)
-    target_floor = atr * (1.35 + volatility_buffer + event_buffer)
+    stop_floor = volatility_floor * (1.00 + volatility_buffer + event_buffer)
+    target_floor = volatility_floor * (1.35 + volatility_buffer + event_buffer)
 
     sign = 1.0 if direction == "BUY" else -1.0
     base_stop_distance = abs(entry - stop)
@@ -128,6 +143,10 @@ def _adaptive_scalp_levels(signal: dict[str, Any], bars: list[Bar],
         "applied": True,
         "method": "CLOSED_M5_ATR14_CANDLE_RANGE",
         "atr": round(atr, 8),
+        "ewma_log_return_sigma": round(ewma_sigma, 8) if ewma_sigma is not None else None,
+        "ewma_move_floor": round(ewma_move, 8),
+        "volatility_floor": round(volatility_floor, 8),
+        "risk_model": "MAX_ATR14_AND_EWMA_LOG_RETURN_SIGMA_SQRT14",
         "volatility_ratio": round(volatility_ratio, 4),
         "high_impact_event_nearby": event_nearby,
         "stop_distance": round(stop_distance, 8),
@@ -237,11 +256,12 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         news_context = build_news_signal_context(
             news, symbol, (snapshot.get("bars") or {}).get(symbol, {}), now_ms
         )
+        unresolved_releases = unresolved_high_impact_news(news_context, symbol, now_ms, 60)
         recent_high_releases = [
             event for event in news_context.get("events", [])
             if event.get("impact") == "high"
             and isinstance(event.get("event_at_ms"), int)
-            and 0 <= now_ms - event["event_at_ms"] <= 15 * 60_000
+            and 0 <= now_ms - event["event_at_ms"] <= 60 * 60_000
         ]
         post_release_checks = []
         for event in recent_high_releases:
@@ -260,12 +280,14 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
                 "expected_reaction": expected,
             })
 
-        if recent_high_releases:
+        if recent_high_releases or unresolved_releases:
             news_state = {
                 **news_state,
-                "status": "post_release_confirmed" if all(x["confirmed"] for x in post_release_checks)
+                "status": "post_release_confirmed" if post_release_checks and all(x["confirmed"] for x in post_release_checks)
                           else "post_release_observation",
                 "post_release_checks": post_release_checks,
+                "unresolved_high_impact_events": unresolved_releases,
+                "reason": "خبر پراثر منتشر شده اما نتیجه/واکنش کامل تأیید نشده است؛ وضعیت clear مجاز نیست.",
             }
 
         moe = enrich_fx_moe(market, result, snapshot, news_context)
@@ -283,7 +305,16 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         result["news_research_context"] = news_context
         result["fx_moe"] = moe
 
-        for sig in result.get("signals", []):
+        try:
+            spread_pips = max(0.0, ask - bid) / 0.0001 if bid > 0 and ask >= bid else None
+        except (TypeError, ValueError):
+            spread_pips = None
+        signal_rows = result.get("signals", [])
+        result["signal_independence"] = classify_signal_clusters(signal_rows, spread_pips)
+        for sig in signal_rows:
+            sig["governance"] = assess_signal(
+                sig, bars, news, symbol, now_ms, spread_pips
+            )
             direction = sig.get("direction")
             dxy_aligned = None
             if dxy_ok and direction in ("BUY", "SELL") and dxy_bias:
@@ -330,8 +361,10 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
             "reason": (out.get(symbol, {}).get("context") or {}).get("news_reason"),
         } for symbol in SUPPORTED_SYMBOLS},
     )
+    meta_governance = apply_meta_controller(out, snapshot, now_ms)
     signals = sum(len(x.get("signals", [])) for x in out.values())
     return {
+        "meta_governance": meta_governance,
         "engine_version": "v4.0",
         "ensemble_version": "elia-eight-core-v1",
         "quant_moe_version": "elia-quant-fx-moe-v1.0",
