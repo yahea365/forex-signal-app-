@@ -1,0 +1,63 @@
+import json
+from app.quant_lab import auto_signal_history as history
+
+
+def _analysis():
+    return {"symbols": {"EURUSD": {"signals": [{
+        "direction": "BUY", "entry": 1.1000, "stop_loss": 1.0900,
+        "take_profits": [1.1010, 1.1020, 1.1030],
+        "cycle": "SCALP", "engine": "CORE_1", "expires_minutes": 60,
+    }]}}}
+
+
+def test_quote_jump_across_all_targets_closes_signal(tmp_path, monkeypatch):
+    monkeypatch.setattr(history.time, "time", lambda: 1_800_000_000)
+    db = str(tmp_path / "signals.sqlite3")
+    initial = {"quotes": {"EURUSD": {"bid": 1.1000, "ask": 1.1002}}}
+    created = history.update_signal_history(_analysis(), initial, db)
+    assert created["created_count"] == 1
+    jumped = {"quotes": {"EURUSD": {"bid": 1.1040, "ask": 1.1042}}}
+    result = history.update_signal_history({}, jumped, db)
+    assert result["transition_count"] == 1
+    assert result["transitions"][0]["status"] == "TP3_DONE"
+    listed = history.list_signal_history(path=db)
+    assert listed["open"] == 0
+    assert listed["items"][0]["current_target"] == 3
+    assert listed["items"][0]["status"] == "TP3_DONE"
+
+
+def test_expiry_is_recorded_even_without_a_quote(tmp_path, monkeypatch):
+    clock = {"now": 1_800_000_000}
+    monkeypatch.setattr(history.time, "time", lambda: clock["now"])
+    db = str(tmp_path / "signals.sqlite3")
+    initial = {"quotes": {"EURUSD": {"bid": 1.1000, "ask": 1.1002}}}
+    history.update_signal_history(_analysis(), initial, db)
+    clock["now"] += 61 * 60
+    result = history.update_signal_history({}, {"quotes": {}}, db)
+    assert result["transition_count"] == 1
+    assert result["transitions"][0]["status"] == "EXPIRED"
+    assert history.list_signal_history(path=db)["open"] == 0
+
+
+def test_missing_quote_does_not_falsely_resolve_signal(tmp_path, monkeypatch):
+    monkeypatch.setattr(history.time, "time", lambda: 1_800_000_000)
+    db = str(tmp_path / "signals.sqlite3")
+    initial = {"quotes": {"EURUSD": {"bid": 1.1000, "ask": 1.1002}}}
+    history.update_signal_history(_analysis(), initial, db)
+    result = history.update_signal_history({}, {"quotes": {}}, db)
+    assert result["transition_count"] == 0
+    assert history.list_signal_history(path=db)["open"] == 1
+
+
+def test_sell_targets_use_ask_exit_price(tmp_path, monkeypatch):
+    monkeypatch.setattr(history.time, "time", lambda: 1_800_000_000)
+    db = str(tmp_path / "signals.sqlite3")
+    analysis = {"symbols": {"EURUSD": {"signals": [{
+        "direction": "SELL", "entry": 1.1000, "stop_loss": 1.1100,
+        "take_profits": [1.0990, 1.0980], "cycle": "SCALP",
+        "engine": "CORE_1", "expires_minutes": 60,
+    }]}}}
+    history.update_signal_history(analysis, {"quotes": {"EURUSD": {"bid": 1.1000, "ask": 1.1002}}}, db)
+    result = history.update_signal_history({}, {"quotes": {"EURUSD": {"bid": 1.0970, "ask": 1.0972}}}, db)
+    assert result["transitions"][0]["status"] == "TP2_DONE"
+    assert history.list_signal_history(path=db)["open"] == 0
