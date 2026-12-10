@@ -96,4 +96,6 @@ def test_observer_uses_candle_ranges_and_stop_wins_same_bar(tmp_path):
     report=observer_report(db)
     outcome=report["outcomes_by_decision"][0]
     assert outcome["outcome"]=="SL"
+    assert outcome["avg_mfe_pips"] >= 20
+    assert outcome["avg_mae_pips"] >= 20
     assert report["veto_effectiveness"][0]["sl_first"]==1
