@@ -75,6 +75,28 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
         except ImportError:
             from elia_v3_adapter import run_v3
         analysis = await asyncio.to_thread(run_v3, snapshot)
+        # Attach CNN-BiLSTM and XGBoost as independently marked research motors.
+        # Missing/untrained models remain WAIT and never veto or rewrite baseline signals.
+        model_statuses = {}
+        model_dir = os.environ.get("ELIA_QUANT_MODEL_DIR", "").strip()
+        for symbol in ("EURUSD", "GBPUSD"):
+            model_statuses[symbol] = {}
+            for cycle in ("SCALP", "SWING", "MULTI_DAY"):
+                prediction = ({"state": "ARTIFACTS_UNAVAILABLE", "models": {}, "trade_vote": False}
+                              if not model_dir else await asyncio.to_thread(
+                                  predict_from_trained_artifacts, snapshot, symbol, cycle, model_dir))
+                models = prediction.get("models") or {}
+                errors = prediction.get("model_errors") or {}
+                model_statuses[symbol][cycle] = {
+                    "state": prediction.get("state", "WAIT"),
+                    "cnn_bilstm": "READY" if isinstance(models.get("cnn_bilstm"), dict) else
+                        ("ERROR" if "cnn_bilstm" in errors else "NOT_TRAINED_OR_NOT_VALIDATED"),
+                    "xgboost": "READY" if isinstance(models.get("xgboost"), dict) else
+                        ("ERROR" if "xgboost" in errors else "NOT_TRAINED_OR_NOT_VALIDATED"),
+                    "probabilities": prediction.get("ensemble") or models,
+                    "trade_vote": False,
+                }
+        analysis["quant_predictive_models"] = model_statuses
         # Shadow-only diagnostics: never modify, suppress, or rewrite baseline signals.
         try:
             from .shadow_quality import evaluate_shadow_quality
@@ -133,7 +155,16 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
                      "status": (analysis.get("shadow_quality") or {}).get("state", "RESEARCH_ONLY")},
                 ]
                 for signal in (symbol_item.get("signals") or []):
-                    signal["motor_observers"] = observers
+                    cycle = str(signal.get("cycle") or signal.get("engine") or "SCALP").upper()
+                    model_status = (model_statuses.get(symbol) or {}).get(cycle, {})
+                    signal["motor_observers"] = [
+                        *observers,
+                        {"motor_id": "CNN-BiLSTM", "role": "DEEP_SEQUENCE_PREDICTOR",
+                         "status": model_status.get("cnn_bilstm", "NOT_TRAINED_OR_NOT_VALIDATED")},
+                        {"motor_id": "XGBoost", "role": "GRADIENT_BOOSTED_PREDICTOR",
+                         "status": model_status.get("xgboost", "NOT_TRAINED_OR_NOT_VALIDATED")},
+                    ]
+                    signal["motor_labels"] = ["NEWS-IMPACT", "CNN-BiLSTM", "XGBoost"]
                     signal["motor_id"] = ("Q-MOE" if signal.get("source") == "QUANT_FX_MOE"
                                            else "CORE-" + str(signal.get("cycle") or signal.get("engine") or "SCALP").upper())
         except Exception as impact_exc:
