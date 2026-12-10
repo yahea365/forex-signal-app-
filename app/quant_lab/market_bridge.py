@@ -49,11 +49,11 @@ def _refresh_predictive_m15_history(snapshot: dict[str, Any], now_ms: int) -> di
     global _m15_history_cache
     cache = _load_m15_history_cache()
     updated = int(cache.get("updated_at_ms") or 0)
+    last_attempt = int(cache.get("last_attempt_ms") or updated)
     cached_bars = cache.get("bars") if isinstance(cache.get("bars"), dict) else {}
-    enough_cached = all(len(cached_bars.get(s) or []) >= 520 for s in SYMBOLS)
     refreshed = False
     refresh_error = None
-    if not enough_cached or now_ms - updated >= M15_HISTORY_REFRESH_MS:
+    if not cache or now_ms - last_attempt >= M15_HISTORY_REFRESH_MS:
         try:
             try:
                 from app.dukascopy_history_provider import fetch_dukascopy_m15
@@ -68,19 +68,27 @@ def _refresh_predictive_m15_history(snapshot: dict[str, Any], now_ms: int) -> di
             if accepted:
                 merged_cache = dict(cached_bars)
                 merged_cache.update(accepted)
-                cache = {"updated_at_ms": now_ms, "bars": merged_cache,
+                cache = {"updated_at_ms": now_ms, "last_attempt_ms": now_ms,
+                         "bars": merged_cache,
                          "source": "Dukascopy real tick midpoint, closed M15"}
-                _m15_history_cache = cache
-                M15_HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
-                temporary = M15_HISTORY_PATH.with_suffix(M15_HISTORY_PATH.suffix + ".tmp")
-                temporary.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
-                temporary.replace(M15_HISTORY_PATH)
                 cached_bars = merged_cache
                 refreshed = True
             else:
+                cache = {**cache, "last_attempt_ms": now_ms,
+                         "bars": cached_bars}
                 refresh_error = "INSUFFICIENT_DUKASCOPY_HISTORY"
         except Exception as exc:
+            cache = {**cache, "last_attempt_ms": now_ms,
+                     "bars": cached_bars}
             refresh_error = type(exc).__name__
+        _m15_history_cache = cache
+        try:
+            M15_HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
+            temporary = M15_HISTORY_PATH.with_suffix(M15_HISTORY_PATH.suffix + ".tmp")
+            temporary.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+            temporary.replace(M15_HISTORY_PATH)
+        except OSError:
+            refresh_error = refresh_error or "HISTORY_CACHE_WRITE_FAILED"
 
     details = {}
     bars_root = snapshot.setdefault("bars", {})
