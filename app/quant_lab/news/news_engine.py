@@ -45,7 +45,7 @@ class NewsEngine:
         return str(event.get("currency") or event.get("country_currency") or event.get("country") or "").upper()
 
     def _events_for(self,snapshot:dict,symbol:str):
-        currencies={"EURUSD":{"EUR","USD"},"GBPUSD":{"GBP","USD"}}.get(symbol,set())
+        currencies={"EURUSD":{"EUR","USD"},"GBPUSD":{"GBP","USD"},"USDJPY":{"USD","JPY"}}.get(symbol,set())
         root=snapshot.get("news") or {}
         events=root.get("events") if isinstance(root,dict) else []
         out=[]
@@ -55,7 +55,7 @@ class NewsEngine:
             impact=str(event.get("impact") or event.get("importance") or "").lower()
             if currency not in currencies:continue
             if not any(x in impact for x in ("high","3","red","forte")):continue
-            dt=self._dt(event.get("timestamp") or event.get("time") or event.get("datetime"))
+            dt=self._dt(event.get("event_at_ms") or event.get("timestamp_ms") or event.get("timestamp") or event.get("time") or event.get("datetime"))
             if dt is not None:out.append((dt,event))
         return sorted(out,key=lambda x:x[0])
 
@@ -71,7 +71,7 @@ class NewsEngine:
                 "phases":{},"execution_enabled":False,"can_block_or_modify_signals":False}
         bars=snapshot.get("bars") or {}
         ticks_root=snapshot.get("ticks") or {}
-        for symbol in ("EURUSD","GBPUSD"):
+        for symbol in ("EURUSD","GBPUSD","USDJPY"):
             symbol_bars=bars.get(symbol) or {}
             m5=self._frame(symbol_bars.get("M5") or [])
             ticks=self._frame(ticks_root.get(symbol) or [])
@@ -88,17 +88,20 @@ class NewsEngine:
                 continue
             event_time,event,phase=active[-1]
             delta=(now-event_time).total_seconds()/60
+            pip_size=0.01 if "JPY" in symbol else 0.0001
+            pre_model=self.pre if pip_size==0.0001 else PreNewsPredictor({**self.cfg,"pip_size":pip_size})
+            post_model=self.post if pip_size==0.0001 else NewsSpikeModel({**self.cfg,"pip_size":pip_size})
             if phase==self.PHASE_FREEZE:
                 item={"phase":phase,"action":"FREEZE","reason":"T_MINUS_1_TO_T_PLUS_3_SPREAD_RISK",
                       "delta_min":round(delta,2)}
             elif phase==self.PHASE_PRE:
-                pred=self.pre.predict(ticks,m5)
+                pred=pre_model.predict(ticks,m5)
                 item={"phase":phase,"action":"WATCH" if not pred["actionable"] else "RESEARCH_CANDIDATE_PRE",
                       "reason":"REAL_OFI_REQUIRED_FOR_ACTIONABLE_PRE_NEWS",
                       "prediction":pred,"delta_min":round(delta,2),
                       "mandatory_exit_before_release":True}
             else:
-                spike=self.post.detect_spike(m5)
+                spike=post_model.detect_spike(m5)
                 if not spike.get("detected"):
                     item={"phase":phase,"action":"WAIT_FOR_SPIKE","delta_min":round(delta,2),"spike":spike}
                 elif delta<5 or int(spike.get("candles_ago",99))*5<5:
@@ -114,7 +117,7 @@ class NewsEngine:
                     except (TypeError,ValueError,OverflowError):pass
                     item={"phase":phase,"action":"ANALYZE_POST_NEWS",
                           "delta_min":round(delta,2),"spike":spike,
-                          "entry_plan":self.post.generate_entry_zones(spike,m5,surprise)}
+                          "entry_plan":post_model.generate_entry_zones(spike,m5,surprise)}
             item.update({"event_name":event.get("title") or event.get("name"),
                          "event_currency":self._event_currency(event),
                          "event_time_utc":event_time.isoformat(),

@@ -17,7 +17,7 @@ from pathlib import Path
 
 import httpx
 
-SYMBOLS = ("EURUSD", "GBPUSD")
+SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY")
 TIMEFRAMES = ("M5", "M15", "H1", "H4", "D1")
 FRAME_MS = {"M5": 300_000, "M15": 900_000, "H1": 3_600_000,
             "H4": 14_400_000, "D1": 86_400_000}
@@ -360,7 +360,7 @@ def build_readonly_snapshot() -> dict[str, Any]:
                 quote = {"bid": bid, "ask": ask, "ts": ts,
                          "source": "BiQuote:" + str(q["source"]),
                          "provider": "BiQuote", "market_state": "open",
-                         "spread_pips": round((ask-bid)/0.0001, 3)}
+                         "spread_pips": round((ask-bid)/(0.01 if "JPY" in symbol else 0.0001), 3)}
                 snapshot["quotes"][symbol] = quote
                 report["quotes"][symbol] = {
                     "state": "FRESH", "age_ms": quote_now_ms-ts,
@@ -469,7 +469,7 @@ def build_readonly_snapshot() -> dict[str, Any]:
     report["ready_timeframes"] = candle_ready
     report["total_timeframes"] = len(SYMBOLS) * len(TIMEFRAMES)
     report["fresh_quotes"] = quotes_ready
-    report["state"] = "READY" if candle_ready == 10 and quotes_ready == 2 else "PARTIAL"
+    report["state"] = "READY" if candle_ready == len(SYMBOLS) * len(TIMEFRAMES) and quotes_ready == len(SYMBOLS) else "PARTIAL"
     snapshot["now_ms"] = int(time.time() * 1000)
     report["snapshot_created_at"] = snapshot["now_ms"]
     report["note"] = ("داده کندل از API فقط‌خواندنی ELIA TRADE؛ قیمت لحظه‌ای از BiQuote؛ "

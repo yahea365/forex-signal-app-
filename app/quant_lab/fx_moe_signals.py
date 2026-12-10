@@ -1,7 +1,7 @@
 """FX-only Mixture-of-Experts overlay for the independent ELIA QUANT app.
 
 This module is deliberately isolated from the shared Elia Trade signal engine.
-It accepts only EURUSD and GBPUSD, adds advisory swing/multi-day candidates
+It accepts EURUSD, GBPUSD and USDJPY, adds advisory swing/multi-day candidates
 without changing or removing baseline signals, and never executes orders.
 
 The expert weights are transparent priors (not online-trained weights).
@@ -14,7 +14,7 @@ from math import isfinite, log, sqrt
 from statistics import mean
 from typing import Any, Sequence
 
-SUPPORTED = {"EURUSD", "GBPUSD"}
+SUPPORTED = {"EURUSD", "GBPUSD", "USDJPY"}
 MODEL_VERSION = "elia-quant-fx-moe-v1.0"
 
 
@@ -533,7 +533,7 @@ def _candidate(market: Any, symbol: str, cycle: str, experts: dict[str, dict[str
         "rationale": rationale,
         "invalidation": "ابطال ساختار اخیر قیمت یا لمس حد ضرر",
         "alternative_scenario": "در صورت تغییر رژیم یا تضعیف امتیاز خبره‌ها، سناریوی مخالف بازبینی شود.",
-        "cost_pips": round(max(0.0, (_num(market.ask)-_num(market.bid))/0.0001), 3),
+        "cost_pips": round(max(0.0, (_num(market.ask)-_num(market.bid))/(0.01 if symbol.endswith("JPY") else 0.0001)), 3),
         "status": "ACTIVE",
         "reversal_confirmation": (_swing_reversal_confirmation(market, direction)
                                   if cycle == "SWING" else None),
@@ -580,7 +580,7 @@ def enrich_fx_moe(market: Any, result: dict[str, Any], snapshot: dict[str, Any],
         "intermarket": _intermarket_expert(h1, dxy.get("bars")),
     }
     diagnostics = {
-        "version": MODEL_VERSION, "pair_scope": ["EURUSD", "GBPUSD"],
+        "version": MODEL_VERSION, "pair_scope": ["EURUSD", "GBPUSD", "USDJPY"],
         "regime": _regime(trend["H4"], trend["H1"]),
         "experts": experts,
         "alpha_beta": {

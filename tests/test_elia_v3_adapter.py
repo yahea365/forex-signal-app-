@@ -10,7 +10,7 @@ def test_v3_empty_snapshot_has_no_signals():
     result = run_v3({"quotes": {}, "bars": {}, "dxy": {}, "news": {}})
     assert result["status"] == "WAIT"
     assert result["execution_enabled"] is False
-    assert set(result["symbols"]) == {"EURUSD", "GBPUSD"}
+    assert set(result["symbols"]) == {"EURUSD", "GBPUSD", "USDJPY"}
     assert all(not x["signals"] for x in result["symbols"].values())
 
 from app.elia_ai_engine_v3 import Bar, market_regime
@@ -49,14 +49,59 @@ def test_v4_adapter_exposes_four_engines_and_predictive_brain():
     result = run_v3({"quotes": {}, "bars": {}, "dxy": {}, "news": {}})
     assert result["engine_version"] == "v4.0"
     assert result["summary"]["waiting"] == 8
-    for symbol in ("EURUSD", "GBPUSD"):
+    for symbol in ("EURUSD", "GBPUSD", "USDJPY"):
         analysis = result["symbols"][symbol]
         assert "predictive_brain" in analysis
         assert analysis["predictive_brain"]["direction"] == "WAIT"
         assert analysis["predictive_brain"]["probability"] is None
 
 
-from app.elia_ai_engine_v3 import Bar, _pullback_reclaim
+from app.elia_ai_engine_v3 import Bar, _pullback_reclaim, _pip
+
+
+def test_jpy_pair_uses_one_hundredth_quote_pip():
+    assert _pip("USDJPY") == 0.01
+    assert _pip("EURUSD") == 0.0001
+
+
+def test_usdjpy_waits_without_verified_market_data():
+    result = run_v3({"quotes": {}, "bars": {}, "dxy": {}, "news": {}})
+    assert result["product_scope"] == ["EURUSD", "GBPUSD", "USDJPY"]
+    assert result["symbols"]["USDJPY"]["signals"] == []
+    assert result["symbols"]["USDJPY"]["data_readiness"]["state"] == "DATA_UNAVAILABLE"
+    assert result["execution_enabled"] is False
+
+
+from app.quant_lab.news.news_engine import NewsEngine
+from biquote_calendar_client import _normalize
+from news_signal_context_v1 import PAIR_CURRENCIES, PIP_SIZE
+
+
+def test_japan_calendar_rows_normalize_to_jpy():
+    row = _normalize({
+        "id": "boj-rate", "countryCode": "JP", "name": "BoJ Policy Rate",
+        "importance": "high", "timeMode": "exact",
+        "time": "2026-12-11T00:00:00Z",
+    })
+    assert row["currency"] == "JPY"
+    assert row["country_code"] == "JP"
+
+
+def test_usdjpy_news_context_uses_quote_currency_and_jpy_pips():
+    assert PAIR_CURRENCIES["USDJPY"] == {"USD": 1, "JPY": -1}
+    assert PIP_SIZE["USDJPY"] == 0.01
+
+
+
+def test_news_intelligence_maps_jpy_and_usd_events_to_usdjpy():
+    engine = NewsEngine()
+    snapshot = {"news": {"events": [
+        {"currency": "JPY", "impact": "high", "timestamp": "2026-12-11T00:00:00Z"},
+        {"currency": "USD", "impact": "high", "timestamp": "2026-12-11T00:00:00Z"},
+        {"currency": "EUR", "impact": "high", "timestamp": "2026-12-11T00:00:00Z"},
+    ]}}
+    assert len(engine._events_for(snapshot, "USDJPY")) == 2
+
 
 
 def _uptrend_with_h1_pullback():

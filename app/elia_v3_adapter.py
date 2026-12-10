@@ -39,7 +39,7 @@ except ImportError:
     from .quant_lab.meta_controller import apply_meta_controller
 
 TIMEFRAMES = {"M5": "m5", "M15": "m15", "H1": "h1", "H4": "h4", "D1": "d1"}
-SUPPORTED_SYMBOLS = ("EURUSD", "GBPUSD")
+SUPPORTED_SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY")
 
 
 def _bars(snapshot: dict[str, Any], symbol: str, tf: str, now_ms: int) -> list[Bar]:
@@ -218,8 +218,8 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
     news = snapshot.get("news") if isinstance(snapshot.get("news"), dict) else {}
     dxy_ok, dxy_reason = validate_dxy_context(dxy, now_ms)
     dxy_trend = str(dxy.get("trend", "")).upper()
-    # Positive means a weaker USD and an inverse supportive backdrop for the
-    # two USD-quoted pairs. This is context only, never a veto.
+    # Positive means a weaker USD for EURUSD/GBPUSD; USDJPY receives the
+    # inverse sign below. This is context only, never a veto.
     dxy_bias = (1.0 if dxy_trend == "SELL" else -1.0 if dxy_trend == "BUY" else 0.0) if dxy_ok else None
     out: dict[str, Any] = {}
 
@@ -236,15 +236,38 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         # automatic blackout for this signal-only Quant product.
         news_ok, news_reason, news_state = evaluate_news_context(news, symbol, now_ms)
         bars = {tf: _bars(snapshot, symbol, tf, now_ms) for tf in TIMEFRAMES}
+        symbol_dxy_bias = (-dxy_bias if symbol == "USDJPY" and dxy_bias is not None else dxy_bias)
         market = MarketSnapshot(
             symbol=symbol, bid=bid, ask=ask,
             m5=bars["M5"], m15=bars["M15"], h1=bars["H1"],
             h4=bars["H4"], d1=bars["D1"],
-            dxy_bias=dxy_bias,
+            dxy_bias=symbol_dxy_bias,
             news_risk=0.0,  # news is an advisory expert, not a hard signal filter
             data_age_seconds=age, source=str(q.get("source", "unknown")),
         )
         result = analyze(market)
+        # Expose pair-specific data readiness without inventing candles or
+        # converting missing provider data into a tradable state.
+        required_bars = {"M5": 20, "M15": 20, "H1": 20, "H4": 20, "D1": 20}
+        missing_timeframes = [
+            tf for tf, minimum in required_bars.items() if len(bars[tf]) < minimum
+        ]
+        quote_source = str(q.get("source") or "").strip()
+        quote_valid = bool(bid > 0 and ask >= bid and age <= 90 and quote_source
+                            and quote_source.lower() != "unknown")
+        data_state = ("DATA_UNAVAILABLE" if not quote_valid or
+                      (len(bars["M15"]) < 20 and len(bars["H1"]) < 20)
+                      else "PARTIAL" if missing_timeframes else "READY")
+        result["data_readiness"] = {
+            "state": data_state,
+            "quote_valid": quote_valid,
+            "quote_age_seconds": round(age, 1) if age < 1e8 else None,
+            "quote_source": quote_source or None,
+            "timeframe_bars": {tf: len(rows) for tf, rows in bars.items()},
+            "missing_timeframes": missing_timeframes,
+            "synthetic_data_used": False,
+            "execution_enabled": False,
+        }
         # Scalp exits adapt modestly to closed M5 candle range and ATR.
         # Nearby high-impact releases widen only the scalp volatility buffer.
         for signal in result.get("signals", []):
@@ -306,19 +329,20 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         result["fx_moe"] = moe
 
         try:
-            spread_pips = max(0.0, ask - bid) / 0.0001 if bid > 0 and ask >= bid else None
+            pip_size = 0.01 if "JPY" in symbol.upper() else 0.0001
+            spread_pips = max(0.0, ask - bid) / pip_size if bid > 0 and ask >= bid else None
         except (TypeError, ValueError):
             spread_pips = None
         signal_rows = result.get("signals", [])
-        result["signal_independence"] = classify_signal_clusters(signal_rows, spread_pips)
+        result["signal_independence"] = classify_signal_clusters(signal_rows, spread_pips, pip_size=pip_size)
         for sig in signal_rows:
             sig["governance"] = assess_signal(
-                sig, bars, news, symbol, now_ms, spread_pips
+                sig, bars, news, symbol, now_ms, spread_pips, pip_size=pip_size
             )
             direction = sig.get("direction")
             dxy_aligned = None
-            if dxy_ok and direction in ("BUY", "SELL") and dxy_bias:
-                dxy_aligned = (direction == "BUY" and dxy_bias > 0) or (direction == "SELL" and dxy_bias < 0)
+            if dxy_ok and direction in ("BUY", "SELL") and symbol_dxy_bias:
+                dxy_aligned = (direction == "BUY" and symbol_dxy_bias > 0) or (direction == "SELL" and symbol_dxy_bias < 0)
             sig["fundamental_context"] = {
                 "dxy_trend": dxy_trend if dxy_ok else "UNKNOWN",
                 "dxy_alignment": dxy_aligned,
@@ -375,5 +399,5 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         "summary": {"signals": signals, "waiting": max(0, 8 - signals)},
         "execution_enabled": False,
         "product_scope": list(SUPPORTED_SYMBOLS),
-        "note": "ELIA QUANT مستقل: فقط EUR/USD و GBP/USD؛ MoE وزن‌دار است، خبر و DXY فیلتر مسدودکننده نیستند و هیچ معامله‌ای اجرا نمی‌شود.",
+        "note": "ELIA QUANT مستقل: EUR/USD، GBP/USD و USD/JPY؛ MoE وزن‌دار است، خبر و DXY فیلتر مسدودکننده نیستند و هیچ معامله‌ای اجرا نمی‌شود.",
     }
