@@ -13,7 +13,7 @@ on:
       - "tests/test_quant_market_bridge.py"
       - "tests/test_quant_calendar_fallback.py"
       - "biquote_calendar_client.py"
-      - "tests/test_biquote_calendar_client.py"
+      - "tests/test_biquote_calendar_client.py tests/test_quant_signal_governance.py"
       - "tests/test_quant_economic_impact.py"
       - "tests/test_quant_auto_signal_history.py"
       - "tests/test_quant_composite_predictive_brain.py"
