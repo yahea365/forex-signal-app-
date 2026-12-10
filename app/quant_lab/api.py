@@ -267,11 +267,6 @@ async def _market_poll_loop() -> None:
                 # Evaluate existing open signals on every fresh quote cycle, independently
                 # of the predictive-analysis pipeline; lifecycle must not wait for run_v3.
                 try:
-                    observer_check = await asyncio.to_thread(observer_update_counterfactuals, _market_cache["snapshot"])
-                    global _observer_last_fit_ms
-                    if observer_check.get("resolved") and int(time.time() * 1000) - _observer_last_fit_ms >= 6 * 60 * 60 * 1000:
-                        await asyncio.to_thread(observer_recalibrate)
-                        _observer_last_fit_ms = int(time.time() * 1000)
                     lifecycle_check = await asyncio.to_thread(
                         update_signal_history, {}, _market_cache["snapshot"]
                     )
@@ -280,6 +275,14 @@ async def _market_poll_loop() -> None:
                                     lifecycle_check.get("transition_count"))
                 except Exception:
                     logger.exception("signal_lifecycle_quote_check_failed")
+                try:
+                    observer_check = await asyncio.to_thread(observer_update_counterfactuals, _market_cache["snapshot"])
+                    global _observer_last_fit_ms
+                    if observer_check.get("resolved") and int(time.time() * 1000) - _observer_last_fit_ms >= 6 * 60 * 60 * 1000:
+                        await asyncio.to_thread(observer_recalibrate)
+                        _observer_last_fit_ms = int(time.time() * 1000)
+                except Exception:
+                    logger.exception("observer_counterfactual_quote_check_failed")
                 await _run_automatic_analysis(_market_cache["snapshot"])
             else:
                 _market_cache["last_error"] = result.get("reason", "منبع داده آماده نیست")
