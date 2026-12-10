@@ -333,6 +333,9 @@ function renderEight(r){
  const expertNames={trend:'روند',mean_reversion:'بازگشت به میانگین',volume:'حجم و فعالیت',macro:'کلان و اخبار',intermarket:'بین‌بازاری'};
  for(const [sym,item] of Object.entries(r.symbols||{})){
   pieces.push('<div class="core"><strong>'+escapeHtml(sym)+'</strong><div>'+escapeHtml((item.signals||[]).length+' سیگنال')+'</div><div class="small">'+escapeHtml((item.blocked_reasons||[]).join('؛ ')||item.market_status||'بدون مانع ثبت‌شده')+'</div></div>');
+  const swing=((r.swing_research||{}).symbols||{})[sym]||{};
+  const hmm=swing.hmm||{},probs=hmm.probabilities||{};
+  pieces.push('<div class="core"><strong>'+escapeHtml(sym)+' · موتور تشخیص رژیم HMM [HMM-SWING]</strong><div class="row"><span>وضعیت: '+escapeHtml(swing.state||'WAIT')+' · تایم‌فریم: '+escapeHtml(swing.timeframe||'—')+' · روند: '+escapeHtml(swing.trend_context||'—')+'</span><span>کندل معتبر: '+escapeHtml(swing.usable_bars??0)+'</span></div><div class="small">احتمال رژیم: کم‌نوسان '+escapeHtml(probs.LOW_VOL??'—')+' · عادی '+escapeHtml(probs.NORMAL_VOL??'—')+' · پرنوسان '+escapeHtml(probs.HIGH_VOL??'—')+' · Meta-Label: آموزش‌ندیده (فقط تشخیصی)</div></div>');
   const moe=item.fx_moe||{},experts=moe.experts||{};
   if(moe.version){
    const lines=[];
