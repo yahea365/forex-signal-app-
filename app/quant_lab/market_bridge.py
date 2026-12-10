@@ -418,25 +418,33 @@ def build_readonly_snapshot() -> dict[str, Any]:
         fallback_events = fallback_news.get("events") if isinstance(fallback_news, dict) else []
         current_news = snapshot.get("news") if isinstance(snapshot.get("news"), dict) else {}
         current_events = current_news.get("events") if isinstance(current_news.get("events"), list) else []
+        fallback_has_events = isinstance(fallback_events, list) and len(fallback_events) > 0
         fallback_complete = (
             isinstance(fallback_news, dict)
             and fallback_news.get("status") == "available"
-            and isinstance(fallback_events, list)
-            and len(fallback_events) > 0
+            and bool(fallback_news.get("coverage_complete"))
+            and fallback_news.get("truncated") is not True
+            and fallback_has_events
         )
-        if fallback_complete and (current_news.get("status") != "clear" or not current_events):
+        fallback_used = bool(
+            fallback_has_events and
+            (current_news.get("status") != "clear" or not current_events)
+        )
+        if fallback_used:
             fallback_news = dict(fallback_news)
-            # Preserve the provider's scoped completeness report for the UI.
-            # Even a complete calendar remains advisory and never clears a
-            # trading gate or blocks/re-writes baseline signals.
-            fallback_news["status"] = "available" if fallback_news.get("coverage_complete") else "unknown"
+            # Display every validated release even when one calendar endpoint
+            # is unavailable. Partial data is never represented as complete.
+            fallback_news["status"] = "available" if fallback_complete else "unknown"
+            fallback_news["coverage_complete"] = bool(fallback_complete)
             fallback_news["fallback_used"] = True
             fallback_news["advisory_only"] = True
             fallback_news["full_pair_gate_clear"] = False
             snapshot["news"] = fallback_news
             report.setdefault("context", {})["news"] = {
-                "state": "ADVISORY_PARTIAL", "source": fallback_news.get("source"),
-                "event_count": len(fallback_events), "coverage_complete": False,
+                "state": "ADVISORY_COMPLETE" if fallback_complete else "ADVISORY_PARTIAL",
+                "source": fallback_news.get("source"),
+                "event_count": len(fallback_events),
+                "coverage_complete": bool(fallback_complete),
                 "fallback_used": True, "gate_clear": False,
             }
         report.setdefault("context", {})["news_fallback"] = {
@@ -444,8 +452,8 @@ def build_readonly_snapshot() -> dict[str, Any]:
             "source": fallback_news.get("source") if isinstance(fallback_news, dict) else None,
             "event_count": len(fallback_events) if isinstance(fallback_events, list) else 0,
             "coverage_complete": bool(fallback_news.get("coverage_complete")) if isinstance(fallback_news, dict) else False,
-            "gate_clear": bool(fallback_news.get("full_pair_gate_clear")) if isinstance(fallback_news, dict) else False,
-            "used": bool(fallback_complete and (current_news.get("status") != "clear" or not current_events)),
+            "gate_clear": False,
+            "used": fallback_used,
         }
     except Exception as exc:
         report.setdefault("context", {})["news_fallback"] = {
