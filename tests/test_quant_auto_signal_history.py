@@ -1,0 +1,28 @@
+from app.quant_lab.auto_signal_history import update_signal_history, list_signal_history
+
+def _analysis(entry=1.1000):
+    return {"symbols":{"EURUSD":{"signals":[
+        {"engine":"SCALP","direction":"BUY","entry":entry,"stop_loss":1.0980,
+         "take_profits":[1.1020],"expires_minutes":60}
+    ]},"GBPUSD":{"signals":[]}}}
+
+def _snapshot(bid=1.1000):
+    return {"quotes":{"EURUSD":{"bid":bid,"ask":bid+0.0001}}}
+
+def test_history_persists_and_deduplicates_tick_drift(tmp_path):
+    db=str(tmp_path/"signals.sqlite3")
+    first=update_signal_history(_analysis(),_snapshot(),db)
+    assert first["created_count"] == 1
+    second=update_signal_history(_analysis(1.1001),_snapshot(),db)
+    assert second["created_count"] == 0
+    history=list_signal_history(path=db)
+    assert history["total"] == 1
+    assert history["open"] == 1
+
+def test_history_tracks_take_profit_using_executable_bid(tmp_path):
+    db=str(tmp_path/"signals.sqlite3")
+    update_signal_history(_analysis(),_snapshot(),db)
+    update_signal_history({"symbols":{"EURUSD":{"signals":[]},"GBPUSD":{"signals":[]}}},_snapshot(1.1021),db)
+    history=list_signal_history(path=db)
+    assert history["items"][0]["status"] == "TP_DONE"
+    assert history["open"] == 0
