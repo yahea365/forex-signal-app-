@@ -248,7 +248,7 @@ def observer_report(path:str|None=None)->dict[str,Any]:
         recent=con.execute("""SELECT candidate_id,created_ms,symbol,cycle,engine,direction,entry,decision,
           reason_codes_json,score,outcome FROM observer_candidates ORDER BY created_ms DESC LIMIT 50""").fetchall()
         veto_rows=con.execute("""SELECT reason_codes_json,outcome,mfe_pips,mae_pips FROM observer_candidates
-          WHERE decision IN ('REJECTED','BLOCKED','WATCHLIST')""").fetchall()
+          WHERE decision IN ('REJECTED','BLOCKED','WATCHLIST','REVIEW')""").fetchall()
     finally: con.close()
     groups=[]
     for r in rows:
