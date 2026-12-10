@@ -46,10 +46,11 @@ def test_signal_ledger_persists_vetoed_and_accepted_candidates(tmp_path):
         {"symbol": "GBPUSD", "candidate_index": 1, "motor_id": "Q-MOE",
          "direction": "SELL", "entry": 1.25, "decision": "ACCEPTED",
          "reason_codes": []},
-    ]}}
+    ]}, "symbols": {"EURUSD": {"blocked_reasons": ["INSUFFICIENT_M5_HISTORY"]}}}
     db = str(tmp_path / "ledger.sqlite3")
     result = record_signal_decisions(analysis, "scan-001", db)
     assert result["recorded"] == 2
     assert result["vetoed"] == 1
+    assert result["engine_blocked_recorded"] == 1
     history = list_signal_history(path=db)
-    assert {event["event"] for event in history["events"]} == {"VETOED", "META_ACCEPTED"}
+    assert {event["event"] for event in history["events"]} == {"VETOED", "META_ACCEPTED", "ENGINE_BLOCKED"}
