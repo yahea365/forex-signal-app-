@@ -204,7 +204,7 @@ def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = 
             except (TypeError, ValueError):
                 raw = {}
             source = str(raw.get("source") or "")
-            motor_id = "Q-MOE" if source == "QUANT_FX_MOE" else str(record["engine"] or record["cycle"] or "CORE").upper()
+            motor_id = str(raw.get("motor_id") or ("Q-MOE" if source == "QUANT_FX_MOE" else "CORE-" + str(record["cycle"] or record["engine"] or "SCALP").upper()))
             stats = engine_stats.setdefault(motor_id, {
                 "motor_id": motor_id, "engine": str(record["engine"] or record["cycle"] or "CORE"),
                 "source": source or "BASE_ENGINE", "model_version": raw.get("model_version"),
@@ -232,10 +232,11 @@ def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = 
             except (TypeError, ValueError):
                 raw = {}
             source = str(raw.get("source") or "")
-            motor_id = "Q-MOE" if source == "QUANT_FX_MOE" else str(r["engine"] or r["cycle"] or "CORE").upper()
+            motor_id = str(raw.get("motor_id") or ("Q-MOE" if source == "QUANT_FX_MOE" else "CORE-" + str(r["cycle"] or r["engine"] or "SCALP").upper()))
             items.append({"id": r["id"], "created_ms": r["created_ms"], "updated_ms": r["updated_ms"],
               "symbol": r["symbol"], "cycle": r["cycle"], "engine": r["engine"], "direction": r["direction"],
               "motor_id": motor_id, "source": source or "BASE_ENGINE", "model_version": raw.get("model_version"),
+              "motor_observers": raw.get("motor_observers") or [],
               "entry": r["entry"], "stop_loss": r["stop_loss"], "take_profits": json.loads(r["take_profits_json"]),
               "current_target": r["current_target"], "status": r["status"], "outcome_price": r["outcome_price"],
               "reason": r["reason"]})
