@@ -8,20 +8,27 @@ from __future__ import annotations
 
 import math
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from typing import Any
 
 
 def session_weight(now_ms: int) -> tuple[float, str]:
-    hour = datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc).hour
-    if 21 <= hour < 22:
+    """DST-aware London/New York session map; rollover follows 5pm New York."""
+    utc_now = datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc)
+    london = utc_now.astimezone(ZoneInfo("Europe/London"))
+    new_york = utc_now.astimezone(ZoneInfo("America/New_York"))
+    ny_minute = new_york.hour * 60 + new_york.minute
+    if 16 * 60 + 45 <= ny_minute < 17 * 60 + 15:
         return 0.0, "ROLLOVER"
-    if 12 <= hour < 16:
+    london_active = 8 <= london.hour < 17
+    ny_active = 8 <= new_york.hour < 17
+    if london_active and ny_active:
         return 1.0, "LONDON_NY_OVERLAP"
-    if 7 <= hour < 12:
+    if london_active:
         return 0.9, "LONDON"
-    if 16 <= hour < 20:
+    if ny_active:
         return 0.8, "NEW_YORK"
-    if 0 <= hour < 7:
+    if 0 <= utc_now.hour < 7:
         return 0.3, "ASIA"
     return 0.3, "OFF_PEAK"
 
@@ -144,7 +151,7 @@ def assess_signal(signal: dict[str, Any], bars: dict[str, list[Any]],
         "mode": "SHADOW_ONLY",
         "recommended_state": "WATCHLIST" if warnings else "REVIEW",
         "warnings": warnings,
-        "session": {"name": session, "weight": weight, "timezone": "UTC"},
+        "session": {"name": session, "weight": weight, "timezone": "Europe/London + America/New_York (DST-aware)"},
         "ewma": {"lambda": 0.94, "m5_log_return_sigma": m5_sigma,
                  "method": "EWMA_VARIANCE_OF_LOG_RETURNS"},
         "mtf_confluence": confluence,
