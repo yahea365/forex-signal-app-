@@ -27,9 +27,9 @@ def test_quant_news_ui_scopes_events_and_schedules_native_pre_release_alerts():
 def test_quant_bundle_version_is_bumped_for_new_fx_moe_release():
     html = (ROOT / "app" / "quant_lab" / "mobile" / "index.html").read_text(encoding="utf-8")
     workflow = (ROOT / ".github" / "workflows" / "elia-quant-android.yml").read_text(encoding="utf-8")
-    assert "1.3.0" in html
-    assert "PfxVersionCode=13" in workflow
-    assert "PfxVersionName=1.3.0" in workflow
+    assert "1.3.1" in html
+    assert "PfxVersionCode=14" in workflow
+    assert "PfxVersionName=1.3.1" in workflow
 
 
 def test_news_ui_includes_thirty_minute_three_color_impact_ribbon():
