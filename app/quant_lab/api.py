@@ -61,12 +61,12 @@ def _persist_market_cache(payload: dict[str, Any]) -> None:
     _persist_json(MARKET_CACHE_PATH, payload)
 
 
-async def _run_automatic_analysis(snapshot: dict[str, Any]) -> None:
+async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False) -> None:
     """Run the independent eight-core research stack after each changed snapshot."""
     global _auto_signal_cache
     canonical = json.dumps(snapshot, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     signature = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-    if signature == _auto_signal_cache.get("snapshot_signature") and _auto_signal_cache.get("state") != "ERROR":
+    if not force and signature == _auto_signal_cache.get("snapshot_signature") and _auto_signal_cache.get("state") != "ERROR":
         return
     _auto_signal_cache["last_attempt_ms"] = int(time.time() * 1000)
     try:
@@ -255,6 +255,18 @@ def quant_scan_history(limit: int = 100) -> dict[str, Any]:
 def quant_signal_history(limit: int = 100, since_ms: int = 0) -> dict[str, Any]:
     """Return persistent automatic signal history and TP/SL lifecycle."""
     return list_signal_history(limit=limit, since_ms=since_ms)
+
+
+@app.post("/api/quant/scan-now")
+async def quant_scan_now() -> dict[str, Any]:
+    """Run an immediate research scan on the latest server-cached read-only snapshot."""
+    snapshot = _market_cache.get("snapshot")
+    if not isinstance(snapshot, dict) or not snapshot.get("bars"):
+        raise HTTPException(status_code=503, detail="داده بازار هنوز آماده نیست؛ دریافت خودکار ادامه دارد.")
+    await _run_automatic_analysis(snapshot, force=True)
+    if not _auto_signal_cache.get("analysis"):
+        raise HTTPException(status_code=503, detail=_auto_signal_cache.get("last_error") or "تحلیل فوری آماده نشد.")
+    return {**_auto_signal_cache, "execution_enabled": False, "trigger": "USER_REQUESTED_SCAN"}
 
 
 @app.get("/api/quant/signals/latest")
