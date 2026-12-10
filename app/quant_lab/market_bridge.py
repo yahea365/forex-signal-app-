@@ -122,7 +122,7 @@ def build_readonly_snapshot() -> dict[str, Any]:
                 bid, ask = float(q.get("bid")), float(q.get("ask"))
                 quote_now_ms = int(time.time() * 1000)
                 if (ts is None or bid <= 0 or ask < bid or q.get("stale") is True
-                        or q.get("marketState") != "open" or not 0 <= quote_now_ms-ts <= 30_000
+                        or q.get("marketState") != "open" or not 0 <= quote_now_ms-ts <= 90_000
                         or not str(q.get("source") or "").strip()):
                     raise ValueError("quote stale, closed, or unattributed")
                 quote = {"bid": bid, "ask": ask, "ts": ts,
