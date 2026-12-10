@@ -217,3 +217,5 @@ body[data-theme="light-premium"] .theme-picker select{background:#fff;color:#172
 
 /* Android WebView scroll and navigation hardening */
 html,body{height:auto!important;min-height:100%!important;overflow-x:hidden!important;overflow-y:auto!important;overscroll-behavior-y:auto!important;-webkit-overflow-scrolling:touch!important}body{touch-action:pan-y!important}.shell{height:auto!important;min-height:100vh;overflow:visible!important}.tabs{position:relative!important;top:auto!important;z-index:5!important;backdrop-filter:none!important;touch-action:pan-y!important;pointer-events:auto!important}.tabs button{position:relative;z-index:6;pointer-events:auto!important;touch-action:manipulation!important;-webkit-tap-highlight-color:rgba(95,220,180,.25)}
+
+.signal-issued{margin:5px 0 9px;padding:7px 9px;border-radius:8px;background:rgba(66,217,161,.08);border:1px solid rgba(66,217,161,.16);color:#a8e8d2;font-size:11px;line-height:1.8;font-weight:700}
