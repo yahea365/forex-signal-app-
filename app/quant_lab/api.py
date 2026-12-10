@@ -143,6 +143,14 @@ async def start_market_polling() -> None:
             saved_auto = json.loads(AUTO_SIGNAL_PATH.read_text(encoding="utf-8"))
             if isinstance(saved_auto, dict) and saved_auto.get("analysis"):
                 _auto_signal_cache = saved_auto
+                saved_symbols = (saved_auto.get("analysis") or {}).get("symbols") or {}
+                brain_ready = bool(saved_symbols) and all(
+                    ((item.get("predictive_brain") or {}).get("version") == "elia-composite-brain-v1.0")
+                    for item in saved_symbols.values() if isinstance(item, dict)
+                )
+                if not brain_ready:
+                    # Recompute the same cached snapshot once after deploying a new brain version.
+                    _auto_signal_cache["snapshot_signature"] = None
     except (OSError, ValueError, TypeError):
         pass
     try:
