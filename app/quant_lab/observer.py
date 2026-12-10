@@ -123,7 +123,7 @@ def update_counterfactuals(snapshot:dict[str,Any],path:str|None=None)->dict[str,
     return {"resolved":resolved,"marked":marked,"execution_enabled":False}
 
 def _fit_platt(rows:list[tuple[float,int]])->tuple[float,float,float]|None:
-    if len(rows)<100 or len({y for _,y in rows})<2:return None
+    if len(rows)<80 or len({y for _,y in rows})<2:return None
     xs=[x for x,_ in rows]; mean=sum(xs)/len(xs); sd=math.sqrt(sum((x-mean)**2 for x in xs)/len(xs))
     if sd<1e-12:return None
     norm=[((x-mean)/sd,y) for x,y in rows]; a=0.; b=0.
@@ -148,15 +148,23 @@ def recalibrate(path:str|None=None)->dict[str,Any]:
         results=[]
         for item in engines:
             engine=str(item['engine'])
-            rows=con.execute("SELECT score,CASE WHEN outcome IN ('TP1','TP2','TP3') THEN 1 ELSE 0 END FROM observer_candidates WHERE engine=? AND outcome IN ('TP1','TP2','TP3','SL') AND score IS NOT NULL",(engine,)).fetchall()
-            values=[(float(r[0]),int(r[1])) for r in rows if math.isfinite(float(r[0]))]
-            fit=_fit_platt(values)
-            if fit is None:
+            rows=con.execute("SELECT score,CASE WHEN outcome IN ('TP1','TP2','TP3') THEN 1 ELSE 0 END,created_ms FROM observer_candidates WHERE engine=? AND outcome IN ('TP1','TP2','TP3','SL') AND score IS NOT NULL ORDER BY created_ms ASC",(engine,)).fetchall()
+            values=[(float(r[0]),int(r[1]),int(r[2])) for r in rows if math.isfinite(float(r[0]))]
+            if len(values)<100:
                 results.append({'engine':engine,'state':'NOT_CALIBRATED','samples':len(values),'minimum_samples':100})
                 continue
-            intercept,slope,brier=fit; now=int(time.time()*1000)
+            split=max(80,int(len(values)*0.8))
+            train=[(x,y) for x,y,_ in values[:split]]
+            holdout=[(x,y) for x,y,_ in values[split:]]
+            fit=_fit_platt(train)
+            if fit is None or len(holdout)<20 or len({y for _,y in holdout})<2:
+                results.append({'engine':engine,'state':'NOT_CALIBRATED','samples':len(values),'minimum_samples':100,'reason':'INSUFFICIENT_CLASS_DIVERSITY_IN_TIME_HOLDOUT'})
+                continue
+            intercept,slope,_train_brier=fit
+            brier=sum((1/(1+math.exp(-max(-30.,min(30.,intercept+slope*x))))-y)**2 for x,y in holdout)/len(holdout)
+            now=int(time.time()*1000)
             con.execute("INSERT INTO observer_calibrator(engine,intercept,slope,sample_count,brier,fitted_ms) VALUES(?,?,?,?,?,?) ON CONFLICT(engine) DO UPDATE SET intercept=excluded.intercept,slope=excluded.slope,sample_count=excluded.sample_count,brier=excluded.brier,fitted_ms=excluded.fitted_ms",(engine,intercept,slope,len(values),brier,now))
-            results.append({'engine':engine,'state':'CALIBRATED_RESEARCH_ONLY','samples':len(values),'brier':round(brier,5),'fitted_ms':now})
+            results.append({'engine':engine,'state':'CALIBRATED_RESEARCH_ONLY','samples':len(values),'training_samples':len(train),'holdout_samples':len(holdout),'holdout_brier':round(brier,5),'fitted_ms':now})
         con.commit()
         return {'state':'CALIBRATION_UPDATED' if any(x['state']=='CALIBRATED_RESEARCH_ONLY' for x in results) else 'COLLECTING','engines':results,'execution_enabled':False}
     finally: con.close()
