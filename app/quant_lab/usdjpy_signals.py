@@ -6,6 +6,7 @@ remain unavailable; no synthetic data, broker execution, or order routing.
 from __future__ import annotations
 from math import isfinite
 from statistics import mean
+from datetime import datetime, timezone
 from typing import Any, Sequence
 
 MODEL_VERSION = "elia-quant-usdjpy-v1.0"
@@ -106,11 +107,44 @@ def _score_motors(h1: list[dict], h4: list[dict], m15: list[dict],
     rates=snapshot.get("rate_differentials") if isinstance(snapshot.get("rate_differentials"),dict) else {}
     carry=rates.get("USDJPY") if isinstance(rates.get("USDJPY"),dict) else {}
     differential=_v(carry.get("annualized_pct"))
-    if differential is not None and carry.get("status")=="VALIDATED" and carry.get("source") and carry.get("ts"):
+    carry_ts=_v(carry.get("ts")); now_ms=_v(snapshot.get("now_ms"))
+    carry_fresh=bool(carry_ts and now_ms and 0 <= now_ms-carry_ts <= 24*60*60_000)
+    if differential is not None and carry.get("status")=="VALIDATED" and carry.get("source") and carry_fresh:
         # Positive USD-JPY differential favors long USDJPY carry, but is a slow macro bias.
         scores["USDJPY-CARRY"]={"available":True,"score":round(max(-.35,min(.35,differential/5)),4),"reason":"VALIDATED_USD_JPY_RATE_DIFFERENTIAL","source":carry.get("source")}
     else:scores["USDJPY-CARRY"]={"available":False,"score":None,"reason":"VALIDATED_USD_JPY_RATE_DIFFERENTIAL_UNAVAILABLE"}
     return scores
+
+
+def _derive_session_context(market: Any, now_ms: int | None) -> dict[str,Any]:
+    if not now_ms:
+        return {"state":"UNAVAILABLE","reason":"UTC_REFERENCE_TIME_UNAVAILABLE"}
+    try:
+        now=datetime.fromtimestamp(now_ms/1000,timezone.utc)
+        hour=now.hour
+        sessions=[("NEW_YORK",12,21),("LONDON",7,16),("TOKYO",0,9)]
+        active=next((x for x in sessions if x[1] <= hour < x[2]),None)
+        if not active:return {"state":"UNAVAILABLE","reason":"OUTSIDE_DEFINED_FX_SESSIONS"}
+        name,start,end=active
+        rows=[]
+        for bar in getattr(market,"m15",()) or ():
+            raw=getattr(bar,"time",None)
+            try:
+                stamp=int(float(raw))
+                if stamp < 100_000_000_000: stamp*=1000
+                dt=datetime.fromtimestamp(stamp/1000,timezone.utc)
+                if dt.date()==now.date() and start <= dt.hour < end and stamp+15*60_000 <= now_ms:
+                    rows.append((stamp,float(bar.high),float(bar.low),float(bar.close)))
+            except (TypeError,ValueError,OverflowError,OSError):
+                continue
+        rows.sort()
+        prior=rows[:-1]
+        if len(prior)<8:return {"state":"UNAVAILABLE","reason":"INSUFFICIENT_CLOSED_SESSION_M15","session":name}
+        return {"state":"VALIDATED","session":name,"session_high":max(x[1] for x in prior),
+                "session_low":min(x[2] for x in prior),"source":"closed_M15_UTC_session_range",
+                "bars":len(prior)}
+    except Exception:
+        return {"state":"UNAVAILABLE","reason":"SESSION_RANGE_CALCULATION_FAILED"}
 
 
 def analyze_usdjpy(market: Any, snapshot: dict[str,Any] | None=None) -> dict[str,Any]:
@@ -121,7 +155,10 @@ def analyze_usdjpy(market: Any, snapshot: dict[str,Any] | None=None) -> dict[str
     if not bid or not ask or ask<=bid or _v(getattr(market,"data_age_seconds",1e9))>90:
         return {"state":"WAIT","reason":"FRESH_VALID_BID_ASK_REQUIRED","motors":{},"signals":[],"execution_enabled":False}
     h1,h4,m15=_bars(getattr(market,"h1",())),_bars(getattr(market,"h4",())),_bars(getattr(market,"m15",()))
-    motors=_score_motors(h1,h4,m15,snapshot)
+    session_snapshot=dict(snapshot)
+    if not (isinstance(session_snapshot.get("session_context"),dict) and session_snapshot["session_context"].get("state")=="VALIDATED"):
+        session_snapshot["session_context"]=_derive_session_context(market,_v(snapshot.get("now_ms")))
+    motors=_score_motors(h1,h4,m15,session_snapshot)
     dxy=snapshot.get("dxy") if isinstance(snapshot.get("dxy"),dict) else {}
     now_ms=_v(snapshot.get("now_ms"))
     dxy_ts=_v(dxy.get("ts"))
@@ -136,7 +173,7 @@ def analyze_usdjpy(market: Any, snapshot: dict[str,Any] | None=None) -> dict[str
     news_events=[e for e in news.get("events",[]) if isinstance(e,dict) and str(e.get("currency","")).upper() in ("USD","JPY")] if isinstance(news.get("events"),list) else []
     macro_context={"dxy":{"state":"VALIDATED" if dxy_valid else "UNAVAILABLE","trend":dxy.get("trend") if dxy_valid else None,"soft_score_adjustment":dxy_adjustment,"source":dxy.get("source") if dxy_valid else None},
                    "news":{"state":news.get("status","UNAVAILABLE"),"relevant_event_count":len(news_events),"currencies":["USD","JPY"],"policy":"ADVISORY_ONLY_NO_BLACKOUT"},
-                   "rate_differential":motors["USDJPY-CARRY"].get("reason")}
+                   "rate_differential":motors["USDJPY-CARRY"].get("reason"),"session":(session_snapshot.get("session_context") or {}).get("session","UNAVAILABLE")}
     signals=[]; price=ask
     pip_spread=(ask-bid)/PIP_SIZE
     for motor_id,item in motors.items():
