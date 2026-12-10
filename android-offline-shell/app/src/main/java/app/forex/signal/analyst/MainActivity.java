@@ -89,6 +89,8 @@ public final class MainActivity extends Activity {
     }
 
     private void scheduleBackgroundSignalChecks() {
+        getSharedPreferences("elia_quant_signal_notifications", MODE_PRIVATE)
+            .edit().putLong("enabled_since_ms", System.currentTimeMillis()).apply();
         Constraints constraints = new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build();
         PeriodicWorkRequest request = new PeriodicWorkRequest.Builder(SignalNotificationWorker.class, 15, TimeUnit.MINUTES).setConstraints(constraints).build();
         WorkManager.getInstance(getApplicationContext()).enqueueUniquePeriodicWork("elia-quant-background-signal-notifications", ExistingPeriodicWorkPolicy.KEEP, request);
