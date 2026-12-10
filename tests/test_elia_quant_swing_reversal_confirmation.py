@@ -13,13 +13,15 @@ def _bars(direction="BUY", count=70, frame_ms=3_600_000, breakout=True):
         rows.append(SimpleNamespace(time=str((i + 1) * frame_ms), open=price,
                                     high=high, low=low, close=nxt))
         price = nxt
+    last = rows[-1]
     if breakout:
-        last = rows[-1]
         jump = 0.003 if direction == "BUY" else -0.003
         close = last.close + jump
-        rows[-1] = SimpleNamespace(time=last.time, open=last.open,
-                                   high=max(last.high, close), low=min(last.low, close),
-                                   close=close)
+    else:
+        close = rows[-2].close + (0.00001 if direction == "BUY" else -0.00001)
+    rows[-1] = SimpleNamespace(time=last.time, open=last.open,
+                               high=max(last.high, close), low=min(last.low, close),
+                               close=close)
     return rows
 
 
