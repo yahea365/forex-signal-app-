@@ -1,9 +1,9 @@
 name: Build ELIA QUANT Android APKs
-# ELIA QUANT 1.3.1 release build
+# ELIA QUANT 1.3.2 release candidate
 
 on:
   push:
-    branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner]
+    branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal]
     paths:
       - "app/quant_lab/api.py"
       - "app/elia_ai_engine_v3.py"
@@ -96,7 +96,7 @@ jobs:
           gradle --no-daemon assembleOfflineDebug \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=14 -PfxVersionName=1.3.1
+            -PfxVersionCode=15 -PfxVersionName=1.3.2
 
       - name: Audit offline APK and checksum
         run: |
