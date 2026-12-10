@@ -83,7 +83,7 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
         # Missing/untrained models remain WAIT and never veto or rewrite baseline signals.
         model_statuses = {}
         model_dir = os.environ.get("ELIA_QUANT_MODEL_DIR", "").strip()
-        for symbol in ("EURUSD", "GBPUSD"):
+        for symbol in ("EURUSD", "GBPUSD", "USDJPY"):
             model_statuses[symbol] = {}
             for cycle in ("SCALP", "SWING", "MULTI_DAY"):
                 prediction = ({"state": "ARTIFACTS_UNAVAILABLE", "models": {}, "trade_vote": False}
