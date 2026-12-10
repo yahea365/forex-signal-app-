@@ -240,11 +240,12 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         # automatic blackout for this signal-only Quant product.
         news_ok, news_reason, news_state = evaluate_news_context(news, symbol, now_ms)
         bars = {tf: _bars(snapshot, symbol, tf, now_ms) for tf in TIMEFRAMES}
+        market_dxy_bias = -dxy_bias if symbol == "USDJPY" and dxy_bias is not None else dxy_bias
         market = MarketSnapshot(
             symbol=symbol, bid=bid, ask=ask,
             m5=bars["M5"], m15=bars["M15"], h1=bars["H1"],
             h4=bars["H4"], d1=bars["D1"],
-            dxy_bias=dxy_bias,
+            dxy_bias=market_dxy_bias,
             news_risk=0.0,  # news is an advisory expert, not a hard signal filter
             data_age_seconds=age, source=str(q.get("source", "unknown")),
         )
@@ -334,8 +335,8 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
             )
             direction = sig.get("direction")
             dxy_aligned = None
-            if dxy_ok and direction in ("BUY", "SELL") and dxy_bias:
-                dxy_aligned = (direction == "BUY" and dxy_bias > 0) or (direction == "SELL" and dxy_bias < 0)
+            if dxy_ok and direction in ("BUY", "SELL") and market_dxy_bias:
+                dxy_aligned = (direction == "BUY" and market_dxy_bias > 0) or (direction == "SELL" and market_dxy_bias < 0)
             sig["fundamental_context"] = {
                 "dxy_trend": dxy_trend if dxy_ok else "UNKNOWN",
                 "dxy_alignment": dxy_aligned,
