@@ -18,16 +18,73 @@ class NewsSpikeModel:
         tr=pd.concat([high-low,(high-prev).abs(),(low-prev).abs()],axis=1).max(axis=1)
         return tr.rolling(period,min_periods=max(5,period//2)).mean()
 
+    @staticmethod
+    def merton_jump_posterior(pre_event_returns: np.ndarray,
+                              candidate_return: float) -> dict:
+        """Empirical Merton jump-diffusion mixture posterior.
+
+        Fits a robust diffusion scale and empirical Poisson jump intensity from
+        pre-release returns, then compares k=0,1,2,3 jump components for the
+        post-release return. No post-release observation enters the fit.
+        """
+        values=np.asarray(pre_event_returns,dtype=float)
+        values=values[np.isfinite(values)]
+        if len(values)<20:
+            return {"state":"INSUFFICIENT_PRE_EVENT_RETURNS","posterior_jump":None,
+                    "pre_event_samples":int(len(values))}
+        drift=float(np.median(values))
+        mad=float(np.median(np.abs(values-drift)))
+        sigma=1.4826*mad
+        if not np.isfinite(sigma) or sigma<1e-10:
+            sigma=float(np.std(values,ddof=1))
+        sigma=max(sigma,1e-8)
+        standardized=np.abs(values-drift)/sigma
+        tail=values[standardized>=3.0]-drift
+        intensity=float(np.clip((len(tail)+0.25)/(len(values)+25.0),0.001,0.20))
+        if len(tail)>=2:
+            jump_mean=float(np.median(tail))
+            jump_mad=float(np.median(np.abs(tail-jump_mean)))
+            jump_sigma=max(1.4826*jump_mad,1.25*sigma)
+        elif len(tail)==1:
+            jump_mean=float(tail[0])
+            jump_sigma=2.0*sigma
+        else:
+            jump_mean=0.0
+            jump_sigma=2.5*sigma
+        candidate=float(candidate_return)
+        log_components=[]
+        for k in range(4):
+            log_weight=-intensity+k*math.log(intensity)-math.lgamma(k+1)
+            mean=drift+k*jump_mean
+            variance=sigma*sigma+k*jump_sigma*jump_sigma
+            sd=math.sqrt(max(variance,1e-16))
+            log_pdf=-0.5*math.log(2.0*math.pi)-math.log(sd)-0.5*((candidate-mean)/sd)**2
+            log_components.append(log_weight+log_pdf)
+        peak=max(log_components)
+        log_total=peak+math.log(sum(math.exp(x-peak) for x in log_components))
+        jump_peak=max(log_components[1:])
+        log_jump=jump_peak+math.log(sum(math.exp(x-jump_peak) for x in log_components[1:]))
+        posterior=float(np.clip(math.exp(log_jump-log_total),0.0,1.0))
+        return {"state":"READY","posterior_jump":posterior,
+                "jump_intensity_per_bar":intensity,"diffusion_sigma":sigma,
+                "jump_mean":jump_mean,"jump_sigma":jump_sigma,
+                "candidate_zscore":(candidate-drift)/sigma,
+                "pre_event_samples":int(len(values)),
+                "mixture_components":4,"estimator":"ROBUST_EMPIRICAL_MERTON_POISSON_GAUSSIAN"}
+
     def detect_spike(self, df_m5: pd.DataFrame, atr_mult: float=2.0,
                      max_bars: int=12, event_ts_ms: int|None=None) -> dict:
-        if df_m5 is None or len(df_m5)<20:
+        if df_m5 is None or len(df_m5)<22:
             return {"detected":False,"reason":"INSUFFICIENT_M5_HISTORY"}
         df=df_m5.copy()
+        close=pd.to_numeric(df["close"],errors="coerce")
         atrs=pd.to_numeric(df["atr"],errors="coerce") if "atr" in df else self._atr(df)
         event_cutoff=float(event_ts_ms) if event_ts_ms is not None else None
         if event_cutoff is not None and event_cutoff<10_000_000_000:event_cutoff*=1000
-        for offset in range(1,min(max(1,int(max_bars)),len(df))+1):
-            row=df.iloc[-offset]
+        merton_unavailable=False
+        for offset in range(1,min(max(1,int(max_bars)),len(df)-1)+1):
+            index=len(df)-offset
+            row=df.iloc[index]
             if event_cutoff is not None:
                 try:
                     ts=float(row["ts"])
@@ -35,21 +92,37 @@ class NewsSpikeModel:
                     if ts<event_cutoff:continue
                 except (KeyError,TypeError,ValueError,OverflowError):
                     continue
-            atr=float(atrs.iloc[-offset]) if pd.notna(atrs.iloc[-offset]) else 0.0
-            move=float(row.close)-float(row.open)
-            if atr>0 and abs(move)>=atr_mult*atr:
-                pre=float(df.close.iloc[-offset-1])
-                post=float(row.close)
-                spike=post-pre
-                return {"detected":True,"candles_ago":offset,
-                        "direction":"UP" if spike>0 else "DOWN",
+            if index<21:continue
+            previous=float(close.iloc[index-1])
+            post=float(close.iloc[index])
+            if not np.isfinite(previous) or not np.isfinite(post) or previous<=0 or post<=0:continue
+            pre_returns=np.diff(np.log(close.iloc[:index].to_numpy(dtype=float)))
+            candidate_return=math.log(post/previous)
+            merton=self.merton_jump_posterior(pre_returns,candidate_return)
+            if merton.get("state")!="READY":
+                merton_unavailable=True
+                continue
+            # Use ATR known before the event candle; never let the spike inflate its own threshold.
+            atr=float(atrs.iloc[index-1]) if pd.notna(atrs.iloc[index-1]) else 0.0
+            spike=post-previous
+            ratio=abs(spike)/atr if atr>0 else 0.0
+            posterior=float(merton["posterior_jump"])
+            min_posterior=float(self.cfg.get("merton_posterior_threshold",0.55))
+            min_z=float(self.cfg.get("merton_min_abs_zscore",2.5))
+            if (atr>0 and ratio>=atr_mult and posterior>=min_posterior
+                    and abs(float(merton["candidate_zscore"]))>=min_z):
+                return {"detected":True,"model":"MERTON_JUMP_DIFFUSION",
+                        "candles_ago":offset,"direction":"UP" if spike>0 else "DOWN",
                         "spike_size":spike,"spike_pips":abs(spike)/self.pip,
-                        "pre_price":pre,"post_price":post,
+                        "pre_price":previous,"post_price":post,
                         "spike_high":float(row.high),"spike_low":float(row.low),
-                        "atr_m5":atr,"spike_atr_ratio":abs(spike)/atr,
+                        "atr_m5":atr,"spike_atr_ratio":ratio,
+                        "merton":merton,"merton_jump_probability":posterior,
+                        "merton_threshold":min_posterior,
                         "bar_ts":int(row.ts) if "ts" in row and pd.notna(row.ts) else None,
                         "event_ts_ms":event_ts_ms}
-        return {"detected":False,"reason":"NO_POST_EVENT_2_ATR_JUMP"}
+        reason="MERTON_INSUFFICIENT_PRE_EVENT_RETURNS" if merton_unavailable else "NO_POST_EVENT_MERTON_JUMP"
+        return {"detected":False,"reason":reason,"model":"MERTON_JUMP_DIFFUSION"}
 
     def estimate_fair_value(self, spike_info: dict, surprise_zscore: float|None=None) -> float:
         pre=float(spike_info["pre_price"])
@@ -148,7 +221,7 @@ class NewsSpikeModel:
             action="WAIT_FOR_CONFIRMATION"
         return {"action":action,"direction":direction,"setup_type":action,
                 "spike_pips":round(abs(spike)/self.pip,1),
-                "spike_atr_ratio":round(ratio,2),"entry_zone":float(zone),
+                "spike_atr_ratio":round(ratio,2),"entry_zone":float(zone),\n                "merton_jump_probability":spike_info.get("merton_jump_probability"),\n                "merton":spike_info.get("merton") or {},
                 "current_price":current,"retrace_pct":retrace,
                 "retrace_reached":reached,"retrace_confirmed":retrace_confirmed,
                 "sl_reference":sl,"tp1_reference":float(tp1),"tp2_reference":float(tp2),
