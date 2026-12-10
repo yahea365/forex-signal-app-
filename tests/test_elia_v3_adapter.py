@@ -68,6 +68,7 @@ def test_usdjpy_waits_without_verified_market_data():
     result = run_v3({"quotes": {}, "bars": {}, "dxy": {}, "news": {}})
     assert result["product_scope"] == ["EURUSD", "GBPUSD", "USDJPY"]
     assert result["symbols"]["USDJPY"]["signals"] == []
+    assert result["symbols"]["USDJPY"]["data_readiness"]["state"] == "DATA_UNAVAILABLE"
     assert result["execution_enabled"] is False
 
 
