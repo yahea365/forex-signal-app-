@@ -109,7 +109,7 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
             a, ea = left["signal"], _number(left["signal"].get("entry"))
             for right in prepared[i+1:]:
                 b, eb = right["signal"], _number(right["signal"].get("entry"))
-                if right["decision"] != "REJECTED" and a.get("direction") != b.get("direction") and ea is not None and eb is not None and abs(ea-eb) <= tolerance:
+                if tolerance > 0 and right["decision"] != "REJECTED" and a.get("direction") != b.get("direction") and ea is not None and eb is not None and abs(ea-eb) <= tolerance:
                     left["reasons"].append("HIDDEN_SELF_HEDGE_WITHIN_SPREAD")
                     right["reasons"].append("HIDDEN_SELF_HEDGE_WITHIN_SPREAD")
                     left["decision"] = right["decision"] = "REJECTED"
