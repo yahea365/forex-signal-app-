@@ -291,7 +291,7 @@ function renderGlobalNewsImpact(data){
   const target=$('globalNewsImpactBanner');if(!target)return;
   const news=(data&&data.news)||{},rows=Array.isArray(news.events)?news.events:[];
   const events=rows.filter(e=>['USD','EUR','GBP'].includes(String(e.currency||e.country||'').toUpperCase()))
-    .filter(e=>eventTimeMs(e)>0||/^\\d{4}-\\d{2}-\\d{2}$/.test(String(e.date_utc||'')))
+    .filter(e=>eventTimeMs(e)>0||/^\d{4}-\d{2}-\d{2}$/.test(String(e.date_utc||'')))
     .sort((a,b)=>eventDisplayMs(a)-eventDisplayMs(b));
   const now=Date.now();
   const recent=events.filter(e=>now>=eventTimeMs(e)&&now-eventTimeMs(e)<30*60_000)
