@@ -204,3 +204,32 @@ def observer_report(path:str|None=None)->dict[str,Any]:
       "recent_candidates":recent_items,
       "counterfactual_policy":"READ_ONLY_QUOTES; SL_WINS_IF_BARRIER_ORDER_AMBIGUOUS",
       "sizing_enabled":False,"execution_enabled":False}
+
+
+def feedback_for_engine(engine:str, score:Any=None, path:str|None=None)->dict[str,Any]:
+    """Read prior engine outcomes and calibrated p(win) for Meta-Controller annotation."""
+    con=_connect(path)
+    try:
+        cal=con.execute("SELECT intercept,slope,sample_count,brier FROM observer_calibrator WHERE engine=?",(str(engine),)).fetchone()
+        rows=con.execute("""SELECT decision,COUNT(*) n,
+          SUM(outcome IN ('TP1','TP2','TP3')) wins,SUM(outcome='SL') losses,
+          SUM(outcome='TIMEOUT') timeouts FROM observer_candidates
+          WHERE engine=? GROUP BY decision""",(str(engine),)).fetchall()
+    finally: con.close()
+    by_decision=[{"decision":r["decision"],"resolved_tp_first":r["wins"] or 0,
+      "resolved_sl_first":r["losses"] or 0,"timeouts":r["timeouts"] or 0,
+      "total":r["n"]} for r in rows]
+    probability=None
+    try:
+        value=float(score)
+        if cal is not None and math.isfinite(value):
+            z=max(-30.,min(30.,float(cal["intercept"])+float(cal["slope"])*value))
+            probability=round(1/(1+math.exp(-z)),4)
+    except (TypeError,ValueError,OverflowError): pass
+    return {"engine":str(engine),"calibrated_p_win":probability,
+      "calibration_state":"CALIBRATED_RESEARCH_ONLY" if cal is not None else "NOT_CALIBRATED",
+      "calibration_samples":int(cal["sample_count"]) if cal is not None else 0,
+      "brier":cal["brier"] if cal is not None else None,
+      "historical_outcomes_by_decision":by_decision,
+      "policy":"ANNOTATION_ONLY_NO_AUTOMATIC_VETO_TUNING",
+      "execution_enabled":False}
