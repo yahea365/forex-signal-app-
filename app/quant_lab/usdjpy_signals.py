@@ -122,6 +122,21 @@ def analyze_usdjpy(market: Any, snapshot: dict[str,Any] | None=None) -> dict[str
         return {"state":"WAIT","reason":"FRESH_VALID_BID_ASK_REQUIRED","motors":{},"signals":[],"execution_enabled":False}
     h1,h4,m15=_bars(getattr(market,"h1",())),_bars(getattr(market,"h4",())),_bars(getattr(market,"m15",()))
     motors=_score_motors(h1,h4,m15,snapshot)
+    dxy=snapshot.get("dxy") if isinstance(snapshot.get("dxy"),dict) else {}
+    now_ms=_v(snapshot.get("now_ms"))
+    dxy_ts=_v(dxy.get("ts"))
+    dxy_valid=bool(dxy.get("status")=="FRESH" and dxy.get("source") and dxy_ts
+                    and now_ms and 0 <= now_ms-dxy_ts <= 60*60_000
+                    and dxy.get("trend") in ("BUY","SELL","NEUTRAL"))
+    dxy_adjustment=(0.12 if dxy.get("trend")=="BUY" else -0.12 if dxy.get("trend")=="SELL" else 0.0) if dxy_valid else 0.0
+    if motors["USDJPY-TREND"].get("available"):
+        motors["USDJPY-TREND"]["score"]=round(max(-1.0,min(1.0,float(motors["USDJPY-TREND"]["score"])+dxy_adjustment)),4)
+        motors["USDJPY-TREND"]["dxy_context_adjustment"]=dxy_adjustment
+    news=snapshot.get("news") if isinstance(snapshot.get("news"),dict) else {}
+    news_events=[e for e in news.get("events",[]) if isinstance(e,dict) and str(e.get("currency","")).upper() in ("USD","JPY")] if isinstance(news.get("events"),list) else []
+    macro_context={"dxy":{"state":"VALIDATED" if dxy_valid else "UNAVAILABLE","trend":dxy.get("trend") if dxy_valid else None,"soft_score_adjustment":dxy_adjustment,"source":dxy.get("source") if dxy_valid else None},
+                   "news":{"state":news.get("status","UNAVAILABLE"),"relevant_event_count":len(news_events),"currencies":["USD","JPY"],"policy":"ADVISORY_ONLY_NO_BLACKOUT"},
+                   "rate_differential":motors["USDJPY-CARRY"].get("reason")}
     signals=[]; price=ask
     pip_spread=(ask-bid)/PIP_SIZE
     for motor_id,item in motors.items():
@@ -151,7 +166,7 @@ def analyze_usdjpy(market: Any, snapshot: dict[str,Any] | None=None) -> dict[str
         })
     return {"state":"READY" if len(h1)>=55 and len(h4)>=55 else "PARTIAL",
             "symbol":SYMBOL,"model_version":MODEL_VERSION,"pip_size":PIP_SIZE,
-            "price_decimals":PRICE_DECIMALS,"motors":motors,"signals":signals,
+            "price_decimals":PRICE_DECIMALS,"motors":motors,"macro_context":macro_context,"signals":signals,
             "history":{"M15":len(m15),"H1":len(h1),"H4":len(h4)},
             "data_policy":"NO_SYNTHETIC_QUOTES_OR_CANDLES; missing rates/session inputs stay unavailable",
             "execution_enabled":False}
