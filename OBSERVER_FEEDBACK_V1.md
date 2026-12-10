@@ -18,9 +18,9 @@ Eight-core candidates -> existing Meta-Controller -> OBSERVER candidate ledger -
 - Candidate expiry is retained; timeout is reported separately from TP-first and SL-first.
 
 ## Calibration
-- Platt calibration is fit separately for each engine, only after at least 100 resolved TP1/TP2/TP3-or-SL outcomes and both classes are present.
+- Platt calibration is fit separately for each engine, only after at least 100 resolved TP1/TP2/TP3-or-SL outcomes; the earliest 80% train and the latest 20% form a chronological holdout, and both classes must appear in both parts.
 - TIMEOUT observations are excluded from binary calibration.
-- Calibrated p(win) and Brier score are shown as research diagnostics only.
+- Calibrated p(win) and holdout Brier score are shown as research diagnostics only. Veto effectiveness is grouped by reason code to reveal when rejected candidates would have reached TP or SL.
 - No Kelly sizing, lot sizing, automatic threshold changes, broker access or trade execution is enabled. Historical veto outcomes are fed back as annotations so policy changes can be evidence-based and reviewed rather than silently self-modifying.
 
 ## API
