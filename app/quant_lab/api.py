@@ -66,7 +66,7 @@ async def _run_automatic_analysis(snapshot: dict[str, Any]) -> None:
     global _auto_signal_cache
     canonical = json.dumps(snapshot, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     signature = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-    if signature == _auto_signal_cache.get("snapshot_signature"):
+    if signature == _auto_signal_cache.get("snapshot_signature") and _auto_signal_cache.get("state") != "ERROR":
         return
     _auto_signal_cache["last_attempt_ms"] = int(time.time() * 1000)
     try:
@@ -87,13 +87,14 @@ async def _run_automatic_analysis(snapshot: dict[str, Any]) -> None:
             "execution_enabled": False,
             "mode": "AUTOMATIC_RESEARCH_ONLY",
         }
-        _auto_signal_cache = payload
-        await asyncio.to_thread(_persist_json, AUTO_SIGNAL_PATH, payload)
         lifecycle = await asyncio.to_thread(update_signal_history, analysis, snapshot)
         scan_record = await asyncio.to_thread(record_scan, analysis, snapshot, signature)
-        _auto_signal_cache["signal_lifecycle"] = lifecycle
-        _auto_signal_cache["scan_record"] = scan_record
-        _auto_signal_cache["last_error"] = None
+        payload["signal_lifecycle"] = lifecycle
+        payload["scan_record"] = scan_record
+        payload["last_attempt_ms"] = int(time.time() * 1000)
+        payload["last_error"] = None
+        _auto_signal_cache = payload
+        await asyncio.to_thread(_persist_json, AUTO_SIGNAL_PATH, payload)
         logger.info("automatic_analysis_complete signature=%s signals=%s new=%s transitions=%s",
                     signature[:12], analysis.get("summary", {}).get("signals"),
                     lifecycle.get("created_count"), lifecycle.get("transition_count"))
