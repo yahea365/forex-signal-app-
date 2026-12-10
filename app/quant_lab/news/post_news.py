@@ -84,8 +84,8 @@ class NewsSpikeModel:
             pos=max(0.0,pos+float(value)-threshold/10)
             neg=min(0.0,neg+float(value)+threshold/10)
         score=max(pos,abs(neg))
-        return {"confirmed":bool(pos>threshold or neg < -threshold),
-                "score":round(float(score),6)}
+        return {"confirmed":bool(pos>threshold),
+                "score":round(float(pos),6)}
 
     def generate_entry_zones(self, spike_info: dict, df_m5: pd.DataFrame,
                              surprise_zscore: float|None=None) -> dict:
