@@ -109,6 +109,38 @@ def _refresh_predictive_m15_history(snapshot: dict[str, Any], now_ms: int) -> di
         combined = [by_ts[k] for k in sorted(by_ts)][-1200:]
         if combined:
             symbol_root["M15"] = combined
+            # USDJPY fallback: aggregate genuine closed M15 bars into larger
+            # frames only when every constituent candle is present and aligned.
+            # No interpolation, forward-fill, or synthetic OHLC is permitted.
+            if symbol == "USDJPY":
+                for tf, factor in (("H1", 4), ("H4", 16), ("D1", 96)):
+                    if symbol_root.get(tf):
+                        continue
+                    grouped: dict[int, list[dict[str, Any]]] = {}
+                    width = factor * FRAME_MS["M15"]
+                    for bar in combined:
+                        bucket = (int(bar["ts"]) // width) * width
+                        grouped.setdefault(bucket, []).append(bar)
+                    aggregated = []
+                    for bucket, group in sorted(grouped.items()):
+                        group.sort(key=lambda x: int(x["ts"]))
+                        if len(group) != factor:
+                            continue
+                        if any(int(group[i]["ts"]) - int(group[i-1]["ts"]) != FRAME_MS["M15"]
+                               for i in range(1, len(group))):
+                            continue
+                        aggregated.append({
+                            "ts": bucket, "open": group[0]["open"],
+                            "high": max(x["high"] for x in group),
+                            "low": min(x["low"] for x in group),
+                            "close": group[-1]["close"], "complete": True,
+                        })
+                    if aggregated:
+                        symbol_root[tf] = aggregated[-300:]
+                        details.setdefault(symbol, {}).setdefault("aggregated_timeframes", {})[tf] = {
+                            "source": "Dukascopy closed M15 aggregation",
+                            "bars": len(aggregated),
+                        }
         details[symbol] = {
             "state": "READY" if len(combined) >= 520 else "INSUFFICIENT",
             "bars": len(combined),
