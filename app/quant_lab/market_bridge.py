@@ -469,7 +469,7 @@ def build_readonly_snapshot() -> dict[str, Any]:
     report["ready_timeframes"] = candle_ready
     report["total_timeframes"] = len(SYMBOLS) * len(TIMEFRAMES)
     report["fresh_quotes"] = quotes_ready
-    report["state"] = "READY" if candle_ready == 10 and quotes_ready == 2 else "PARTIAL"
+    report["state"] = "READY" if candle_ready == len(SYMBOLS) * len(TIMEFRAMES) and quotes_ready == len(SYMBOLS) else "PARTIAL"
     snapshot["now_ms"] = int(time.time() * 1000)
     report["snapshot_created_at"] = snapshot["now_ms"]
     report["note"] = ("داده کندل از API فقط‌خواندنی ELIA TRADE؛ قیمت لحظه‌ای از BiQuote؛ "
