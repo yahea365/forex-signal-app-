@@ -55,7 +55,7 @@ class NewsEngine:
             impact=str(event.get("impact") or event.get("importance") or "").lower()
             if currency not in currencies:continue
             if not any(x in impact for x in ("high","3","red","forte")):continue
-            dt=self._dt(event.get("timestamp") or event.get("time") or event.get("datetime"))
+            dt=self._dt(event.get("event_at_ms") or event.get("timestamp_ms") or event.get("timestamp") or event.get("time") or event.get("datetime"))
             if dt is not None:out.append((dt,event))
         return sorted(out,key=lambda x:x[0])
 
