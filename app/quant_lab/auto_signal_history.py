@@ -335,7 +335,7 @@ def record_signal_decisions(analysis: dict[str, Any], signature: str,
                  proposed_direction,price,message,details_json)
                 VALUES(?,?,?,?,?,?,?,?,?,?)""",
                 (event_id, now, symbol, None, event_type, None,
-                 decision.get("direction"), _price({"quotes": {}}, symbol, "BUY"),
+                 decision.get("direction"), decision.get("entry"),
                  message + "، ".join(str(x) for x in reasons),
                  json.dumps(decision, ensure_ascii=False))
             )
