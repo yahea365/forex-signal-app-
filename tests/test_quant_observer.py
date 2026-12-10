@@ -1,0 +1,68 @@
+from app.quant_lab.observer import (
+    record_candidates, update_counterfactuals, observer_report, recalibrate,
+)
+
+
+def _analysis(decision="REJECTED"):
+    return {"meta_governance":{"decisions":[{
+        "symbol":"EURUSD","candidate_index":0,"motor_id":"CORE-SWING",
+        "engine":"SWING","cycle":"SWING","direction":"BUY",
+        "entry":1.1000,"stop_loss":1.0980,
+        "take_profits":[1.1020,1.1040,1.1060],
+        "decision":decision,"reason_codes":["HIGH_MODEL_UNCERTAINTY"],
+        "uncertainty":0.63,"regime":"TREND","beta":-1.0,"score":0.7,
+        "created_ms":1_000_000,"expires_minutes":1440,
+    }]}}
+
+
+def test_observer_records_rejected_candidate_and_counterfactual_tp(tmp_path):
+    db=str(tmp_path/"observer.sqlite3")
+    result=record_candidates(_analysis("REJECTED"),"scan-a",db)
+    assert result["recorded"]==1
+    # BUY exits at Bid; a move through TP1 resolves the rejected candidate counterfactually.
+    update=update_counterfactuals({"now_ms":1_000_060,"quotes":{"EURUSD":{"bid":1.1021,"ask":1.1022}}},db)
+    assert update["resolved"]==1
+    report=observer_report(db)
+    assert report["candidate_count"]==1
+    assert report["resolved_count"]==1
+    row=report["outcomes_by_decision"][0]
+    assert row["decision"]=="REJECTED"
+    assert row["outcome"]=="TP1"
+
+
+def test_observer_uses_conservative_stop_when_quote_crosses_stop(tmp_path):
+    db=str(tmp_path/"observer.sqlite3")
+    record_candidates(_analysis("WATCHLIST"),"scan-b",db)
+    update_counterfactuals({"now_ms":1_000_060,"quotes":{"EURUSD":{"bid":1.0979,"ask":1.0980}}},db)
+    report=observer_report(db)
+    assert report["outcomes_by_decision"][0]["outcome"]=="SL"
+
+
+def test_observer_calibrator_waits_for_100_resolved_candidates(tmp_path):
+    db=str(tmp_path/"observer.sqlite3")
+    for i in range(100):
+        a=_analysis("ACCEPTED")
+        a["meta_governance"]["decisions"][0]["candidate_index"]=i
+        a["meta_governance"]["decisions"][0]["score"]=i/100
+        record_candidates(a,f"scan-{i}",db)
+    con_path=db
+    import sqlite3
+    con=sqlite3.connect(con_path)
+    con.execute("UPDATE observer_candidates SET outcome=CASE WHEN CAST(substr(candidate_id,1,1) AS INTEGER)%2=0 THEN 'TP1' ELSE 'SL' END")
+    # Deterministic two-class fixture independent of hash representation.
+    con.execute("UPDATE observer_candidates SET outcome='TP1' WHERE rowid%2=0")
+    con.execute("UPDATE observer_candidates SET outcome='SL' WHERE rowid%2=1")
+    con.commit();con.close()
+    result=recalibrate(db)
+    assert result["state"]=="CALIBRATED_RESEARCH_ONLY"
+    assert result["samples"]==100
+    assert result["execution_enabled"] is False
+    assert observer_report(db)["sizing_enabled"] is False
+
+
+def test_observer_deduplicates_same_scan(tmp_path):
+    db=str(tmp_path/"observer.sqlite3")
+    first=record_candidates(_analysis(),"same-scan",db)
+    second=record_candidates(_analysis(),"same-scan",db)
+    assert first["recorded"]==1
+    assert second["recorded"]==0
