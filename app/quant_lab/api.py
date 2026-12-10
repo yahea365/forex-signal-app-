@@ -35,6 +35,7 @@ from .market_bridge import build_readonly_snapshot
 from .auto_signal_history import (update_signal_history, list_signal_history, record_scan,
                                     list_scan_history, record_signal_decisions)
 from .observer import record_candidates as observer_record_candidates, update_counterfactuals as observer_update_counterfactuals, observer_report, recalibrate as observer_recalibrate
+from .news.news_engine import evaluate_news_intelligence
 
 app = FastAPI(title="ELIA QUANT Research API", version=MODEL_VERSION,
               description="Independent research forecasts only; no trading or broker execution.")
@@ -148,6 +149,13 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
                 "state": "UNAVAILABLE", "reason": type(swing_exc).__name__,
                 "execution_enabled": False, "can_block_or_modify_signals": False
             }
+        # Three-stage news intelligence: shadow-only, no baseline signal gating.
+        try:
+            analysis["news_intelligence"] = await asyncio.to_thread(evaluate_news_intelligence, snapshot)
+        except Exception as news_exc:
+            logger.exception("news_intelligence_unavailable")
+            analysis["news_intelligence"] = {"state":"UNAVAILABLE","reason":type(news_exc).__name__,
+                "execution_enabled":False,"can_block_or_modify_signals":False}
         # Economic event-impact research: event study + standardized surprise
         # regression. Shadow-only by contract; it cannot change signal decisions.
         try:
@@ -417,6 +425,14 @@ def quant_scan_history(limit: int = 100) -> dict[str, Any]:
 def quant_signal_history(limit: int = 100, since_ms: int = 0) -> dict[str, Any]:
     """Return persistent automatic signal history and TP/SL lifecycle."""
     return list_signal_history(limit=limit, since_ms=since_ms)
+
+@app.get("/api/quant/news-intelligence/latest")
+def quant_news_intelligence_latest() -> dict[str, Any]:
+    """Return latest shadow-only pre/post news phase analysis."""
+    analysis = _auto_signal_cache.get("analysis") or {}
+    return analysis.get("news_intelligence") or {"state":"WAITING_FOR_MARKET_SCAN",
+        "execution_enabled":False,"can_block_or_modify_signals":False}
+
 
 @app.get("/api/quant/observer/report")
 def quant_observer_report() -> dict[str, Any]:
