@@ -85,7 +85,9 @@ class RegimeEngineRouter:
             return "session_breakout" if "SESSION" in name else "breakout"
         if any(x in name for x in ("MULTI_DAY", "SWING", "CARRY", "REAL_YIELD", "TREND")):
             return "trend"
-        if any(x in name for x in ("SCALP", "MOMENTUM", "MOE", "USDJPY", "EIGHT_CORE")):
+        if "SCALP" in name:
+            return "breakout"
+        if any(x in name for x in ("MOMENTUM", "MOE", "USDJPY", "EIGHT_CORE")):
             return "momentum"
         return None
 
@@ -332,7 +334,8 @@ class KellySizer:
         if full <= 0:
             return {"state": "NO_STATISTICAL_EDGE", "risk_budget_pct": 0.0,
                     "kelly_full": round(full, 4), "execution_enabled": False}
-        penalty = 1.0 - max(0.0, min(1.0, _num(uncertainty) or 0.0))*0.5
+        unc = _num(uncertainty)
+        penalty = 1.0 - max(0.0, min(1.0, unc if unc is not None else 1.0))*0.5
         raw_pct = full*self.kelly_fraction*penalty*100.0
         cap = min(self.max_risk_pct, self.base_risk_pct*2.0)
         final = min(max(0.0, raw_pct), max(0.0, cap))
