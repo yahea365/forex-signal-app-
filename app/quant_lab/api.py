@@ -31,7 +31,7 @@ from .engine import forecast_snapshot, MODEL_VERSION
 from .forward_ledger import record_forecast, resolve_forecast, ledger_metrics
 from .predictive_models import predict_from_trained_artifacts
 from .market_bridge import build_readonly_snapshot
-from .auto_signal_history import update_signal_history, list_signal_history
+from .auto_signal_history import update_signal_history, list_signal_history, record_scan, list_scan_history
 
 app = FastAPI(title="ELIA QUANT Research API", version=MODEL_VERSION,
               description="Independent research forecasts only; no trading or broker execution.")
@@ -87,7 +87,9 @@ async def _run_automatic_analysis(snapshot: dict[str, Any]) -> None:
         _auto_signal_cache = payload
         await asyncio.to_thread(_persist_json, AUTO_SIGNAL_PATH, payload)
         lifecycle = await asyncio.to_thread(update_signal_history, analysis, snapshot)
+        scan_record = await asyncio.to_thread(record_scan, analysis, snapshot, signature)
         _auto_signal_cache["signal_lifecycle"] = lifecycle
+        _auto_signal_cache["scan_record"] = scan_record
     except Exception as exc:
         _auto_signal_cache["last_error"] = type(exc).__name__
 
@@ -218,6 +220,12 @@ def quant_latest_market_data() -> dict[str, Any]:
     age = max(0, int(time.time() * 1000) - int(_market_cache.get("updated_at_ms") or 0))
     return {**_market_cache, "cache_age_ms": age,
             "poll_interval_seconds": MARKET_POLL_SECONDS}
+
+
+@app.get("/api/quant/scans/history")
+def quant_scan_history(limit: int = 100) -> dict[str, Any]:
+    """Return persistent automatic scan history."""
+    return list_scan_history(limit=limit)
 
 
 @app.get("/api/quant/signals/history")
