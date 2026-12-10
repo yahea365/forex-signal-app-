@@ -56,3 +56,45 @@ def test_snapshot_engine_returns_shadow_only_for_both_pairs():
     assert result["execution_enabled"] is False
     assert result["can_block_or_modify_signals"] is False
     assert evaluate_news_intelligence(snapshot)["engine_id"]=="NEWS-INTELLIGENCE-1"
+
+def test_news_calendar_maps_japan_and_includes_usdjpy():
+    engine=NewsEngine()
+    now=datetime(2026,1,1,12,0,tzinfo=timezone.utc)
+    snapshot={"news":{"events":[{"country":"Japan","impact":"High",
+              "timestamp":(now+timedelta(minutes=10)).isoformat(),"title":"BoJ"}]}}
+    events=engine._events_for(snapshot,"USDJPY")
+    assert len(events)==1
+    assert engine._event_currency(events[0][1])=="JPY"
+
+
+def test_spike_detection_ignores_pre_release_candles():
+    rows=[]
+    for i in range(35):
+        base=1.1000+i*0.00001
+        rows.append({"ts":i*300000,"open":base,"high":base+0.0002,
+                     "low":base-0.0002,"close":base+0.00001,"atr":0.0005})
+    rows[25].update({"open":1.1000,"high":1.1020,"low":1.0998,
+                     "close":1.1018,"atr":0.0005})
+    model=NewsSpikeModel({"pip_size":0.0001})
+    # Release is after the large candle; it must not be classified as a release spike.
+    result=model.detect_spike(pd.DataFrame(rows),max_bars=20,event_ts_ms=rows[27]["ts"])
+    assert result["detected"] is False
+    # A new large candle after release is eligible.
+    rows[33].update({"open":1.1000,"high":1.1020,"low":1.0998,
+                     "close":1.1018,"atr":0.0005})
+    result=model.detect_spike(pd.DataFrame(rows),max_bars=20,event_ts_ms=rows[27]["ts"])
+    assert result["detected"] is True
+
+
+def test_news_engine_exposes_exact_golden_window_and_no_fake_ofi():
+    engine=NewsEngine()
+    event=datetime(2026,1,1,12,0,tzinfo=timezone.utc)
+    snapshot={"now_ms":int((event+timedelta(minutes=10)).timestamp()*1000),
+              "bars":{"EURUSD":{"M5":[]}},
+              "news":{"events":[{"currency":"USD","impact":"High",
+                    "timestamp":event.isoformat(),"title":"US release"}]}}
+    result=engine.evaluate(snapshot)
+    item=result["phases"]["EURUSD"]
+    assert item["golden_window"] is True
+    assert item["action"]=="MONITOR_POST_RELEASE"
+    assert result["execution_enabled"] is False
