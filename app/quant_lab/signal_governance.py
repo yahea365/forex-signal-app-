@@ -106,7 +106,7 @@ def unresolved_high_impact_news(news: Any, symbol: str, now_ms: int,
 
 
 def assess_signal(signal: dict[str, Any], bars: dict[str, list[Any]],
-                  news: Any, now_ms: int, spread_pips: float | None,
+                  news: Any, symbol: str, now_ms: int, spread_pips: float | None,
                   pip_size: float = 0.0001) -> dict[str, Any]:
     """Return transparent advisory diagnostics without modifying the signal."""
     cycle = str(signal.get("cycle") or signal.get("engine") or "").upper()
@@ -120,11 +120,7 @@ def assess_signal(signal: dict[str, Any], bars: dict[str, list[Any]],
         risk_pips = abs(entry - stop) / pip_size
     except (TypeError, ValueError, ZeroDivisionError):
         risk_pips = None
-    pending_news = unresolved_high_impact_news(news, str(signal.get("symbol", "")), now_ms)
-    if not pending_news:
-        # The caller may omit symbol on individual signals; inspect pair currency
-        # through a precomputed symbol field before calling this function.
-        pending_news = []
+    pending_news = unresolved_high_impact_news(news, symbol, now_ms)
     opposing = (direction == "BUY" and confluence["score"] <= -0.5) or (
         direction == "SELL" and confluence["score"] >= 0.5)
     warnings = []
@@ -159,3 +155,43 @@ def assess_signal(signal: dict[str, Any], bars: dict[str, list[Any]],
         "unresolved_high_impact_events": pending_news,
         "execution_enabled": False,
     }
+
+
+def classify_signal_clusters(signals: list[dict[str, Any]], spread_pips: float | None,
+                             pip_size: float = 0.0001) -> dict[str, Any]:
+    """Count independent theses, not each timeframe rendering as a new signal."""
+    valid = []
+    for item in signals:
+        if not isinstance(item, dict) or item.get("direction") not in ("BUY", "SELL"):
+            continue
+        try:
+            entry = float(item.get("entry"))
+        except (TypeError, ValueError):
+            continue
+        valid.append((item, entry))
+    clusters: list[dict[str, Any]] = []
+    used: set[int] = set()
+    tolerance = max((spread_pips or 0.0) * pip_size, 0.5 * pip_size)
+    for index, (item, entry) in enumerate(valid):
+        if index in used:
+            continue
+        members = [(item, entry)]
+        used.add(index)
+        for other_index in range(index + 1, len(valid)):
+            other, other_entry = valid[other_index]
+            if other_index not in used and other.get("direction") == item.get("direction") and abs(other_entry - entry) <= tolerance:
+                members.append((other, other_entry))
+                used.add(other_index)
+        cycles = sorted({str(member.get("cycle") or member.get("engine") or "UNKNOWN")
+                         for member, _ in members})
+        clusters.append({"direction": item.get("direction"), "entry_reference": entry,
+                         "cycles": cycles, "rendered_signals": len(members),
+                         "independent_thesis_count": 1})
+    self_hedge = False
+    for i, (left, left_entry) in enumerate(valid):
+        for right, right_entry in valid[i + 1:]:
+            if left.get("direction") != right.get("direction") and abs(left_entry-right_entry) <= tolerance:
+                self_hedge = True
+    return {"rendered_signal_count": len(valid), "independent_thesis_count": len(clusters),
+            "self_hedge_within_spread": self_hedge, "entry_tolerance_pips": tolerance/pip_size,
+            "clusters": clusters, "mode": "DIAGNOSTIC_ONLY"}
