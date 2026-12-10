@@ -253,6 +253,13 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         # Nearby high-impact releases widen only the scalp volatility buffer.
         for signal in result.get("signals", []):
             _adaptive_scalp_levels(signal, bars["M5"], news, now_ms)
+            if symbol == "USDJPY":
+                for key in ("entry", "stop_loss"):
+                    if signal.get(key) is not None:
+                        signal[key] = round(float(signal[key]), 3)
+                signal["take_profits"] = [
+                    round(float(value), 3) for value in (signal.get("take_profits") or [])
+                ]
 
         result["forward_math_research"] = analyze_multitimeframe_forward_math(
             bars["M5"], bars["M15"], bars["H1"]
@@ -322,7 +329,8 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         result["signal_independence"] = classify_signal_clusters(signal_rows, spread_pips, pip_size=(0.01 if symbol.endswith("JPY") else 0.0001))
         for sig in signal_rows:
             sig["governance"] = assess_signal(
-                sig, bars, news, symbol, now_ms, spread_pips
+                sig, bars, news, symbol, now_ms, spread_pips,
+                pip_size=(0.01 if symbol.endswith("JPY") else 0.0001)
             )
             direction = sig.get("direction")
             dxy_aligned = None
