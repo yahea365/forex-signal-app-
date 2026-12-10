@@ -1,3 +1,4 @@
+# ELIA QUANT 1.3.2 regression coverage for news alerts and post-release context.
 from news_signal_context_v1 import build_news_signal_context
 
 
