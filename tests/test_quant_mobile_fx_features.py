@@ -40,3 +40,5 @@ def test_live_signals_expose_independent_motor_ids_and_shadow_quality():
     assert "engine_stats" in js
     assert "tp3_completion_rate_pct" in js
     assert "HMM-SWING" in js
+    assert "FM-CANDLE" in js
+    assert "NEWS-IMPACT" in js
