@@ -49,3 +49,18 @@ def test_exit_committee_api_returns_open_signal_actions(monkeypatch, tmp_path):
     assert result["state"]=="NO_OPEN_SIGNALS"
     assert result["open_signals"]==0
     assert result["execution_enabled"] is False
+
+
+def test_exit_committee_issues_exit_now_after_multi_factor_confirmation(monkeypatch):
+    import app.quant_lab.exit_committee as committee
+    monkeypatch.setattr(committee, "hurst_rs", lambda *args, **kwargs: 0.30)
+    monkeypatch.setattr(committee, "ou_zscore", lambda *args, **kwargs: (3.0, 10.0))
+    monkeypatch.setattr(committee, "divergence", lambda *args, **kwargs: True)
+    monkeypatch.setattr(committee, "_atr", lambda *args, **kwargs: None)
+    result=committee.evaluate_exit_committee({}, "BUY")
+    assert result["action"]=="EXIT_NOW"
+    assert result["severity"]=="CRITICAL"
+    assert result["operator_action_required"] is True
+    assert "پژوهشی" not in result["action_label_fa"]
+    assert result["execution_enabled"] is False
+    assert result["broker_order_sent"] is False
