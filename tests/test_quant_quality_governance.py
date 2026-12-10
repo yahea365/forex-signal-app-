@@ -56,9 +56,9 @@ def test_direction_diagnostic_flags_one_sided_generation(tmp_path):
 
 
 def test_pair_engine_check_reports_missing_pair_without_inventing_signals():
-    result = PairEngineCheck().verify_all_pairs({
+    result = PairEngineCheck().verify_all_pairs({"symbols": {
         "EURUSD": {"signals": [{"engine": "MOTOR_A", "direction": "BUY"}]}
-    })
+    }})
     assert result["EURUSD"]["engines"] == {"MOTOR_A": 1}
     assert result["USDJPY"]["state"] == "NO_PAIR_OUTPUT"
 
