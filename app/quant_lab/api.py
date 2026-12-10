@@ -439,6 +439,27 @@ def quant_observer_report() -> dict[str, Any]:
     """Return OBSERVER candidate, counterfactual and calibration diagnostics."""
     return observer_report()
 
+@app.get("/api/quant/exits/latest")
+def quant_exit_committee_latest(limit: int = 100) -> dict[str, Any]:
+    """Return current operational Exit Committee actions for open ELIA QUANT signals."""
+    history = list_signal_history(limit=max(1, min(int(limit), 300)))
+    active = [item for item in (history.get("items") or [])
+              if str(item.get("status") or "").upper() in ("OPEN", "TP1", "TP2")]
+    actions = [item for item in active
+               if (item.get("exit_committee") or {}).get("action") not in (None, "HOLD")]
+    recent_exit_events = [event for event in (history.get("events") or [])
+                          if event.get("event") in ("EXIT_NOW", "EXIT_COMMITTEE_UPDATE")]
+    return {
+        "state": "READY" if active or recent_exit_events else "NO_OPEN_SIGNALS",
+        "open_signals": len(active),
+        "action_required": len([item for item in actions
+                                if (item.get("exit_committee") or {}).get("manual_execution_required")]),
+        "items": active,
+        "recent_exit_events": recent_exit_events,
+        "execution_enabled": False,
+        "broker_order_sent": False,
+    }
+
 
 @app.post("/api/quant/scan-now")
 async def quant_scan_now() -> dict[str, Any]:
@@ -568,6 +589,12 @@ def quant_diagnostics() -> dict[str, Any]:
         "automatic_analysis_last_attempt_ms": _auto_signal_cache.get("last_attempt_ms"),
         "automatic_analysis_last_error": _auto_signal_cache.get("last_error"),
         "signal_history_enabled": True,
+        "observer_feedback_enabled": True,
+        "observer_counterfactual_mode": "POST_ENTRY_OHLC_AND_EXECUTABLE_SIDE_QUOTES",
+        "exit_committee_version": "elia-exit-committee-v2",
+        "exit_committee_mode": "LIVE_SIGNAL_MANAGEMENT_ALERTS_NO_BROKER_ORDERS",
+        "news_intelligence_version": "NEWS-INTELLIGENCE-2",
+        "news_golden_retracement_window_minutes": [5, 20],
         "signal_history_database": "persistent_sqlite_on_data_volume",
         "rate_differential_live_feed_configured": False,
         "market_data_note": "Snapshot باید با timestamp معتبر و منبع داده تأییدشده به API ارسال شود.",

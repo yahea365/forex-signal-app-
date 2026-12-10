@@ -86,41 +86,107 @@ def _mark_price(snapshot:dict[str,Any],symbol:str,direction:str):
         return p if math.isfinite(p) and p>0 else None
     except (TypeError,ValueError,KeyError,OverflowError): return None
 
+def _bar_timestamp(row:dict[str,Any])->int|None:
+    value=row.get("ts") or row.get("timestamp") or row.get("time")
+    try:
+        if isinstance(value,str) and not value.strip().isdigit():
+            from datetime import datetime
+            parsed=datetime.fromisoformat(value.replace("Z","+00:00"))
+            if parsed.tzinfo is None:return None
+            return int(parsed.timestamp()*1000)
+        number=int(float(value))
+        return number*1000 if number<10_000_000_000 else number
+    except (TypeError,ValueError,OverflowError,OSError):return None
+
+def _counterfactual_bars(snapshot:dict[str,Any],symbol:str,cycle:str,created_ms:int)->list[dict[str,float]]:
+    root=((snapshot.get("bars") or {}).get(symbol) or {})
+    preferred={"SCALP":["M5","M15","H1"],"SWING":["M15","M5","H1","H4"],
+               "MULTI_DAY":["H1","M15","H4","D1","M5"]}.get(str(cycle).upper(),["M5","M15","H1","H4","D1"])
+    for tf in preferred:
+        rows=root.get(tf)
+        if not isinstance(rows,list):continue
+        clean=[]
+        for row in rows:
+            if not isinstance(row,dict) or row.get("complete") is False:continue
+            ts=_bar_timestamp(row)
+            if ts is None or ts<created_ms:continue
+            try:
+                o,h,l,cl=(float(row[k]) for k in ("open","high","low","close"))
+                if not all(math.isfinite(x) and x>0 for x in (o,h,l,cl)):continue
+                if l>min(o,cl) or h<max(o,cl):continue
+                clean.append({"ts":ts,"open":o,"high":h,"low":l,"close":cl})
+            except (KeyError,TypeError,ValueError,OverflowError):continue
+        if clean:return sorted(clean,key=lambda x:x["ts"])
+    return []
+
 def update_counterfactuals(snapshot:dict[str,Any],path:str|None=None)->dict[str,Any]:
-    now=int(snapshot.get("now_ms") or time.time()*1000); con=_connect(path); resolved=0; marked=0
+    """Resolve rejected and accepted candidates from post-creation OHLC ranges.
+
+    When stop and target occur in the same candle, SL wins conservatively.
+    Fresh executable-side quotes are used only when no post-entry candle exists.
+    """
+    now=int(snapshot.get("now_ms") or time.time()*1000)
+    con=_connect(path);resolved=0;marked=0;by_source={"OHLC_CANDLE_RANGE":0,"LIVE_EXIT_SIDE_QUOTE":0,"EXPIRY_WITHOUT_PRICE":0}
     try:
         rows=con.execute("SELECT * FROM observer_candidates WHERE outcome IS NULL").fetchall()
         for r in rows:
-            price=_mark_price(snapshot,r["symbol"],r["direction"])
-            if price is None: continue
-            pip=.01 if r["symbol"] == "USDJPY" else .0001
-            favorable=(price-r["entry"])/pip*(1 if r["direction"]=="BUY" else -1)
-            adverse=-favorable
-            mfe=max(float(r["mfe_pips"] or 0),favorable,0.)
-            mae=max(float(r["mae_pips"] or 0),adverse,0.)
-            outcome=None
-            try: targets=json.loads(r["take_profits_json"])
-            except (TypeError,ValueError): targets=[]
-            stop=r["stop_loss"]
-            # If a quote jumps across both stop and target between polls, choose SL.
-            if stop is not None and (price<=stop if r["direction"]=="BUY" else price>=stop):
-                outcome="SL"
-            elif targets:
-                hit=[i+1 for i,t in enumerate(targets) if (price>=t if r["direction"]=="BUY" else price<=t)]
-                if hit: outcome=f"TP{max(hit)}"
-            if outcome is None and now>=int(r["expiry_ms"]): outcome="TIMEOUT"
+            symbol=str(r["symbol"]);direction=str(r["direction"]).upper()
+            pip=.01 if symbol=="USDJPY" else .0001
+            entry=float(r["entry"]);stop=float(r["stop_loss"]) if r["stop_loss"] is not None else None
+            try:targets=[float(x) for x in json.loads(r["take_profits_json"])]
+            except (TypeError,ValueError):targets=[]
+            mfe=float(r["mfe_pips"] or 0);mae=float(r["mae_pips"] or 0)
+            outcome=None;outcome_price=None;mark_price=None;source=None
+            bars=_counterfactual_bars(snapshot,symbol,str(r["cycle"]),int(r["created_ms"]))
+            if bars:
+                source="OHLC_CANDLE_RANGE"
+                for bar in bars:
+                    fav=((bar["high"]-entry)/pip if direction=="BUY" else (entry-bar["low"])/pip)
+                    adv=((entry-bar["low"])/pip if direction=="BUY" else (bar["high"]-entry)/pip)
+                    mfe=max(mfe,fav,0.);mae=max(mae,adv,0.)
+                    stop_hit=stop is not None and (bar["low"]<=stop if direction=="BUY" else bar["high"]>=stop)
+                    hit=[i+1 for i,t in enumerate(targets) if (bar["high"]>=t if direction=="BUY" else bar["low"]<=t)]
+                    if stop_hit:
+                        outcome="SL";outcome_price=stop;mark_price=bar["close"];break
+                    if hit:
+                        index=max(hit);outcome=f"TP{index}";outcome_price=targets[index-1];mark_price=bar["close"];break
+                if bars:
+                    mark_price=mark_price if mark_price is not None else bars[-1]["close"]
+            if outcome is None and not bars:
+                mark_price=_mark_price(snapshot,symbol,direction)
+                if mark_price is not None:
+                    source="LIVE_EXIT_SIDE_QUOTE"
+                    favorable=(mark_price-entry)/pip*(1 if direction=="BUY" else -1)
+                    adverse=-favorable
+                    mfe=max(mfe,favorable,0.);mae=max(mae,adverse,0.)
+                    stop_hit=stop is not None and (mark_price<=stop if direction=="BUY" else mark_price>=stop)
+                    hit=[i+1 for i,t in enumerate(targets) if (mark_price>=t if direction=="BUY" else mark_price<=t)]
+                    if stop_hit:
+                        outcome="SL";outcome_price=stop
+                    elif hit:
+                        index=max(hit);outcome=f"TP{index}";outcome_price=targets[index-1]
+            if outcome is None and now>=int(r["expiry_ms"]):
+                outcome="TIMEOUT";outcome_price=mark_price
+                source=source or "EXPIRY_WITHOUT_PRICE"
+            try:raw=json.loads(r["raw_json"])
+            except (TypeError,ValueError):raw={}
+            raw["counterfactual_source"]=source or "WAITING_FOR_POST_ENTRY_MARK"
             if outcome:
+                raw["counterfactual_resolution"]={"outcome":outcome,"price":outcome_price,
+                    "source":source,"same_bar_stop_priority":True}
                 con.execute("""UPDATE observer_candidates SET outcome=?,outcome_price=?,outcome_at_ms=?,
-                  mfe_pips=?,mae_pips=?,elapsed_minutes=?,last_mark_price=? WHERE candidate_id=?""",
-                  (outcome,price,now,mfe,mae,max(0,int((now-r["created_ms"])/60000)),price,r["candidate_id"]))
-                resolved+=1
+                  mfe_pips=?,mae_pips=?,elapsed_minutes=?,last_mark_price=?,raw_json=? WHERE candidate_id=?""",
+                  (outcome,outcome_price,now,mfe,mae,max(0,int((now-r["created_ms"])/60000)),
+                   mark_price,json.dumps(raw,ensure_ascii=False),r["candidate_id"]))
+                resolved+=1;by_source[source]+=1
             else:
-                con.execute("""UPDATE observer_candidates SET mfe_pips=?,mae_pips=?,last_mark_price=?
-                  WHERE candidate_id=?""",(mfe,mae,price,r["candidate_id"]))
+                con.execute("""UPDATE observer_candidates SET mfe_pips=?,mae_pips=?,last_mark_price=?,raw_json=?
+                  WHERE candidate_id=?""",(mfe,mae,mark_price,json.dumps(raw,ensure_ascii=False),r["candidate_id"]))
                 marked+=1
         con.commit()
-    finally: con.close()
-    return {"resolved":resolved,"marked":marked,"execution_enabled":False}
+    finally:con.close()
+    return {"resolved":resolved,"marked":marked,"resolved_by_source":by_source,
+            "execution_enabled":False,"counterfactual_only":True}
 
 def _fit_platt(rows:list[tuple[float,int]])->tuple[float,float,float]|None:
     if len(rows)<80 or len({y for _,y in rows})<2:return None
@@ -164,9 +230,9 @@ def recalibrate(path:str|None=None)->dict[str,Any]:
             brier=sum((1/(1+math.exp(-max(-30.,min(30.,intercept+slope*x))))-y)**2 for x,y in holdout)/len(holdout)
             now=int(time.time()*1000)
             con.execute("INSERT INTO observer_calibrator(engine,intercept,slope,sample_count,brier,fitted_ms) VALUES(?,?,?,?,?,?) ON CONFLICT(engine) DO UPDATE SET intercept=excluded.intercept,slope=excluded.slope,sample_count=excluded.sample_count,brier=excluded.brier,fitted_ms=excluded.fitted_ms",(engine,intercept,slope,len(values),brier,now))
-            results.append({'engine':engine,'state':'CALIBRATED_RESEARCH_ONLY','samples':len(values),'training_samples':len(train),'holdout_samples':len(holdout),'holdout_brier':round(brier,5),'fitted_ms':now})
+            results.append({'engine':engine,'state':'CALIBRATED_MONITORING_ONLY','samples':len(values),'training_samples':len(train),'holdout_samples':len(holdout),'holdout_brier':round(brier,5),'fitted_ms':now})
         con.commit()
-        return {'state':'CALIBRATION_UPDATED' if any(x['state']=='CALIBRATED_RESEARCH_ONLY' for x in results) else 'COLLECTING','engines':results,'execution_enabled':False}
+        return {'state':'CALIBRATION_UPDATED' if any(x['state']=='CALIBRATED_MONITORING_ONLY' for x in results) else 'COLLECTING','engines':results,'execution_enabled':False}
     finally: con.close()
 def observer_report(path:str|None=None)->dict[str,Any]:
     con=_connect(path)
@@ -182,7 +248,7 @@ def observer_report(path:str|None=None)->dict[str,Any]:
         recent=con.execute("""SELECT candidate_id,created_ms,symbol,cycle,engine,direction,entry,decision,
           reason_codes_json,score,outcome FROM observer_candidates ORDER BY created_ms DESC LIMIT 50""").fetchall()
         veto_rows=con.execute("""SELECT reason_codes_json,outcome,mfe_pips,mae_pips FROM observer_candidates
-          WHERE decision IN ('REJECTED','BLOCKED','WATCHLIST')""").fetchall()
+          WHERE decision IN ('REJECTED','BLOCKED','WATCHLIST','REVIEW')""").fetchall()
     finally: con.close()
     groups=[]
     for r in rows:
@@ -194,7 +260,7 @@ def observer_report(path:str|None=None)->dict[str,Any]:
       "tp_first":r["wins"] or 0,"sl_first":r["losses"] or 0,"timeouts":r["timeouts"] or 0,
       "avg_mfe_pips":round(r["mfe"],2) if r["mfe"] is not None else None,
       "avg_mae_pips":round(r["mae"],2) if r["mae"] is not None else None} for r in engines]
-    calibration={"state":"CALIBRATED_RESEARCH_ONLY" if cal else "NOT_CALIBRATED",
+    calibration={"state":"CALIBRATED_MONITORING_ONLY" if cal else "NOT_CALIBRATED",
       "minimum_samples_per_engine":100,"evaluation":"CHRONOLOGICAL_80_20_HOLDOUT",
       "by_engine":[{"engine":r["engine"],"samples":r["sample_count"],
       "holdout_brier":r["brier"],"fitted_ms":r["fitted_ms"]} for r in cal],"execution_enabled":False}
@@ -234,7 +300,7 @@ def observer_report(path:str|None=None)->dict[str,Any]:
       "resolved_count":totals[1] or 0,"unresolved_count":totals[0]-(totals[1] or 0),
       "outcomes_by_decision":groups,"engine_breakdown":by_engine,"veto_effectiveness":veto_effectiveness,
       "calibrator":calibration,"recent_candidates":recent_items,
-      "counterfactual_policy":"READ_ONLY_QUOTES; SL_WINS_IF_BARRIER_ORDER_AMBIGUOUS",
+      "counterfactual_policy":"POST_ENTRY_OHLC_AND_EXECUTABLE_SIDE_QUOTES; SL_WINS_IF_BARRIERS_SHARE_A_CANDLE",
       "sizing_enabled":False,"execution_enabled":False}
 
 
@@ -244,7 +310,9 @@ def feedback_for_engine(engine:str, score:Any=None, path:str|None=None)->dict[st
     if db != ":memory:" and not Path(db).is_file():
         return {"engine":str(engine),"calibrated_p_win":None,"calibration_state":"NOT_CALIBRATED",
           "calibration_samples":0,"historical_outcomes_by_decision":[],
-          "policy":"ANNOTATION_ONLY_NO_AUTOMATIC_VETO_TUNING","execution_enabled":False}
+          "historical_veto_effectiveness":[],"meta_review_flags":[],
+          "policy":"WAITING_FOR_OBSERVER_HISTORY; HUMAN_REVIEW_REQUIRED_FOR_POLICY_CHANGES",
+          "execution_enabled":False}
     con=_connect(path)
     try:
         cal=con.execute("SELECT intercept,slope,sample_count,brier FROM observer_calibrator WHERE engine=?",(str(engine),)).fetchone()
@@ -274,11 +342,24 @@ def feedback_for_engine(engine:str, score:Any=None, path:str|None=None)->dict[st
             z=max(-30.,min(30.,float(cal["intercept"])+float(cal["slope"])*value))
             probability=round(1/(1+math.exp(-z)),4)
     except (TypeError,ValueError,OverflowError): pass
+    veto_rows=list(veto_feedback.values())
+    review_flags=[]
+    for item in veto_rows:
+        resolved=int(item["tp_first"])+int(item["sl_first"])
+        if resolved<20:continue
+        tp_rate=float(item["tp_first"])/resolved
+        if tp_rate>=0.55:
+            review_flags.append({"reason":item["reason"],"flag":"VETO_MAY_BE_TOO_STRICT",
+                                 "resolved":resolved,"counterfactual_tp_rate":round(tp_rate,3)})
+        elif 1.0-tp_rate>=0.70:
+            review_flags.append({"reason":item["reason"],"flag":"VETO_SUPPORTED_BY_OUTCOMES",
+                                 "resolved":resolved,"counterfactual_sl_rate":round(1.0-tp_rate,3)})
     return {"engine":str(engine),"calibrated_p_win":probability,
-      "calibration_state":"CALIBRATED_RESEARCH_ONLY" if cal is not None else "NOT_CALIBRATED",
+      "calibration_state":"CALIBRATED_MONITORING_ONLY" if cal is not None else "NOT_CALIBRATED",
       "calibration_samples":int(cal["sample_count"]) if cal is not None else 0,
       "brier":cal["brier"] if cal is not None else None,
       "historical_outcomes_by_decision":by_decision,
-      "historical_veto_effectiveness":list(veto_feedback.values()),
-      "policy":"ANNOTATION_ONLY_NO_AUTOMATIC_VETO_TUNING",
+      "historical_veto_effectiveness":veto_rows,
+      "meta_review_flags":review_flags,
+      "policy":"OBSERVER_FEEDBACK_ATTACHED_TO_META_DECISIONS; HUMAN_REVIEW_REQUIRED_FOR_POLICY_CHANGES",
       "execution_enabled":False}

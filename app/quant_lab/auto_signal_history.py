@@ -1,4 +1,4 @@
-"""Persistent, deduplicated ELIA QUANT signal lifecycle tracker (research only)."""
+"""Persistent ELIA QUANT signal lifecycle and operational exit-alert tracker."""
 from __future__ import annotations
 import hashlib, json, os, sqlite3, time, uuid, math
 from pathlib import Path
@@ -77,8 +77,8 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
             reason = None
             raw = json.loads(row["raw_json"])
             ttl = max(1, int(raw.get("expires_minutes") or 1440))
-            # Evaluate the research-only Exit Committee on every fresh quote cycle.
-            # The trailing stop is monotonic and advisory; no broker order is sent.
+            # Evaluate the operational Exit Committee on every fresh quote cycle.
+            # Actions are surfaced as phone/dashboard alerts; no broker order is sent.
             exit_committee = None
             try:
                 from .exit_committee import evaluate_exit_committee
@@ -88,8 +88,8 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                     news=snapshot.get("news"), now_ms=snapshot.get("now_ms") or now
                 )
             except Exception:
-                exit_committee = {"version": "elia-exit-committee-v1", "state": "UNAVAILABLE",
-                                  "execution_enabled": False, "can_close_position": False}
+                exit_committee = {"version": "elia-exit-committee-v2", "state": "UNAVAILABLE", "action": "UNAVAILABLE",
+                                  "execution_enabled": False, "broker_order_sent": False, "can_close_position": False}
             prior_exit = raw.get("exit_committee") or {}
             candidate = ((exit_committee.get("components") or {}).get("atr_chandelier") or {}).get("candidate_stop")
             proposed_stop = _finite_price(candidate)
@@ -98,17 +98,16 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
             raw["exit_committee"] = exit_committee
             con.execute("UPDATE signals SET stop_loss=?,raw_json=?,updated_ms=? WHERE id=?",
                         (stop, json.dumps(raw, ensure_ascii=False), now, row["id"]))
-            changed = (prior_exit.get("state") != exit_committee.get("state")
-                       or prior_exit.get("score") != exit_committee.get("score")
+            changed = (prior_exit.get("action") != exit_committee.get("action")
                        or (proposed_stop is not None and
                            (row["stop_loss"] is None or abs(proposed_stop - float(row["stop_loss"])) > 1e-10)))
             if changed and exit_committee.get("state") not in ("HOLD", "UNAVAILABLE", None):
-                event_type = ("EXIT_RECOMMENDED" if exit_committee.get("state") == "EXIT_RECOMMENDED"
+                event_type = ("EXIT_NOW" if exit_committee.get("action") == "EXIT_NOW"
                               else "EXIT_COMMITTEE_UPDATE")
-                message = ("کمیته خروج: پیشنهاد خروج کامل پژوهشی؛ تأیید چند مدل مستقل ثبت شده است."
-                           if event_type == "EXIT_RECOMMENDED" else
-                           "کمیته خروج: " + str(exit_committee.get("state")) +
-                           "؛ حد ضرر متحرک فقط در دفتر پژوهشی به‌روزرسانی شد.")
+                message = str(exit_committee.get("action_label_fa") or
+                              ("کمیته خروج: " + str(exit_committee.get("action") or exit_committee.get("state"))))
+                if exit_committee.get("manual_execution_required"):
+                    message += " اقدام دستی لازم است؛ هیچ سفارش کارگزاری ارسال نشده است."
                 event_id = str(uuid.uuid4())
                 con.execute("""INSERT INTO signal_events
                   (id,created_ms,symbol,signal_id,event_type,previous_direction,proposed_direction,price,message,details_json)
@@ -119,9 +118,12 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                 exit_events.append({"id": event_id, "symbol": row["symbol"], "event": event_type,
                                     "signal_id": row["id"], "message": message,
                                     "details": exit_committee})
-            # Expiry remains time-based even when quotes or candles are temporarily missing.
+            # EXIT_NOW closes the ELIA QUANT virtual signal record at the latest
+            # executable-side quote. This is not a broker order or real-position close.
             price = _price(snapshot, row["symbol"], row["direction"])
-            if now - int(row["created_ms"]) >= ttl * 60_000:
+            if exit_committee.get("action") == "EXIT_NOW" and price is not None:
+                new_status, reason = "EXIT_BY_COMMITTEE", str(exit_committee.get("action_label_fa") or "خروج توسط کمیته خروج")
+            elif now - int(row["created_ms"]) >= ttl * 60_000:
                 new_status, reason = "EXPIRED", "اعتبار زمانی سیگنال پایان یافت"
             elif price is None:
                 continue
@@ -264,7 +266,7 @@ def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = 
             stats = engine_stats.setdefault(motor_id, {
                 "motor_id": motor_id, "total": 0, "open": 0, "tp1_reached": 0,
                 "tp2_reached": 0, "tp3_completed": 0, "stop_losses": 0,
-                "invalidated": 0, "expired": 0,
+                "invalidated": 0, "expired": 0, "exit_by_committee": 0,
             })
             status = str(record["status"] or "").upper()
             target = int(record["current_target"] or 0)
@@ -276,6 +278,7 @@ def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = 
             stats["stop_losses"] += int(status == "SL")
             stats["invalidated"] += int(status == "INVALIDATED")
             stats["expired"] += int(status == "EXPIRED")
+            stats["exit_by_committee"] += int(status == "EXIT_BY_COMMITTEE")
         for stats in engine_stats.values():
             resolved = stats["tp3_completed"] + stats["stop_losses"]
             stats["tp3_completion_rate_pct"] = round(100 * stats["tp3_completed"] / resolved, 1) if resolved else None

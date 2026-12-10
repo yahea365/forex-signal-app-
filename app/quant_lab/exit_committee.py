@@ -1,4 +1,8 @@
-"""ELIA QUANT Exit Committee v1 — research-only position protection."""
+"""ELIA QUANT operational Exit Committee — explicit signal-management actions.
+
+This committee produces live alerts and ledger stop updates for ELIA QUANT signal
+records. It never submits broker orders; users retain control of any real position.
+"""
 from __future__ import annotations
 import math
 from typing import Any
@@ -105,7 +109,14 @@ def _news_soon(news:Any,now_ms:int|None)->bool:
         if not isinstance(e,dict):continue
         impact=str(e.get("impact") or e.get("importance") or e.get("impact_level") or "").upper()
         if impact not in ("HIGH","HIGH IMPACT","3","RED"):continue
-        ts=_num(e.get("event_ts") or e.get("release_ts") or e.get("ts") or e.get("timestamp_ms"))
+        raw_ts=e.get("event_ts") or e.get("release_ts") or e.get("ts") or e.get("timestamp_ms") or e.get("timestamp") or e.get("datetime") or e.get("time")
+        ts=_num(raw_ts)
+        if ts is None and isinstance(raw_ts,str):
+            try:
+                from datetime import datetime
+                parsed=datetime.fromisoformat(raw_ts.replace("Z","+00:00"))
+                if parsed.tzinfo is not None:ts=parsed.timestamp()*1000
+            except (ValueError,TypeError,OverflowError):pass
         if ts is None:continue
         if ts<10_000_000_000:ts*=1000
         if now_ms and 0<=ts-now_ms<=4*60*60*1000:return True
@@ -113,7 +124,9 @@ def _news_soon(news:Any,now_ms:int|None)->bool:
 
 def evaluate_exit_committee(bars_by_tf:dict[str,Any],direction:str,current_stop:float|None=None,news:Any=None,now_ms:int|None=None)->dict[str,Any]:
     direction=str(direction or "").upper()
-    if direction not in ("BUY","SELL"):return {"state":"INVALID_DIRECTION","execution_enabled":False}
+    if direction not in ("BUY","SELL"):
+        return {"version":"elia-exit-committee-v2","state":"INVALID_DIRECTION",
+                "action":"NO_ACTION","execution_enabled":False,"broker_order_sent":False}
     b={tf:_bars((bars_by_tf or {}).get(tf)) for tf in ("M15","H1","H4")}
     h=hurst_rs([x["close"] for x in b["H1"]],50)
     z,half=ou_zscore([x["close"] for x in b["H1"]],100)
@@ -123,24 +136,58 @@ def evaluate_exit_committee(bars_by_tf:dict[str,Any],direction:str,current_stop:
     adverse2=(z is not None and (z< -2.0 if direction=="SELL" else z>2.0))
     os=2 if adverse and half is not None and half<30 else 1 if adverse2 else 0
     ds=2 if len(div_tfs)>=3 else 1 if len(div_tfs)>=2 else 0
-    score=hs+os+ds; families=sum(v>0 for v in (hs,os,ds))
-    news_priority=_news_soon(news,now_ms); mult=1.5 if news_priority else 3.
-    h4=b["H4"];atr=_atr(h4,22);candidate=None
+    score=hs+os+ds
+    families=sum(v>0 for v in (hs,os,ds))
+    news_priority=_news_soon(news,now_ms)
+    mult=1.5 if news_priority else 3.0
+    h4=b["H4"]
+    atr=_atr(h4,22)
+    candidate=None
     if atr is not None:
         candidate=(min(x["low"] for x in h4[-22:])+mult*atr if direction=="SELL"
                    else max(x["high"] for x in h4[-22:])-mult*atr)
-        if current_stop is not None:
+        if current_stop is not None and _num(current_stop) is not None:
+            # Protective stop is monotonic: never widen risk.
             candidate=min(candidate,float(current_stop)) if direction=="SELL" else max(candidate,float(current_stop))
     changed=candidate is not None and (current_stop is None or abs(candidate-float(current_stop))>1e-10)
-    if score>=4 and families>=2:state="EXIT_RECOMMENDED"
-    elif score>=2:state="REDUCE_50_RECOMMENDED"
-    elif hs==1 or os==1 or ds==1:state="TIGHTEN_STOP"
-    elif changed:state="TRAILING_STOP_UPDATED"
-    else:state="HOLD"
-    return {"version":"elia-exit-committee-v1","state":state,"score":score,"max_score":6,
-      "components":{"hurst":{"value":round(h,4) if h is not None else None,"score":hs,"window":50,"timeframe":"H1","status":"READY" if h is not None else "INSUFFICIENT_HISTORY"},
-       "ou":{"z_score":round(z,4) if z is not None else None,"half_life_bars":round(half,2) if half is not None else None,"score":os,"window":100,"timeframe":"H1","status":"READY" if z is not None else "NOT_STATIONARY_OR_INSUFFICIENT"},
-       "divergence":{"timeframes":div_tfs,"confirmed_timeframes":len(div_tfs),"score":ds,"status":"CONFIRMED" if div_tfs else "NONE"},
-       "atr_chandelier":{"candidate_stop":round(candidate,6) if candidate is not None else None,"current_stop":current_stop,"multiplier":mult,"atr":round(atr,6) if atr is not None else None,"timeframe":"H4","window":22,"status":"READY" if atr is not None else "INSUFFICIENT_HISTORY"}},
-      "news_priority":news_priority,"news_policy":"TIGHTEN_TRAILING_AND_PRIORITIZE_CONFIRMED_EXIT" if news_priority else "NORMAL",
-      "risk_action":"RESEARCH_ADVISORY_ONLY","execution_enabled":False,"can_close_position":False,"can_change_position_size":False}
+    if score>=4 and families>=2:
+        action="EXIT_NOW"
+        reasons=["MULTI_FACTOR_REVERSAL_CONFIRMED"]
+    elif score>=2:
+        action="REDUCE_RISK_50"
+        reasons=["MULTI_FACTOR_EXIT_PRESSURE"]
+    elif hs==1 or os==1 or ds==1:
+        action="TIGHTEN_STOP"
+        reasons=["EARLY_REVERSAL_WARNING"]
+    elif changed:
+        action="TRAIL_STOP"
+        reasons=["PROTECTIVE_CHANDELIER_UPDATE"]
+    else:
+        action="HOLD"
+        reasons=[]
+    labels={
+        "EXIT_NOW":"خروج کامل از سیگنال؛ برگشت چندعاملی تأیید شده است.",
+        "REDUCE_RISK_50":"کاهش ۵۰٪ ریسک/مواجهه؛ فشار برگشتی چندعاملی دیده می‌شود.",
+        "TIGHTEN_STOP":"حد ضرر را نزدیک‌تر کن؛ هشدار اولیه برگشت فعال است.",
+        "TRAIL_STOP":"حد ضرر محافظتی را به سطح جدید منتقل کن.",
+        "HOLD":"شرایط فعلی خروج تأییدشده‌ای نشان نمی‌دهد.",
+    }
+    severity={"EXIT_NOW":"CRITICAL","REDUCE_RISK_50":"HIGH",
+              "TIGHTEN_STOP":"WARNING","TRAIL_STOP":"INFO","HOLD":"NONE"}[action]
+    return {
+      "version":"elia-exit-committee-v2","state":action,"action":action,
+      "action_label_fa":labels[action],"severity":severity,"score":score,"max_score":6,
+      "reasons":reasons,"operator_action_required":action in ("EXIT_NOW","REDUCE_RISK_50","TIGHTEN_STOP","TRAIL_STOP"),
+      "position_management_mode":"LIVE_SIGNAL_MANAGEMENT",
+      "components":{
+        "hurst":{"value":round(h,4) if h is not None else None,"score":hs,"window":50,"timeframe":"H1","status":"READY" if h is not None else "INSUFFICIENT_HISTORY"},
+        "ou":{"z_score":round(z,4) if z is not None else None,"half_life_bars":round(half,2) if half is not None else None,"score":os,"window":100,"timeframe":"H1","status":"READY" if z is not None else "NOT_STATIONARY_OR_INSUFFICIENT"},
+        "divergence":{"timeframes":div_tfs,"confirmed_timeframes":len(div_tfs),"score":ds,"status":"CONFIRMED" if div_tfs else "NONE"},
+        "atr_chandelier":{"candidate_stop":round(candidate,6) if candidate is not None else None,"current_stop":current_stop,"multiplier":mult,"atr":round(atr,6) if atr is not None else None,"timeframe":"H4","window":22,"status":"READY" if atr is not None else "INSUFFICIENT_HISTORY"}
+      },
+      "news_priority":news_priority,
+      "news_policy":"PROTECTIVE_EXIT_PRIORITY" if news_priority else "NORMAL",
+      "execution_enabled":False,"broker_order_sent":False,
+      "can_close_position":False,"can_change_position_size":False,
+      "manual_execution_required":action in ("EXIT_NOW","REDUCE_RISK_50","TIGHTEN_STOP","TRAIL_STOP")
+    }
