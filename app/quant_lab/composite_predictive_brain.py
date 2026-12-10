@@ -114,10 +114,20 @@ def _write_state(path: str, state: dict[str, Any]) -> None:
 def build_composite_brain(symbol: str, signals: list[dict[str, Any]],
                           statistical: dict[str, Any], ai: dict[str, Any],
                           context: dict[str, Any] | None = None,
-                          state_path: str | None = None) -> dict[str, Any]:
+                          state_path: str | None | bool = None) -> dict[str, Any]:
     context = context or {}
-    path = state_path or os.environ.get("ELIA_QUANT_BRAIN_STATE_PATH", "/data/elia_quant_brain_state.json")
-    state = _read_state(path)
+    configured = os.environ.get("ELIA_QUANT_BRAIN_STATE_PATH")
+    if state_path is False:
+        path = ""
+    elif state_path:
+        path = str(state_path)
+    elif configured:
+        path = configured
+    elif Path("/data").is_dir() and os.access("/data", os.W_OK):
+        path = "/data/elia_quant_brain_state.json"
+    else:
+        path = ""
+    state = _read_state(path) if path else {}
     symbol_state = state.get(symbol, {}) if isinstance(state.get(symbol), dict) else {}
     technical, technical_meta = _technical_distribution(signals)
     output: dict[str, Any] = {}
@@ -162,7 +172,7 @@ def build_composite_brain(symbol: str, signals: list[dict[str, Any]],
             "probability_semantics": "directional_model_distribution_not_trade_win_probability",
         }
         symbol_state[horizon] = {"distribution": smoothed, "updated_at_ms": now}
-    if state_path is not False:
+    if path:
         state[symbol] = symbol_state
         _write_state(path, state)
     if "24h" in output:
