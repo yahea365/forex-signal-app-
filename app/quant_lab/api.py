@@ -498,6 +498,36 @@ def quant_quality_diagnostics() -> dict[str, Any]:
         "execution_enabled": False,
     }
 
+@app.get("/api/quant/portfolio/diagnostics")
+def quant_portfolio_diagnostics() -> dict[str, Any]:
+    """Expose regime, volatility, correlation and manual trade-management guidance."""
+    analysis = _auto_signal_cache.get("analysis") or {}
+    symbols = analysis.get("symbols") if isinstance(analysis.get("symbols"), dict) else {}
+    per_symbol = {}
+    for pair, item in symbols.items():
+        if not isinstance(item, dict):
+            continue
+        per_symbol[pair] = {
+            "portfolio_intelligence": item.get("portfolio_intelligence") or {},
+            "signals": [{
+                "direction": sig.get("direction"),
+                "engine": sig.get("motor_id") or sig.get("engine") or sig.get("source"),
+                "regime_routing": sig.get("regime_routing"),
+                "volatility_filter": sig.get("volatility_filter"),
+                "portfolio_correlation": sig.get("portfolio_correlation"),
+                "adaptive_kelly": sig.get("adaptive_kelly"),
+                "trade_management": sig.get("trade_management"),
+            } for sig in (item.get("signals") or []) if isinstance(sig, dict)],
+        }
+    return {
+        "state": "READY" if per_symbol else "WAITING_FOR_ANALYSIS",
+        "modules": analysis.get("portfolio_intelligence") or {},
+        "correlation_matrix": analysis.get("portfolio_correlation_matrix") or {},
+        "symbols": per_symbol,
+        "execution_enabled": False,
+        "broker_orders_enabled": False,
+    }
+
 
 @app.get("/api/quant/exits/latest")
 def quant_exit_committee_latest(limit: int = 100) -> dict[str, Any]:
