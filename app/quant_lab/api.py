@@ -87,12 +87,38 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
                                   predict_from_trained_artifacts, snapshot, symbol, cycle, model_dir))
                 models = prediction.get("models") or {}
                 errors = prediction.get("model_errors") or {}
+                def _research_direction(model_name: str) -> dict[str, Any]:
+                    values = models.get(model_name)
+                    if not isinstance(values, dict):
+                        state = "ERROR" if model_name in errors else "NOT_TRAINED_OR_NOT_VALIDATED"
+                        return {"state": state, "direction": "WAIT", "probabilities": None,
+                                "confidence": None, "trade_vote": False}
+                    try:
+                        down, flat, up = (float(values[k]) for k in ("DOWN", "FLAT", "UP"))
+                        if not all(0.0 <= v <= 1.0 for v in (down, flat, up)):
+                            raise ValueError("invalid probabilities")
+                        total = down + flat + up
+                        if total <= 0 or abs(total - 1.0) > 0.03:
+                            raise ValueError("probabilities are not normalized")
+                        probs = {"DOWN": down / total, "FLAT": flat / total, "UP": up / total}
+                        winner = max(probs, key=probs.get)
+                        direction = "BUY" if winner == "UP" else "SELL" if winner == "DOWN" else "WAIT"
+                        return {"state": "READY", "direction": direction,
+                                "probabilities": probs, "confidence": round(probs[winner], 4),
+                                "trade_vote": False}
+                    except (TypeError, ValueError, OverflowError):
+                        return {"state": "INVALID_OUTPUT", "direction": "WAIT",
+                                "probabilities": None, "confidence": None, "trade_vote": False}
                 model_statuses[symbol][cycle] = {
                     "state": prediction.get("state", "WAIT"),
                     "cnn_bilstm": "READY" if isinstance(models.get("cnn_bilstm"), dict) else
                         ("ERROR" if "cnn_bilstm" in errors else "NOT_TRAINED_OR_NOT_VALIDATED"),
                     "xgboost": "READY" if isinstance(models.get("xgboost"), dict) else
                         ("ERROR" if "xgboost" in errors else "NOT_TRAINED_OR_NOT_VALIDATED"),
+                    "outputs": {
+                        "CNN-BiLSTM": _research_direction("cnn_bilstm"),
+                        "XGBoost": _research_direction("xgboost"),
+                    },
                     "probabilities": prediction.get("ensemble") or models,
                     "trade_vote": False,
                 }
