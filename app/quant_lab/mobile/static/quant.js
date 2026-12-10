@@ -278,6 +278,35 @@ function scheduleQuantNewsAlerts(events){
  if(keys.length>500){keys.sort((a,b)=>saved[a]-saved[b]);for(const key of keys.slice(0,keys.length-500))delete saved[key];}
  try{localStorage.setItem('elia_quant_news_alert_keys',JSON.stringify(saved));}catch(_){}
 }
+function renderGlobalNewsImpact(data){
+  const target=$('globalNewsImpactBanner');if(!target)return;
+  const news=(data&&data.news)||{},rows=Array.isArray(news.events)?news.events:[];
+  const events=rows.filter(e=>['USD','EUR','GBP'].includes(String(e.currency||e.country||'').toUpperCase()))
+    .map(e=>({...e,_at:eventTimeMs(e)}).filter?e:e)
+    .filter(e=>eventTimeMs(e)>0).sort((a,b)=>eventTimeMs(a)-eventTimeMs(b));
+  const now=Date.now();
+  const recent=events.filter(e=>now>=eventTimeMs(e)&&now-eventTimeMs(e)<30*60_000)
+    .sort((a,b)=>eventTimeMs(b)-eventTimeMs(a))[0];
+  const next=events.find(e=>eventTimeMs(e)>now);
+  const impactLabel=e=>{const x=newsImpact(e);return x==='high'?'اثر زیاد':x==='medium'?'اثر متوسط':x==='low'?'اثر کم':'اثر نامشخص';};
+  const color=e=>{const x=newsImpact(e);return x==='high'?'red':x==='medium'?'yellow':'white';};
+  if(recent){
+    const currency=String(recent.currency||recent.country||'').toUpperCase();
+    const actual=recent.actual??'ثبت نشده',forecast=recent.forecast??recent.consensus??'—';
+    const result=recent.actual!==undefined&&recent.actual!==null&&recent.actual!==''?'واقعی '+actual+' · پیش‌بینی '+forecast:'نتیجه واقعی هنوز منتشر/ثبت نشده';
+    const age=Math.max(0,Math.floor((now-eventTimeMs(recent))/60000));
+    target.innerHTML='<div class="news-impact-title">نوار زنده اثر خبر · واکنش پس از انتشار</div><div class="news-impact-ribbon '+color(recent)+'"><div><b>'+impactLabel(recent)+'</b><span>'+escapeHtml(currency+' · '+(recent.name||recent.title||'خبر اقتصادی'))+'</span></div><strong>'+age+' دقیقه از انتشار</strong><small>'+escapeHtml(result)+'</small></div>';
+    return;
+  }
+  if(next){
+    const currency=String(next.currency||next.country||'').toUpperCase(),left=eventTimeMs(next)-now;
+    const mins=Math.max(1,Math.ceil(left/60000)),countdown=mins>=60?Math.floor(mins/60)+' ساعت و '+(mins%60)+' دقیقه':mins+' دقیقه';
+    target.innerHTML='<div class="news-impact-title">نوار زنده اثر خبر · شمارش معکوس</div><div class="news-impact-ribbon '+color(next)+'"><div><b>'+impactLabel(next)+'</b><span>'+escapeHtml(currency+' · '+(next.name||next.title||'خبر اقتصادی'))+'</span></div><strong>تا انتشار: '+countdown+'</strong><small>این هشدار زمینه تحلیلی است و به‌تنهایی سیگنال را مسدود نمی‌کند.</small></div>';
+    return;
+  }
+  const coverage=news.coverage_complete===true&&!news.truncated;
+  target.innerHTML='<div class="news-impact-title">نوار زنده اثر خبر</div><div class="news-impact-ribbon white"><div><b>'+(coverage?'تقویم دریافت شد':'پوشش تقویم تأیید نشده')+'</b><span>'+(events.length?'رویداد زمان‌دار مرتبط فعلاً نزدیک نیست':'رویداد زمان‌دار USD/EUR/GBP در داده فعلی نیست')+'</span></div><small>'+escapeHtml(String(news.source||'منبع تقویم مشخص نشده'))+' · نبود داده به معنی نبود خبر نیست.</small></div>';
+}
 function renderNewsPage(data){
  const news=(data&&data.news)||{},all=Array.isArray(news.events)?news.events:[];
  const events=all.filter(e=>['USD','EUR','GBP'].includes(String(e.currency||e.country||'').toUpperCase()))
@@ -320,7 +349,7 @@ function renderNewsPage(data){
  const alertNote=window.FXAndroidBridge?'هشدارهای بومی خبرهای پراثر در پنجره‌های ۸ ساعت، ۱ ساعت، ۳۰، ۵ و ۲ دقیقه قبل از انتشار زمان‌بندی می‌شوند.':'برای هشدار صفحه‌قفل، برنامهٔ اندروید و مجوز اعلان لازم است.';
  $('newsPageOutput').innerHTML=header+ribbonHtml+cards+'<div class="small news-alert-note">'+alertNote+'</div>';
 }
-function renderMarketPages(data){if(!data)return;
+function renderMarketPages(data){if(!data)return;renderGlobalNewsImpact(data);
  const sym=$('chartSymbol')?.value||'EURUSD',tf=$('chartTimeframe')?.value||'M5',windowSize=Number($('chartWindow')?.value||60);
  const all=((((data.bars||{})[sym]||{})[tf])||[]);
  renderProCandleChart('chartPageOutput','chartMeta',all,sym,tf,windowSize);
