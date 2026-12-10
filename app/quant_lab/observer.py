@@ -252,10 +252,21 @@ def feedback_for_engine(engine:str, score:Any=None, path:str|None=None)->dict[st
           SUM(outcome IN ('TP1','TP2','TP3')) wins,SUM(outcome='SL') losses,
           SUM(outcome='TIMEOUT') timeouts FROM observer_candidates
           WHERE engine=? GROUP BY decision""",(str(engine),)).fetchall()
+        veto_rows=con.execute("""SELECT reason_codes_json,outcome FROM observer_candidates
+          WHERE engine=? AND decision IN ('REJECTED','BLOCKED','WATCHLIST')""",(str(engine),)).fetchall()
     finally: con.close()
     by_decision=[{"decision":r["decision"],"resolved_tp_first":r["wins"] or 0,
       "resolved_sl_first":r["losses"] or 0,"timeouts":r["timeouts"] or 0,
       "total":r["n"]} for r in rows]
+    veto_feedback={}
+    for row in veto_rows:
+        try: reasons=json.loads(row["reason_codes_json"])
+        except (TypeError,ValueError): reasons=[]
+        for reason in reasons:
+            item=veto_feedback.setdefault(str(reason),{"reason":str(reason),"candidates":0,"tp_first":0,"sl_first":0})
+            item["candidates"]+=1
+            if row["outcome"] in ("TP1","TP2","TP3"): item["tp_first"]+=1
+            elif row["outcome"]=="SL": item["sl_first"]+=1
     probability=None
     try:
         value=float(score)
@@ -268,5 +279,6 @@ def feedback_for_engine(engine:str, score:Any=None, path:str|None=None)->dict[st
       "calibration_samples":int(cal["sample_count"]) if cal is not None else 0,
       "brier":cal["brier"] if cal is not None else None,
       "historical_outcomes_by_decision":by_decision,
+      "historical_veto_effectiveness":list(veto_feedback.values()),
       "policy":"ANNOTATION_ONLY_NO_AUTOMATIC_VETO_TUNING",
       "execution_enabled":False}
