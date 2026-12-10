@@ -76,3 +76,24 @@ def test_observer_report_api_reads_the_signal_database(monkeypatch, tmp_path):
     assert result["state"] == "COLLECTING"
     assert result["candidate_count"] == 0
     assert result["execution_enabled"] is False
+
+
+def test_observer_uses_candle_ranges_and_stop_wins_same_bar(tmp_path):
+    db=str(tmp_path/"observer-candles.sqlite3")
+    analysis=_analysis("REJECTED")
+    created=1_700_000_000_000
+    analysis["meta_governance"]["decisions"][0]["created_ms"]=created
+    record_candidates(analysis,"scan-candle",db)
+    bar={"ts":created+300_000,"open":1.1000,"high":1.1022,
+         "low":1.0978,"close":1.1010,"complete":True}
+    result=update_counterfactuals({
+        "now_ms":created+600_000,
+        "bars":{"EURUSD":{"M5":[bar]}},
+        "quotes":{"EURUSD":{"bid":1.1010,"ask":1.1011}},
+    },db)
+    assert result["resolved"]==1
+    assert result["resolved_by_source"]["OHLC_CANDLE_RANGE"]==1
+    report=observer_report(db)
+    outcome=report["outcomes_by_decision"][0]
+    assert outcome["outcome"]=="SL"
+    assert report["veto_effectiveness"][0]["sl_first"]==1
