@@ -78,7 +78,11 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
             warnings = list((signal.get("governance") or {}).get("warnings") or [])
             reasons = list(hard) + list(incomplete) + warnings
             state = "REJECTED" if hard else "REVIEW" if incomplete or warnings else "ACCEPTED"
-            if not hard and "UNRESOLVED_HIGH_IMPACT_RELEASE" in warnings: state = "WATCHLIST"
+            if not hard and any(reason in warnings for reason in (
+                "UNRESOLVED_HIGH_IMPACT_RELEASE", "REGIME_ENGINE_MISMATCH",
+                "VOLATILITY_DEAD_SCALP_REVIEW", "VOLATILITY_EXTREME_MANUAL_REVIEW",
+            )):
+                state = "WATCHLIST"
             entry = _number(signal.get("entry"))
             if not hard and entry is not None:
                 for previous in (history.get(symbol) or []):
