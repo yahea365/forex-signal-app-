@@ -1,0 +1,89 @@
+from app.elia_ai_engine_v3 import Bar, MarketSnapshot
+from app.quant_lab.fx_moe_signals import (
+    _weighted,
+    enrich_fx_moe,
+    causal_diagnostics,
+)
+
+
+def _bars(count=140, start=1.0800, step=0.00012, frame_ms=3_600_000):
+    rows = []
+    price = start
+    for i in range(count):
+        close = price + step
+        rows.append(Bar(
+            time=str((i + 1) * frame_ms),
+            open=price,
+            high=max(price, close) + 0.00008,
+            low=min(price, close) - 0.00008,
+            close=close,
+            volume=None,
+        ))
+        price = close
+    return rows
+
+
+def test_weighted_experts_do_not_require_unanimity():
+    experts = {
+        "trend": {"available": True, "score": 0.9},
+        "mean_reversion": {"available": True, "score": 0.2},
+        "volume": {"available": False, "score": None},
+        "macro": {"available": True, "score": -0.35},
+        "intermarket": {"available": False, "score": None},
+    }
+    weights = {"trend": .34, "mean_reversion": .13, "volume": .09,
+               "macro": .24, "intermarket": .20}
+    result = _weighted(experts, weights)
+    assert result["score"] > 0
+    assert result["active"] == ["trend", "mean_reversion", "macro"]
+    assert result["coverage"] < 1.0
+    assert result["epistemic_uncertainty"] > 0
+
+
+def test_fx_moe_adds_swing_and_multi_day_for_supported_pair_without_strict_consensus():
+    h1 = _bars(140, start=1.0800, step=0.00012)
+    h4 = _bars(140, start=1.0800, step=0.0005, frame_ms=4 * 3_600_000)
+    d1 = _bars(140, start=1.0800, step=0.0012, frame_ms=24 * 3_600_000)
+    market = MarketSnapshot(
+        symbol="EURUSD", bid=1.10, ask=1.1001,
+        h1=h1, h4=h4, d1=d1, dxy_bias=None,
+        data_age_seconds=5, source="test",
+    )
+    result = {"signals": []}
+    diag = enrich_fx_moe(market, result, {"now_ms": 10**15, "dxy": {"bars": []}}, {})
+    added = {item["engine"] for item in result["signals"]}
+    assert "SWING" in added
+    assert "MULTI_DAY" in added
+    assert diag["execution_enabled"] is False
+    assert diag["meta_learner"]["training_status"] == "NO_REVIEWED_OUTCOME_FIT"
+    for signal in result["signals"]:
+        assert signal["source"] == "QUANT_FX_MOE"
+        assert signal["entry"] > 0
+        assert signal["stop_loss"] != signal["entry"]
+        assert len(signal["take_profits"]) == 3
+
+
+def test_fx_moe_rejects_symbols_outside_eurusd_and_gbpusd():
+    market = MarketSnapshot(symbol="XAUUSD", bid=2000, ask=2000.1)
+    result = {"signals": []}
+    diag = enrich_fx_moe(market, result, {}, {})
+    assert diag["state"] == "UNSUPPORTED_SYMBOL"
+    assert result["signals"] == []
+
+
+def test_volume_expert_is_not_fabricated_when_feed_has_no_volume():
+    from app.quant_lab.fx_moe_signals import _volume_expert
+    assert _volume_expert(_bars())["available"] is False
+
+
+def test_causal_diagnostics_are_labeled_diagnostic_only_not_causality_proof():
+    pair = _bars(90, step=0.0001)
+    dxy = []
+    price = 105.0
+    for i in range(90):
+        close = price - 0.01
+        dxy.append({"ts": (i + 1) * 3_600_000, "close": close})
+        price = close
+    result = causal_diagnostics(pair, dxy)
+    assert result["state"] == "DIAGNOSTIC_ONLY"
+    assert "اثبات علت واقعی نیست" in result["interpretation"]

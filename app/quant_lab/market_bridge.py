@@ -224,6 +224,7 @@ def _fetch_biquote_dxy(client: httpx.Client, now_ms: int) -> dict[str, Any]:
         "supports": supports,
         "resistances": resistances,
         "history_bars": len(bars),
+        "bars": bars[-120:],
         "execution_enabled": False,
     }
 
