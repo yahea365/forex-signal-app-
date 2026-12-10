@@ -254,3 +254,5 @@ html,body{height:auto!important;min-height:100%!important;overflow-x:hidden!impo
 .news-values{display:flex;flex-wrap:wrap;gap:7px;margin:8px 0;font-size:.82rem}
 .news-values span{padding:4px 8px;border-radius:7px;background:rgba(125,145,165,.10)}
 .news-alert-note{padding:10px 2px;color:var(--muted,#a9b8c8)}
+
+.motor-line{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:6px 0}.motor-badge{display:inline-block;border:1px solid rgba(123,112,255,.55);border-radius:99px;padding:2px 8px;font-size:10px;font-weight:800;background:rgba(123,112,255,.1)}.motor-observers{display:flex;flex-wrap:wrap;gap:4px;margin:2px 0 8px;font-size:9px;color:var(--muted)}.motor-observer{display:inline-block;border:1px dashed rgba(123,112,255,.35);border-radius:7px;padding:2px 6px;background:rgba(123,112,255,.06);font-size:9px;line-height:1.6}
