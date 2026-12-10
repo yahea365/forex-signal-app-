@@ -62,7 +62,7 @@ public final class SignalNotificationWorker extends Worker {
                 for (int i = items.length() - 1; i >= 0; i--) {
                     JSONObject item = items.getJSONObject(i);
                     if (item.optLong("created_ms", 0L) >= enabledSince &&
-                        "OPEN".equals(item.optString("status", ""))) notifySignal(item);
+                        isActive(item.optString("status", ""))) notifySignal(item);
                 }
                 prefs.edit().putString(LAST_ID, newest).apply();
                 return Result.success();
@@ -86,6 +86,10 @@ public final class SignalNotificationWorker extends Worker {
         } finally {
             if (connection != null) connection.disconnect();
         }
+    }
+
+    private static boolean isActive(String status) {
+        return "OPEN".equals(status) || "TP1".equals(status) || "TP2".equals(status);
     }
 
     private void notifySignal(JSONObject item) {
