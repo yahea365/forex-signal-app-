@@ -310,7 +310,7 @@ function renderGlobalNewsImpact(data){
 function renderNewsPage(data){
  const news=(data&&data.news)||{},all=Array.isArray(news.events)?news.events:[];
  const events=all.filter(e=>['USD','EUR','GBP'].includes(String(e.currency||e.country||'').toUpperCase()))
-  .filter(e=>eventTimeMs(e)>0||/^\\d{4}-\\d{2}-\\d{2}$/.test(String(e.date_utc||'')))
+  .filter(e=>eventTimeMs(e)>0||/^\d{4}-\d{2}-\d{2}$/.test(String(e.date_utc||'')))
   .sort((a,b)=>eventTimeMs(a)-eventTimeMs(b));
  scheduleQuantNewsAlerts(events);
  const now=Date.now();
