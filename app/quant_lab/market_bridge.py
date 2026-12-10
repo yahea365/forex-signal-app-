@@ -137,10 +137,6 @@ def _refresh_predictive_m15_history(snapshot: dict[str, Any], now_ms: int) -> di
                         })
                     if aggregated:
                         symbol_root[tf] = aggregated[-300:]
-                        details.setdefault(symbol, {}).setdefault("aggregated_timeframes", {})[tf] = {
-                            "source": "Dukascopy closed M15 aggregation",
-                            "bars": len(aggregated),
-                        }
         details[symbol] = {
             "state": "READY" if len(combined) >= 520 else "INSUFFICIENT",
             "bars": len(combined),
@@ -493,6 +489,22 @@ def build_readonly_snapshot() -> dict[str, Any]:
         }
 
     report["predictive_history"] = _refresh_predictive_m15_history(snapshot, int(time.time() * 1000))
+    # Refresh the public readiness ledger after Dukascopy M15 fallback/aggregation.
+    usdjpy_bars = (snapshot.get("bars") or {}).get("USDJPY") or {}
+    for tf in ("M15", "H1", "H4", "D1"):
+        rows = usdjpy_bars.get(tf) if isinstance(usdjpy_bars.get(tf), list) else []
+        if rows:
+            report.setdefault("candles", {}).setdefault("USDJPY", {})[tf] = {
+                "state": "READY", "count": len(rows),
+                "source": "Dukascopy closed M15" if tf == "M15" else
+                          "Dukascopy closed M15 aggregation or validated mirror",
+                "last_bar_ts": rows[-1].get("ts"),
+            }
+    if not usdjpy_bars.get("M5"):
+        report.setdefault("candles", {}).setdefault("USDJPY", {})["M5"] = {
+            "state": "UNAVAILABLE", "count": 0,
+            "reason": "USDJPY M5 source not validated; no synthetic M5 candles",
+        }
 
     candle_ready = sum(1 for sym in SYMBOLS for tf in TIMEFRAMES
                        if report["candles"].get(sym, {}).get(tf, {}).get("state") == "READY")
