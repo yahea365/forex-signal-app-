@@ -25,6 +25,7 @@ if str(APP_DIR) not in sys.path:
 from .engine import forecast_snapshot, MODEL_VERSION
 from .forward_ledger import record_forecast, resolve_forecast, ledger_metrics
 from .predictive_models import predict_from_trained_artifacts
+from .market_bridge import build_readonly_snapshot
 
 app = FastAPI(title="ELIA QUANT Research API", version=MODEL_VERSION,
               description="Independent research forecasts only; no trading or broker execution.")
@@ -77,6 +78,15 @@ def eight_core_analysis(request: SnapshotRequest) -> dict[str, Any]:
     except Exception as exc:
         raise HTTPException(status_code=422,
                             detail=f"Eight-core analysis unavailable: {type(exc).__name__}") from exc
+
+
+@app.get("/api/quant/market-data")
+def quant_market_data() -> dict[str, Any]:
+    """Fetch a fresh read-only mirror of ELIA TRADE market data for this session."""
+    result = build_readonly_snapshot()
+    if result.get("state") in ("NOT_CONFIGURED", "INVALID_CONFIGURATION"):
+        raise HTTPException(status_code=503, detail=result.get("reason", "منبع داده تنظیم نشده است."))
+    return result
 
 
 @app.get("/health")
@@ -173,6 +183,8 @@ def quant_diagnostics() -> dict[str, Any]:
         "reviewed_model_artifacts_configured": artifacts_ready,
         "trained_model_summary": training_summary,
         "ledger_db_configured": bool(os.environ.get("ELIA_QUANT_LEDGER_DB")),
+        "elia_trade_readonly_source_configured": bool(os.environ.get("ELIA_TRADE_READONLY_BASE_URL")),
+        "automatic_market_data": "read_only_GET_mirror",
         "rate_differential_live_feed_configured": False,
         "market_data_note": "Snapshot باید با timestamp معتبر و منبع داده تأییدشده به API ارسال شود.",
         "warning": "مدل‌های پژوهشی تا بررسی artifact، کالیبراسیون و آزمون زنده رأی معاملاتی نمی‌دهند."
