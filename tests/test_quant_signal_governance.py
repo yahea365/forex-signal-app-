@@ -60,3 +60,4 @@ def test_governance_is_shadow_only_and_flags_news_session_and_mtf():
     assert "LOW_LIQUIDITY_SESSION" in result["warnings"]
     assert "UNRESOLVED_HIGH_IMPACT_RELEASE" in result["warnings"]
     assert "STRONG_MTF_OPPOSITION" in result["warnings"]
+
