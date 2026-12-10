@@ -16,7 +16,7 @@ MODEL_VERSION = "elia-composite-brain-v1.0"
 HORIZONS = ("30m", "4h", "6h", "24h", "3d", "7d", "14d", "30d")
 TECHNICAL_HORIZON_ENGINES = {
     "30m": {"SCALP", "REVERSAL"},
-    "4h": {"SCALP", "SWING", "REVERSAL"},
+    "4h": {"SWING", "REVERSAL"},
     "6h": {"SWING", "REVERSAL"},
     "24h": {"SWING", "MULTI_DAY", "REVERSAL"},
     "3d": {"MULTI_DAY"},
