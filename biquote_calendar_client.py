@@ -8,11 +8,11 @@ import time
 import httpx
 
 BASE_URL="https://biquote.io/api/calendar"
-COUNTRIES="US,EU,GB,DE,FR,IT,ES,IE,NL,BE,AT,PT,GR,FI"
-CURRENCIES={"USD","EUR","GBP"}
+COUNTRIES="US,EU,GB,JP,DE,FR,IT,ES,IE,NL,BE,AT,PT,GR,FI"
+CURRENCIES={"USD","EUR","GBP","JPY"}
 COUNTRY_CURRENCY={
     "US":"USD","EU":"EUR","EMU":"EUR","EA":"EUR","EZ":"EUR",
-    "GB":"GBP","DE":"EUR","FR":"EUR","IT":"EUR","ES":"EUR",
+    "GB":"GBP","JP":"JPY","DE":"EUR","FR":"EUR","IT":"EUR","ES":"EUR",
     "IE":"EUR","NL":"EUR","BE":"EUR","AT":"EUR","PT":"EUR",
     "GR":"EUR","FI":"EUR","LU":"EUR","CY":"EUR","MT":"EUR",
     "SI":"EUR","SK":"EUR","EE":"EUR","LV":"EUR","LT":"EUR",
@@ -122,7 +122,7 @@ class BiQuoteCalendarClient:
             "checked_at":now_ms,"provider_fetched_at":now_ms,
             "events":events,"event_count":len(events),
             "coverage_start":start,"coverage_end":(today+timedelta(days=30)).isoformat(),
-            "coverage_scope":"USD/EUR/GBP; US, EU, GB and euro-area member-country releases",
+            "coverage_scope":"USD/EUR/GBP/JPY; US, EU, GB, Japan and euro-area member-country releases",
             "coverage_complete":complete,"truncated":truncated,
             "invalid_rows_skipped":invalid_rows,
             "range_endpoint_ok":range_ok,"upcoming_endpoint_ok":upcoming_ok,
