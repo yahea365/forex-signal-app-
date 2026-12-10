@@ -37,7 +37,7 @@ async function loadSignalHistory(){
   const items=result.items||[];
   $('signalHistorySummary').textContent='کل ثبت‌شده: '+result.total+' · باز: '+result.open;
   if(!items.length){$('signalHistoryList').innerHTML='<div class="empty">هنوز سیگنال خودکاری ثبت نشده است؛ پس از دریافت داده معتبر، سامانه به‌طور خودکار بررسی می‌کند.</div>';return;}
-  const labels={OPEN:'باز',TP1:'هدف اول',TP2:'هدف دوم',TP3:'هدف سوم',TP_DONE:'همه اهداف',SL:'حد ضرر',EXPIRED:'منقضی'};
+  const labels={OPEN:'باز',TP1:'هدف اول',TP2:'هدف دوم',TP3:'هدف سوم',TP1_DONE:'هدف اول کامل شد',TP2_DONE:'هدف دوم کامل شد',TP3_DONE:'هدف سوم کامل شد',TP_DONE:'همه اهداف',SL:'حد ضرر',EXPIRED:'منقضی'};
   $('signalHistoryList').innerHTML=items.map(x=>{
    const time=new Date(x.created_ms).toLocaleString('fa-IR');
    const targets=(x.take_profits||[]).map((v,i)=>'TP'+(i+1)+': '+Number(v).toFixed(5)).join(' · ');
