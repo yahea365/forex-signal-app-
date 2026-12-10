@@ -34,6 +34,24 @@ class FakeClient:
                      "open": 1.1, "high": 1.101, "low": 1.099, "close": 1.1005}
                     for i in range(10)]
             return FakeResponse({"valid": True, "candles": bars, "source": "ELIA TRADE"})
+        if url.endswith("/api/DXY"):
+            return FakeResponse({
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "mid": 104.5, "dayDiffPercent": 0.25,
+                "source": "test-dxy-provider", "marketState": "open", "stale": False,
+            })
+        if url.endswith("/api/DXY/ohlc"):
+            bars = []
+            for i in range(80):
+                close = 103.0 + i * 0.02
+                bars.append({
+                    "openTime": datetime.fromtimestamp(
+                        (now - (80-i)*3_600_000) / 1000, timezone.utc).isoformat(),
+                    "open": close - 0.005, "high": close + 0.01,
+                    "low": close - 0.01, "close": close,
+                    "isOpen": False,
+                })
+            return FakeResponse({"symbol": "DXY", "interval": "1h", "bars": bars})
         if "biquote.io/api/" in url:
             return FakeResponse({
                 "timestamp": datetime.now(timezone.utc).isoformat(),
