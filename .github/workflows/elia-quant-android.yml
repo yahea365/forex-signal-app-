@@ -5,6 +5,7 @@ on:
     branches: [elia-quant-independent]
     paths:
       - "app/quant_lab/api.py"
+      - "app/elia_ai_engine_v3.py"
       - "app/quant_lab/market_bridge.py"
       - "app/quant_lab/predictive_models.py"
       - "app/quant_lab/mobile/**"
@@ -91,7 +92,7 @@ jobs:
           gradle --no-daemon assembleOfflineDebug \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=7 -PfxVersionName=1.2.4
+            -PfxVersionCode=8 -PfxVersionName=1.2.5
 
       - name: Audit offline APK and checksum
         run: |
@@ -158,7 +159,7 @@ jobs:
           gradle --no-daemon assembleOnlineDebug \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=7 -PfxVersionName=1.2.4 \
+            -PfxVersionCode=8 -PfxVersionName=1.2.5 \
             -PfxApiBaseUrl="$ELIA_QUANT_ANDROID_API_BASE_URL"
 
       - name: Audit online APK and checksum
