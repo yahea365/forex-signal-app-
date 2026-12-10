@@ -73,6 +73,24 @@ def test_usdjpy_waits_without_verified_market_data():
 
 
 from app.quant_lab.news.news_engine import NewsEngine
+from biquote_calendar_client import _normalize
+from news_signal_context_v1 import PAIR_CURRENCIES, PIP_SIZE
+
+
+def test_japan_calendar_rows_normalize_to_jpy():
+    row = _normalize({
+        "id": "boj-rate", "countryCode": "JP", "name": "BoJ Policy Rate",
+        "importance": "high", "timeMode": "exact",
+        "time": "2026-12-11T00:00:00Z",
+    })
+    assert row["currency"] == "JPY"
+    assert row["country_code"] == "JP"
+
+
+def test_usdjpy_news_context_uses_quote_currency_and_jpy_pips():
+    assert PAIR_CURRENCIES["USDJPY"] == {"USD": 1, "JPY": -1}
+    assert PIP_SIZE["USDJPY"] == 0.01
+
 
 
 def test_news_intelligence_maps_jpy_and_usd_events_to_usdjpy():
