@@ -19,6 +19,7 @@ import sys
 import os
 import secrets
 import hashlib
+import logging
 
 ROOT = Path(__file__).resolve().parents[2]
 APP_DIR = ROOT / "app"
@@ -45,6 +46,7 @@ _auto_signal_cache: dict[str, Any] = {"state": "WAITING", "analysis": None, "upd
 _market_cache: dict[str, Any] = {"state": "WAITING", "snapshot": None, "report": None,
                                  "updated_at_ms": None, "last_error": None}
 _market_refresh_task: asyncio.Task | None = None
+logger = logging.getLogger('elia_quant.automatic')
 
 
 def _persist_json(path: Path, payload: dict[str, Any]) -> None:
@@ -66,6 +68,7 @@ async def _run_automatic_analysis(snapshot: dict[str, Any]) -> None:
     signature = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
     if signature == _auto_signal_cache.get("snapshot_signature"):
         return
+    _auto_signal_cache["last_attempt_ms"] = int(time.time() * 1000)
     try:
         try:
             from app.elia_v3_adapter import run_v3
@@ -90,8 +93,15 @@ async def _run_automatic_analysis(snapshot: dict[str, Any]) -> None:
         scan_record = await asyncio.to_thread(record_scan, analysis, snapshot, signature)
         _auto_signal_cache["signal_lifecycle"] = lifecycle
         _auto_signal_cache["scan_record"] = scan_record
+        _auto_signal_cache["last_error"] = None
+        logger.info("automatic_analysis_complete signature=%s signals=%s new=%s transitions=%s",
+                    signature[:12], analysis.get("summary", {}).get("signals"),
+                    lifecycle.get("created_count"), lifecycle.get("transition_count"))
     except Exception as exc:
-        _auto_signal_cache["last_error"] = type(exc).__name__
+        _auto_signal_cache["state"] = "ERROR"
+        _auto_signal_cache["last_error"] = f"{type(exc).__name__}: {str(exc)[:240]}"
+        _auto_signal_cache["updated_at_ms"] = int(time.time() * 1000)
+        logger.exception("automatic_analysis_failed signature=%s", signature[:12])
 
 
 async def _market_poll_loop() -> None:
@@ -108,13 +118,17 @@ async def _market_poll_loop() -> None:
                     "last_error": None,
                 }
                 await asyncio.to_thread(_persist_market_cache, _market_cache)
+                logger.info("market_snapshot_refreshed age_ms=%s report_ready=%s",
+                            _market_cache.get("updated_at_ms"), _market_cache.get("report", {}).get("state"))
                 await _run_automatic_analysis(_market_cache["snapshot"])
             else:
                 _market_cache["last_error"] = result.get("reason", "منبع داده آماده نیست")
                 _market_cache["last_attempt_ms"] = int(time.time() * 1000)
+                logger.warning("market_snapshot_unavailable reason=%s", str(_market_cache["last_error"])[:240])
         except Exception as exc:
-            _market_cache["last_error"] = type(exc).__name__
+            _market_cache["last_error"] = f"{type(exc).__name__}: {str(exc)[:240]}"
             _market_cache["last_attempt_ms"] = int(time.time() * 1000)
+            logger.exception("market_poll_failed")
         elapsed = max(0, (int(time.time() * 1000) - started) / 1000)
         await asyncio.sleep(max(5, MARKET_POLL_SECONDS - elapsed))
 
@@ -346,6 +360,9 @@ def quant_diagnostics() -> dict[str, Any]:
         "automatic_eight_core_analysis": "enabled_on_changed_snapshot",
         "automatic_analysis_available": bool(_auto_signal_cache.get("analysis")),
         "automatic_analysis_updated_at_ms": _auto_signal_cache.get("updated_at_ms"),
+        "automatic_analysis_state": _auto_signal_cache.get("state"),
+        "automatic_analysis_last_attempt_ms": _auto_signal_cache.get("last_attempt_ms"),
+        "automatic_analysis_last_error": _auto_signal_cache.get("last_error"),
         "signal_history_enabled": True,
         "signal_history_database": "persistent_sqlite_on_data_volume",
         "rate_differential_live_feed_configured": False,
