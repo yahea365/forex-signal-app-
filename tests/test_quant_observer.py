@@ -53,8 +53,8 @@ def test_observer_calibrator_waits_for_100_resolved_candidates(tmp_path):
     con.execute("UPDATE observer_candidates SET outcome='SL' WHERE rowid%2=1")
     con.commit();con.close()
     result=recalibrate(db)
-    assert result["state"]=="CALIBRATED_RESEARCH_ONLY"
-    assert result["samples"]==100
+    assert result["state"]=="CALIBRATION_UPDATED"
+    assert result["engines"][0]["samples"]==100
     assert result["execution_enabled"] is False
     assert observer_report(db)["sizing_enabled"] is False
 
