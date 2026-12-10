@@ -1,5 +1,5 @@
-name: Build ELIA QUANT Android APKs (E build marker)
-# ELIA QUANT 1.3.2 release candidate · internal marker E
+name: Build ELIA QUANT Android APKs
+# ELIA QUANT 1.3.2 release candidate
 
 on:
   push:
@@ -53,7 +53,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Prepare ELIA QUANT E offline assets and audit
+      - name: Prepare ELIA QUANT offline assets and audit
         run: |
           python - <<'PY'
           import json, os, shutil, sys
@@ -91,7 +91,7 @@ jobs:
           PY
           python scripts/audit_android_offline_shell.py
 
-      - name: Build ELIA QUANT E offline preview APK
+      - name: Build ELIA QUANT offline preview APK
         working-directory: android-offline-shell
         run: |
           gradle --no-daemon assembleOfflineDebug \
@@ -107,10 +107,10 @@ jobs:
           sha256sum android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk \
             > android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk.sha256
 
-      - name: Upload ELIA QUANT E offline APK
+      - name: Upload ELIA QUANT offline APK
         uses: actions/upload-artifact@v4
         with:
-          name: elia-quant-e-android-offline-apk
+          name: elia-quant-android-offline-apk
           path: |
             android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk
             android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk.sha256
@@ -176,11 +176,11 @@ jobs:
           sha256sum android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk \
             > android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk.sha256
 
-      - name: Upload ELIA QUANT E online APK
+      - name: Upload ELIA QUANT online APK
         if: ${{ env.ELIA_QUANT_ANDROID_API_BASE_URL != '' }}
         uses: actions/upload-artifact@v4
         with:
-          name: elia-quant-e-android-online-apk
+          name: elia-quant-android-online-apk
           path: |
             android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk
             android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk.sha256
