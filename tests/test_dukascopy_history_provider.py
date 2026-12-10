@@ -76,3 +76,9 @@ def test_yahoo_history_partial_pair_does_not_discard_other_pair():
     result = fetch_yahoo_m15(now_ms=now, client=PartialClient())
     assert len(result["EURUSD"]) == 20
     assert result["GBPUSD"] == []
+
+def test_usdjpy_bi5_decoder_uses_three_decimal_point_scale():
+    raw=struct.pack(">IIIff",1000,155123,155113,1.0,1.0)
+    base=int(datetime(2026,1,1,tzinfo=timezone.utc).timestamp()*1000)
+    ticks=_decode_day(lzma.compress(raw),base,point=1000)
+    assert ticks==[(base+1000,155.118)]
