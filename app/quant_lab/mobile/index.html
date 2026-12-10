@@ -20,11 +20,18 @@
  <div class="small" id="buildMode">حالت برنامه: در حال خواندن تنظیمات</div>
 </section>
 <nav class="tabs">
- <button class="active" data-tab="analysis">تحلیل بازار</button>
+ <button class="active" data-tab="analysis">خانه</button>
+ <button data-tab="signals">سیگنال‌ها</button>
+ <button data-tab="forecast">پیش‌بینی آماری</button>
+ <button data-tab="models">هوش پیش‌بینی</button>
+ <button data-tab="charts">نمودارها</button>
+ <button data-tab="sr">حمایت و مقاومت</button>
+ <button data-tab="news">اخبار</button>
+ <button data-tab="dxy">شاخص دلار</button>
  <button data-tab="history">تاریخچه سیگنال</button>
- <button data-tab="models">مدل‌های هوشمند</button>
- <button data-tab="ledger">دفتر ارزیابی</button>
- <button data-tab="settings">تنظیمات و داده</button>
+ <button data-tab="scan-history">تاریخچه اسکن</button>
+ <button data-tab="status">وضعیت داده</button>
+ <button data-tab="settings">حساب و تنظیمات</button>
 </nav>
 <main>
 <section data-panel="analysis">
@@ -50,6 +57,30 @@
   <div id="forecastOutput" class="empty">پیش‌بینی‌های ۶ ساعت تا ۳۰ روز پس از دریافت کندل کافی نمایش داده می‌شود.</div>
  </div>
 </section>
+<section data-panel="signals" hidden>
+ <div class="panel"><h2>سیگنال‌های زنده و خودکار</h2><p class="muted">سیگنال‌های هشت هسته، ورود، حد ضرر، اهداف و دلایل تصمیم. این خروجی پژوهشی است.</p><div id="signalsPageOutput" class="empty">در انتظار تحلیل خودکار سرور…</div></div>
+</section>
+<section data-panel="forecast" hidden>
+ <div class="panel"><h2>پیش‌بینی آماری چندافقی</h2><p class="muted">جهت، احتمال‌های مدل، عدم‌قطعیت و رژیم بازار؛ درصدها احتمال برد معامله نیستند.</p><div id="forecastPageOutput" class="empty">در انتظار داده کافی…</div></div>
+</section>
+<section data-panel="charts" hidden>
+ <div class="panel"><h2>نمودار قیمت</h2><div class="row"><label>جفت‌ارز<select id="chartSymbol"><option value="EURUSD">EUR/USD</option><option value="GBPUSD">GBP/USD</option></select></label><label>بازه زمانی<select id="chartTimeframe"><option>M5</option><option>M15</option><option>H1</option><option>H4</option><option>D1</option></select></label></div><div id="chartMeta" class="small">در انتظار کندل معتبر…</div><div id="chartPageOutput" class="chart-scroll empty">نمودار پس از دریافت داده نمایش داده می‌شود.</div></div>
+</section>
+<section data-panel="sr" hidden>
+ <div class="panel"><h2>حمایت و مقاومت</h2><p class="muted">سطوح محاسبه‌شده از کندل‌های دریافتی؛ در صورت ناکافی‌بودن داده، سطح ساختگی نمایش داده نمی‌شود.</p><div id="srPageOutput" class="empty">در انتظار کندل معتبر…</div></div>
+</section>
+<section data-panel="news" hidden>
+ <div class="panel"><h2>اخبار اقتصادی</h2><p class="muted">تقویم و زمینه خبر از snapshot سرور؛ نبود داده به‌معنی نبود خبر نیست.</p><div id="newsPageOutput" class="empty">در انتظار داده تقویم…</div></div>
+</section>
+<section data-panel="dxy" hidden>
+ <div class="panel"><h2>شاخص دلار آمریکا · DXY</h2><p class="muted">DXY فقط زمینه تحلیلی است و به‌تنهایی سیگنال را مسدود نمی‌کند.</p><div id="dxyPageOutput" class="empty">در انتظار داده DXY…</div></div>
+</section>
+<section data-panel="scan-history" hidden>
+ <div class="panel"><h2>تاریخچه اسکن خودکار</h2><p class="muted">آخرین چرخه‌های دریافت داده و تحلیل سمت سرور.</p><div id="scanHistoryOutput" class="empty">هنوز چرخه‌ای ثبت نشده است.</div></div>
+</section>
+<section data-panel="status" hidden>
+ <div class="panel"><h2>وضعیت داده و موتورهای هشت‌گانه</h2><div id="statusPageOutput" class="empty">در حال بررسی اتصال…</div></div>
+</section>
 <section data-panel="history" hidden>
  <div class="panel">
   <h2>تاریخچه خودکار سیگنال‌ها</h2>
@@ -57,6 +88,15 @@
   <div class="row"><button id="refreshSignalHistory" class="btn primary">به‌روزرسانی تاریخچه</button><span id="signalHistorySummary" class="small">در انتظار داده</span></div>
   <div id="signalHistoryList" class="empty">تاریخچه هنوز بارگذاری نشده است.</div>
  </div>
+<div class="panel ledger-embedded">
+ <div class="panel">
+  <h2>دفتر ثبت و ارزیابی پیش‌بینی‌ها</h2>
+  <p class="muted">این بخش خطای پیش‌بینی، Brier Score و هزینه‌های ثبت‌شده را گزارش می‌کند. مسیرهای دفتر ثبت به کلید مدیریتی سرور نیاز دارند.</p>
+  <div class="row"><label>شناسه پیش‌بینی <select id="ledgerForecastId"><option value="">هنوز پیش‌بینی ثبت نشده</option></select></label><label>بازده واقعی (اعشاری)<input id="outcomeReturn" type="number" step="any" placeholder="مثلاً 0.001 یا -0.0008"></label></div>
+  <div class="row"><button id="resolveForecast" class="btn secondary">ثبت نتیجه واقعی</button><button id="loadLedger" class="btn secondary">دریافت معیارها</button></div>
+  <div id="ledgerOutput" class="empty">برای ثبت/مشاهده دفتر، کلید مدیریتی را در تنظیمات وارد کن.</div>
+ </div>
+</div>
 </section>
 <section data-panel="models" hidden>
  <div class="panel">
@@ -68,15 +108,7 @@
  </div>
  <div class="panel"><h2>آمادگی مدل‌ها</h2><div id="modelReadiness" class="empty">در حال بررسی…</div></div>
 </section>
-<section data-panel="ledger" hidden>
- <div class="panel">
-  <h2>دفتر ثبت و ارزیابی پیش‌بینی‌ها</h2>
-  <p class="muted">این بخش خطای پیش‌بینی، Brier Score و هزینه‌های ثبت‌شده را گزارش می‌کند. مسیرهای دفتر ثبت به کلید مدیریتی سرور نیاز دارند.</p>
-  <div class="row"><label>شناسه پیش‌بینی <select id="ledgerForecastId"><option value="">هنوز پیش‌بینی ثبت نشده</option></select></label><label>بازده واقعی (اعشاری)<input id="outcomeReturn" type="number" step="any" placeholder="مثلاً 0.001 یا -0.0008"></label></div>
-  <div class="row"><button id="resolveForecast" class="btn secondary">ثبت نتیجه واقعی</button><button id="loadLedger" class="btn secondary">دریافت معیارها</button></div>
-  <div id="ledgerOutput" class="empty">برای ثبت/مشاهده دفتر، کلید مدیریتی را در تنظیمات وارد کن.</div>
- </div>
-</section>
+
 <section data-panel="settings" hidden>
  <div class="panel">
   <h2>وضعیت سامانه</h2>
