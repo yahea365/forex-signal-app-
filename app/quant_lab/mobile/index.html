@@ -10,7 +10,7 @@
 <body>
 <div class="shell">
 <header class="top">
- <div class="brand-lockup"><span class="brand-emblem" aria-hidden="true"><svg viewBox="0 0 48 48"><defs><linearGradient id="eliaMark" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#70e7c2"/><stop offset="1" stop-color="#65aaff"/></linearGradient></defs><path d="M24 3 43 14v20L24 45 5 34V14z" fill="#102b40" stroke="url(#eliaMark)" stroke-width="1.8"/><path d="M13 29V19l7-5 7 4v11m-14-6 7 4 14-9M20 14v16m7-12v12" fill="none" stroke="url(#eliaMark)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div><div class="brand">ELIA <span>QUANT</span></div><div class="sub">نسخه 1.3.2 · تحلیل اختصاصی EUR/USD و GBP/USD</div></div></div>
+ <div class="brand-lockup"><span class="brand-emblem" aria-hidden="true"><svg viewBox="0 0 48 48"><defs><linearGradient id="eliaMark" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#70e7c2"/><stop offset="1" stop-color="#65aaff"/></linearGradient></defs><path d="M24 3 43 14v20L24 45 5 34V14z" fill="#102b40" stroke="url(#eliaMark)" stroke-width="1.8"/><path d="M13 29V19l7-5 7 4v11m-14-6 7 4 14-9M20 14v16m7-12v12" fill="none" stroke="url(#eliaMark)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div><div class="brand">ELIA <span>QUANT</span></div><div class="sub">نسخه 1.3.3 · تحلیل EUR/USD، GBP/USD و USD/JPY</div></div></div>
  <div id="connection" class="pill bad">در حال بررسی اتصال…</div>
  <label class="theme-picker" for="eliaThemeSelect"><span>🎨 تم</span><select id="eliaThemeSelect" aria-label="انتخاب پوسته"><option value="dark-pro">Dark Pro · مشکی طلایی</option><option value="midnight-blue">Midnight Blue · آبی نئونی</option><option value="light-premium">Light Premium · روشن</option></select></label>
 </header>
@@ -41,6 +41,7 @@
  <div class="grid two">
   <article class="panel"><h3>EUR/USD</h3><div id="eurState" class="wait">در انتظار تحلیل</div><div id="eurDetail" class="detail">داده معتبر لازم است.</div></article>
   <article class="panel"><h3>GBP/USD</h3><div id="gbpState" class="wait">در انتظار تحلیل</div><div id="gbpDetail" class="detail">داده معتبر لازم است.</div></article>
+  <article class="panel"><h3>USD/JPY</h3><div id="jpyState" class="wait">در انتظار تحلیل</div><div id="jpyDetail" class="detail">در انتظار داده معتبر USD/JPY</div></article>
  </div>
  <div class="panel">
   <h2>گزارش هشت هسته</h2>
@@ -58,7 +59,7 @@
  <div class="panel"><h2>پیش‌بینی آماری چندافقی</h2><p class="muted">جهت، احتمال‌های مدل، عدم‌قطعیت و رژیم بازار؛ درصدها احتمال برد معامله نیستند.</p><div id="forecastPageOutput" class="empty">در انتظار داده کافی…</div></div>
 </section>
 <section id="panel-charts" role="tabpanel" data-panel="charts" hidden>
- <div class="panel"><h2>نمودار حرفه‌ای بازار · EUR/USD و GBP/USD</h2><p class="muted">نمای شمعی پیشرفته با محور قیمت و زمان، میانگین‌های متحرک SMA20/SMA50، شاخص RSI و MACD؛ داده‌ها فقط از کندل‌های واقعی دریافتی ساخته می‌شوند.</p><div class="row"><label>جفت‌ارز<select id="chartSymbol"><option value="EURUSD">EUR/USD</option><option value="GBPUSD">GBP/USD</option></select></label><label>بازه زمانی<select id="chartTimeframe"><option>M5</option><option>M15</option><option>H1</option><option>H4</option><option>D1</option></select></label><label>تعداد کندل<select id="chartWindow"><option value="30">۳۰</option><option value="60" selected>۶۰</option><option value="100">۱۰۰</option><option value="200">۲۰۰</option><option value="300">۳۰۰</option></select></label></div><div id="chartMeta" class="small">در انتظار کندل معتبر…</div><div id="chartPageOutput" class="pro-chart-scroll empty">نمودار پس از دریافت داده نمایش داده می‌شود.</div></div>
+ <div class="panel"><h2>نمودار حرفه‌ای بازار · EUR/USD، GBP/USD و USD/JPY</h2><p class="muted">نمای شمعی پیشرفته با محور قیمت و زمان، میانگین‌های متحرک SMA20/SMA50، شاخص RSI و MACD؛ داده‌ها فقط از کندل‌های واقعی دریافتی ساخته می‌شوند.</p><div class="row"><label>جفت‌ارز<select id="chartSymbol"><option value="EURUSD">EUR/USD</option><option value="GBPUSD">GBP/USD</option><option value="USDJPY">USD/JPY</option></select></label><label>بازه زمانی<select id="chartTimeframe"><option>M5</option><option>M15</option><option>H1</option><option>H4</option><option>D1</option></select></label><label>تعداد کندل<select id="chartWindow"><option value="30">۳۰</option><option value="60" selected>۶۰</option><option value="100">۱۰۰</option><option value="200">۲۰۰</option><option value="300">۳۰۰</option></select></label></div><div id="chartMeta" class="small">در انتظار کندل معتبر…</div><div id="chartPageOutput" class="pro-chart-scroll empty">نمودار پس از دریافت داده نمایش داده می‌شود.</div></div>
 </section>
 <section id="panel-sr" role="tabpanel" data-panel="sr" hidden>
  <div class="panel"><h2>حمایت و مقاومت</h2><p class="muted">سطوح محاسبه‌شده از کندل‌های دریافتی؛ در صورت ناکافی‌بودن داده، سطح ساختگی نمایش داده نمی‌شود.</p><div id="srPageOutput" class="empty">در انتظار کندل معتبر…</div></div>
