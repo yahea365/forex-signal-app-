@@ -1,143 +1,111 @@
-"""ELIA QUANT meta-controller and explicit veto gates.
-
-This is an advisory signal-quality controller, not an order executor.
-Only objective integrity failures and near-identical opposing theses are hard
-vetoes. News, DXY, session, MTF and model uncertainty remain visible soft
-warnings so that context does not create blanket signal blackouts.
-"""
+"""ELIA QUANT meta-controller with enforced uncertainty and risk governance."""
 from __future__ import annotations
-
 import math
 from typing import Any
-
-HARD_VETOES = {"INVALID_DIRECTION", "INVALID_ENTRY", "INVALID_STOP", "INVALID_TARGETS",
-               "HIDDEN_SELF_HEDGE_WITHIN_SPREAD"}
-
-
+HARD_VETOES = {"INVALID_DIRECTION", "INVALID_ENTRY", "INVALID_STOP", "INVALID_TARGETS", "HIDDEN_SELF_HEDGE_WITHIN_SPREAD", "HIGH_MODEL_UNCERTAINTY"}
 def _number(value: Any) -> float | None:
     try:
         result = float(value)
         return result if math.isfinite(result) else None
     except (TypeError, ValueError, OverflowError):
         return None
-
-
 def _validate_candidate(signal: dict[str, Any]) -> tuple[list[str], list[str]]:
-    """Return hard integrity failures separately from incomplete-data warnings."""
-    hard: list[str] = []
-    soft: list[str] = []
+    hard, soft = [], []
     direction = str(signal.get("direction") or "").upper()
-    if direction not in ("BUY", "SELL"):
-        return ["INVALID_DIRECTION"], []
-    entry = _number(signal.get("entry"))
-    stop = _number(signal.get("stop_loss"))
+    if direction not in ("BUY", "SELL"): return ["INVALID_DIRECTION"], []
+    entry, stop = _number(signal.get("entry")), _number(signal.get("stop_loss"))
     targets = signal.get("take_profits")
-    if entry is None or entry <= 0:
-        hard.append("INVALID_ENTRY")
-    if stop is None:
-        soft.append("MISSING_STOP")
-    elif stop <= 0 or entry is None or (direction == "BUY" and stop >= entry) or (direction == "SELL" and stop <= entry):
-        hard.append("INVALID_STOP")
-    if targets is None or targets == []:
-        soft.append("MISSING_TARGETS")
-    elif not isinstance(targets, list):
-        hard.append("INVALID_TARGETS")
+    if entry is None or entry <= 0: hard.append("INVALID_ENTRY")
+    if stop is None: soft.append("MISSING_STOP")
+    elif stop <= 0 or entry is None or (direction == "BUY" and stop >= entry) or (direction == "SELL" and stop <= entry): hard.append("INVALID_STOP")
+    if targets is None or targets == []: soft.append("MISSING_TARGETS")
+    elif not isinstance(targets, list): hard.append("INVALID_TARGETS")
     else:
         parsed = [_number(x) for x in targets]
-        if any(x is None for x in parsed):
-            hard.append("INVALID_TARGETS")
-        elif entry is not None and direction == "BUY":
-            if any(x <= entry for x in parsed) or parsed != sorted(parsed):
-                hard.append("INVALID_TARGETS")
-        elif entry is not None and direction == "SELL":
-            if any(x >= entry for x in parsed) or parsed != sorted(parsed, reverse=True):
-                hard.append("INVALID_TARGETS")
+        if any(x is None for x in parsed): hard.append("INVALID_TARGETS")
+        elif entry is not None and direction == "BUY" and (any(x <= entry for x in parsed) or parsed != sorted(parsed)): hard.append("INVALID_TARGETS")
+        elif entry is not None and direction == "SELL" and (any(x >= entry for x in parsed) or parsed != sorted(parsed, reverse=True)): hard.append("INVALID_TARGETS")
+    uncertainty = _number(signal.get("uncertainty"))
+    if uncertainty is not None and uncertainty > 0.60: hard.append("HIGH_MODEL_UNCERTAINTY")
     return hard, soft
-
-
-def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any],
-                          generated_at_ms: int | None = None) -> dict[str, Any]:
-    """Annotate, veto invalid/conflicting candidates, and retain every decision."""
-    decisions: list[dict[str, Any]] = []
-    accepted_by_symbol: dict[str, list[dict[str, Any]]] = {}
-    summary = {"received": 0, "accepted": 0, "review": 0, "vetoed": 0}
+def _active_entries() -> dict[str, list[dict[str, Any]]]:
+    try:
+        from .auto_signal_history import _connect
+        con = _connect()
+        try:
+            rows = con.execute("SELECT symbol,direction,entry,cycle,engine,created_ms FROM signals WHERE status IN ('OPEN','TP1','TP2') ORDER BY created_ms DESC").fetchall()
+            out: dict[str, list[dict[str, Any]]] = {}
+            for row in rows: out.setdefault(str(row["symbol"]), []).append(dict(row))
+            return out
+        finally: con.close()
+    except Exception: return {}
+def _thesis_key(symbol: str, direction: str) -> str:
+    if symbol in ("EURUSD", "GBPUSD"): return "USD_STRENGTH" if direction == "SELL" else "USD_WEAKNESS"
+    return f"{symbol}_{direction}"
+def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], generated_at_ms: int | None = None, prior_signals: dict[str, list[dict[str, Any]]] | None = None) -> dict[str, Any]:
+    decisions = []
+    summary = {"received": 0, "accepted": 0, "review": 0, "watchlist": 0, "vetoed": 0}
+    history = prior_signals if prior_signals is not None else _active_entries()
+    thesis_groups: dict[str, list[dict[str, Any]]] = {}
     for symbol, item in symbols.items():
-        if not isinstance(item, dict):
-            continue
-        rows = item.get("signals") or []
+        if not isinstance(item, dict): continue
         prepared = []
         quote = ((snapshot.get("quotes") or {}).get(symbol) or {})
         bid, ask = _number(quote.get("bid")), _number(quote.get("ask"))
-        spread = max(0.0, ask - bid) if bid is not None and ask is not None and ask >= bid else None
-        pip_size = 0.01 if symbol.endswith("JPY") else 0.0001
-        tolerance = max(spread or 0.0, 0.5 * pip_size)
-        for index, signal in enumerate(rows):
-            if not isinstance(signal, dict):
-                continue
+        spread = max(0.0, ask-bid) if bid is not None and ask is not None and ask >= bid else 0.0
+        pip = 0.01 if symbol.endswith("JPY") else 0.0001
+        tolerance = max(spread, 0.5*pip)
+        for index, signal in enumerate(item.get("signals") or []):
+            if not isinstance(signal, dict): continue
             summary["received"] += 1
-            reasons, incomplete = _validate_candidate(signal)
-            prepared.append({"symbol": symbol, "index": index, "signal": signal,
-                             "reasons": reasons, "warnings": incomplete,
-                             "decision": "VETOED" if reasons else "REVIEW" if incomplete else "ACCEPTED"})
-        # Opposite candidates at effectively the same executable price are a
-        # hidden self-hedge, not two independent opportunities. Veto both.
+            hard, incomplete = _validate_candidate(signal)
+            warnings = list((signal.get("governance") or {}).get("warnings") or [])
+            reasons = list(hard) + list(incomplete) + warnings
+            state = "REJECTED" if hard else "REVIEW" if incomplete or warnings else "ACCEPTED"
+            if not hard and "UNRESOLVED_HIGH_IMPACT_RELEASE" in warnings: state = "WATCHLIST"
+            entry = _number(signal.get("entry"))
+            if not hard and entry is not None:
+                for previous in (history.get(symbol) or []):
+                    if str(previous.get("direction", "")).upper() != str(signal.get("direction", "")).upper(): continue
+                    old = _number(previous.get("entry"))
+                    if old is None: continue
+                    move = (entry-old)/pip
+                    worse = (signal.get("direction") == "SELL" and move < -15) or (signal.get("direction") == "BUY" and move > 15)
+                    if worse:
+                        reasons.append("ANTI_CHASING_ENTRY")
+                        signal["anti_chasing"] = {"previous_entry": old, "new_entry": entry, "adverse_entry_move_pips": round(abs(move), 1)}
+                        state = "WATCHLIST"
+                        break
+            prepared.append({"symbol": symbol, "index": index, "signal": signal, "reasons": reasons, "decision": state})
         for i, left in enumerate(prepared):
-            if left["reasons"]:
-                continue
-            a = left["signal"]
-            ea = _number(a.get("entry"))
-            for right in prepared[i + 1:]:
-                if right["reasons"]:
-                    continue
-                b = right["signal"]
-                eb = _number(b.get("entry"))
-                if (a.get("direction") != b.get("direction") and ea is not None
-                        and eb is not None and abs(ea - eb) <= tolerance):
+            if left["decision"] == "REJECTED": continue
+            a, ea = left["signal"], _number(left["signal"].get("entry"))
+            for right in prepared[i+1:]:
+                b, eb = right["signal"], _number(right["signal"].get("entry"))
+                if right["decision"] != "REJECTED" and a.get("direction") != b.get("direction") and ea is not None and eb is not None and abs(ea-eb) <= tolerance:
                     left["reasons"].append("HIDDEN_SELF_HEDGE_WITHIN_SPREAD")
                     right["reasons"].append("HIDDEN_SELF_HEDGE_WITHIN_SPREAD")
-                    left["decision"] = right["decision"] = "VETOED"
+                    left["decision"] = right["decision"] = "REJECTED"
         active = []
         for candidate in prepared:
-            signal = candidate["signal"]
-            warnings = list((signal.get("governance") or {}).get("warnings") or [])
-            decision = candidate["decision"]
-            if decision != "VETOED" and warnings:
-                decision = "REVIEW"
-            reason_codes = list(dict.fromkeys(candidate["reasons"] + candidate.get("warnings", []) + warnings))
-            motor_id = str(signal.get("motor_id") or signal.get("source") or
-                           signal.get("engine") or signal.get("cycle") or "CORE")
-            record = {
-                "symbol": symbol, "candidate_index": candidate["index"],
-                "motor_id": motor_id, "cycle": signal.get("cycle") or signal.get("engine"),
-                "direction": signal.get("direction"), "entry": signal.get("entry"),
-                "stop_loss": signal.get("stop_loss"),
-                "take_profits": signal.get("take_profits") or [],
-                "decision": decision, "vetoed": decision == "VETOED",
-                "reason_codes": reason_codes,
-                "source": signal.get("source"), "model_version": signal.get("model_version"),
-                "created_ms": generated_at_ms,
-            }
+            signal, state = candidate["signal"], candidate["decision"]
+            reasons = list(dict.fromkeys(candidate["reasons"]))
+            beta = _number(signal.get("beta"))
+            if beta is None: beta = _number((signal.get("governance") or {}).get("beta"))
+            multiplier = 0.5 if beta is not None and abs(beta) >= 0.95 else 1.0
+            if multiplier < 1: reasons.append("REGIME_EXTREME")
+            signal["risk_governance"] = {"regime_extreme": multiplier < 1, "risk_budget_multiplier": multiplier, "beta": beta, "execution_enabled": False}
+            thesis = _thesis_key(symbol, str(signal.get("direction") or "").upper())
+            signal["thesis"] = {"id": thesis, "risk_budget_unit": "ONE_RISK_PER_THESIS"}
+            motor = str(signal.get("motor_id") or signal.get("source") or signal.get("engine") or signal.get("cycle") or "CORE")
+            record = {"symbol": symbol, "candidate_index": candidate["index"], "motor_id": motor, "cycle": signal.get("cycle") or signal.get("engine"), "direction": signal.get("direction"), "entry": signal.get("entry"), "stop_loss": signal.get("stop_loss"), "take_profits": signal.get("take_profits") or [], "decision": state, "vetoed": state == "REJECTED", "reason_codes": reasons, "thesis_id": thesis, "risk_budget_multiplier": multiplier, "created_ms": generated_at_ms}
             decisions.append(record)
-            signal["meta_decision"] = {
-                "state": decision, "vetoed": decision == "VETOED",
-                "reason_codes": reason_codes, "motor_id": motor_id,
-                "execution_enabled": False,
-            }
-            if decision == "VETOED":
-                summary["vetoed"] += 1
-            elif decision == "REVIEW":
-                summary["review"] += 1
-                active.append(signal)
-            else:
-                summary["accepted"] += 1
-                active.append(signal)
-        accepted_by_symbol[symbol] = active
+            thesis_groups.setdefault(thesis, []).append(record)
+            signal["meta_decision"] = {"state": state, "vetoed": state == "REJECTED", "reason_codes": reasons, "motor_id": motor, "execution_enabled": False}
+            if state == "REJECTED": summary["vetoed"] += 1
+            elif state == "WATCHLIST": summary["watchlist"] += 1; active.append(signal)
+            elif state == "REVIEW": summary["review"] += 1; active.append(signal)
+            else: summary["accepted"] += 1; active.append(signal)
         item["signals"] = active
-    return {
-        "version": "elia-meta-controller-v1",
-        "mode": "ADVISORY_WITH_HARD_INTEGRITY_VETO",
-        "summary": summary, "decisions": decisions,
-        "hard_veto_codes": sorted(HARD_VETOES),
-        "news_and_dxy_are_not_hard_vetoes": True,
-        "execution_enabled": False,
-    }
+    theses = [{"thesis_id": key, "rendered_signals": len(rows), "independent_thesis_count": 1, "risk_budget_units": 1, "symbols": sorted({r["symbol"] for r in rows}), "risk_budget_multiplier": min(r["risk_budget_multiplier"] for r in rows)} for key, rows in sorted(thesis_groups.items())]
+    return {"version": "elia-meta-controller-v2", "mode": "GOVERNED_RESEARCH_NO_EXECUTION", "summary": {**summary, "rendered_signal_count": summary["received"], "independent_thesis_count": len(thesis_groups)}, "decisions": decisions, "theses": theses, "hard_veto_codes": sorted(HARD_VETOES), "watchlist_codes": ["UNRESOLVED_HIGH_IMPACT_RELEASE", "ANTI_CHASING_ENTRY"], "execution_enabled": False}
