@@ -447,12 +447,15 @@ def quant_exit_committee_latest(limit: int = 100) -> dict[str, Any]:
               if str(item.get("status") or "").upper() in ("OPEN", "TP1", "TP2")]
     actions = [item for item in active
                if (item.get("exit_committee") or {}).get("action") not in (None, "HOLD")]
+    recent_exit_events = [event for event in (history.get("events") or [])
+                          if event.get("event") in ("EXIT_NOW", "EXIT_COMMITTEE_UPDATE")]
     return {
-        "state": "READY" if active else "NO_OPEN_SIGNALS",
+        "state": "READY" if active or recent_exit_events else "NO_OPEN_SIGNALS",
         "open_signals": len(active),
         "action_required": len([item for item in actions
                                 if (item.get("exit_committee") or {}).get("manual_execution_required")]),
         "items": active,
+        "recent_exit_events": recent_exit_events,
         "execution_enabled": False,
         "broker_order_sent": False,
     }
