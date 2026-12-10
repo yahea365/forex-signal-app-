@@ -83,6 +83,19 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
         except Exception as shadow_exc:
             analysis["shadow_quality"] = {"state": "UNAVAILABLE", "reason": type(shadow_exc).__name__,
                                           "execution_enabled": False}
+        # Swing-core HMM regime diagnostics are shadow-only. Triple-barrier and
+        # meta-label dataset construction remain offline until historical base
+        # signal candidates are available; this layer cannot gate baseline signals.
+        try:
+            from .swing_research import evaluate_swing_shadow
+            analysis["swing_research"] = await asyncio.to_thread(
+                evaluate_swing_shadow, analysis, snapshot
+            )
+        except Exception as swing_exc:
+            analysis["swing_research"] = {
+                "state": "UNAVAILABLE", "reason": type(swing_exc).__name__,
+                "execution_enabled": False, "can_block_or_modify_signals": False
+            }
         try:
             forecast = await asyncio.to_thread(forecast_snapshot, snapshot)
         except Exception as forecast_exc:
