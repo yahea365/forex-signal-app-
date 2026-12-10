@@ -187,7 +187,7 @@ def forecast_symbol(snapshot: dict[str, Any], symbol: str) -> dict[str, Any]:
 
 def forecast_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
     symbols = {}
-    for symbol in ("EURUSD", "GBPUSD"):
+    for symbol in ("EURUSD", "GBPUSD", "USDJPY"):
         try:
             symbols[symbol] = forecast_symbol(snapshot, symbol)
         except Exception as exc:
