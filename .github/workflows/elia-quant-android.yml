@@ -91,7 +91,7 @@ jobs:
           gradle --no-daemon assembleOfflineDebug \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=1 -PfxVersionName=1.0.0
+            -PfxVersionCode=2 -PfxVersionName=1.1.0
 
       - name: Audit offline APK and checksum
         run: |
