@@ -386,6 +386,53 @@ def build_readonly_snapshot() -> dict[str, Any]:
         except Exception as exc:
             report["context"] = {"state": "UNAVAILABLE", "reason": type(exc).__name__}
 
+    # Partial independent calendar fallback is display/research only.
+    # It must never claim complete pair coverage or clear the news safety gate.
+    try:
+        calendar_client = globals().get("_biquote_calendar_client")
+        if calendar_client is None:
+            from biquote_calendar_client import BiQuoteCalendarClient
+            calendar_client = BiQuoteCalendarClient()
+            globals()["_biquote_calendar_client"] = calendar_client
+        fallback_news = calendar_client.fetch(now_ms=int(time.time() * 1000))
+        fallback_events = fallback_news.get("events") if isinstance(fallback_news, dict) else []
+        current_news = snapshot.get("news") if isinstance(snapshot.get("news"), dict) else {}
+        current_events = current_news.get("events") if isinstance(current_news.get("events"), list) else []
+        fallback_available = (
+            isinstance(fallback_news, dict)
+            and fallback_news.get("status") == "available"
+            and isinstance(fallback_events, list)
+            and len(fallback_events) > 0
+        )
+        used_fallback = bool(fallback_available and
+                             (current_news.get("status") != "clear" or not current_events))
+        if used_fallback:
+            fallback_news = dict(fallback_news)
+            fallback_news["status"] = "unknown"
+            fallback_news["coverage_complete"] = False
+            fallback_news["truncated"] = True
+            fallback_news["fallback_used"] = True
+            fallback_news["advisory_only"] = True
+            fallback_news["full_pair_gate_clear"] = False
+            snapshot["news"] = fallback_news
+            report.setdefault("context", {})["news"] = {
+                "state": "ADVISORY_PARTIAL", "source": fallback_news.get("source"),
+                "event_count": len(fallback_events), "coverage_complete": False,
+                "fallback_used": True, "gate_clear": False,
+            }
+        report.setdefault("context", {})["news_fallback"] = {
+            "state": fallback_news.get("status", "unknown") if isinstance(fallback_news, dict) else "unknown",
+            "source": fallback_news.get("source") if isinstance(fallback_news, dict) else None,
+            "event_count": len(fallback_events) if isinstance(fallback_events, list) else 0,
+            "coverage_complete": False,
+            "gate_clear": False,
+            "used": used_fallback,
+        }
+    except Exception as exc:
+        report.setdefault("context", {})["news_fallback"] = {
+            "state": "UNAVAILABLE", "reason": type(exc).__name__, "used": False,
+        }
+
     report["predictive_history"] = _refresh_predictive_m15_history(snapshot, int(time.time() * 1000))
 
     candle_ready = sum(1 for sym in SYMBOLS for tf in TIMEFRAMES
