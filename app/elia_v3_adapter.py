@@ -31,6 +31,10 @@ try:
     from quant_lab.signal_governance import assess_signal, classify_signal_clusters, unresolved_high_impact_news
 except ImportError:
     from .quant_lab.signal_governance import assess_signal, classify_signal_clusters, unresolved_high_impact_news
+try:
+    from quant_lab.meta_controller import apply_meta_controller
+except ImportError:
+    from .quant_lab.meta_controller import apply_meta_controller
 
 TIMEFRAMES = {"M5": "m5", "M15": "m15", "H1": "h1", "H4": "h4", "D1": "d1"}
 SUPPORTED_SYMBOLS = ("EURUSD", "GBPUSD")
@@ -346,8 +350,10 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
             "reason": (out.get(symbol, {}).get("context") or {}).get("news_reason"),
         } for symbol in SUPPORTED_SYMBOLS},
     )
+    meta_governance = apply_meta_controller(out, snapshot, now_ms)
     signals = sum(len(x.get("signals", [])) for x in out.values())
     return {
+        "meta_governance": meta_governance,
         "engine_version": "v4.0",
         "ensemble_version": "elia-eight-core-v1",
         "quant_moe_version": "elia-quant-fx-moe-v1.0",
