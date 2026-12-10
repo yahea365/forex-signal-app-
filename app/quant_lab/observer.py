@@ -171,6 +171,8 @@ def observer_report(path:str|None=None)->dict[str,Any]:
           SUM(outcome IN ('TP1','TP2','TP3')) wins,SUM(outcome='SL') losses,
           SUM(outcome='TIMEOUT') timeouts,AVG(mfe_pips) mfe,AVG(mae_pips) mae
           FROM observer_candidates GROUP BY engine,cycle,decision ORDER BY engine,cycle,decision""").fetchall()
+        recent=con.execute("""SELECT candidate_id,created_ms,symbol,cycle,engine,direction,entry,decision,
+          reason_codes_json,score,outcome FROM observer_candidates ORDER BY created_ms DESC LIMIT 50""").fetchall()
     finally: con.close()
     groups=[]
     for r in rows:
@@ -185,8 +187,20 @@ def observer_report(path:str|None=None)->dict[str,Any]:
     calibration={"state":"CALIBRATED_RESEARCH_ONLY" if cal else "NOT_CALIBRATED",
       "minimum_samples_per_engine":100,"by_engine":[{"engine":r["engine"],"samples":r["sample_count"],
       "brier":r["brier"],"fitted_ms":r["fitted_ms"]} for r in cal],"execution_enabled":False}
+    calibrators={r["engine"]:(float(r["intercept"]),float(r["slope"])) for r in cal}
+    recent_items=[]
+    for r in recent:
+        params=calibrators.get(r["engine"]); probability=None
+        if params is not None and r["score"] is not None:
+            z=max(-30.,min(30.,params[0]+params[1]*float(r["score"])))
+            probability=round(1/(1+math.exp(-z)),4)
+        recent_items.append({"candidate_id":r["candidate_id"],"created_ms":r["created_ms"],
+          "symbol":r["symbol"],"cycle":r["cycle"],"engine":r["engine"],"direction":r["direction"],
+          "entry":r["entry"],"decision":r["decision"],"reason_codes":json.loads(r["reason_codes_json"]),
+          "score":r["score"],"outcome":r["outcome"],"calibrated_p_win":probability})
     return {"state":"READY" if totals[0] else "COLLECTING","candidate_count":totals[0],
       "resolved_count":totals[1] or 0,"unresolved_count":totals[0]-(totals[1] or 0),
       "outcomes_by_decision":groups,"engine_breakdown":by_engine,"calibrator":calibration,
+      "recent_candidates":recent_items,
       "counterfactual_policy":"READ_ONLY_QUOTES; SL_WINS_IF_BARRIER_ORDER_AMBIGUOUS",
       "sizing_enabled":False,"execution_enabled":False}
