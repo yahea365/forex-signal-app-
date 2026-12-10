@@ -1,0 +1,22 @@
+name: Elia AI Engine v3 Alpha
+on:
+  push:
+    branches: [elia-ai-engine-v1]
+  pull_request:
+    branches: [main]
+    paths:
+      - "elia_ai_engine_v3.py"
+      - "tests/test_elia_ai_engine_v3.py"
+      - ".github/workflows/elia-ai-engine-v3.yml"
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile
+        run: python -m py_compile elia_ai_engine_v3.py tests/test_elia_ai_engine_v3.py
+      - name: Unit tests
+        run: python -m unittest discover -s tests -p "test_elia_ai_engine_v3.py" -v
