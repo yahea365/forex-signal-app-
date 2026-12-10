@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import time
 
 from app.quant_lab import market_bridge
+from app import dukascopy_history_provider
 
 
 class FakeResponse:
@@ -73,3 +74,40 @@ def test_bridge_requires_https_source(monkeypatch):
     monkeypatch.setenv("ELIA_QUANT_READONLY_TOKEN", "test-readonly-token")
     result = market_bridge.build_readonly_snapshot()
     assert result["state"] == "INVALID_CONFIGURATION"
+
+
+
+def test_predictive_history_supplements_300_bar_mirror_and_caches(tmp_path, monkeypatch):
+    now = int(time.time() * 1000)
+    now = (now // market_bridge.FRAME_MS["M15"]) * market_bridge.FRAME_MS["M15"]
+    rows = [
+        {"ts": now - (600 - i) * market_bridge.FRAME_MS["M15"],
+         "open": 1.1000 + i * 0.000001,
+         "high": 1.1002 + i * 0.000001,
+         "low": 1.0998 + i * 0.000001,
+         "close": 1.1001 + i * 0.000001,
+         "complete": True}
+        for i in range(600)
+    ]
+    calls = []
+    def fake_history(*, days, now_ms):
+        calls.append((days, now_ms))
+        return {"EURUSD": rows, "GBPUSD": rows}
+    monkeypatch.setattr(dukascopy_history_provider, "fetch_dukascopy_m15", fake_history)
+    monkeypatch.setattr(market_bridge, "M15_HISTORY_PATH", tmp_path / "m15.json")
+    monkeypatch.setattr(market_bridge, "_m15_history_cache", None)
+
+    snapshot = {"bars": {
+        "EURUSD": {"M15": rows[-300:]},
+        "GBPUSD": {"M15": rows[-300:]},
+    }}
+    result = market_bridge._refresh_predictive_m15_history(snapshot, now)
+    assert result["symbols"]["EURUSD"]["state"] == "READY"
+    assert result["symbols"]["GBPUSD"]["bars"] == 600
+    assert len(snapshot["bars"]["EURUSD"]["M15"]) == 600
+    assert len(calls) == 1
+    assert (tmp_path / "m15.json").is_file()
+
+    second = market_bridge._refresh_predictive_m15_history(snapshot, now + 60_000)
+    assert second["cache_refreshed"] is False
+    assert len(calls) == 1
