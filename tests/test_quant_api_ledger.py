@@ -36,7 +36,12 @@ def test_quant_dashboard_assets_and_diagnostics_are_served():
     assert page.status_code==200
     assert "ELIA QUANT" in page.text
     script=client.get("/static/quant.js")
-    assert script.status_code==200 and "runEight" in script.text
+    assert script.status_code==200
+    assert "loadLatestAutomaticSignals" in script.text
+    assert "تاریخ و ساعت ارائه" in script.text
+    assert "runEight" not in script.text
+    assert "snapshotInput" not in page.text
+    assert "snapshotFile" not in page.text
     diagnostics=client.get("/api/quant/diagnostics")
     assert diagnostics.status_code==200
     data=diagnostics.json()
