@@ -13,7 +13,17 @@ STAT_WEIGHT = 0.40
 AI_WEIGHT = 0.40
 TECH_WEIGHT = 0.20
 MODEL_VERSION = "elia-composite-brain-v1.0"
-HORIZONS = ("6h", "24h", "3d", "7d", "14d", "30d")
+HORIZONS = ("30m", "4h", "6h", "24h", "3d", "7d", "14d", "30d")
+TECHNICAL_HORIZON_ENGINES = {
+    "30m": {"SCALP", "REVERSAL"},
+    "4h": {"SCALP", "SWING", "REVERSAL"},
+    "6h": {"SWING", "REVERSAL"},
+    "24h": {"SWING", "MULTI_DAY", "REVERSAL"},
+    "3d": {"MULTI_DAY"},
+    "7d": {"MULTI_DAY"},
+    "14d": {"MULTI_DAY"},
+    "30d": {"MULTI_DAY"},
+}
 
 
 def _distribution(payload: dict[str, Any], horizon: str, kind: str) -> dict[str, float] | None:
@@ -131,18 +141,26 @@ def build_composite_brain(symbol: str, signals: list[dict[str, Any]],
     state = _read_state(path) if path else {}
     symbol_state = state.get(symbol, {}) if isinstance(state.get(symbol), dict) else {}
     technical, technical_meta = _technical_distribution(signals)
+    technical_by_horizon: dict[str, dict[str, Any]] = {}
     output: dict[str, Any] = {}
     now = int(time.time()*1000)
     for horizon in HORIZONS:
         stat = _distribution(statistical, horizon, "stat")
         ai_dist = _distribution(ai, horizon, "ai")
+        allowed_engines = TECHNICAL_HORIZON_ENGINES.get(horizon, set())
+        horizon_signals = [
+            sig for sig in signals
+            if str(sig.get("engine") or sig.get("cycle") or "UNKNOWN").upper() in allowed_engines
+        ]
+        tech_dist, tech_meta = _technical_distribution(horizon_signals)
+        technical_by_horizon[horizon] = tech_meta
         parts = []
         if stat is not None:
             parts.append(("statistical", stat, STAT_WEIGHT))
         if ai_dist is not None:
             parts.append(("predictive_ai", ai_dist, AI_WEIGHT))
-        if horizon == "24h" and technical is not None:
-            parts.append(("technical_cores", technical, TECH_WEIGHT))
+        if tech_dist is not None:
+            parts.append(("technical_cores", tech_dist, TECH_WEIGHT))
         if not parts:
             continue
         raw = _blend(parts)
@@ -190,6 +208,7 @@ def build_composite_brain(symbol: str, signals: list[dict[str, Any]],
         "probability": None,
         "horizons": output,
         "technical_evidence": technical_meta,
+        "technical_evidence_by_horizon": technical_by_horizon,
         "context": {
             "dxy_trend": context.get("dxy_trend", "UNKNOWN"),
             "dxy_role": "context_only",
