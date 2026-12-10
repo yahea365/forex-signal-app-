@@ -68,7 +68,7 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
     now_ms = int(time.time() * 1000)
     if not isinstance(snapshot, dict):
         return {
-            "engine_version": "v4.1-quant",
+            "engine_version": "v4.0",
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "status": "WAIT", "reason": "داده بازار دریافت نشده است.",
             "symbols": {}, "execution_enabled": False,
@@ -197,8 +197,9 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
     )
     signals = sum(len(x.get("signals", [])) for x in out.values())
     return {
-        "engine_version": "v4.1-quant",
+        "engine_version": "v4.0",
         "ensemble_version": "elia-eight-core-v1",
+        "quant_moe_version": "elia-quant-fx-moe-v1.0",
         "eight_core": eight_core_summary,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "status": "SIGNALS" if signals else "WAIT",
