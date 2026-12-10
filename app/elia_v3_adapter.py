@@ -41,6 +41,14 @@ try:
     from quant_lab.meta_controller import apply_meta_controller
 except ImportError:
     from .quant_lab.meta_controller import apply_meta_controller
+try:
+    from quant_lab.portfolio_intelligence import (
+        apply_regime_and_volatility, apply_correlation_and_trade_management,
+    )
+except ImportError:
+    from .quant_lab.portfolio_intelligence import (
+        apply_regime_and_volatility, apply_correlation_and_trade_management,
+    )
 
 TIMEFRAMES = {"M5": "m5", "M15": "m15", "H1": "h1", "H4": "h4", "D1": "d1"}
 SUPPORTED_SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY")
@@ -362,6 +370,10 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
             "news_policy": "ADVISORY_ONLY_NO_BLACKOUT",
             "dxy_policy": "ADVISORY_ONLY_NO_VETO",
         }
+        # Regime routing and volatility context are applied before Meta-Controller
+        # decisions so a regime mismatch becomes an auditable WATCHLIST reason,
+        # never a silently deleted candidate.
+        apply_regime_and_volatility(result, bars["H1"])
         out[symbol] = result
 
     # Quant-only diagnostics and signal overlays are added before the eight-core
@@ -380,9 +392,15 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         } for symbol in SUPPORTED_SYMBOLS},
     )
     meta_governance = apply_meta_controller(out, snapshot, now_ms)
+    portfolio_analysis = apply_correlation_and_trade_management(
+        {"meta_governance": meta_governance, "symbols": out}, snapshot
+    )
+    meta_governance = portfolio_analysis.get("meta_governance", meta_governance)
     signals = sum(len(x.get("signals", [])) for x in out.values())
     return {
         "meta_governance": meta_governance,
+        "portfolio_intelligence": portfolio_analysis.get("portfolio_intelligence", {}),
+        "portfolio_correlation_matrix": portfolio_analysis.get("portfolio_correlation_matrix", {}),
         "engine_version": "v4.0",
         "ensemble_version": "elia-eight-core-v1",
         "quant_moe_version": "elia-quant-fx-moe-v1.0",

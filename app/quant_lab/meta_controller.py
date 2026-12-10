@@ -78,7 +78,11 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
             warnings = list((signal.get("governance") or {}).get("warnings") or [])
             reasons = list(hard) + list(incomplete) + warnings
             state = "REJECTED" if hard else "REVIEW" if incomplete or warnings else "ACCEPTED"
-            if not hard and "UNRESOLVED_HIGH_IMPACT_RELEASE" in warnings: state = "WATCHLIST"
+            if not hard and any(reason in warnings for reason in (
+                "UNRESOLVED_HIGH_IMPACT_RELEASE", "REGIME_ENGINE_MISMATCH",
+                "VOLATILITY_DEAD_SCALP_REVIEW", "VOLATILITY_EXTREME_MANUAL_REVIEW",
+            )):
+                state = "WATCHLIST"
             entry = _number(signal.get("entry"))
             if not hard and entry is not None:
                 for previous in (history.get(symbol) or []):
@@ -150,7 +154,11 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                     fx_week_open = fx_week_open or (utc_now.weekday() == 6 and utc_now.hour >= 22)
                     promotion = promotion_rule.evaluate(signal, {
                         "session_ok": bool(signal.get("session_ok", fx_week_open)),
-                        "gates_blocked": "UNRESOLVED_HIGH_IMPACT_RELEASE" in reasons or "REVERSAL_PENDING_50_TP_SAMPLES" in reasons,
+                        "gates_blocked": any(reason in reasons for reason in (
+                            "UNRESOLVED_HIGH_IMPACT_RELEASE", "REVERSAL_PENDING_50_TP_SAMPLES",
+                            "REGIME_ENGINE_MISMATCH", "VOLATILITY_DEAD_SCALP_REVIEW",
+                            "VOLATILITY_EXTREME_MANUAL_REVIEW",
+                        )),
                     })
                     signal["promotion"] = promotion
                     if promotion.get("status") == "ACTIVE" and not signal.get("soft_vetoes"):
