@@ -32,7 +32,8 @@ from .engine import forecast_snapshot, MODEL_VERSION
 from .forward_ledger import record_forecast, resolve_forecast, ledger_metrics
 from .predictive_models import predict_from_trained_artifacts
 from .market_bridge import build_readonly_snapshot
-from .auto_signal_history import update_signal_history, list_signal_history, record_scan, list_scan_history
+from .auto_signal_history import (update_signal_history, list_signal_history, record_scan,
+                                    list_scan_history, record_signal_decisions)
 
 app = FastAPI(title="ELIA QUANT Research API", version=MODEL_VERSION,
               description="Independent research forecasts only; no trading or broker execution.")
@@ -211,8 +212,12 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
             "execution_enabled": False,
             "mode": "AUTOMATIC_RESEARCH_ONLY",
         }
+        # Signal Ledger records accepted, review and vetoed candidates independently.
+        decision_ledger = await asyncio.to_thread(record_signal_decisions, analysis, signature)
         lifecycle = await asyncio.to_thread(update_signal_history, analysis, snapshot)
         scan_record = await asyncio.to_thread(record_scan, analysis, snapshot, signature)
+        payload["meta_governance"] = analysis.get("meta_governance") or {}
+        payload["decision_ledger"] = decision_ledger
         payload["signal_lifecycle"] = lifecycle
         payload["scan_record"] = scan_record
         payload["last_attempt_ms"] = int(time.time() * 1000)
