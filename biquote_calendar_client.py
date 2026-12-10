@@ -1,5 +1,5 @@
 """BiQuote public forex economic calendar adapter.
-Display-only; calendar coverage is scoped to USD/EUR/GBP and never authorizes trades.
+Display-only; calendar coverage includes USD/EUR/GBP/JPY and never authorizes trades.
 """
 from __future__ import annotations
 from datetime import datetime, timezone, timedelta
