@@ -98,8 +98,8 @@ def unresolved_high_impact_news(news: Any, symbol: str, now_ms: int,
             if not resolved:
                 found.append({"name": event.get("name", "High-impact release"),
                               "minutes_since_release": round(age, 1),
-                              "actual_available": actual is not None,
-                              "forecast_available": forecast is not None,
+                              "actual_available": event.get("actual") is not None or event.get("actual_forecast_available") is True,
+                              "forecast_available": event.get("forecast") is not None,
                               "reaction_status": reaction.get("status", "unavailable")})
     return found
 
