@@ -21,6 +21,12 @@ def _connect(path: str | None = None):
       status TEXT NOT NULL, outcome_price REAL, reason TEXT,
       fingerprint TEXT NOT NULL, raw_json TEXT NOT NULL)""")
     con.execute("CREATE INDEX IF NOT EXISTS idx_signals_created ON signals(created_ms DESC)")
+    con.execute("""CREATE TABLE IF NOT EXISTS scans(
+      id INTEGER PRIMARY KEY AUTOINCREMENT, created_ms INTEGER NOT NULL,
+      snapshot_signature TEXT NOT NULL UNIQUE, status TEXT NOT NULL,
+      signal_count INTEGER NOT NULL, quote_summary_json TEXT NOT NULL,
+      analysis_summary_json TEXT NOT NULL)""")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_scans_created ON scans(created_ms DESC)")
     con.commit()
     return con
 
@@ -131,3 +137,44 @@ def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = 
     finally:
         con.close()
     return {"total": total, "open": open_count, "items": items, "execution_enabled": False}
+
+def record_scan(analysis: dict[str, Any], snapshot: dict[str, Any],
+                signature: str, path: str | None = None) -> dict[str, Any]:
+    now = int(time.time() * 1000)
+    symbols = analysis.get("symbols") or {}
+    signal_count = sum(len(item.get("signals") or []) for item in symbols.values())
+    quotes = {}
+    for symbol, quote in (snapshot.get("quotes") or {}).items():
+        if isinstance(quote, dict):
+            quotes[symbol] = {"bid": quote.get("bid"), "ask": quote.get("ask"),
+                              "ts": quote.get("ts"), "source": quote.get("source")}
+    summary = {"symbols": {symbol: {"status": item.get("market_status", item.get("status", "WAIT")),
+                                    "signals": len(item.get("signals") or []),
+                                    "blocked_reasons": item.get("blocked_reasons") or []}
+                           for symbol, item in symbols.items()},
+               "eight_core": (analysis.get("eight_core") or {}).get("summary", {})}
+    con = _connect(path)
+    try:
+        cur = con.execute("""INSERT OR IGNORE INTO scans(created_ms,snapshot_signature,status,
+          signal_count,quote_summary_json,analysis_summary_json) VALUES(?,?,?,?,?,?)""",
+          (now, signature, str(analysis.get("status") or "WAIT"), signal_count,
+           json.dumps(quotes, ensure_ascii=False), json.dumps(summary, ensure_ascii=False)))
+        con.execute("DELETE FROM scans WHERE id NOT IN (SELECT id FROM scans ORDER BY created_ms DESC LIMIT 1000)")
+        con.commit()
+        return {"recorded": cur.rowcount == 1, "created_ms": now, "signal_count": signal_count}
+    finally:
+        con.close()
+
+def list_scan_history(limit: int = 100, path: str | None = None) -> dict[str, Any]:
+    con = _connect(path)
+    try:
+        rows = con.execute("SELECT * FROM scans ORDER BY created_ms DESC LIMIT ?",
+                           (max(1, min(int(limit), 300)),)).fetchall()
+        total = con.execute("SELECT COUNT(*) FROM scans").fetchone()[0]
+        items = [{"id": r["id"], "created_ms": r["created_ms"], "status": r["status"],
+                  "signal_count": r["signal_count"],
+                  "quotes": json.loads(r["quote_summary_json"]),
+                  "summary": json.loads(r["analysis_summary_json"])} for r in rows]
+    finally:
+        con.close()
+    return {"total": total, "items": items, "execution_enabled": False}
