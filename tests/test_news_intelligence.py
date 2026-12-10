@@ -1,4 +1,6 @@
 from datetime import datetime, timezone, timedelta
+import math
+import numpy as np
 import pandas as pd
 
 from app.quant_lab.news.news_engine import NewsEngine, evaluate_news_intelligence
@@ -33,7 +35,6 @@ def test_post_news_spike_detection_and_reference_plan():
         rows.append({"ts":i*300000,"open":base,"high":base+0.0003,
                      "low":base-0.0003,"close":base+0.00002,"atr":0.0005,
                      "volume":100+i})
-    rows[-2]["close"]=1.1000
     rows[-1].update({"open":1.1000,"high":1.1022,"low":1.0998,
                      "close":1.1020,"atr":0.0005,"volume":50})
     frame=pd.DataFrame(rows)
@@ -98,3 +99,31 @@ def test_news_engine_exposes_exact_golden_window_and_no_fake_ofi():
     assert item["golden_window"] is True
     assert item["action"]=="MONITOR_POST_RELEASE"
     assert result["execution_enabled"] is False
+
+
+def test_merton_jump_diffusion_estimates_jump_posterior_from_pre_event_returns():
+    model=NewsSpikeModel({"pip_size":0.0001})
+    base=1.1000
+    closes=[base+i*0.00001 for i in range(40)]
+    pre_returns=pd.Series(closes).apply(float).pipe(lambda x: np.diff(np.log(x.to_numpy())))
+    result=model.merton_jump_posterior(pre_returns, math.log(1.1020/closes[-1]))
+    assert result["state"]=="READY"
+    assert result["pre_event_samples"]>=20
+    assert 0.0<=result["posterior_jump"]<=1.0
+    assert result["estimator"]=="ROBUST_EMPIRICAL_MERTON_POISSON_GAUSSIAN"
+
+
+def test_post_news_spike_requires_merton_posterior_and_uses_pre_event_atr():
+    rows=[]
+    for i in range(45):
+        base=1.1000+i*0.00001
+        rows.append({"ts":i*300000,"open":base,"high":base+0.0002,
+                     "low":base-0.0002,"close":base+0.00001,"atr":0.0005})
+    rows[-1].update({"open":1.1000,"high":1.1022,"low":1.0998,
+                     "close":1.1020,"atr":0.0005})
+    model=NewsSpikeModel({"pip_size":0.0001})
+    result=model.detect_spike(pd.DataFrame(rows))
+    assert result["detected"] is True
+    assert result["model"]=="MERTON_JUMP_DIFFUSION"
+    assert result["merton_jump_probability"]>=0.55
+    assert result["merton"]["pre_event_samples"]>=20
