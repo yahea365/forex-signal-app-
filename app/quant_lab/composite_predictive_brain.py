@@ -12,6 +12,7 @@ from typing import Any
 STAT_WEIGHT = 0.40
 AI_WEIGHT = 0.40
 TECH_WEIGHT = 0.20
+MODEL_VERSION = "elia-composite-brain-v1.0"
 HORIZONS = ("6h", "24h", "3d", "7d", "14d", "30d")
 
 
@@ -181,6 +182,7 @@ def build_composite_brain(symbol: str, signals: list[dict[str, Any]],
     else:
         consensus = "WAIT"
     return {
+        "version": MODEL_VERSION,
         "symbol": symbol,
         "state": "AVAILABLE" if output else "WAIT",
         "consensus_24h": consensus,
