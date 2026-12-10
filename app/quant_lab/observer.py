@@ -57,6 +57,9 @@ def record_candidates(analysis: dict[str,Any], scan_signature: str, path: str|No
             cycle=str(d.get("cycle") or "UNKNOWN").upper()
             ident=hashlib.sha256(f"{scan_signature}|{symbol}|{i}|{engine}|{direction}|{entry:.8f}".encode()).hexdigest()[:32]
             ttl=max(1,min(10080,int(d.get("expires_minutes") or 1440)))
+            # Rejected and watchlist candidates are counterfactuals, not open-ended records.
+            if str(d.get("decision") or "REVIEW").upper() in ("REJECTED", "WATCHLIST", "VETOED"):
+                ttl=min(ttl, 1440)
             def finite(v):
                 try:
                     x=float(v); return x if math.isfinite(x) else None
