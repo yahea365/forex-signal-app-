@@ -200,7 +200,7 @@ async function loadLatestMarketData(){
   const q=report.fresh_quotes||0;
   const updated=result.updated_at_ms?new Date(result.updated_at_ms).toLocaleTimeString('fa-IR'):'نامشخص';
   const age=Math.max(0,Math.round((result.cache_age_ms||0)/1000));
-  $('dataFreshness').innerHTML='<b class="'+(result.state==='READY'?'goodText':'wait')+'">'+(result.state==='READY'?'داده بازار آماده است':'داده بازار ناقص است')+'</b><div class="small">آخرین دریافت: '+escapeHtml(updated)+' · سن داده: '+age+' ثانیه · به‌روزرسانی خودکار هر '+(result.poll_interval_seconds||60)+' ثانیه</div><div class="small">کندل آماده: '+(report.ready_timeframes||0)+'/(report.total_timeframes||15)+' · قیمت تازه: '+q+'/3</div><div class="small">'+escapeHtml(parts.join(' | '))+'</div>';
+  $('dataFreshness').innerHTML='<b class="'+(result.state==='READY'?'goodText':'wait')+'">'+(result.state==='READY'?'داده بازار آماده است':'داده بازار ناقص است')+'</b><div class="small">آخرین دریافت: '+escapeHtml(updated)+' · سن داده: '+age+' ثانیه · به‌روزرسانی خودکار هر '+(result.poll_interval_seconds||60)+' ثانیه</div><div class="small">کندل آماده: '+(report.ready_timeframes||0)+'/'+(report.total_timeframes||15)+' · قیمت تازه: '+q+'/3</div><div class="small">'+escapeHtml(parts.join(' | '))+'</div>';
   loadLatestAutomaticSignals();
  }catch(e){
   $('dataFreshness').textContent='دریافت خودکار در انتظار داده سرور است؛ تلاش مجدد انجام می‌شود.';
