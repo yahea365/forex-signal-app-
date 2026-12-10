@@ -218,8 +218,8 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
     news = snapshot.get("news") if isinstance(snapshot.get("news"), dict) else {}
     dxy_ok, dxy_reason = validate_dxy_context(dxy, now_ms)
     dxy_trend = str(dxy.get("trend", "")).upper()
-    # Positive means a weaker USD and an inverse supportive backdrop for the
-    # two USD-quoted pairs. This is context only, never a veto.
+    # Positive means a weaker USD for EURUSD/GBPUSD; USDJPY receives the
+    # inverse sign below. This is context only, never a veto.
     dxy_bias = (1.0 if dxy_trend == "SELL" else -1.0 if dxy_trend == "BUY" else 0.0) if dxy_ok else None
     out: dict[str, Any] = {}
 
