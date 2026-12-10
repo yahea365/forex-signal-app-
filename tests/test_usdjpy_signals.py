@@ -44,3 +44,14 @@ def test_other_symbols_are_not_processed():
     m=SimpleNamespace(symbol="XAUUSD",bid=2000,ask=2000.1,data_age_seconds=1,h1=[],h4=[],m15=[])
     r=analyze_usdjpy(m,{})
     assert r["state"]=="UNSUPPORTED_SYMBOL"
+
+def test_validated_dxy_softly_adjusts_usdjpy_trend_only():
+    m=SimpleNamespace(symbol="USDJPY",bid=155.123,ask=155.133,data_age_seconds=2,
+                      h1=_bars(100),h4=_bars(100,frame=4*3600000),m15=_bars(100,frame=900000))
+    now=1_800_000_000_000
+    base=analyze_usdjpy(m,{"now_ms":now})
+    with_dxy=analyze_usdjpy(m,{"now_ms":now,"dxy":{"status":"FRESH","trend":"BUY",
+        "source":"test-provider","ts":now-1000}})
+    assert with_dxy["macro_context"]["dxy"]["state"]=="VALIDATED"
+    assert with_dxy["motors"]["USDJPY-TREND"]["score"] >= base["motors"]["USDJPY-TREND"]["score"]
+    assert with_dxy["execution_enabled"] is False
