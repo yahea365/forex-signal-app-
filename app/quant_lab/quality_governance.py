@@ -73,8 +73,6 @@ class VetoBalancer:
             return {}
         counts: Counter[str] = Counter()
         for row in rows:
-            if str(row["decision"]).upper() not in ("REJECTED", "VETOED"):
-                continue
             try:
                 reasons = json.loads(row["reason_codes_json"] or "[]")
             except (TypeError, ValueError):
@@ -261,7 +259,7 @@ def dedupe_signals(signals: list[dict[str, Any]], time_window_minutes: int = 15)
             # Unknown identity/time: retain instead of accidentally hiding a valid signal.
             chosen[(id(sig),)] = sig
             continue
-        engine = str(sig.get("motor_id") or sig.get("engine") or sig.get("source") or "UNKNOWN")
+        engine = str(sig.get("motor_id") or (sig.get("meta_decision") or {}).get("motor_id") or sig.get("engine") or sig.get("source") or "UNKNOWN")
         bucket = int(stamp // window_ms)
         key = (pair, direction, engine, round(entry / (2 * pip)), bucket)
         old = chosen.get(key)
