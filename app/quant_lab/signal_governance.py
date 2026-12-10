@@ -179,7 +179,7 @@ def classify_signal_clusters(signals: list[dict[str, Any]], spread_pips: float |
         used.add(index)
         for other_index in range(index + 1, len(valid)):
             other, other_entry = valid[other_index]
-            if other_index not in used and other.get("direction") == item.get("direction") and abs(other_entry - entry) <= tolerance:
+            if other_index not in used and other.get("direction") == item.get("direction") and abs(other_entry - entry) <= tolerance + 1e-12:
                 members.append((other, other_entry))
                 used.add(other_index)
         cycles = sorted({str(member.get("cycle") or member.get("engine") or "UNKNOWN")
@@ -190,7 +190,7 @@ def classify_signal_clusters(signals: list[dict[str, Any]], spread_pips: float |
     self_hedge = False
     for i, (left, left_entry) in enumerate(valid):
         for right, right_entry in valid[i + 1:]:
-            if left.get("direction") != right.get("direction") and abs(left_entry-right_entry) <= tolerance:
+            if left.get("direction") != right.get("direction") and abs(left_entry-right_entry) <= tolerance + 1e-12:
                 self_hedge = True
     return {"rendered_signal_count": len(valid), "independent_thesis_count": len(clusters),
             "self_hedge_within_spread": self_hedge, "entry_tolerance_pips": tolerance/pip_size,
