@@ -28,6 +28,7 @@ def test_quant_bundle_version_is_bumped_for_new_fx_moe_release():
     html = (ROOT / "app" / "quant_lab" / "mobile" / "index.html").read_text(encoding="utf-8")
     workflow = (ROOT / ".github" / "workflows" / "elia-quant-android.yml").read_text(encoding="utf-8")
     assert "1.3.2" in html
+    assert "1.3.1" not in html
     assert "PfxVersionCode=15" in workflow
     assert "PfxVersionName=1.3.2" in workflow
 
