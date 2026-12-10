@@ -100,8 +100,8 @@ def _bar_timestamp(row:dict[str,Any])->int|None:
 
 def _counterfactual_bars(snapshot:dict[str,Any],symbol:str,cycle:str,created_ms:int)->list[dict[str,float]]:
     root=((snapshot.get("bars") or {}).get(symbol) or {})
-    preferred={"SCALP":["M5","M15","H1"],"SWING":["M15","H1","H4"],
-               "MULTI_DAY":["H1","H4","D1"]}.get(str(cycle).upper(),["M5","M15","H1","H4"])
+    preferred={"SCALP":["M5","M15","H1"],"SWING":["M15","M5","H1","H4"],
+               "MULTI_DAY":["H1","M15","H4","D1","M5"]}.get(str(cycle).upper(),["M5","M15","H1","H4","D1"])
     for tf in preferred:
         rows=root.get(tf)
         if not isinstance(rows,list):continue
