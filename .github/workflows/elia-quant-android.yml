@@ -35,8 +35,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      # Build an online APK only when a dedicated staging/test backend URL is configured.
-      ELIA_QUANT_ANDROID_API_BASE_URL: ${{ secrets.ELIA_QUANT_ANDROID_TEST_API_BASE_URL }}
+      # Release APK connects to the deployed ELIA QUANT Railway API.
+      ELIA_QUANT_ANDROID_API_BASE_URL: https://elia-quant-production.up.railway.app
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
