@@ -1,3 +1,4 @@
+from test_quant_market_bridge import FakeClient
 from app.quant_lab import market_bridge
 
 
