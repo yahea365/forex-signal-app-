@@ -256,3 +256,17 @@ html,body{height:auto!important;min-height:100%!important;overflow-x:hidden!impo
 .news-alert-note{padding:10px 2px;color:var(--muted,#a9b8c8)}
 
 .motor-line{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:6px 0}.motor-badge{display:inline-block;border:1px solid rgba(123,112,255,.55);border-radius:99px;padding:2px 8px;font-size:10px;font-weight:800;background:rgba(123,112,255,.1)}.motor-observers{display:flex;flex-wrap:wrap;gap:4px;margin:2px 0 8px;font-size:9px;color:var(--muted)}.motor-observer{display:inline-block;border:1px dashed rgba(123,112,255,.35);border-radius:7px;padding:2px 6px;background:rgba(123,112,255,.06);font-size:9px;line-height:1.6}
+
+
+/* 30-minute post-release economic impact ribbon: high red, medium yellow, low white. */
+/* Version 1.3.1 release candidate. */
+.news-impact-stack{display:grid;gap:8px;margin:12px 0 16px}
+.news-impact-title{font-size:12px;font-weight:800;color:var(--text);padding:4px 2px}
+.news-impact-ribbon{display:grid;gap:5px;padding:11px 13px;border:1px solid var(--line);border-right:5px solid #8794a2;border-radius:11px;background:rgba(12,27,42,.78)}
+.news-impact-ribbon>div{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.news-impact-ribbon b{font-size:12px}
+.news-impact-ribbon span,.news-impact-ribbon small{font-size:11px;color:var(--muted)}
+.news-impact-ribbon>strong{font-size:12px}
+.news-impact-ribbon.red{border-right-color:#ff596b}.news-impact-ribbon.red b,.news-impact-ribbon.red>strong{color:#ff596b}
+.news-impact-ribbon.yellow{border-right-color:#ffd34f}.news-impact-ribbon.yellow b,.news-impact-ribbon.yellow>strong{color:#ffd34f}
+.news-impact-ribbon.white{border-right-color:#f4f7fb}.news-impact-ribbon.white b,.news-impact-ribbon.white>strong{color:#f4f7fb}

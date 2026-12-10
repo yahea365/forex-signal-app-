@@ -148,3 +148,33 @@ def test_predictive_history_failure_is_backed_off(tmp_path, monkeypatch):
     assert first["refresh_error"] == "INSUFFICIENT_DUKASCOPY_HISTORY"
     assert second["cache_refreshed"] is False
     assert len(calls) == 1
+
+
+def test_timestamp_accepts_iso_seconds_and_milliseconds():
+    assert market_bridge._timestamp("2026-12-10T12:00:00+00:00") == 1796904000000
+    assert market_bridge._timestamp(1796904000) == 1796904000000
+    assert market_bridge._timestamp("1796904000000") == 1796904000000
+
+
+def test_dxy_h1_accepts_numeric_provider_timestamps():
+    now = int(time.time() * 1000)
+    class NumericDxyClient:
+        def get(self, url, params=None, headers=None):
+            if url.endswith("/api/DXY"):
+                return FakeResponse({
+                    "timestamp": now, "mid": 105.0, "source": "numeric-test",
+                    "marketState": "open", "stale": False,
+                })
+            bars = []
+            for i in range(80):
+                close = 104 + i * 0.01
+                bars.append({
+                    "ts": now - (80-i) * 3_600_000,
+                    "open": close - .005, "high": close + .01,
+                    "low": close - .01, "close": close,
+                })
+            return FakeResponse({"candles": bars})
+    result = market_bridge._fetch_biquote_dxy(NumericDxyClient(), now)
+    assert result["history_bars"] == 80
+    assert len(result["bars"]) == 80
+    assert result["status"] == "FRESH"

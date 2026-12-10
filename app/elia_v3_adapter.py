@@ -138,6 +138,52 @@ def _adaptive_scalp_levels(signal: dict[str, Any], bars: list[Bar],
     signal["risk_model"] = result
     return result
 
+
+def _swing_reversal_confirmation(direction: str, h1: list[Bar], h4: list[Bar]) -> dict[str, Any]:
+    """Confirm a swing reversal only after closed-H1 structure break and H1/H4 alignment.
+
+    This is a transition guard for replacing an existing opposite SWING thesis;
+    it never blocks ordinary signal creation and never enables execution.
+    """
+    direction = str(direction or "").upper()
+    if direction not in ("BUY", "SELL") or len(h1) < 30 or len(h4) < 30:
+        return {"watch": True, "confirmed": False, "reason": "INSUFFICIENT_CLOSED_H1_H4_HISTORY",
+                "checks": {"h1_h4_aligned": False, "h1_structure_break": False},
+                "method": "CLOSED_H1_STRUCTURE_BREAK_AND_H1_H4_TREND"}
+    def trend_side(rows: list[Bar]) -> str:
+        closes = [float(x.close) for x in rows]
+        if len(closes) < 50:
+            return "UNKNOWN"
+        def ema(values: list[float], period: int) -> float:
+            alpha = 2.0 / (period + 1.0)
+            value = sum(values[:period]) / period
+            for point in values[period:]:
+                value = alpha * point + (1.0 - alpha) * value
+            return value
+        e20, e50 = ema(closes[-120:], 20), ema(closes[-200:], 50)
+        if closes[-1] > e20 > e50:
+            return "BUY"
+        if closes[-1] < e20 < e50:
+            return "SELL"
+        return "NEUTRAL"
+    h1_side, h4_side = trend_side(h1), trend_side(h4)
+    previous = h1[-11:-1]
+    last_close = float(h1[-1].close)
+    if direction == "BUY":
+        structure_break = bool(previous) and last_close > max(float(x.high) for x in previous)
+    else:
+        structure_break = bool(previous) and last_close < min(float(x.low) for x in previous)
+    aligned = h1_side == direction and h4_side == direction
+    confirmed = bool(aligned and structure_break)
+    return {
+        "watch": True, "confirmed": confirmed,
+        "reason": "H1_H4_ALIGNED_AND_CLOSED_H1_STRUCTURE_BROKEN" if confirmed
+                  else "REVERSAL_NOT_FULLY_CONFIRMED",
+        "checks": {"h1_h4_aligned": aligned, "h1_structure_break": structure_break,
+                   "h1_trend": h1_side, "h4_trend": h4_side},
+        "method": "CLOSED_H1_STRUCTURE_BREAK_AND_H1_H4_TREND",
+    }
+
 def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
     now_ms = int(time.time() * 1000)
     if not isinstance(snapshot, dict):
@@ -223,6 +269,17 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
             }
 
         moe = enrich_fx_moe(market, result, snapshot, news_context)
+        # Annotate every SWING candidate (baseline and MoE) with an explicit,
+        # closed-candle reversal confirmation. The history tracker emits a
+        # warning first and only replaces an opposite SWING after this is true.
+        for swing_signal in result.get("signals", []):
+            if str(swing_signal.get("cycle") or swing_signal.get("engine") or "").upper() == "SWING":
+                existing_confirmation = swing_signal.get("reversal_confirmation") or {}
+                computed_confirmation = _swing_reversal_confirmation(
+                    str(swing_signal.get("direction") or ""), bars["H1"], bars["H4"]
+                )
+                if not bool(existing_confirmation.get("confirmed")):
+                    swing_signal["reversal_confirmation"] = computed_confirmation
         result["news_research_context"] = news_context
         result["fx_moe"] = moe
 
