@@ -10,7 +10,7 @@ def test_v3_empty_snapshot_has_no_signals():
     result = run_v3({"quotes": {}, "bars": {}, "dxy": {}, "news": {}})
     assert result["status"] == "WAIT"
     assert result["execution_enabled"] is False
-    assert set(result["symbols"]) == {"EURUSD", "GBPUSD"}
+    assert set(result["symbols"]) == {"EURUSD", "GBPUSD", "USDJPY"}
     assert all(not x["signals"] for x in result["symbols"].values())
 
 from app.elia_ai_engine_v3 import Bar, market_regime
@@ -49,7 +49,7 @@ def test_v4_adapter_exposes_four_engines_and_predictive_brain():
     result = run_v3({"quotes": {}, "bars": {}, "dxy": {}, "news": {}})
     assert result["engine_version"] == "v4.0"
     assert result["summary"]["waiting"] == 8
-    for symbol in ("EURUSD", "GBPUSD"):
+    for symbol in ("EURUSD", "GBPUSD", "USDJPY"):
         analysis = result["symbols"][symbol]
         assert "predictive_brain" in analysis
         assert analysis["predictive_brain"]["direction"] == "WAIT"

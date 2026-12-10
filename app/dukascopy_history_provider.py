@@ -10,14 +10,14 @@ from typing import Any
 import httpx
 
 BASE = "https://datafeed.dukascopy.com/datafeed"
-SYMBOLS = ("EURUSD", "GBPUSD")
+SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY")
 RECORD = struct.Struct(">IIIff")
 POINT = 100000
 
 def _daily_url(symbol: str, day: datetime) -> str:
     return f"{BASE}/{symbol}/{day.year}/{day.month-1:02d}/{day.day:02d}_ticks.bi5"
 
-def _decode_day(payload: bytes, day_start_ms: int) -> list[tuple[int,float]]:
+def _decode_day(payload: bytes, day_start_ms: int, point: int = POINT) -> list[tuple[int,float]]:
     if not payload:
         return []
     raw = lzma.decompress(payload)
@@ -28,7 +28,7 @@ def _decode_day(payload: bytes, day_start_ms: int) -> list[tuple[int,float]]:
         ms,ask,bid,_av,_bv=RECORD.unpack_from(raw,offset)
         if ask <= 0 or bid <= 0 or ask < bid:
             continue
-        out.append((day_start_ms+ms, (ask+bid)/(2.0*POINT)))
+        out.append((day_start_ms+ms, (ask+bid)/(2.0*point)))
     return out
 
 def _continuous_m15_tail(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -90,7 +90,7 @@ def fetch_dukascopy_m15(*, days: int=14, now_ms: int|None=None,
                 try:
                     response=http.get(_daily_url(symbol,dt))
                     if response.status_code==200 and response.content:
-                        ticks.extend(_decode_day(response.content,int(dt.timestamp()*1000)))
+                        ticks.extend(_decode_day(response.content,int(dt.timestamp()*1000), point=1000 if symbol.endswith("JPY") else POINT))
                     elif response.status_code not in (404,410):
                         response.raise_for_status()
                 except (httpx.TimeoutException,httpx.NetworkError):

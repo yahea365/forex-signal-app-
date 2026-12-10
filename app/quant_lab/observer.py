@@ -49,7 +49,7 @@ def record_candidates(analysis: dict[str,Any], scan_signature: str, path: str|No
             direction=str(d.get("direction") or "").upper()
             try:
                 entry=float(d.get("entry")); stop=float(d["stop_loss"]) if d.get("stop_loss") is not None else None
-                if symbol not in ("EURUSD","GBPUSD") or direction not in ("BUY","SELL") or not math.isfinite(entry) or entry<=0: continue
+                if symbol not in ("EURUSD","GBPUSD","USDJPY") or direction not in ("BUY","SELL") or not math.isfinite(entry) or entry<=0: continue
                 targets=[float(x) for x in (d.get("take_profits") or [])]
                 if any(not math.isfinite(x) or x<=0 for x in targets): continue
             except (TypeError,ValueError,OverflowError): continue
@@ -93,7 +93,7 @@ def update_counterfactuals(snapshot:dict[str,Any],path:str|None=None)->dict[str,
         for r in rows:
             price=_mark_price(snapshot,r["symbol"],r["direction"])
             if price is None: continue
-            pip=.0001
+            pip=.01 if r["symbol"] == "USDJPY" else .0001
             favorable=(price-r["entry"])/pip*(1 if r["direction"]=="BUY" else -1)
             adverse=-favorable
             mfe=max(float(r["mfe_pips"] or 0),favorable,0.)

@@ -13,8 +13,9 @@ from typing import Any
 PAIR_CURRENCIES = {
     "EURUSD": {"EUR": 1, "USD": -1},
     "GBPUSD": {"GBP": 1, "USD": -1},
+    "USDJPY": {"USD": 1, "JPY": -1},
 }
-PIP_SIZE = {"EURUSD": 0.0001, "GBPUSD": 0.0001}
+PIP_SIZE = {"EURUSD": 0.0001, "GBPUSD": 0.0001, "USDJPY": 0.01}
 M5_MS = 5 * 60_000
 ALERT_MILESTONES_MS = (
     ("8h", 8 * 60 * 60_000),

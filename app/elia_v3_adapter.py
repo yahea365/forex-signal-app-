@@ -34,12 +34,16 @@ except ImportError:
     from .quant_lab.signal_governance import (assess_signal, classify_signal_clusters,
         unresolved_high_impact_news, ewma_return_volatility)
 try:
+    from quant_lab.usdjpy_signals import analyze_usdjpy
+except ImportError:
+    from .quant_lab.usdjpy_signals import analyze_usdjpy
+try:
     from quant_lab.meta_controller import apply_meta_controller
 except ImportError:
     from .quant_lab.meta_controller import apply_meta_controller
 
 TIMEFRAMES = {"M5": "m5", "M15": "m15", "H1": "h1", "H4": "h4", "D1": "d1"}
-SUPPORTED_SYMBOLS = ("EURUSD", "GBPUSD")
+SUPPORTED_SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY")
 
 
 def _bars(snapshot: dict[str, Any], symbol: str, tf: str, now_ms: int) -> list[Bar]:
@@ -236,11 +240,12 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         # automatic blackout for this signal-only Quant product.
         news_ok, news_reason, news_state = evaluate_news_context(news, symbol, now_ms)
         bars = {tf: _bars(snapshot, symbol, tf, now_ms) for tf in TIMEFRAMES}
+        market_dxy_bias = -dxy_bias if symbol == "USDJPY" and dxy_bias is not None else dxy_bias
         market = MarketSnapshot(
             symbol=symbol, bid=bid, ask=ask,
             m5=bars["M5"], m15=bars["M15"], h1=bars["H1"],
             h4=bars["H4"], d1=bars["D1"],
-            dxy_bias=dxy_bias,
+            dxy_bias=market_dxy_bias,
             news_risk=0.0,  # news is an advisory expert, not a hard signal filter
             data_age_seconds=age, source=str(q.get("source", "unknown")),
         )
@@ -249,6 +254,13 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         # Nearby high-impact releases widen only the scalp volatility buffer.
         for signal in result.get("signals", []):
             _adaptive_scalp_levels(signal, bars["M5"], news, now_ms)
+            if symbol == "USDJPY":
+                for key in ("entry", "stop_loss"):
+                    if signal.get(key) is not None:
+                        signal[key] = round(float(signal[key]), 3)
+                signal["take_profits"] = [
+                    round(float(value), 3) for value in (signal.get("take_profits") or [])
+                ]
 
         result["forward_math_research"] = analyze_multitimeframe_forward_math(
             bars["M5"], bars["M15"], bars["H1"]
@@ -291,6 +303,9 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
             }
 
         moe = enrich_fx_moe(market, result, snapshot, news_context)
+        usdjpy_motors = analyze_usdjpy(market, snapshot) if symbol == "USDJPY" else None
+        if usdjpy_motors:
+            result.setdefault("signals", []).extend(usdjpy_motors.get("signals", []))
         # Annotate every SWING candidate (baseline and MoE) with an explicit,
         # closed-candle reversal confirmation. The history tracker emits a
         # warning first and only replaces an opposite SWING after this is true.
@@ -304,21 +319,24 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
                     swing_signal["reversal_confirmation"] = computed_confirmation
         result["news_research_context"] = news_context
         result["fx_moe"] = moe
+        if usdjpy_motors is not None:
+            result["usd_jpy_engines"] = usdjpy_motors
 
         try:
-            spread_pips = max(0.0, ask - bid) / 0.0001 if bid > 0 and ask >= bid else None
+            spread_pips = max(0.0, ask - bid) / (0.01 if symbol.endswith("JPY") else 0.0001) if bid > 0 and ask >= bid else None
         except (TypeError, ValueError):
             spread_pips = None
         signal_rows = result.get("signals", [])
-        result["signal_independence"] = classify_signal_clusters(signal_rows, spread_pips)
+        result["signal_independence"] = classify_signal_clusters(signal_rows, spread_pips, pip_size=(0.01 if symbol.endswith("JPY") else 0.0001))
         for sig in signal_rows:
             sig["governance"] = assess_signal(
-                sig, bars, news, symbol, now_ms, spread_pips
+                sig, bars, news, symbol, now_ms, spread_pips,
+                pip_size=(0.01 if symbol.endswith("JPY") else 0.0001)
             )
             direction = sig.get("direction")
             dxy_aligned = None
-            if dxy_ok and direction in ("BUY", "SELL") and dxy_bias:
-                dxy_aligned = (direction == "BUY" and dxy_bias > 0) or (direction == "SELL" and dxy_bias < 0)
+            if dxy_ok and direction in ("BUY", "SELL") and market_dxy_bias:
+                dxy_aligned = (direction == "BUY" and market_dxy_bias > 0) or (direction == "SELL" and market_dxy_bias < 0)
             sig["fundamental_context"] = {
                 "dxy_trend": dxy_trend if dxy_ok else "UNKNOWN",
                 "dxy_alignment": dxy_aligned,
@@ -368,6 +386,7 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         "engine_version": "v4.0",
         "ensemble_version": "elia-eight-core-v1",
         "quant_moe_version": "elia-quant-fx-moe-v1.0",
+        "usd_jpy_engine_version": "elia-quant-usdjpy-v1.0",
         "eight_core": eight_core_summary,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "status": "SIGNALS" if signals else "WAIT",
@@ -375,5 +394,5 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         "summary": {"signals": signals, "waiting": max(0, 8 - signals)},
         "execution_enabled": False,
         "product_scope": list(SUPPORTED_SYMBOLS),
-        "note": "ELIA QUANT مستقل: فقط EUR/USD و GBP/USD؛ MoE وزن‌دار است، خبر و DXY فیلتر مسدودکننده نیستند و هیچ معامله‌ای اجرا نمی‌شود.",
+        "note": "ELIA QUANT مستقل: EUR/USD، GBP/USD و USD/JPY؛ USD/JPY شش موتور مستقل دارد و MoE وزن‌دار است، خبر و DXY فیلتر مسدودکننده نیستند و هیچ معامله‌ای اجرا نمی‌شود.",
     }

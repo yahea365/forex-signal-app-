@@ -17,7 +17,7 @@ from pathlib import Path
 
 import httpx
 
-SYMBOLS = ("EURUSD", "GBPUSD")
+SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY")
 TIMEFRAMES = ("M5", "M15", "H1", "H4", "D1")
 FRAME_MS = {"M5": 300_000, "M15": 900_000, "H1": 3_600_000,
             "H4": 14_400_000, "D1": 86_400_000}
@@ -109,6 +109,34 @@ def _refresh_predictive_m15_history(snapshot: dict[str, Any], now_ms: int) -> di
         combined = [by_ts[k] for k in sorted(by_ts)][-1200:]
         if combined:
             symbol_root["M15"] = combined
+            # USDJPY fallback: aggregate genuine closed M15 bars into larger
+            # frames only when every constituent candle is present and aligned.
+            # No interpolation, forward-fill, or synthetic OHLC is permitted.
+            if symbol == "USDJPY":
+                for tf, factor in (("H1", 4), ("H4", 16), ("D1", 96)):
+                    if symbol_root.get(tf):
+                        continue
+                    grouped: dict[int, list[dict[str, Any]]] = {}
+                    width = factor * FRAME_MS["M15"]
+                    for bar in combined:
+                        bucket = (int(bar["ts"]) // width) * width
+                        grouped.setdefault(bucket, []).append(bar)
+                    aggregated = []
+                    for bucket, group in sorted(grouped.items()):
+                        group.sort(key=lambda x: int(x["ts"]))
+                        if len(group) != factor:
+                            continue
+                        if any(int(group[i]["ts"]) - int(group[i-1]["ts"]) != FRAME_MS["M15"]
+                               for i in range(1, len(group))):
+                            continue
+                        aggregated.append({
+                            "ts": bucket, "open": group[0]["open"],
+                            "high": max(x["high"] for x in group),
+                            "low": min(x["low"] for x in group),
+                            "close": group[-1]["close"], "complete": True,
+                        })
+                    if aggregated:
+                        symbol_root[tf] = aggregated[-300:]
         details[symbol] = {
             "state": "READY" if len(combined) >= 520 else "INSUFFICIENT",
             "bars": len(combined),
@@ -360,7 +388,7 @@ def build_readonly_snapshot() -> dict[str, Any]:
                 quote = {"bid": bid, "ask": ask, "ts": ts,
                          "source": "BiQuote:" + str(q["source"]),
                          "provider": "BiQuote", "market_state": "open",
-                         "spread_pips": round((ask-bid)/0.0001, 3)}
+                         "spread_pips": round((ask-bid)/(0.01 if symbol.endswith("JPY") else 0.0001), 3)}
                 snapshot["quotes"][symbol] = quote
                 report["quotes"][symbol] = {
                     "state": "FRESH", "age_ms": quote_now_ms-ts,
@@ -461,6 +489,22 @@ def build_readonly_snapshot() -> dict[str, Any]:
         }
 
     report["predictive_history"] = _refresh_predictive_m15_history(snapshot, int(time.time() * 1000))
+    # Refresh the public readiness ledger after Dukascopy M15 fallback/aggregation.
+    usdjpy_bars = (snapshot.get("bars") or {}).get("USDJPY") or {}
+    for tf in ("M15", "H1", "H4", "D1"):
+        rows = usdjpy_bars.get(tf) if isinstance(usdjpy_bars.get(tf), list) else []
+        if rows:
+            report.setdefault("candles", {}).setdefault("USDJPY", {})[tf] = {
+                "state": "READY", "count": len(rows),
+                "source": "Dukascopy closed M15" if tf == "M15" else
+                          "Dukascopy closed M15 aggregation or validated mirror",
+                "last_bar_ts": rows[-1].get("ts"),
+            }
+    if not usdjpy_bars.get("M5"):
+        report.setdefault("candles", {}).setdefault("USDJPY", {})["M5"] = {
+            "state": "UNAVAILABLE", "count": 0,
+            "reason": "USDJPY M5 source not validated; no synthetic M5 candles",
+        }
 
     candle_ready = sum(1 for sym in SYMBOLS for tf in TIMEFRAMES
                        if report["candles"].get(sym, {}).get(tf, {}).get("state") == "READY")
@@ -469,7 +513,7 @@ def build_readonly_snapshot() -> dict[str, Any]:
     report["ready_timeframes"] = candle_ready
     report["total_timeframes"] = len(SYMBOLS) * len(TIMEFRAMES)
     report["fresh_quotes"] = quotes_ready
-    report["state"] = "READY" if candle_ready == 10 and quotes_ready == 2 else "PARTIAL"
+    report["state"] = "READY" if candle_ready == len(SYMBOLS) * len(TIMEFRAMES) and quotes_ready == len(SYMBOLS) else "PARTIAL"
     snapshot["now_ms"] = int(time.time() * 1000)
     report["snapshot_created_at"] = snapshot["now_ms"]
     report["note"] = ("داده کندل از API فقط‌خواندنی ELIA TRADE؛ قیمت لحظه‌ای از BiQuote؛ "

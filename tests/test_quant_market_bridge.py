@@ -78,9 +78,9 @@ def test_readonly_bridge_builds_two_pair_multiframe_snapshot(monkeypatch):
     assert result["state"] == "READY"
     assert result["report"]["read_only"] is True
     assert result["report"]["write_requests"] == 0
-    assert result["report"]["ready_timeframes"] == 10
-    assert result["report"]["fresh_quotes"] == 2
-    assert set(result["snapshot"]["bars"]) == {"EURUSD", "GBPUSD"}
+    assert result["report"]["ready_timeframes"] == 15
+    assert result["report"]["fresh_quotes"] == 3
+    assert set(result["snapshot"]["bars"]) == {"EURUSD", "GBPUSD", "USDJPY"}
     assert result["snapshot"]["quotes"]["EURUSD"]["source"].startswith("BiQuote:")
     assert result["snapshot"]["dxy"]["trend"] == "BUY"
     assert result["snapshot"]["news"]["coverage_complete"] is True
