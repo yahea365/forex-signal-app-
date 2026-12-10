@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      ELIA_QUANT_ANDROID_API_BASE_URL: ${{ secrets.ELIA_QUANT_ANDROID_API_BASE_URL }}
+      ELIA_QUANT_ANDROID_API_BASE_URL: https://elia-quant-production.up.railway.app
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
