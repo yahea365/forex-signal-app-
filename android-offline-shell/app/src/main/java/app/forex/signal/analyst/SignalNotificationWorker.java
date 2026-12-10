@@ -58,6 +58,12 @@ public final class SignalNotificationWorker extends Worker {
             String previous = prefs.getString(LAST_ID, null);
             String newest = items.getJSONObject(0).optString("id", "");
             if (previous == null) {
+                long enabledSince = prefs.getLong("enabled_since_ms", System.currentTimeMillis());
+                for (int i = items.length() - 1; i >= 0; i--) {
+                    JSONObject item = items.getJSONObject(i);
+                    if (item.optLong("created_ms", 0L) >= enabledSince &&
+                        "OPEN".equals(item.optString("status", ""))) notifySignal(item);
+                }
                 prefs.edit().putString(LAST_ID, newest).apply();
                 return Result.success();
             }
