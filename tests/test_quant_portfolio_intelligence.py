@@ -56,11 +56,14 @@ def test_correlation_balancer_uses_signed_direction_exposure():
     balancer = CorrelationBalancer({"risk": {"corr_lookback_bars": 60}})
     matrix = balancer.compute_matrix({"EURUSD": base, "GBPUSD": same, "USDJPY": inverse})
     assert matrix["EURUSD"]["GBPUSD"] > 0.99
+    # Verify the documented 0.75-correlation example independently of the
+    # perfectly correlated synthetic series above.
     result = balancer.size_multiplier(
         {"pair": "EURUSD", "direction": "SELL"},
-        [{"pair": "GBPUSD", "direction": "SELL"}], matrix
+        [{"pair": "GBPUSD", "direction": "SELL"}],
+        {"EURUSD": {"GBPUSD": 0.75}}
     )
-    assert result["multiplier"] < 1.0
+    assert math.isclose(result["multiplier"], math.sqrt(1.75 / 2.0), abs_tol=0.001)
     assert result["execution_enabled"] is False
 
 
