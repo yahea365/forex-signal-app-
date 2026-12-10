@@ -208,6 +208,11 @@ def observer_report(path:str|None=None)->dict[str,Any]:
 
 def feedback_for_engine(engine:str, score:Any=None, path:str|None=None)->dict[str,Any]:
     """Read prior engine outcomes and calibrated p(win) for Meta-Controller annotation."""
+    db=_db_path(path)
+    if db != ":memory:" and not Path(db).is_file():
+        return {"engine":str(engine),"calibrated_p_win":None,"calibration_state":"NOT_CALIBRATED",
+          "calibration_samples":0,"historical_outcomes_by_decision":[],
+          "policy":"ANNOTATION_ONLY_NO_AUTOMATIC_VETO_TUNING","execution_enabled":False}
     con=_connect(path)
     try:
         cal=con.execute("SELECT intercept,slope,sample_count,brier FROM observer_calibrator WHERE engine=?",(str(engine),)).fetchone()
