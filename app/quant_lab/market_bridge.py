@@ -143,6 +143,91 @@ def _get_json(client: httpx.Client, url: str, params: dict | None = None,
     return payload
 
 
+def _fetch_biquote_dxy(client: httpx.Client, now_ms: int) -> dict[str, Any]:
+    """Fetch a fresh DXY tick and closed H1 bars from the same public BiQuote feed."""
+    tick = _get_json(client, "https://biquote.io/api/DXY", {"allowStale": "false"})
+    ts = _timestamp(tick.get("timestamp"))
+    value = float(tick.get("mid"))
+    source_name = str(tick.get("source") or "").strip()
+    if (ts is None or value <= 0 or not source_name or tick.get("stale") is True
+            or tick.get("marketState") != "open" or not 0 <= now_ms - ts <= 120_000):
+        raise ValueError("DXY tick stale, closed, or unattributed")
+
+    history = _get_json(client, "https://biquote.io/api/DXY/ohlc",
+                        {"interval": "1h", "limit": 120})
+    raw_bars = history.get("bars")
+    if not isinstance(raw_bars, list):
+        raise ValueError("DXY H1 candle payload is invalid")
+    bars = []
+    for row in raw_bars:
+        if not isinstance(row, dict) or row.get("isOpen") is True:
+            continue
+        bar_ts = _timestamp(row.get("openTime"))
+        try:
+            o, h, low, close = (float(row[k]) for k in ("open", "high", "low", "close"))
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+        if bar_ts and 0 < low <= min(o, close) <= max(o, close) <= h:
+            bars.append({"ts": bar_ts, "open": o, "high": h, "low": low, "close": close})
+    bars.sort(key=lambda x: x["ts"])
+    closes = [x["close"] for x in bars]
+
+    def ema(values: list[float], period: int) -> float:
+        k = 2.0 / (period + 1.0)
+        result = values[0]
+        for item in values[1:]:
+            result = item * k + result * (1.0 - k)
+        return result
+
+    trend = "NEUTRAL"
+    method = "BiQuote DXY spot quote; H1 history insufficient for directional classification"
+    supports: list[dict[str, Any]] = []
+    resistances: list[dict[str, Any]] = []
+    if len(bars) >= 55:
+        recent = bars[-80:]
+        fast, slow = ema(closes[-80:], 20), ema(closes[-80:], 50)
+        slope = closes[-1] - closes[-7]
+        if fast > slow and slope > 0:
+            trend = "BUY"
+        elif fast < slow and slope < 0:
+            trend = "SELL"
+        method = "EMA20/EMA50 alignment + six-bar H1 close slope; local H1 swing pivots"
+        pivots_low, pivots_high = [], []
+        for i in range(2, len(recent) - 2):
+            window = recent[i-2:i+3]
+            if recent[i]["low"] <= min(x["low"] for x in window):
+                if recent[i]["low"] < value:
+                    pivots_low.append(recent[i]["low"])
+            if recent[i]["high"] >= max(x["high"] for x in window):
+                if recent[i]["high"] > value:
+                    pivots_high.append(recent[i]["high"])
+        supports = [{"name": f"S{i+1}", "value": round(level, 3)}
+                    for i, level in enumerate(sorted(set(pivots_low), reverse=True)[:3])]
+        resistances = [{"name": f"R{i+1}", "value": round(level, 3)}
+                       for i, level in enumerate(sorted(set(pivots_high))[:3])]
+        if not supports:
+            supports = [{"name": "S1", "value": round(min(x["low"] for x in recent), 3)}]
+        if not resistances:
+            resistances = [{"name": "R1", "value": round(max(x["high"] for x in recent), 3)}]
+
+    return {
+        "status": "FRESH" if len(bars) >= 55 else "PARTIAL",
+        "value": value,
+        "trend": trend,
+        "source": "BiQuote:" + source_name,
+        "ts": ts,
+        "timeframe": "H1",
+        "method": method,
+        "change_pct": tick.get("dayDiffPercent"),
+        "day_high": tick.get("high"),
+        "day_low": tick.get("low"),
+        "supports": supports,
+        "resistances": resistances,
+        "history_bars": len(bars),
+        "execution_enabled": False,
+    }
+
+
 def build_readonly_snapshot() -> dict[str, Any]:
     """Collect timestamped candles/context with read-only GET requests only."""
     base = os.environ.get("ELIA_TRADE_READONLY_BASE_URL", "").strip().rstrip("/")
@@ -219,6 +304,25 @@ def build_readonly_snapshot() -> dict[str, Any]:
                     report["candles"][symbol][timeframe] = {
                         "state": "ERROR", "count": 0, "reason": type(exc).__name__}
 
+        # DXY is fetched independently from the same read-only BiQuote feed.
+        # ELIA TRADE's legacy market-context route is not guaranteed to expose DXY.
+        try:
+            snapshot["dxy"] = _fetch_biquote_dxy(client, int(time.time() * 1000))
+            report["context"]["dxy"] = {
+                "state": snapshot["dxy"].get("status"),
+                "source": snapshot["dxy"].get("source"),
+                "ts": snapshot["dxy"].get("ts"),
+                "value": snapshot["dxy"].get("value"),
+                "trend": snapshot["dxy"].get("trend"),
+                "timeframe": snapshot["dxy"].get("timeframe"),
+                "history_bars": snapshot["dxy"].get("history_bars"),
+            }
+        except Exception as exc:
+            snapshot["dxy"] = {"status": "UNAVAILABLE", "trend": "UNKNOWN",
+                               "reason": type(exc).__name__}
+            report["context"]["dxy"] = {"state": "UNAVAILABLE",
+                                        "reason": type(exc).__name__}
+
         # ELIA TRADE's public status endpoint intentionally omits raw bid/ask.
         # Obtain a fresh, attributed top-of-book quote via its keyless BiQuote
         # fallback provider; reject stale, closed, or unattributed responses.
@@ -252,8 +356,12 @@ def build_readonly_snapshot() -> dict[str, Any]:
                                 extra_headers=readonly_headers)
             dxy = context.get("dxy")
             calendar = context.get("forex_calendar")
-            if isinstance(dxy, dict):
-                snapshot["dxy"] = dxy
+            if (isinstance(dxy, dict) and dxy.get("value") and dxy.get("source")
+                    and isinstance(dxy.get("ts"), int)):
+                # Prefer the independently timestamp-validated BiQuote DXY
+                # result; use the mirror only when it is actually complete.
+                if not snapshot.get("dxy", {}).get("value"):
+                    snapshot["dxy"] = dxy
             if isinstance(calendar, dict):
                 normalized_news = dict(calendar)
                 # The shared gate consumes the common normalized "clear" state.
