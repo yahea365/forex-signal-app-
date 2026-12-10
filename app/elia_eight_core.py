@@ -172,6 +172,20 @@ def attach_eight_core(
         except Exception as exc:
             price_attractors = {"state": "UNKNOWN", "reason": type(exc).__name__}
         ensemble = build_ensemble(stats_symbol, ai_symbol, "24h")
+        try:
+            from quant_lab.composite_predictive_brain import build_composite_brain
+        except ImportError:
+            from .quant_lab.composite_predictive_brain import build_composite_brain
+        composite_brain = build_composite_brain(
+            symbol=symbol,
+            signals=signals,
+            statistical=stats_symbol,
+            ai=ai_symbol,
+            context={
+                "dxy_trend": dxy_context.get("trend", "UNKNOWN"),
+                "news_state": news.get("state") or {},
+            },
+        )
         cycle_features = {
             cycle: build_cycle_features(snapshot, symbol, cycle)
             for cycle in ("SCALP", "SWING", "MULTI_DAY")
@@ -207,7 +221,9 @@ def attach_eight_core(
         result["research_forecasts"] = {
             "probabilistic": stats_symbol,
             "predictive_ai": ai_symbol,
+            "composite_brain": composite_brain,
         }
+        result["predictive_brain"] = composite_brain
 
     return {
         "version": "elia-eight-core-v1.2",
