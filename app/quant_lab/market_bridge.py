@@ -33,8 +33,10 @@ def _timestamp(value: Any) -> int | None:
         return None
 
 
-def _get_json(client: httpx.Client, url: str, params: dict | None = None) -> dict:
-    response = client.get(url, params=params, headers={"Accept": "application/json"})
+def _get_json(client: httpx.Client, url: str, params: dict | None = None,
+              extra_headers: dict[str, str] | None = None) -> dict:
+    headers = {"Accept": "application/json", **(extra_headers or {})}
+    response = client.get(url, params=params, headers=headers)
     response.raise_for_status()
     payload = response.json()
     if not isinstance(payload, dict):
@@ -52,6 +54,12 @@ def build_readonly_snapshot() -> dict[str, Any]:
         return {"state": "INVALID_CONFIGURATION",
                 "reason": "آدرس منبع ELIA TRADE باید HTTPS باشد."}
 
+    readonly_token = os.environ.get("ELIA_QUANT_READONLY_TOKEN", "").strip()
+    if not readonly_token:
+        return {"state": "NOT_CONFIGURED",
+                "reason": "توکن اختصاصی فقط‌خواندنی ELIA TRADE در ELIA QUANT تنظیم نشده است."}
+
+    readonly_headers = {"X-Elia-Quant-Readonly": readonly_token}
     now_ms = int(time.time() * 1000)
     snapshot: dict[str, Any] = {
         "bars": {s: {tf: [] for tf in TIMEFRAMES} for s in SYMBOLS},
@@ -77,7 +85,8 @@ def build_readonly_snapshot() -> dict[str, Any]:
             for timeframe in TIMEFRAMES:
                 try:
                     data = _get_json(client, base + "/api/candles",
-                                     {"symbol": symbol, "timeframe": timeframe, "limit": 300})
+                                     {"symbol": symbol, "timeframe": timeframe, "limit": 300},
+                                     extra_headers=readonly_headers)
                     rows = data.get("candles")
                     if data.get("valid") is True and isinstance(rows, list):
                         clean = []
@@ -140,7 +149,8 @@ def build_readonly_snapshot() -> dict[str, Any]:
         # This GET refreshes the existing ELIA TRADE market-context cache; it
         # does not alter settings or execute any trading operation.
         try:
-            context = _get_json(client, base + "/api/market-context")
+            context = _get_json(client, base + "/api/market-context",
+                                extra_headers=readonly_headers)
             dxy = context.get("dxy")
             calendar = context.get("forex_calendar")
             if isinstance(dxy, dict):
