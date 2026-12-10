@@ -107,16 +107,22 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
                 news_reason = "پس از خبر پراثر، داده واقعی/جهت اثر/واکنش M5 هنوز تأیید نشده یا متعارض است."
                 news_state = {**news_state, "status": "post_release_wait",
                               "post_release_checks": post_release_checks}
-        # Production context gates are stricter than the alpha engine's basic quote checks.
+        # DXY and calendar availability are context-only: missing or stale
+        # context must be shown transparently, not used as a blanket signal veto.
+        # Only a recent high-impact release with unconfirmed actual-vs-forecast
+        # and closed-M5 reaction may temporarily put this pair into WAIT.
         blockers=[]
-        if not dxy_ok: blockers.append(dxy_reason or "زمینه DXY معتبر نیست")
-        if not news_ok: blockers.append(news_reason or "وضعیت خبر معتبر نیست")
+        post_release_wait = bool(recent_high_releases) and not all(
+            item.get("confirmed") is True for item in post_release_checks
+        )
+        if post_release_wait:
+            blockers.append(news_reason or "واکنش پس از خبر پراثر هنوز تأیید نشده است")
         if blockers:
             result["signals"]=[]
             result["market_status"]="WAIT"
             result["blocked_reasons"]=blockers
             result["predictive_brain"]={"state":"BLOCKED","direction":"WAIT","agreement":0.0,
-                "probability":None,"label":"زمینه DXY/اخبار معتبر نیست؛ پیش‌بینی مسدود شد",
+                "probability":None,"label":"واکنش خبر پراثر هنوز تأیید نشده؛ موقتاً صبر",
                 "reasons":blockers}
         # Fundamental/macro context is shown explicitly per signal. It is
         # informational and never manufactures a trade or overrides the
