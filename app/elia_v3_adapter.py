@@ -39,7 +39,7 @@ except ImportError:
     from .quant_lab.meta_controller import apply_meta_controller
 
 TIMEFRAMES = {"M5": "m5", "M15": "m15", "H1": "h1", "H4": "h4", "D1": "d1"}
-SUPPORTED_SYMBOLS = ("EURUSD", "GBPUSD")
+SUPPORTED_SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY")
 
 
 def _bars(snapshot: dict[str, Any], symbol: str, tf: str, now_ms: int) -> list[Bar]:
@@ -306,7 +306,8 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         result["fx_moe"] = moe
 
         try:
-            spread_pips = max(0.0, ask - bid) / 0.0001 if bid > 0 and ask >= bid else None
+            pip_size = 0.01 if "JPY" in symbol.upper() else 0.0001
+            spread_pips = max(0.0, ask - bid) / pip_size if bid > 0 and ask >= bid else None
         except (TypeError, ValueError):
             spread_pips = None
         signal_rows = result.get("signals", [])
