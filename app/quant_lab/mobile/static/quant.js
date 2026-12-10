@@ -25,7 +25,36 @@ function sampleTemplate(){return {bars:{EURUSD:{M5:[],M15:[],H1:[],H4:[],D1:[]},
 function parseSnapshot(){const raw=$('snapshotInput').value.trim();if(!raw)throw new Error('ابتدا فایل JSON را انتخاب یا داده را در کادر وارد کن.');const data=JSON.parse(raw);if(!data||typeof data!=='object'||!data.bars)throw new Error('ساختار snapshot معتبر نیست؛ بخش bars وجود ندارد.');snapshot=data;$('snapshotStatus').textContent='Snapshot خوانده شد؛ نمادها: '+Object.keys(data.bars).join('، ');return data;}
 $('loadFile').onclick=async()=>{try{const f=$('snapshotFile').files[0];if(!f)throw new Error('فایل JSON را انتخاب کن.');autoDataMode=false;$('snapshotInput').value=await f.text();parseSnapshot();$('marketDataStatus').textContent='حالت ورود دستی فعال است؛ برای بازگشت به دریافت خودکار، دکمه به‌روزرسانی را بزن.';}catch(e){show('snapshotStatus',e.message);}};
 $('snapshotFile').onchange=()=>{const f=$('snapshotFile').files[0];if(f)$('snapshotStatus').textContent='انتخاب شد: '+f.name+' · برای بارگذاری دکمه خواندن فایل را بزن.';};
-let autoDataMode=true,marketFetchInFlight=false,autoSignalFetchInFlight=false;
+let autoDataMode=true,marketFetchInFlight=false,autoSignalFetchInFlight=false,historyFetchInFlight=false;
+let historyPrimed=false;
+async function loadSignalHistory(){
+ if(historyFetchInFlight||document.hidden)return;
+ historyFetchInFlight=true;
+ try{
+  const result=await api('/api/quant/signals/history?limit=100');
+  const items=result.items||[];
+  $('signalHistorySummary').textContent='کل ثبت‌شده: '+result.total+' · باز: '+result.open;
+  if(!items.length){$('signalHistoryList').innerHTML='<div class="empty">هنوز سیگنال خودکاری ثبت نشده است؛ پس از دریافت داده معتبر، سامانه به‌طور خودکار بررسی می‌کند.</div>';return;}
+  const labels={OPEN:'باز',TP1:'هدف اول',TP2:'هدف دوم',TP3:'هدف سوم',TP_DONE:'همه اهداف',SL:'حد ضرر',EXPIRED:'منقضی'};
+  $('signalHistoryList').innerHTML=items.map(x=>{
+   const time=new Date(x.created_ms).toLocaleString('fa-IR');
+   const targets=(x.take_profits||[]).map((v,i)=>'TP'+(i+1)+': '+Number(v).toFixed(5)).join(' · ');
+   return '<article class="signal-card"><div class="signal-head"><strong>'+escapeHtml(x.symbol)+' · '+escapeHtml(x.direction)+' · '+escapeHtml(x.cycle)+'</strong><b class="'+(x.status==='SL'?'badText':x.status==='OPEN'?'wait':'goodText')+'">'+escapeHtml(labels[x.status]||x.status)+'</b></div><div class="signal-grid"><span>ورود: '+Number(x.entry).toFixed(5)+'</span><span>حد ضرر: '+(x.stop_loss==null?'—':Number(x.stop_loss).toFixed(5))+'</span><span>'+escapeHtml(targets||'هدف ثبت نشده')+'</span><span>موتور: '+escapeHtml(x.engine)+'</span></div><div class="small">'+escapeHtml(time)+(x.reason?' · '+escapeHtml(x.reason):'')+'</div></article>';
+  }).join('');
+  const newest=items[0];
+  const previous=localStorage.getItem('elia_quant_last_signal_notice');
+  if(!historyPrimed){localStorage.setItem('elia_quant_last_signal_notice',newest.id);historyPrimed=true;}
+  else if(previous&&newest.id!==previous){
+   const b=window.FXAndroidBridge;
+   const fresh=items.filter(x=>x.id!==previous&&x.status==='OPEN').slice(0,3);
+   if(b&&fresh.length){try{if(!b.hasNotificationPermission())b.requestNotificationPermission();fresh.forEach(x=>b.showNotification('ELIA QUANT · '+x.symbol,x.direction+' · '+x.cycle+' · ورود '+Number(x.entry).toFixed(5)));}catch(_){}}
+   localStorage.setItem('elia_quant_last_signal_notice',newest.id);
+  }
+ }catch(e){$('signalHistoryList').textContent='تاریخچه در دسترس نیست: '+e.message;}
+ finally{historyFetchInFlight=false;}
+}
+$('refreshSignalHistory').onclick=loadSignalHistory;
+
 async function loadLatestAutomaticSignals(){
  if(autoSignalFetchInFlight||document.hidden)return;
  autoSignalFetchInFlight=true;
@@ -70,7 +99,8 @@ $('loadMarketData').textContent='فعال‌سازی / به‌روزرسانی �
 $('loadMarketData').onclick=()=>{autoDataMode=true;loadLatestMarketData();};
 setInterval(loadLatestMarketData,20000);
 setInterval(loadLatestAutomaticSignals,20000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){loadLatestMarketData();loadLatestAutomaticSignals();}});
+setInterval(loadSignalHistory,20000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){loadLatestMarketData();loadLatestAutomaticSignals();loadSignalHistory();}});
 
 
 $('runEight').onclick=async()=>{try{const data=snapshot||parseSnapshot();$('eightCoreOutput').textContent='تحلیل هشت‌هسته‌ای در حال اجرا…';const result=await api('/api/quant/eight-core',{snapshot:data});lastAnalysis=result;renderAnalysis(result);$('eightCoreOutput').innerHTML=renderEight(result);}catch(e){show('eightCoreOutput','خطا: '+e.message);}};
@@ -137,5 +167,5 @@ refreshLedgerSelect();
 $('copyTemplate').onclick=()=>{$('template').hidden=!$('template').hidden;$('template').textContent=JSON.stringify(sampleTemplate(),null,2);};
 window.testNativeNotification=function(){const b=window.FXAndroidBridge;if(!b){alert('اعلان بومی فقط در برنامه اندروید در دسترس است.');return;}try{if(!b.hasNotificationPermission())b.requestNotificationPermission();b.showNotification('ELIA QUANT','اعلان آزمایشی برنامه فعال است.');}catch(e){alert('اعلان در دسترس نیست: '+e.message);}};
 if(cfg.offlineMode){status('پیش‌نمایش آفلاین',false);$('buildMode').textContent='نسخه پیش‌نمایش آفلاین · برای داده زنده باید نسخه آنلاین و سرور مستقل فعال باشد.';$('modelReadiness').textContent='اتصال سرور تنظیم نشده است.';$('systemInfo').textContent='بدون اتصال سرور، هیچ پیش‌بینی زنده یا سیگنال معاملاتی تولید نمی‌شود.';$('apiOrigin').textContent='API: پیکربندی نشده';}
-else {diagnostics();loadLatestMarketData();}
+else {diagnostics();loadLatestMarketData();loadSignalHistory();}
 })();
