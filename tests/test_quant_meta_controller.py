@@ -21,7 +21,7 @@ def test_news_context_does_not_create_blanket_veto():
     signal["governance"] = {"warnings": ["UNRESOLVED_HIGH_IMPACT_RELEASE"]}
     symbols = {"EURUSD": {"signals": [signal]}}
     result = apply_meta_controller(symbols, {"quotes": {}}, 1000)
-    assert result["summary"]["review"] == 1
+    assert result["summary"]["watchlist"] == 1
     assert len(symbols["EURUSD"]["signals"]) == 1
 
 
