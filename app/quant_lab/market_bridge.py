@@ -402,24 +402,32 @@ def build_readonly_snapshot() -> dict[str, Any]:
         fallback_complete = (
             isinstance(fallback_news, dict)
             and fallback_news.get("status") == "available"
-            and fallback_news.get("coverage_complete") is True
-            and fallback_news.get("truncated") is not True
+            and isinstance(fallback_events, list)
+            and len(fallback_events) > 0
         )
         if fallback_complete and (current_news.get("status") != "clear" or not current_events):
             fallback_news = dict(fallback_news)
-            fallback_news["status"] = "clear"
+            # BiQuote explicitly does not guarantee complete pair coverage.
+            # Preserve the event list for display/research, but never mark the
+            # calendar clear or allow it to satisfy the signal safety gate.
+            fallback_news["status"] = "unknown"
+            fallback_news["coverage_complete"] = False
+            fallback_news["truncated"] = True
             fallback_news["fallback_used"] = True
+            fallback_news["advisory_only"] = True
+            fallback_news["full_pair_gate_clear"] = False
             snapshot["news"] = fallback_news
             report.setdefault("context", {})["news"] = {
-                "state": "clear", "source": fallback_news.get("source"),
-                "event_count": len(fallback_events), "coverage_complete": True,
-                "fallback_used": True,
+                "state": "ADVISORY_PARTIAL", "source": fallback_news.get("source"),
+                "event_count": len(fallback_events), "coverage_complete": False,
+                "fallback_used": True, "gate_clear": False,
             }
         report.setdefault("context", {})["news_fallback"] = {
             "state": fallback_news.get("status", "unknown") if isinstance(fallback_news, dict) else "unknown",
             "source": fallback_news.get("source") if isinstance(fallback_news, dict) else None,
             "event_count": len(fallback_events) if isinstance(fallback_events, list) else 0,
             "coverage_complete": bool(fallback_news.get("coverage_complete")) if isinstance(fallback_news, dict) else False,
+            "gate_clear": bool(fallback_news.get("full_pair_gate_clear")) if isinstance(fallback_news, dict) else False,
             "used": bool(fallback_complete and (current_news.get("status") != "clear" or not current_events)),
         }
     except Exception as exc:
