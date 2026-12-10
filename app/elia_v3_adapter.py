@@ -319,7 +319,7 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         except (TypeError, ValueError):
             spread_pips = None
         signal_rows = result.get("signals", [])
-        result["signal_independence"] = classify_signal_clusters(signal_rows, spread_pips)
+        result["signal_independence"] = classify_signal_clusters(signal_rows, spread_pips, pip_size=(0.01 if symbol.endswith("JPY") else 0.0001))
         for sig in signal_rows:
             sig["governance"] = assess_signal(
                 sig, bars, news, symbol, now_ms, spread_pips
