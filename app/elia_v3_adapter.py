@@ -34,7 +34,11 @@ except ImportError:
     from .quant_lab.signal_governance import (assess_signal, classify_signal_clusters,
         unresolved_high_impact_news, ewma_return_volatility)
 try:
-    from quant_lab.usdjpy_signals import analyze_usdjpy\nexcept ImportError:\n    from .quant_lab.usdjpy_signals import analyze_usdjpy\ntry:\n    from quant_lab.meta_controller import apply_meta_controller
+    from quant_lab.usdjpy_signals import analyze_usdjpy
+except ImportError:
+    from .quant_lab.usdjpy_signals import analyze_usdjpy
+try:
+    from quant_lab.meta_controller import apply_meta_controller
 except ImportError:
     from .quant_lab.meta_controller import apply_meta_controller
 
@@ -290,7 +294,10 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
                 "reason": "خبر پراثر منتشر شده اما نتیجه/واکنش کامل تأیید نشده است؛ وضعیت clear مجاز نیست.",
             }
 
-        moe = enrich_fx_moe(market, result, snapshot, news_context)\n        usdjpy_motors = analyze_usdjpy(market, snapshot) if symbol == "USDJPY" else None\n        if usdjpy_motors:\n            result.setdefault("signals", []).extend(usdjpy_motors.get("signals", []))
+        moe = enrich_fx_moe(market, result, snapshot, news_context)
+        usdjpy_motors = analyze_usdjpy(market, snapshot) if symbol == "USDJPY" else None
+        if usdjpy_motors:
+            result.setdefault("signals", []).extend(usdjpy_motors.get("signals", []))
         # Annotate every SWING candidate (baseline and MoE) with an explicit,
         # closed-candle reversal confirmation. The history tracker emits a
         # warning first and only replaces an opposite SWING after this is true.
@@ -303,7 +310,9 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
                 if not bool(existing_confirmation.get("confirmed")):
                     swing_signal["reversal_confirmation"] = computed_confirmation
         result["news_research_context"] = news_context
-        result["fx_moe"] = moe\n        if usdjpy_motors is not None:\n            result["usd_jpy_engines"] = usdjpy_motors
+        result["fx_moe"] = moe
+        if usdjpy_motors is not None:
+            result["usd_jpy_engines"] = usdjpy_motors
 
         try:
             spread_pips = max(0.0, ask - bid) / (0.01 if symbol.endswith("JPY") else 0.0001) if bid > 0 and ask >= bid else None
@@ -367,7 +376,8 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         "meta_governance": meta_governance,
         "engine_version": "v4.0",
         "ensemble_version": "elia-eight-core-v1",
-        "quant_moe_version": "elia-quant-fx-moe-v1.0",\n        "usd_jpy_engine_version": "elia-quant-usdjpy-v1.0",
+        "quant_moe_version": "elia-quant-fx-moe-v1.0",
+        "usd_jpy_engine_version": "elia-quant-usdjpy-v1.0",
         "eight_core": eight_core_summary,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "status": "SIGNALS" if signals else "WAIT",
