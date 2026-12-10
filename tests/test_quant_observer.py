@@ -28,6 +28,8 @@ def test_observer_records_rejected_candidate_and_counterfactual_tp(tmp_path):
     row=report["outcomes_by_decision"][0]
     assert row["decision"]=="REJECTED"
     assert row["outcome"]=="TP1"
+    assert report["veto_effectiveness"][0]["reason"]=="HIGH_MODEL_UNCERTAINTY"
+    assert report["veto_effectiveness"][0]["tp_first"]==1
 
 
 def test_observer_uses_conservative_stop_when_quote_crosses_stop(tmp_path):
