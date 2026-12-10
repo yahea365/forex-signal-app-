@@ -48,8 +48,7 @@ def test_observer_calibrator_waits_for_100_resolved_candidates(tmp_path):
     con_path=db
     import sqlite3
     con=sqlite3.connect(con_path)
-    con.execute("UPDATE observer_candidates SET outcome=CASE WHEN CAST(substr(candidate_id,1,1) AS INTEGER)%2=0 THEN 'TP1' ELSE 'SL' END")
-    # Deterministic two-class fixture independent of hash representation.
+    # Deterministic two-class fixture independent of candidate hash representation.
     con.execute("UPDATE observer_candidates SET outcome='TP1' WHERE rowid%2=0")
     con.execute("UPDATE observer_candidates SET outcome='SL' WHERE rowid%2=1")
     con.commit();con.close()
@@ -66,3 +65,12 @@ def test_observer_deduplicates_same_scan(tmp_path):
     second=record_candidates(_analysis(),"same-scan",db)
     assert first["recorded"]==1
     assert second["recorded"]==0
+
+
+def test_observer_report_api_reads_the_signal_database(monkeypatch, tmp_path):
+    monkeypatch.setenv("ELIA_QUANT_SIGNAL_DB", str(tmp_path / "observer-api.sqlite3"))
+    from app.quant_lab.api import quant_observer_report
+    result = quant_observer_report()
+    assert result["state"] == "COLLECTING"
+    assert result["candidate_count"] == 0
+    assert result["execution_enabled"] is False
