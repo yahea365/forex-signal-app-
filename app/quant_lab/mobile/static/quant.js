@@ -68,7 +68,10 @@ async function loadLatestAutomaticSignals(){
   renderAnalysis(analysis);
   $('eightCoreOutput').innerHTML=renderEight(analysis);
   renderSignalPage(analysis);
-  if(result.forecast){lastForecast=result.forecast;$('forecastPageOutput').innerHTML=renderForecast(result.forecast);$('forecastOutput').innerHTML=renderForecast(result.forecast);}
+  if(result.forecast){lastForecast=result.forecast;$('forecastOutput').innerHTML=renderForecast(result.forecast);}
+  const composite=Object.entries(analysis.symbols||{}).map(([sym,item])=>'<div class="core"><strong>'+escapeHtml(sym)+' · موتور پیش‌بینی ترکیبی</strong>'+renderCompositeBrain(item.predictive_brain)+'</div>').join('');
+  $('forecastPageOutput').innerHTML=renderForecast(result.forecast||{symbols:{}})+composite;
+  $('modelOutput').innerHTML=renderCompositeBrain(((analysis.symbols||{})[$('modelSymbol').value]||{}).predictive_brain);
   const when=result.updated_at_ms?new Date(result.updated_at_ms).toLocaleTimeString('fa-IR'):'نامشخص';
   loadScanHistory();
   $('snapshotStatus').textContent='تحلیل هشت‌هسته‌ای خودکار روی سرور انجام شد · '+when+' · بدون اجرای معامله';
@@ -126,7 +129,13 @@ function renderEight(r){const core=r.eight_core||{};const summary=core.summary||
  return pieces.join('');}
 function renderForecast(r){const out=[];for(const [sym,item] of Object.entries(r.symbols||{})){out.push('<div class="core"><strong>'+escapeHtml(sym)+'</strong> · '+escapeHtml(item.state||'WAIT')+' · رژیم: '+escapeHtml((item.regime||{}).state||'نامشخص')+'</div>');for(const [h,v] of Object.entries(item.horizons||{})){if(v.status)out.push('<div class="metric"><div><small>'+escapeHtml(h)+' · جهت</small><b>'+escapeHtml(v.direction)+'</b></div><div><small>احتمال صعود</small><b>'+escapeHtml(v.model_probability_up_pct)+'%</b></div><div><small>احتمال نزول</small><b>'+escapeHtml(v.model_probability_down_pct)+'%</b></div><div><small>عدم‌قطعیت ۱σ</small><b>'+escapeHtml(v.uncertainty_pct_1sigma)+'%</b></div></div>');}}
  return out.join('')||'<div class="empty">داده کافی برای پیش‌بینی وجود ندارد.</div>';}
-$('runModels').onclick=async()=>{try{const data=snapshot||parseSnapshot();const symbol=$('modelSymbol').value,cycle=$('modelCycle').value;const out=await api('/api/quant/models/predict',{snapshot:data,symbol,cycle});$('modelOutput').innerHTML='<pre>'+escapeHtml(JSON.stringify(out,null,2))+'</pre>'; }catch(e){show('modelOutput','خطا: '+e.message);}};
+function renderCompositeBrain(brain){
+ if(!brain||brain.state!=='AVAILABLE')return '<div class="empty">موتور ترکیبی منتظر پیش‌بینی معتبر آماری یا هوشمند است؛ خروجی ساختگی تولید نمی‌شود.</div>';
+ const names={BUY:'تمایل صعودی',SELL:'تمایل نزولی',NEUTRAL:'خنثی',WAIT:'عدم جمع‌بندی'};
+ const rows=Object.entries(brain.horizons||{}).map(([h,v])=>'<div class="metric"><div><small>افق '+escapeHtml(h)+'</small><b>'+escapeHtml(names[v.direction]||v.direction)+'</b></div><div><small>سهم صعود</small><b>'+Math.round((v.distribution?.UP||0)*100)+'%</b></div><div><small>سهم نزول</small><b>'+Math.round((v.distribution?.DOWN||0)*100)+'%</b></div><div><small>خنثی</small><b>'+Math.round((v.distribution?.FLAT||0)*100)+'%</b></div></div><div class="small">منابع: '+escapeHtml((v.model_sources||[]).join(' + '))+' · اینرسی: '+(v.inertia_applied?'فعال':'خاموش')+' · '+escapeHtml(v.state)+'</div>').join('');
+ return '<div class="core"><strong>جمع‌بندی ۲۴ساعته: '+escapeHtml(names[brain.consensus_24h]||brain.consensus_24h)+'</strong>'+rows+'<p class="small">هسته‌های فنی مستقل: '+escapeHtml(JSON.stringify(brain.technical_evidence||{}))+'</p><p class="small">'+escapeHtml(brain.warning||'پژوهشی و کالیبره‌نشده')+'</p></div>';
+}
+$('runModels').onclick=()=>{const symbol=$('modelSymbol').value;const item=((lastAnalysis||{}).symbols||{})[symbol]||{};$('modelOutput').innerHTML=renderCompositeBrain(item.predictive_brain||((item.research_forecasts||{}).composite_brain));};
 async function diagnostics(){try{const [health,info]=await Promise.all([api('/health'),api('/api/quant/diagnostics')]);status('سرور متصل است',true);$('buildMode').textContent='سرویس: '+health.service+' · اجرای معامله خودکار: خاموش';$('modelReadiness').innerHTML='<pre>'+escapeHtml(JSON.stringify(info.predictive_models,null,2))+'</pre>';$('statusPageOutput').innerHTML='<pre>'+escapeHtml(JSON.stringify(info,null,2))+'</pre>';$('systemInfo').innerHTML='<pre>'+escapeHtml(JSON.stringify(info,null,2))+'</pre>';$('apiOrigin').textContent='مبدأ API: '+(cfg.apiBaseUrl||location.origin)+' · منبع بازار فقط‌خواندنی: '+(info.elia_trade_readonly_source_configured?'تنظیم‌شده':'تنظیم‌نشده');}catch(e){status('اتصال برقرار نیست',false);$('buildMode').textContent=e.message;$('modelReadiness').textContent=e.message;$('systemInfo').textContent=e.message;}}
 $('checkServer').onclick=diagnostics;$('healthAgain').onclick=diagnostics;
 $('loadLedger').onclick=async()=>{try{const r=await api('/api/quant/ledger/metrics');show('ledgerOutput',r);}catch(e){show('ledgerOutput','دفتر ارزیابی در دسترس نیست: '+e.message);}};
