@@ -55,7 +55,7 @@ def test_snapshot_engine_returns_shadow_only_for_both_pairs():
     assert set(result["phases"])=={"EURUSD","GBPUSD","USDJPY"}
     assert result["execution_enabled"] is False
     assert result["can_block_or_modify_signals"] is False
-    assert evaluate_news_intelligence(snapshot)["engine_id"]=="NEWS-INTELLIGENCE-1"
+    assert evaluate_news_intelligence(snapshot)["engine_id"]=="NEWS-INTELLIGENCE-2"
 
 def test_news_calendar_maps_japan_and_includes_usdjpy():
     engine=NewsEngine()
