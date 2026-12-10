@@ -20,6 +20,7 @@
 </section>
 <nav class="tabs">
  <button class="active" data-tab="analysis">تحلیل بازار</button>
+ <button data-tab="history">تاریخچه سیگنال</button>
  <button data-tab="models">مدل‌های هوشمند</button>
  <button data-tab="ledger">دفتر ارزیابی</button>
  <button data-tab="settings">تنظیمات و داده</button>
@@ -46,6 +47,14 @@
  <div class="panel">
   <h2>پیش‌بینی احتمالاتی و رژیم بازار</h2>
   <div id="forecastOutput" class="empty">پیش‌بینی‌های ۶ ساعت تا ۳۰ روز پس از دریافت کندل کافی نمایش داده می‌شود.</div>
+ </div>
+</section>
+<section data-panel="history" hidden>
+ <div class="panel">
+  <h2>تاریخچه خودکار سیگنال‌ها</h2>
+  <p class="muted">ثبت سمت سرور و ارزیابی پیوسته با قیمت قابل‌خروج (BUY با Bid و SELL با Ask). وضعیت‌ها: باز، TP1، TP2، TP3، حد ضرر یا پایان اعتبار. سیگنال تکراری فعال ثبت نمی‌شود.</p>
+  <div class="row"><button id="refreshSignalHistory" class="btn primary">به‌روزرسانی تاریخچه</button><span id="signalHistorySummary" class="small">در انتظار داده</span></div>
+  <div id="signalHistoryList" class="empty">تاریخچه هنوز بارگذاری نشده است.</div>
  </div>
 </section>
 <section data-panel="models" hidden>
