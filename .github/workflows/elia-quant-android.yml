@@ -18,7 +18,7 @@ on:
       - "scripts/audit_android_offline_shell.py"
       - ".github/workflows/elia-quant-android.yml"
   pull_request:
-    branches: [elia-quant-independent]
+    branches: [elia-quant-independent, elia-quant-release-1-3-0]
   workflow_dispatch:
 
 permissions:
