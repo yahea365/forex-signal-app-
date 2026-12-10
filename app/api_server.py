@@ -211,13 +211,30 @@ async def secure_api_boundary(request: Request, call_next):
                     response.headers["Vary"] = "Origin"
                 return response
             if path not in _PUBLIC_API_PATHS:
-                auth_header = request.headers.get("authorization", "")
-                scheme, _, token = auth_header.partition(" ")
-                claims = verify_token(token) if scheme.lower() == "bearer" and token else None
-                if not claims:
-                    return _api_reject(401, "ورود معتبر لازم است یا نشست منقضی شده است.", {"WWW-Authenticate": "Bearer"})
-                request.state.auth_user = claims.get("sub")
-                request.state.auth_role = claims.get("role", "user")
+                # A dedicated service token may read only the two explicitly
+                # approved market-context endpoints. It cannot reach POST routes,
+                # user/account APIs, scans, or execution controls.
+                readonly_paths = {"/api/candles", "/api/market-context"}
+                expected_readonly = os.environ.get("ELIA_QUANT_READONLY_TOKEN", "")
+                supplied_readonly = request.headers.get("x-elia-quant-readonly", "")
+                readonly_ok = (
+                    request.method == "GET"
+                    and path in readonly_paths
+                    and bool(expected_readonly)
+                    and bool(supplied_readonly)
+                    and __import__("hmac").compare_digest(expected_readonly, supplied_readonly)
+                )
+                if readonly_ok:
+                    request.state.auth_user = "elia-quant-readonly"
+                    request.state.auth_role = "read_only"
+                else:
+                    auth_header = request.headers.get("authorization", "")
+                    scheme, _, token = auth_header.partition(" ")
+                    claims = verify_token(token) if scheme.lower() == "bearer" and token else None
+                    if not claims:
+                        return _api_reject(401, "ورود معتبر لازم است یا نشست منقضی شده است.", {"WWW-Authenticate": "Bearer"})
+                    request.state.auth_user = claims.get("sub")
+                    request.state.auth_role = claims.get("role", "user")
         else:
             return _api_reject(503, "حالت استقرار نامعتبر است؛ API مسدود شد.")
 
