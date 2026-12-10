@@ -1,9 +1,9 @@
 name: ELIA QUANT isolated CI
-# ELIA QUANT 1.3.1 release validation
+# ELIA QUANT 1.3.2 release validation
 
 on:
   push:
-    branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner]
+    branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal]
     paths:
       - "Dockerfile.quant"
       - "app/quant_lab/**"
@@ -34,6 +34,7 @@ on:
       - "tests/test_quant_lab_nonlinear.py"
       - "tests/test_eight_core_quality_overlay.py"
       - "tests/test_elia_v3_adapter.py"
+      - "tests/test_elia_quant_swing_reversal_confirmation.py"
       - ".github/workflows/elia-quant-ci.yml"
   pull_request:
     branches: [elia-quant-independent, elia-quant-release-1-3-0]
