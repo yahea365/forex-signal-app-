@@ -30,3 +30,13 @@ def test_quant_bundle_version_is_bumped_for_new_fx_moe_release():
     assert "1.3.0" in html
     assert "PfxVersionCode=13" in workflow
     assert "PfxVersionName=1.3.0" in workflow
+
+
+def test_news_ui_includes_thirty_minute_three_color_impact_ribbon():
+    js = (ROOT / "app" / "quant_lab" / "mobile" / "static" / "quant.js").read_text(encoding="utf-8")
+    css = (ROOT / "app" / "quant_lab" / "mobile" / "static" / "quant.css").read_text(encoding="utf-8")
+    assert "30*60_000" in js
+    assert "news-impact-ribbon" in js
+    assert "news-impact-ribbon.red" in css
+    assert "news-impact-ribbon.yellow" in css
+    assert "news-impact-ribbon.white" in css
