@@ -170,7 +170,7 @@ class NewsEngine:
                               "window_state":"GOLDEN_RETRACE" if golden else "CONTINUATION_MONITOR",
                               "golden_window":golden,"spike":spike,"surprise_state":surprise_state}
                     else:
-                        plan=self.post.generate_entry_zones(spike,m5,surprise)
+                        plan=self.post.generate_entry_zones(spike,m5,surprise,int(event_time.timestamp()*1000))
                         action=str(plan.get("action") or "")
                         is_retrace=action=="RETRACE_SETUP"
                         is_continuation=action=="CONTINUATION_SETUP"
