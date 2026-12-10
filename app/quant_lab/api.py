@@ -75,6 +75,14 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
         except ImportError:
             from elia_v3_adapter import run_v3
         analysis = await asyncio.to_thread(run_v3, snapshot)
+        # Shadow-only diagnostics: never modify, suppress, or rewrite baseline signals.
+        try:
+            from .shadow_quality import evaluate_shadow_quality
+            shadow_quality = await asyncio.to_thread(evaluate_shadow_quality, analysis, snapshot)
+            analysis["shadow_quality"] = shadow_quality
+        except Exception as shadow_exc:
+            analysis["shadow_quality"] = {"state": "UNAVAILABLE", "reason": type(shadow_exc).__name__,
+                                          "execution_enabled": False}
         try:
             forecast = await asyncio.to_thread(forecast_snapshot, snapshot)
         except Exception as forecast_exc:
