@@ -209,3 +209,8 @@ body[data-theme="light-premium"] .theme-picker select{background:#fff;color:#172
 .signal-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;font-size:11px;color:#d4e4f5;line-height:1.8}
 @media(max-width:700px){.shell{padding:13px 12px 42px}.tabs{grid-template-columns:repeat(3,minmax(0,1fr));top:4px}.tabs button{min-height:43px}.brand{font-size:21px}.hero{padding:19px}}
 @media(max-width:520px){.grid.two{grid-template-columns:1fr}.signal-grid{grid-template-columns:1fr}}
+
+/* Android WebView navigation reliability: keep every tab touchable above sticky content. */
+.tabs{position:sticky;z-index:10000;isolation:isolate;pointer-events:auto!important;touch-action:pan-x pan-y;}
+.tabs button{position:relative;z-index:1;pointer-events:auto!important;touch-action:manipulation;-webkit-tap-highlight-color:rgba(95,220,180,.22);cursor:pointer;user-select:none;}
+.tabs button:focus-visible{outline:2px solid #70e7c2;outline-offset:2px;}
