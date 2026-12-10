@@ -106,12 +106,14 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
             # can show which research engines observed the same setup. These
             # observers never create, veto, or rewrite a trade signal.
             impact_state = analysis.get("economic_event_impact") or {}
-            for symbol_item in (analysis.get("symbols") or {}).values():
+            swing_by_symbol = (analysis.get("swing_research") or {}).get("symbols") or {}
+            for symbol, symbol_item in (analysis.get("symbols") or {}).items():
                 if not isinstance(symbol_item, dict):
                     continue
+                swing_item = swing_by_symbol.get(symbol) or {}
                 observers = [
                     {"motor_id": "HMM-SWING", "role": "REGIME_OBSERVER",
-                     "status": (analysis.get("swing_research") or {}).get("hmm", {}).get("state", "RESEARCH_ONLY")},
+                     "status": (swing_item.get("hmm") or {}).get("state", "RESEARCH_ONLY")},
                     {"motor_id": "FM-CANDLE", "role": "CANDLE_STRUCTURE_OBSERVER",
                      "status": (symbol_item.get("forward_math_research") or {}).get("state", "RESEARCH_ONLY")},
                     {"motor_id": "NEWS-IMPACT", "role": "ECONOMIC_EVENT_OBSERVER",
