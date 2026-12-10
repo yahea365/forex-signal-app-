@@ -7,3 +7,6 @@ httpx>=0.27,<1
 websocket-client>=1.8,<2
 
 # Tiingo WebSocket client is already required for live quote/candle provider.
+
+numpy>=1.26,<3
+pandas>=2.1,<4
