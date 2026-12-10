@@ -32,8 +32,8 @@ class NewsEngine:
 
     def phase_for(self,now:datetime,news_time:datetime)->str:
         delta=(now-news_time).total_seconds()/60
-        if -30<=delta<=-1:return self.PHASE_PRE
-        if -1<delta<3:return self.PHASE_FREEZE
+        if -30<=delta<-1:return self.PHASE_PRE
+        if -1<=delta<3:return self.PHASE_FREEZE
         if 3<=delta<=60:return self.PHASE_POST
         return "OUTSIDE"
 
