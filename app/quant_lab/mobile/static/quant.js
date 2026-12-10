@@ -1,6 +1,7 @@
 (function(){
 'use strict';
 const $=id=>document.getElementById(id);
+const SYMBOLS=['EURUSD','GBPUSD','USDJPY'];
 let snapshot=null,lastAnalysis=null,lastForecast=null,lastAnalysisAtMs=null,lastMarketReport=null;
 const cfg=window.FX_RUNTIME_CONFIG||{};
 const api=async(path,body)=>{
@@ -90,7 +91,7 @@ async function loadObserverReport(){
  }catch(e){$('observerOutput').textContent='گزارش OBSERVER در دسترس نیست: '+e.message;}
 }
 $('refreshObserver')?.addEventListener('click',loadObserverReport);
-async function loadScanHistory(){try{const result=await api('/api/quant/scans/history?limit=100');const rows=result.items||[];$('scanHistoryOutput').innerHTML=rows.map(x=>'<div class="history-item"><div class="history-head"><b>'+escapeHtml(x.status)+'</b><span>'+escapeHtml(x.signal_count)+' سیگنال</span></div><div class="history-meta">'+escapeHtml(new Date(x.created_ms).toLocaleString('fa-IR'))+' · '+escapeHtml(x.summary?.symbols?.EURUSD?.status||'')+' / '+escapeHtml(x.summary?.symbols?.GBPUSD?.status||'')+'</div></div>').join('')||'هنوز چرخه‌ای در سرور ثبت نشده است.';}catch(e){$('scanHistoryOutput').textContent='تاریخچه اسکن سرور در دسترس نیست: '+e.message;}}
+async function loadScanHistory(){try{const result=await api('/api/quant/scans/history?limit=100');const rows=result.items||[];$('scanHistoryOutput').innerHTML=rows.map(x=>'<div class="history-item"><div class="history-head"><b>'+escapeHtml(x.status)+'</b><span>'+escapeHtml(x.signal_count)+' سیگنال</span></div><div class="history-meta">'+escapeHtml(new Date(x.created_ms).toLocaleString('fa-IR'))+' · '+escapeHtml(x.summary?.symbols?.EURUSD?.status||'')+' / '+escapeHtml(x.summary?.symbols?.GBPUSD?.status||'')+' / '+escapeHtml(x.summary?.symbols?.USDJPY?.status||'')+'</div></div>').join('')||'هنوز چرخه‌ای در سرور ثبت نشده است.';}catch(e){$('scanHistoryOutput').textContent='تاریخچه اسکن سرور در دسترس نیست: '+e.message;}}
 async function loadSignalHistory(){
  if(historyFetchInFlight||document.hidden)return;
  historyFetchInFlight=true;
@@ -192,14 +193,14 @@ async function loadLatestMarketData(){
   if(!result.snapshot||!result.snapshot.bars)throw new Error('ساختار داده دریافتی معتبر نیست.');
   snapshot=result.snapshot;
   const report=result.report||{};lastMarketReport=report;renderMarketPages(snapshot);const parts=[];
-  for(const sym of ['EURUSD','GBPUSD']){
+  for(const sym of SYMBOLS){
    const frames=(report.candles||{})[sym]||{};
    parts.push(sym+': '+['M5','M15','H1','H4','D1'].map(tf=>tf+' '+((frames[tf]||{}).count||0)).join(' · '));
   }
   const q=report.fresh_quotes||0;
   const updated=result.updated_at_ms?new Date(result.updated_at_ms).toLocaleTimeString('fa-IR'):'نامشخص';
   const age=Math.max(0,Math.round((result.cache_age_ms||0)/1000));
-  $('dataFreshness').innerHTML='<b class="'+(result.state==='READY'?'goodText':'wait')+'">'+(result.state==='READY'?'داده بازار آماده است':'داده بازار ناقص است')+'</b><div class="small">آخرین دریافت: '+escapeHtml(updated)+' · سن داده: '+age+' ثانیه · به‌روزرسانی خودکار هر '+(result.poll_interval_seconds||60)+' ثانیه</div><div class="small">کندل آماده: '+(report.ready_timeframes||0)+'/10 · قیمت تازه: '+q+'/2</div><div class="small">'+escapeHtml(parts.join(' | '))+'</div>';
+  $('dataFreshness').innerHTML='<b class="'+(result.state==='READY'?'goodText':'wait')+'">'+(result.state==='READY'?'داده بازار آماده است':'داده بازار ناقص است')+'</b><div class="small">آخرین دریافت: '+escapeHtml(updated)+' · سن داده: '+age+' ثانیه · به‌روزرسانی خودکار هر '+(result.poll_interval_seconds||60)+' ثانیه</div><div class="small">کندل آماده: '+(report.ready_timeframes||0)+'/(report.total_timeframes||15)+' · قیمت تازه: '+q+'/3</div><div class="small">'+escapeHtml(parts.join(' | '))+'</div>';
   loadLatestAutomaticSignals();
  }catch(e){
   $('dataFreshness').textContent='دریافت خودکار در انتظار داده سرور است؛ تلاش مجدد انجام می‌شود.';
@@ -212,7 +213,7 @@ setInterval(loadScanHistory,60000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){loadLatestMarketData();loadLatestAutomaticSignals();loadSignalHistory();loadScanHistory();}});
 
 
-function renderAnalysis(r){for(const [sym,prefix] of [['EURUSD','eur'],['GBPUSD','gbp']]){const item=((r.symbols||{})[sym]||{});const signals=item.signals||[];const decisions=((r.meta_governance||{}).decisions||[]).filter(d=>d.symbol===sym);const vetoes=decisions.filter(d=>d.decision==='VETOED');$(prefix+'State').textContent=signals.length?signals.map(s=>s.direction+' · '+(s.cycle||s.engine||'SETUP')).join(' | '):'WAIT · سیگنال تأییدشده‌ای وجود ندارد';const metaNote=vetoes.length?' · وتو: '+vetoes.length+' ('+vetoes.map(v=>(v.reason_codes||[]).join('/')).join('، ')+')':'';$(prefix+'Detail').textContent=((item.blocked_reasons||[]).join(' | ')||'وضعیت: '+(item.market_status||item.status||'نامشخص')+' · تعداد سیگنال: '+signals.length)+metaNote;}renderSignalPage(r,lastAnalysisAtMs);}
+function renderAnalysis(r){for(const [sym,prefix] of [['EURUSD','eur'],['GBPUSD','gbp'],['USDJPY','jpy']]){const item=((r.symbols||{})[sym]||{});const signals=item.signals||[];const decisions=((r.meta_governance||{}).decisions||[]).filter(d=>d.symbol===sym);const vetoes=decisions.filter(d=>d.decision==='VETOED');$(prefix+'State').textContent=signals.length?signals.map(s=>s.direction+' · '+(s.cycle||s.engine||'SETUP')).join(' | '):'WAIT · سیگنال تأییدشده‌ای وجود ندارد';const metaNote=vetoes.length?' · وتو: '+vetoes.length+' ('+vetoes.map(v=>(v.reason_codes||[]).join('/')).join('، ')+')':'';$(prefix+'Detail').textContent=((item.blocked_reasons||[]).join(' | ')||'وضعیت: '+(item.market_status||item.status||'نامشخص')+' · تعداد سیگنال: '+signals.length)+metaNote;}renderSignalPage(r,lastAnalysisAtMs);}
 function formatSignalDateTime(value){
  const ms=Number(value);
  if(!Number.isFinite(ms)||ms<=0)return 'زمان ثبت نشده';
@@ -407,7 +408,7 @@ function renderNewsPage(data){
  }
  const cards=events.slice(0,150).map(e=>{
   const impact=newsImpact(e),at=eventTimeMs(e),currency=String(e.currency||e.country||'').toUpperCase();
-  const pairs=currency==='USD'?'EUR/USD و GBP/USD':currency==='EUR'?'EUR/USD':'GBP/USD';
+  const pairs=currency==='USD'?'EUR/USD، GBP/USD و USD/JPY':currency==='JPY'?'USD/JPY':currency==='EUR'?'EUR/USD':'GBP/USD';
   const day=String(e.date_utc||'');
   const date=at&&String(e.time_mode||'exact').toLowerCase()==='exact'&&!e.all_day?new Date(at).toLocaleString('fa-IR',{timeZone:'Asia/Tehran'}):(day?new Date(day+'T12:00:00Z').toLocaleDateString('fa-IR',{timeZone:'Asia/Tehran'}):'زمان نامشخص');
   const left=at-now;
@@ -424,10 +425,10 @@ function renderMarketPages(data){if(!data)return;renderGlobalNewsImpact(data);
  const sym=$('chartSymbol')?.value||'EURUSD',tf=$('chartTimeframe')?.value||'M5',windowSize=Number($('chartWindow')?.value||60);
  const all=((((data.bars||{})[sym]||{})[tf])||[]);
  renderProCandleChart('chartPageOutput','chartMeta',all,sym,tf,windowSize);
- const symbols=['EURUSD','GBPUSD'];const sr=[];for(const symbol of symbols){for(const frame of ['M15','H1','H4','D1']){const rows=((((data.bars||{})[symbol]||{})[frame])||[]).slice(-80);if(rows.length<10)continue;const highs=rows.map(x=>Number(x.high)).filter(Number.isFinite),lows=rows.map(x=>Number(x.low)).filter(Number.isFinite);const resistance=Math.max(...highs),support=Math.min(...lows);const last=Number(rows[rows.length-1].close);sr.push('<div class="core"><strong>'+symbol+' · '+frame+'</strong><div class="metric"><div><small>حمایت محدوده‌ای</small><b>'+support.toFixed(5)+'</b></div><div><small>مقاومت محدوده‌ای</small><b>'+resistance.toFixed(5)+'</b></div></div><div class="small">آخرین بسته‌شدن: '+last.toFixed(5)+' · دامنه ۸۰ کندل</div></div>');}}$('srPageOutput').innerHTML=sr.join('')||'کندل کافی برای محاسبه سطوح وجود ندارد.';
+ const symbols=SYMBOLS;const sr=[];for(const symbol of symbols){for(const frame of ['M15','H1','H4','D1']){const rows=((((data.bars||{})[symbol]||{})[frame])||[]).slice(-80);if(rows.length<10)continue;const highs=rows.map(x=>Number(x.high)).filter(Number.isFinite),lows=rows.map(x=>Number(x.low)).filter(Number.isFinite);const resistance=Math.max(...highs),support=Math.min(...lows);const last=Number(rows[rows.length-1].close);sr.push('<div class="core"><strong>'+symbol+' · '+frame+'</strong><div class="metric"><div><small>حمایت محدوده‌ای</small><b>'+support.toFixed(5)+'</b></div><div><small>مقاومت محدوده‌ای</small><b>'+resistance.toFixed(5)+'</b></div></div><div class="small">آخرین بسته‌شدن: '+last.toFixed(5)+' · دامنه ۸۰ کندل</div></div>');}}$('srPageOutput').innerHTML=sr.join('')||'کندل کافی برای محاسبه سطوح وجود ندارد.';
  renderNewsPage(data);
  loadNewsIntelligence();
- const d=data.dxy||{};const trend=String(d.trend||'UNKNOWN').toUpperCase();const pairBias=trend==='BUY'?'فشار احتمالی نزولی بر EUR/USD و GBP/USD':trend==='SELL'?'فشار احتمالی صعودی بر EUR/USD و GBP/USD':'جهت معنادار برای جفت‌ارزها تأیید نشده';const levels=d.levels||{};const supports=d.supports||d.support||levels.support||[];const resistances=d.resistances||d.resistance||levels.resistance||[];const list=v=>Array.isArray(v)?v:(v==null?[]:[v]);const fmt=v=>typeof v==='object'&&v!==null?(v.name?String(v.name)+': '+String(v.value??v.price??'—'):String(v.value??v.price??JSON.stringify(v))):String(v);const supportHtml=list(supports).map((v,i)=>'<span class="dxy-level"><b>'+(v.name||('S'+(i+1)))+'</b><strong>'+escapeHtml(fmt(v))+'</strong></span>').join('')||'<span class="small">سطوح حمایت از منبع دریافت نشد</span>';const resistanceHtml=list(resistances).map((v,i)=>'<span class="dxy-level"><b>'+(v.name||('R'+(i+1)))+'</b><strong>'+escapeHtml(fmt(v))+'</strong></span>').join('')||'<span class="small">سطوح مقاومت از منبع دریافت نشد</span>';const ctx=(lastMarketReport||{}).context||{};const unavailable=ctx.dxy?.state||'منبع DXY هنوز داده معتبر برنگردانده است';const stamp=d.ts?new Date(Number(d.ts)).toLocaleString('fa-IR',{timeZone:'Asia/Tehran'}):'زمان ثبت نشده';const ready=Number(d.value??d.last??d.price)>0&&d.source;const cls=trend==='BUY'?'dxy-trend-up':trend==='SELL'?'dxy-trend-down':'dxy-trend-neutral';$('dxyPageOutput').innerHTML='<div class="dxy-outlook"><div class="metric"><div><small>شاخص دلار · DXY</small><b>'+escapeHtml(d.value??d.last??d.price??'—')+'</b></div><div><small>روند شاخص</small><b class="'+cls+'">'+escapeHtml(trend==='BUY'?'صعودی / تقویت دلار':trend==='SELL'?'نزولی / تضعیف دلار':trend)+'</b></div><div><small>تایم‌فریم</small><b>'+escapeHtml(d.timeframe||'—')+'</b></div><div><small>منبع</small><b>'+escapeHtml(d.source||'—')+'</b></div></div><div class="dxy-outlook-title"><strong class="'+cls+'">'+(ready?'تحلیل زمینه‌ای DXY':'داده شاخص دلار در انتظار منبع معتبر')+'</strong><span class="small">'+escapeHtml(stamp)+'</span></div><div class="small">'+escapeHtml(ready?pairBias:unavailable)+'</div><div class="dxy-level-groups"><section><b class="dxy-support-title">حمایت‌ها</b><div class="dxy-level-list">'+supportHtml+'</div></section><section><b class="dxy-resistance-title">مقاومت‌ها</b><div class="dxy-level-list">'+resistanceHtml+'</div></section></div><small>جهت DXY صرفاً زمینه کلان است؛ به‌تنهایی سیگنال ورود یا توقف معامله ایجاد نمی‌کند.</small></div>';
+ const d=data.dxy||{};const trend=String(d.trend||'UNKNOWN').toUpperCase();const pairBias=trend==='BUY'?'فشار احتمالی نزولی بر EUR/USD و GBP/USD و صعودی بر USD/JPY':trend==='SELL'?'فشار احتمالی صعودی بر EUR/USD و GBP/USD و نزولی بر USD/JPY':'جهت معنادار برای جفت‌ارزها تأیید نشده';const levels=d.levels||{};const supports=d.supports||d.support||levels.support||[];const resistances=d.resistances||d.resistance||levels.resistance||[];const list=v=>Array.isArray(v)?v:(v==null?[]:[v]);const fmt=v=>typeof v==='object'&&v!==null?(v.name?String(v.name)+': '+String(v.value??v.price??'—'):String(v.value??v.price??JSON.stringify(v))):String(v);const supportHtml=list(supports).map((v,i)=>'<span class="dxy-level"><b>'+(v.name||('S'+(i+1)))+'</b><strong>'+escapeHtml(fmt(v))+'</strong></span>').join('')||'<span class="small">سطوح حمایت از منبع دریافت نشد</span>';const resistanceHtml=list(resistances).map((v,i)=>'<span class="dxy-level"><b>'+(v.name||('R'+(i+1)))+'</b><strong>'+escapeHtml(fmt(v))+'</strong></span>').join('')||'<span class="small">سطوح مقاومت از منبع دریافت نشد</span>';const ctx=(lastMarketReport||{}).context||{};const unavailable=ctx.dxy?.state||'منبع DXY هنوز داده معتبر برنگردانده است';const stamp=d.ts?new Date(Number(d.ts)).toLocaleString('fa-IR',{timeZone:'Asia/Tehran'}):'زمان ثبت نشده';const ready=Number(d.value??d.last??d.price)>0&&d.source;const cls=trend==='BUY'?'dxy-trend-up':trend==='SELL'?'dxy-trend-down':'dxy-trend-neutral';$('dxyPageOutput').innerHTML='<div class="dxy-outlook"><div class="metric"><div><small>شاخص دلار · DXY</small><b>'+escapeHtml(d.value??d.last??d.price??'—')+'</b></div><div><small>روند شاخص</small><b class="'+cls+'">'+escapeHtml(trend==='BUY'?'صعودی / تقویت دلار':trend==='SELL'?'نزولی / تضعیف دلار':trend)+'</b></div><div><small>تایم‌فریم</small><b>'+escapeHtml(d.timeframe||'—')+'</b></div><div><small>منبع</small><b>'+escapeHtml(d.source||'—')+'</b></div></div><div class="dxy-outlook-title"><strong class="'+cls+'">'+(ready?'تحلیل زمینه‌ای DXY':'داده شاخص دلار در انتظار منبع معتبر')+'</strong><span class="small">'+escapeHtml(stamp)+'</span></div><div class="small">'+escapeHtml(ready?pairBias:unavailable)+'</div><div class="dxy-level-groups"><section><b class="dxy-support-title">حمایت‌ها</b><div class="dxy-level-list">'+supportHtml+'</div></section><section><b class="dxy-resistance-title">مقاومت‌ها</b><div class="dxy-level-list">'+resistanceHtml+'</div></section></div><small>جهت DXY صرفاً زمینه کلان است؛ به‌تنهایی سیگنال ورود یا توقف معامله ایجاد نمی‌کند.</small></div>';
  const dxyWindow=Number($('dxyChartWindow')?.value||60);renderProCandleChart('dxyChartOutput','dxyChartMeta',d.bars||[],'DXY','H1',dxyWindow);
 }
 $('newsRefreshButton')?.addEventListener('click',async()=>{const b=$('newsRefreshButton');if(b){b.disabled=true;b.textContent='در حال دریافت…';}try{await loadLatestMarketData();if(snapshot)renderNewsPage(snapshot);}finally{if(b){b.disabled=false;b.textContent='به‌روزرسانی اخبار و تقویم';}}});
@@ -463,7 +464,7 @@ function renderEight(r){
   }
  }
  pieces.push('<div class="core"><strong>Overlay هشت‌هسته‌ای</strong><pre>'+escapeHtml(JSON.stringify(summary,null,2))+'</pre></div>');
- pieces.push('<div class="small">اجرای خودکار معامله: خاموش · محدوده محصول: EUR/USD و GBP/USD · حالت پژوهشی: '+escapeHtml(r.comparison_mode||'SHADOW_ONLY')+'</div>');
+ pieces.push('<div class="small">اجرای خودکار معامله: خاموش · محدوده محصول: EUR/USD، GBP/USD و USD/JPY · حالت پژوهشی: '+escapeHtml(r.comparison_mode||'SHADOW_ONLY')+'</div>');
  return pieces.join('');
 }
 function renderForecast(r){
