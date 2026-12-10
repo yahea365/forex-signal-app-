@@ -12,6 +12,8 @@ from datetime import datetime
 from typing import Any
 import os
 import time
+import json
+from pathlib import Path
 
 import httpx
 
@@ -19,6 +21,94 @@ SYMBOLS = ("EURUSD", "GBPUSD")
 TIMEFRAMES = ("M5", "M15", "H1", "H4", "D1")
 FRAME_MS = {"M5": 300_000, "M15": 900_000, "H1": 3_600_000,
             "H4": 14_400_000, "D1": 86_400_000}
+
+# The production read-only candle endpoint intentionally caps each request at
+# 300 rows. The predictive AI needs at least 520 uninterrupted M15 candles.
+# Keep a separate, persistent Dukascopy midpoint history for research models;
+# live technical signals continue to use the same validated snapshot contract.
+M15_HISTORY_PATH = Path(os.environ.get(
+    "ELIA_QUANT_M15_HISTORY_CACHE", "/data/elia_quant_m15_history.json"))
+M15_HISTORY_REFRESH_MS = 15 * 60 * 1000
+_m15_history_cache: dict[str, Any] | None = None
+
+
+def _load_m15_history_cache() -> dict[str, Any]:
+    global _m15_history_cache
+    if _m15_history_cache is not None:
+        return _m15_history_cache
+    try:
+        saved = json.loads(M15_HISTORY_PATH.read_text(encoding="utf-8"))
+        _m15_history_cache = saved if isinstance(saved, dict) else {}
+    except (OSError, ValueError, TypeError):
+        _m15_history_cache = {}
+    return _m15_history_cache
+
+
+def _refresh_predictive_m15_history(snapshot: dict[str, Any], now_ms: int) -> dict[str, Any]:
+    """Supplement the 300-bar mirror with cached real Dukascopy M15 history."""
+    cache = _load_m15_history_cache()
+    updated = int(cache.get("updated_at_ms") or 0)
+    cached_bars = cache.get("bars") if isinstance(cache.get("bars"), dict) else {}
+    enough_cached = all(len(cached_bars.get(s) or []) >= 520 for s in SYMBOLS)
+    refreshed = False
+    refresh_error = None
+    if not enough_cached or now_ms - updated >= M15_HISTORY_REFRESH_MS:
+        try:
+            try:
+                from app.dukascopy_history_provider import fetch_dukascopy_m15
+            except ImportError:
+                from ..dukascopy_history_provider import fetch_dukascopy_m15
+            downloaded = fetch_dukascopy_m15(days=14, now_ms=now_ms)
+            accepted = {
+                symbol: rows[-1200:]
+                for symbol, rows in downloaded.items()
+                if isinstance(rows, list) and len(rows) >= 520
+            }
+            if accepted:
+                merged_cache = dict(cached_bars)
+                merged_cache.update(accepted)
+                cache = {"updated_at_ms": now_ms, "bars": merged_cache,
+                         "source": "Dukascopy real tick midpoint, closed M15"}
+                _m15_history_cache = cache
+                M15_HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
+                temporary = M15_HISTORY_PATH.with_suffix(M15_HISTORY_PATH.suffix + ".tmp")
+                temporary.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+                temporary.replace(M15_HISTORY_PATH)
+                cached_bars = merged_cache
+                refreshed = True
+            else:
+                refresh_error = "INSUFFICIENT_DUKASCOPY_HISTORY"
+        except Exception as exc:
+            refresh_error = type(exc).__name__
+
+    details = {}
+    bars_root = snapshot.setdefault("bars", {})
+    for symbol in SYMBOLS:
+        symbol_root = bars_root.setdefault(symbol, {})
+        live = symbol_root.get("M15") if isinstance(symbol_root.get("M15"), list) else []
+        history = cached_bars.get(symbol) if isinstance(cached_bars.get(symbol), list) else []
+        by_ts = {}
+        for row in history + live:
+            try:
+                ts = int(row["ts"])
+                o, h, low, c = (float(row[k]) for k in ("open", "high", "low", "close"))
+                if ts > 0 and 0 < low <= min(o, c) <= max(o, c) <= h:
+                    by_ts[ts] = {"ts": ts, "open": o, "high": h, "low": low,
+                                 "close": c, "complete": True}
+            except (KeyError, TypeError, ValueError, OverflowError):
+                continue
+        combined = [by_ts[k] for k in sorted(by_ts)][-1200:]
+        if combined:
+            symbol_root["M15"] = combined
+        details[symbol] = {
+            "state": "READY" if len(combined) >= 520 else "INSUFFICIENT",
+            "bars": len(combined),
+            "source": "Dukascopy + live ELIA TRADE M15" if history else "ELIA TRADE M15 only",
+            "latest_bar_ts": combined[-1]["ts"] if combined else None,
+        }
+    return {"symbols": details, "cache_refreshed": refreshed,
+            "cache_age_ms": max(0, now_ms - int(cache.get("updated_at_ms") or 0)),
+            "refresh_error": refresh_error}
 
 
 def _timestamp(value: Any) -> int | None:
@@ -177,6 +267,8 @@ def build_readonly_snapshot() -> dict[str, Any]:
             }
         except Exception as exc:
             report["context"] = {"state": "UNAVAILABLE", "reason": type(exc).__name__}
+
+    report["predictive_history"] = _refresh_predictive_m15_history(snapshot, int(time.time() * 1000))
 
     candle_ready = sum(1 for sym in SYMBOLS for tf in TIMEFRAMES
                        if report["candles"].get(sym, {}).get(tf, {}).get("state") == "READY")
