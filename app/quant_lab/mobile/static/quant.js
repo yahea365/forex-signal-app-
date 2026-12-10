@@ -20,9 +20,10 @@ function show(id,value){$(id).textContent=typeof value==='string'?value:JSON.str
 function escapeHtml(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function status(text,good){$('connection').textContent=text;$('connection').className='pill '+(good?'good':'bad');}
 function activeTab(name){
- const panels=Array.from(document.querySelectorAll('[data-panel]'));
+ const panels=Array.from(document.querySelectorAll('main [data-panel]'));
+ const buttons=Array.from(document.querySelectorAll('.tabs [data-tab]'));
  if(!panels.some(panel=>panel.dataset.panel===name))return false;
- document.querySelectorAll('[data-tab]').forEach(button=>{
+ buttons.forEach(button=>{
   const selected=button.dataset.tab===name;
   button.classList.toggle('active',selected);
   button.setAttribute('aria-selected',selected?'true':'false');
@@ -37,24 +38,23 @@ function activeTab(name){
  return true;
 }
 window.eliaQuantNavigate=activeTab;
-// Use delegated capture handlers as well as native button handlers. This avoids
-// WebView tap/click quirks when the sticky navigation is repainted or scrolled.
-function handleQuantTabActivation(event){
- const target=event.target instanceof Element?event.target:event.target?.parentElement;
- const button=target?.closest('.tabs [data-tab]');
- if(!button)return;
- if(event.type==='pointerup' && event.pointerType==='mouse')return;
- event.preventDefault();
- activeTab(button.dataset.tab);
+const tabBar=document.querySelector('.tabs');
+if(tabBar){
+ tabBar.addEventListener('click',event=>{
+  const target=event.target;
+  const button=target&&typeof target.closest==='function'?target.closest('button[data-tab]'):null;
+  if(!button||!tabBar.contains(button))return;
+  event.preventDefault();
+  activeTab(button.dataset.tab);
+ });
+ tabBar.querySelectorAll('button[data-tab]').forEach(button=>{
+  button.type='button';
+  button.addEventListener('keydown',event=>{
+   if(event.key==='Enter'||event.key===' '){event.preventDefault();activeTab(button.dataset.tab);}
+  });
+ });
 }
-document.addEventListener('click',handleQuantTabActivation,true);
-document.addEventListener('pointerup',handleQuantTabActivation,true);
-document.querySelectorAll('.tabs [data-tab]').forEach(button=>{
- button.type='button';
- button.setAttribute('role','tab');
- button.setAttribute('aria-selected',button.classList.contains('active')?'true':'false');
- button.onclick=()=>activeTab(button.dataset.tab);
-});
+activeTab(document.querySelector('.tabs [data-tab].active')?.dataset.tab||'analysis');
 document.documentElement.dataset.quantNavigation='ready';
 (()=>{const picker=$('eliaThemeSelect');if(!picker)return;const allowed=['dark-pro','midnight-blue','light-premium'];let saved='dark-pro';try{saved=localStorage.getItem('elia_trade_theme')||saved}catch(_){}const apply=value=>{const theme=allowed.includes(value)?value:'dark-pro';document.body.dataset.theme=theme;picker.value=theme;const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=theme==='light-premium'?'#f1f5fa':theme==='midnight-blue'?'#071426':'#090909';try{localStorage.setItem('elia_trade_theme',theme)}catch(_){}};apply(saved);picker.addEventListener('change',()=>apply(picker.value));})();
 function sampleTemplate(){return {bars:{EURUSD:{M5:[],M15:[],H1:[],H4:[],D1:[]},GBPUSD:{M5:[],M15:[],H1:[],H4:[],D1:[]}},quotes:{EURUSD:{bid:0,ask:0,ts:0,source:'provider'},GBPUSD:{bid:0,ask:0,ts:0,source:'provider'}},dxy:{status:'unknown',trend:'UNKNOWN'},news:{status:'unknown',events:[]},rate_differentials:{}};}
