@@ -31,6 +31,7 @@ from .engine import forecast_snapshot, MODEL_VERSION
 from .forward_ledger import record_forecast, resolve_forecast, ledger_metrics
 from .predictive_models import predict_from_trained_artifacts
 from .market_bridge import build_readonly_snapshot
+from .auto_signal_history import update_signal_history, list_signal_history
 
 app = FastAPI(title="ELIA QUANT Research API", version=MODEL_VERSION,
               description="Independent research forecasts only; no trading or broker execution.")
@@ -80,6 +81,8 @@ async def _run_automatic_analysis(snapshot: dict[str, Any]) -> None:
         }
         _auto_signal_cache = payload
         await asyncio.to_thread(_persist_json, AUTO_SIGNAL_PATH, payload)
+        lifecycle = await asyncio.to_thread(update_signal_history, analysis, snapshot)
+        _auto_signal_cache["signal_lifecycle"] = lifecycle
     except Exception as exc:
         _auto_signal_cache["last_error"] = type(exc).__name__
 
@@ -212,6 +215,12 @@ def quant_latest_market_data() -> dict[str, Any]:
             "poll_interval_seconds": MARKET_POLL_SECONDS}
 
 
+@app.get("/api/quant/signals/history")
+def quant_signal_history(limit: int = 100, since_ms: int = 0) -> dict[str, Any]:
+    """Return persistent automatic signal history and TP/SL lifecycle."""
+    return list_signal_history(limit=limit, since_ms=since_ms)
+
+
 @app.get("/api/quant/signals/latest")
 def quant_latest_automatic_signals() -> dict[str, Any]:
     """Return the last server-generated eight-core analysis; never places orders."""
@@ -324,6 +333,8 @@ def quant_diagnostics() -> dict[str, Any]:
         "automatic_eight_core_analysis": "enabled_on_changed_snapshot",
         "automatic_analysis_available": bool(_auto_signal_cache.get("analysis")),
         "automatic_analysis_updated_at_ms": _auto_signal_cache.get("updated_at_ms"),
+        "signal_history_enabled": True,
+        "signal_history_database": "persistent_sqlite_on_data_volume",
         "rate_differential_live_feed_configured": False,
         "market_data_note": "Snapshot باید با timestamp معتبر و منبع داده تأییدشده به API ارسال شود.",
         "warning": "مدل‌های پژوهشی تا بررسی artifact، کالیبراسیون و آزمون زنده رأی معاملاتی نمی‌دهند."
