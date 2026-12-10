@@ -219,3 +219,19 @@ body[data-theme="light-premium"] .theme-picker select{background:#fff;color:#172
 html,body{height:auto!important;min-height:100%!important;overflow-x:hidden!important;overflow-y:auto!important;overscroll-behavior-y:auto!important;-webkit-overflow-scrolling:touch!important}body{touch-action:pan-y!important}.shell{height:auto!important;min-height:100vh;overflow:visible!important}.tabs{position:relative!important;top:auto!important;z-index:5!important;backdrop-filter:none!important;touch-action:pan-y!important;pointer-events:auto!important}.tabs button{position:relative;z-index:6;pointer-events:auto!important;touch-action:manipulation!important;-webkit-tap-highlight-color:rgba(95,220,180,.25)}
 
 .signal-issued{margin:5px 0 9px;padding:7px 9px;border-radius:8px;background:rgba(66,217,161,.08);border:1px solid rgba(66,217,161,.16);color:#a8e8d2;font-size:11px;line-height:1.8;font-weight:700}
+
+/* Professional terminal-style market charts */
+.pro-chart-scroll{width:100%;overflow-x:auto;overflow-y:hidden;background:#06111d;border:1px solid #263d55;border-radius:12px;padding:8px;margin-top:8px;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+.pro-market-svg{display:block;width:100%;min-width:760px;height:auto;max-height:620px}
+.chart-grid{stroke:#6f849b;stroke-width:1;opacity:.22;stroke-dasharray:3 5}
+.chart-grid-vertical{opacity:.13}
+.chart-axis{fill:#9eb2c8;font-size:10px;font-family:Tahoma,Arial,sans-serif}
+.chart-panel-title{fill:#b9cde1;font-size:11px;font-weight:700;font-family:Tahoma,Arial,sans-serif}
+.chart-panel-line{stroke:#7890aa;opacity:.35;stroke-width:1}
+.candle-up{stroke:#42dfa0;stroke-width:1.35}.candle-down{stroke:#ff7788;stroke-width:1.35}
+.candle-up-fill{fill:#42dfa0}.candle-down-fill{fill:#ff7788}
+.chart-ma20{fill:none;stroke:#f3c76b;stroke-width:1.8}.chart-ma50{fill:none;stroke:#7db9ff;stroke-width:1.8}
+.chart-current{stroke:#d9e7f5;stroke-width:1;stroke-dasharray:5 4;opacity:.75}
+.chart-price-tag{fill:#d9e7f5}.chart-price-tag-text{fill:#102238;font-size:10px;font-weight:700}
+.chart-rsi{fill:none;stroke:#c49bff;stroke-width:1.8}.chart-macd{fill:none;stroke:#55d9c0;stroke-width:1.6}.chart-signal{fill:none;stroke:#f3c76b;stroke-width:1.5}
+.macd-positive{fill:#42dfa0;opacity:.7}.macd-negative{fill:#ff7788;opacity:.7}
