@@ -259,6 +259,7 @@ html,body{height:auto!important;min-height:100%!important;overflow-x:hidden!impo
 
 
 /* 30-minute post-release economic impact ribbon: high red, medium yellow, low white. */
+/* Version 1.3.1 release candidate. */
 .news-impact-stack{display:grid;gap:8px;margin:12px 0 16px}
 .news-impact-title{font-size:12px;font-weight:800;color:var(--text);padding:4px 2px}
 .news-impact-ribbon{display:grid;gap:5px;padding:11px 13px;border:1px solid var(--line);border-right:5px solid #8794a2;border-radius:11px;background:rgba(12,27,42,.78)}
