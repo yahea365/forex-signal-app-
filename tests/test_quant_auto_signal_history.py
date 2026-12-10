@@ -39,3 +39,27 @@ def test_scan_history_is_persistent_and_deduplicated(tmp_path):
     assert second["recorded"] is False
     assert history["total"] == 1
     assert history["items"][0]["signal_count"] == 1
+
+
+def test_history_reports_independent_motor_outcomes_and_provenance(tmp_path):
+    db = str(tmp_path / "motors.sqlite3")
+    analysis = {"symbols": {"EURUSD": {"signals": [
+        {"engine": "MULTI_DAY", "cycle": "MULTI_DAY", "source": "QUANT_FX_MOE",
+         "model_version": "elia-quant-fx-moe-v1.0", "direction": "BUY",
+         "entry": 1.1000, "stop_loss": 1.0980,
+         "take_profits": [1.1010, 1.1020, 1.1030], "expires_minutes": 7200},
+        {"engine": "SCALP", "cycle": "SCALP", "direction": "SELL",
+         "entry": 1.1000, "stop_loss": 1.1010,
+         "take_profits": [1.0980, 1.0970, 1.0960], "expires_minutes": 60},
+    ]}, "GBPUSD": {"signals": []}}}
+    update_signal_history(analysis, _snapshot(1.1000), db)
+    update_signal_history({"symbols": {"EURUSD": {"signals": []}, "GBPUSD": {"signals": []}}},
+                          {"quotes": {"EURUSD": {"bid": 1.1035, "ask": 1.1036}}}, db)
+    history = list_signal_history(path=db)
+    stats = {row["motor_id"]: row for row in history["engine_stats"]}
+    assert stats["Q-MOE"]["tp3_completed"] == 1
+    assert stats["Q-MOE"]["tp3_completion_rate_pct"] == 100.0
+    assert stats["SCALP"]["stop_losses"] == 1
+    moe_item = next(row for row in history["items"] if row["motor_id"] == "Q-MOE")
+    assert moe_item["source"] == "QUANT_FX_MOE"
+    assert moe_item["model_version"] == "elia-quant-fx-moe-v1.0"
