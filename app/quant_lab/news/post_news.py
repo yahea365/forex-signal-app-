@@ -100,7 +100,7 @@ class NewsSpikeModel:
                 "score":round(float(pos),6)}
 
     def generate_entry_zones(self, spike_info: dict, df_m5: pd.DataFrame,
-                             surprise_zscore: float|None=None) -> dict:
+                             surprise_zscore: float|None=None, event_ts_ms: int|None=None) -> dict:
         if not spike_info.get("detected"):return {"action":"NO_SPIKE","execution_enabled":False}
         if df_m5 is None or df_m5.empty:return {"action":"INSUFFICIENT_POST_EVENT_BARS","execution_enabled":False}
         pre=float(spike_info["pre_price"]); post=float(spike_info["post_price"])
@@ -114,13 +114,18 @@ class NewsSpikeModel:
         current=float(df_m5.close.iloc[-1])
         reached=(current<=zone if direction=="BUY" else current>=zone)
         z,half_life,theta=self.ou_retracement(df_m5)
-        hawkes=self.hawkes_intensity_decay(df_m5)
-        continuation=self.cusum_continuation(df_m5,direction)
+        post_frame=df_m5
+        if event_ts_ms is not None and "ts" in df_m5.columns:
+            ts=pd.to_numeric(df_m5["ts"],errors="coerce")
+            ts_ms=ts.where(ts>=10_000_000_000,ts*1000)
+            post_frame=df_m5.loc[ts_ms>=float(event_ts_ms)].copy()
+        hawkes=self.hawkes_intensity_decay(post_frame)
+        continuation=self.cusum_continuation(post_frame,direction)
         fair_value=self.estimate_fair_value(spike_info,surprise_zscore)
         volume_ok=False
         volume_state="UNAVAILABLE"
-        if "volume" in df_m5.columns:
-            vols=pd.to_numeric(df_m5.volume,errors="coerce").tail(3).to_numpy(dtype=float)
+        if "volume" in post_frame.columns:
+            vols=pd.to_numeric(post_frame.volume,errors="coerce").tail(3).to_numpy(dtype=float)
             if len(vols)>=3 and np.all(np.isfinite(vols)) and np.all(vols>=0):
                 volume_ok=bool(vols[-1]<=np.mean(vols[:-1]))
                 volume_state="CANDLE_VOLUME_PROXY"
@@ -147,6 +152,7 @@ class NewsSpikeModel:
                 "estimated_wait_min":round(wait_min,1),"ou_z":round(z,3),
                 "ou_half_life_min":round(half_life,2),"ou_theta_per_min":round(theta,6),
                 "hawkes_intensity":round(hawkes,3),"continuation":continuation,
+                "post_event_candles":len(post_frame),"continuation_data_state":"READY" if len(post_frame)>=8 else "INSUFFICIENT_POST_EVENT_CANDLES",
                 "continuation_confirmed":continuation_confirmed,
                 "volume_confirmation":volume_ok,"volume_state":volume_state,
                 "fair_value_reference":float(fair_value),
