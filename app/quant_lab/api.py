@@ -111,7 +111,17 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
                 if not isinstance(symbol_item, dict):
                     continue
                 swing_item = swing_by_symbol.get(symbol) or {}
+                research = symbol_item.get("research_forecasts") or {}
+                context = symbol_item.get("context") or {}
                 observers = [
+                    {"motor_id": "STAT-FORECAST", "role": "STATISTICAL_FORECAST_OBSERVER",
+                     "status": (research.get("probabilistic") or {}).get("state", "WAIT")},
+                    {"motor_id": "PREDICTIVE-AI", "role": "PREDICTIVE_AI_OBSERVER",
+                     "status": (research.get("predictive_ai") or {}).get("state", "WAIT")},
+                    {"motor_id": "DXY-CONTEXT", "role": "DXY_MACRO_OBSERVER",
+                     "status": "READY" if context.get("dxy_ready") else "WAIT"},
+                    {"motor_id": "NEWS-CONTEXT", "role": "NEWS_CALENDAR_OBSERVER",
+                     "status": (context.get("news_state") or {}).get("status", "WAIT")},
                     {"motor_id": "HMM-SWING", "role": "REGIME_OBSERVER",
                      "status": (swing_item.get("hmm") or {}).get("state", "RESEARCH_ONLY")},
                     {"motor_id": "FM-CANDLE", "role": "CANDLE_STRUCTURE_OBSERVER",
