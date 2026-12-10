@@ -148,11 +148,13 @@ def record_scan(analysis: dict[str, Any], snapshot: dict[str, Any],
         if isinstance(quote, dict):
             quotes[symbol] = {"bid": quote.get("bid"), "ask": quote.get("ask"),
                               "ts": quote.get("ts"), "source": quote.get("source")}
+    core = analysis.get("eight_core") or {}
+    core_summary = core.get("summary", {}) if isinstance(core, dict) else {}
     summary = {"symbols": {symbol: {"status": item.get("market_status", item.get("status", "WAIT")),
                                     "signals": len(item.get("signals") or []),
                                     "blocked_reasons": item.get("blocked_reasons") or []}
-                           for symbol, item in symbols.items()},
-               "eight_core": (analysis.get("eight_core") or {}).get("summary", {})}
+                           for symbol, item in symbols.items() if isinstance(item, dict)},
+               "eight_core": core_summary if isinstance(core_summary, dict) else {}}
     con = _connect(path)
     try:
         cur = con.execute("""INSERT OR IGNORE INTO scans(created_ms,snapshot_signature,status,
