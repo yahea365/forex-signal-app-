@@ -125,6 +125,6 @@ class NewsSpikeModel:
                 "estimated_wait_min":round(wait_min,1),"ou_z":round(z,3),
                 "ou_half_life_min":round(half_life,2),"ou_theta_per_min":round(theta,6),
                 "hawkes_intensity":round(hawkes,3),"cusum":continuation,
-                "volume_declining":volume_ok,"fair_value_reference":float(fair_value),
+                "volume_declining":volume_ok,"volume_state":volume_state,"fair_value_reference":float(fair_value),
                 "size_multiplier_research_only":0.5 if ratio>4 else 0.75 if ratio>2.5 else 1.0,
                 "execution_enabled":False}
