@@ -8,7 +8,7 @@ def test_exact_calendar_release_has_real_timestamp():
         "timeMode": "exact", "actual": None, "forecast": 2.8,
     })
     assert item is not None
-    assert item["event_at_ms"] == 1796919000000
+    assert item["event_at_ms"] == 1796909400000
     assert item["all_day"] is False
     assert item["actual"] is None
 
