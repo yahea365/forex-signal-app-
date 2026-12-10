@@ -91,11 +91,10 @@ def unresolved_high_impact_news(news: Any, symbol: str, now_ms: int,
             continue
         age = (now_ms - event_ms) / 60000 if event_ms else -1
         if 0 <= age <= window_minutes:
-            actual = event.get("actual")
-            forecast = event.get("forecast")
+            actual_available = (event.get("actual_forecast_available") is True
+                                or (event.get("actual") is not None and event.get("forecast") is not None))
             reaction = event.get("reaction") if isinstance(event.get("reaction"), dict) else {}
-            resolved = (actual is not None and forecast is not None
-                        and reaction.get("status") == "measured")
+            resolved = actual_available and reaction.get("status") == "measured"
             if not resolved:
                 found.append({"name": event.get("name", "High-impact release"),
                               "minutes_since_release": round(age, 1),
