@@ -195,10 +195,14 @@ function renderSignalPage(r,generatedAtMs){
    out.push('<article class="signal-card"><div class="signal-head"><strong>'+escapeHtml(sym)+' · WAIT</strong><b class="wait">در انتظار</b></div><div class="small">'+escapeHtml((item.blocked_reasons||[]).join('؛ ')||item.market_status||'هنوز الگوی معتبر تأیید نشده است')+'</div></article>');
    continue;
   }
+  const independence=item.signal_independence||{};
+  const independenceNote='<div class="small">تعداد خروجی: '+Number(independence.rendered_signal_count||signals.length)+' · تزهای مستقل: '+Number(independence.independent_thesis_count||signals.length)+(independence.self_hedge_within_spread?' · هشدار: هم‌پوشانی BUY/SELL داخل اسپرد':'')+'</div>';
   for(const x of signals){
    const tps=(x.take_profits||[]).map((v,i)=>'TP'+(i+1)+': '+Number(v).toFixed(5)).join(' · ');
    const issuedAt=x.created_ms||x.created_at_ms||x.timestamp_ms||x.ts||generatedAtMs;
-   out.push('<article class="signal-card"><div class="signal-head"><strong>'+escapeHtml(sym)+' · '+escapeHtml(x.direction)+' · '+escapeHtml(x.engine||x.cycle||'')+'</strong><b class="goodText">فعال</b></div><div class="signal-issued">تاریخ و ساعت ارائه: '+escapeHtml(formatSignalDateTime(issuedAt))+'</div><div class="motor-line">'+motorBadge(x)+'<span class="small">'+escapeHtml(x.source||'BASE_ENGINE')+'</span></div>'+observerBadges(x)+'<div class="signal-grid"><span>ورود: '+Number(x.entry).toFixed(5)+'</span><span>حد ضرر: '+(x.stop_loss==null?'—':Number(x.stop_loss).toFixed(5))+'</span><span>'+escapeHtml(tps||'هدف ثبت نشده')+'</span><span>اعتبار: '+escapeHtml(x.expires_minutes||'—')+' دقیقه</span></div><div class="small">'+escapeHtml((x.rationale||[]).join('؛ ')||x.confidence_label||'')+'</div></article>');
+   const governance=x.governance||{},warnings=governance.warnings||[];
+   const governanceBadge='<div class="small">'+(warnings.length?'<b class="wait">بازبینی ریسک: '+escapeHtml(warnings.join(' · '))+'</b>':'حاکمیت ریسک: بدون هشدار ثبت‌شده')+' · سشن '+escapeHtml(governance.session?.name||'—')+' ('+Number(governance.session?.weight??0).toFixed(2)+') · همگرایی MTF '+escapeHtml(governance.mtf_confluence?.state||'—')+'</div>';
+   out.push('<article class="signal-card"><div class="signal-head"><strong>'+escapeHtml(sym)+' · '+escapeHtml(x.direction)+' · '+escapeHtml(x.engine||x.cycle||'')+'</strong><b class="goodText">فعال · پژوهشی</b></div>'+independenceNote+governanceBadge+'<div class="signal-issued">تاریخ و ساعت ارائه: '+escapeHtml(formatSignalDateTime(issuedAt))+'</div><div class="motor-line">'+motorBadge(x)+'<span class="small">'+escapeHtml(x.source||'BASE_ENGINE')+'</span></div>'+observerBadges(x)+'<div class="signal-grid"><span>ورود: '+Number(x.entry).toFixed(5)+'</span><span>حد ضرر: '+(x.stop_loss==null?'—':Number(x.stop_loss).toFixed(5))+'</span><span>'+escapeHtml(tps||'هدف ثبت نشده')+'</span><span>اعتبار: '+escapeHtml(x.expires_minutes||'—')+' دقیقه</span></div><div class="small">'+escapeHtml((x.rationale||[]).join('؛ ')||x.confidence_label||'')+'</div></article>');
   }
  }
  $('signalsPageOutput').innerHTML=out.join('')||'<div class="empty">فعلاً سیگنال فعالی وجود ندارد.</div>';
