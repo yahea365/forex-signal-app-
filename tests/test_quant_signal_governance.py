@@ -61,3 +61,11 @@ def test_governance_is_shadow_only_and_flags_news_session_and_mtf():
     assert "UNRESOLVED_HIGH_IMPACT_RELEASE" in result["warnings"]
     assert "STRONG_MTF_OPPOSITION" in result["warnings"]
 
+
+
+def test_session_weight_tracks_new_york_rollover_across_dst():
+    # 16:30 New York is rollover in both winter and summer UTC offsets.
+    winter = int(datetime(2026, 1, 15, 21, 30, tzinfo=timezone.utc).timestamp() * 1000)
+    summer = int(datetime(2026, 7, 15, 20, 30, tzinfo=timezone.utc).timestamp() * 1000)
+    assert session_weight(winter) == (0.0, "ROLLOVER")
+    assert session_weight(summer) == (0.0, "ROLLOVER")
