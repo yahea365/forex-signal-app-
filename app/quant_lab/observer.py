@@ -230,9 +230,9 @@ def recalibrate(path:str|None=None)->dict[str,Any]:
             brier=sum((1/(1+math.exp(-max(-30.,min(30.,intercept+slope*x))))-y)**2 for x,y in holdout)/len(holdout)
             now=int(time.time()*1000)
             con.execute("INSERT INTO observer_calibrator(engine,intercept,slope,sample_count,brier,fitted_ms) VALUES(?,?,?,?,?,?) ON CONFLICT(engine) DO UPDATE SET intercept=excluded.intercept,slope=excluded.slope,sample_count=excluded.sample_count,brier=excluded.brier,fitted_ms=excluded.fitted_ms",(engine,intercept,slope,len(values),brier,now))
-            results.append({'engine':engine,'state':'CALIBRATED_RESEARCH_ONLY','samples':len(values),'training_samples':len(train),'holdout_samples':len(holdout),'holdout_brier':round(brier,5),'fitted_ms':now})
+            results.append({'engine':engine,'state':'CALIBRATED_MONITORING_ONLY','samples':len(values),'training_samples':len(train),'holdout_samples':len(holdout),'holdout_brier':round(brier,5),'fitted_ms':now})
         con.commit()
-        return {'state':'CALIBRATION_UPDATED' if any(x['state']=='CALIBRATED_RESEARCH_ONLY' for x in results) else 'COLLECTING','engines':results,'execution_enabled':False}
+        return {'state':'CALIBRATION_UPDATED' if any(x['state']=='CALIBRATED_MONITORING_ONLY' for x in results) else 'COLLECTING','engines':results,'execution_enabled':False}
     finally: con.close()
 def observer_report(path:str|None=None)->dict[str,Any]:
     con=_connect(path)
@@ -260,7 +260,7 @@ def observer_report(path:str|None=None)->dict[str,Any]:
       "tp_first":r["wins"] or 0,"sl_first":r["losses"] or 0,"timeouts":r["timeouts"] or 0,
       "avg_mfe_pips":round(r["mfe"],2) if r["mfe"] is not None else None,
       "avg_mae_pips":round(r["mae"],2) if r["mae"] is not None else None} for r in engines]
-    calibration={"state":"CALIBRATED_RESEARCH_ONLY" if cal else "NOT_CALIBRATED",
+    calibration={"state":"CALIBRATED_MONITORING_ONLY" if cal else "NOT_CALIBRATED",
       "minimum_samples_per_engine":100,"evaluation":"CHRONOLOGICAL_80_20_HOLDOUT",
       "by_engine":[{"engine":r["engine"],"samples":r["sample_count"],
       "holdout_brier":r["brier"],"fitted_ms":r["fitted_ms"]} for r in cal],"execution_enabled":False}
@@ -300,7 +300,7 @@ def observer_report(path:str|None=None)->dict[str,Any]:
       "resolved_count":totals[1] or 0,"unresolved_count":totals[0]-(totals[1] or 0),
       "outcomes_by_decision":groups,"engine_breakdown":by_engine,"veto_effectiveness":veto_effectiveness,
       "calibrator":calibration,"recent_candidates":recent_items,
-      "counterfactual_policy":"READ_ONLY_QUOTES; SL_WINS_IF_BARRIER_ORDER_AMBIGUOUS",
+      "counterfactual_policy":"POST_ENTRY_OHLC_AND_EXECUTABLE_SIDE_QUOTES; SL_WINS_IF_BARRIERS_SHARE_A_CANDLE",
       "sizing_enabled":False,"execution_enabled":False}
 
 
@@ -340,11 +340,24 @@ def feedback_for_engine(engine:str, score:Any=None, path:str|None=None)->dict[st
             z=max(-30.,min(30.,float(cal["intercept"])+float(cal["slope"])*value))
             probability=round(1/(1+math.exp(-z)),4)
     except (TypeError,ValueError,OverflowError): pass
+    veto_rows=list(veto_feedback.values())
+    review_flags=[]
+    for item in veto_rows:
+        resolved=int(item["tp_first"])+int(item["sl_first"])
+        if resolved<20:continue
+        tp_rate=float(item["tp_first"])/resolved
+        if tp_rate>=0.55:
+            review_flags.append({"reason":item["reason"],"flag":"VETO_MAY_BE_TOO_STRICT",
+                                 "resolved":resolved,"counterfactual_tp_rate":round(tp_rate,3)})
+        elif 1.0-tp_rate>=0.70:
+            review_flags.append({"reason":item["reason"],"flag":"VETO_SUPPORTED_BY_OUTCOMES",
+                                 "resolved":resolved,"counterfactual_sl_rate":round(1.0-tp_rate,3)})
     return {"engine":str(engine),"calibrated_p_win":probability,
-      "calibration_state":"CALIBRATED_RESEARCH_ONLY" if cal is not None else "NOT_CALIBRATED",
+      "calibration_state":"CALIBRATED_MONITORING_ONLY" if cal is not None else "NOT_CALIBRATED",
       "calibration_samples":int(cal["sample_count"]) if cal is not None else 0,
       "brier":cal["brier"] if cal is not None else None,
       "historical_outcomes_by_decision":by_decision,
-      "historical_veto_effectiveness":list(veto_feedback.values()),
-      "policy":"ANNOTATION_ONLY_NO_AUTOMATIC_VETO_TUNING",
+      "historical_veto_effectiveness":veto_rows,
+      "meta_review_flags":review_flags,
+      "policy":"OBSERVER_FEEDBACK_ATTACHED_TO_META_DECISIONS; HUMAN_REVIEW_REQUIRED_FOR_POLICY_CHANGES",
       "execution_enabled":False}
