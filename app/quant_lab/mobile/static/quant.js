@@ -25,7 +25,22 @@ function sampleTemplate(){return {bars:{EURUSD:{M5:[],M15:[],H1:[],H4:[],D1:[]},
 function parseSnapshot(){const raw=$('snapshotInput').value.trim();if(!raw)throw new Error('ابتدا فایل JSON را انتخاب یا داده را در کادر وارد کن.');const data=JSON.parse(raw);if(!data||typeof data!=='object'||!data.bars)throw new Error('ساختار snapshot معتبر نیست؛ بخش bars وجود ندارد.');snapshot=data;$('snapshotStatus').textContent='Snapshot خوانده شد؛ نمادها: '+Object.keys(data.bars).join('، ');return data;}
 $('loadFile').onclick=async()=>{try{const f=$('snapshotFile').files[0];if(!f)throw new Error('فایل JSON را انتخاب کن.');autoDataMode=false;$('snapshotInput').value=await f.text();parseSnapshot();$('marketDataStatus').textContent='حالت ورود دستی فعال است؛ برای بازگشت به دریافت خودکار، دکمه به‌روزرسانی را بزن.';}catch(e){show('snapshotStatus',e.message);}};
 $('snapshotFile').onchange=()=>{const f=$('snapshotFile').files[0];if(f)$('snapshotStatus').textContent='انتخاب شد: '+f.name+' · برای بارگذاری دکمه خواندن فایل را بزن.';};
-let autoDataMode=true,marketFetchInFlight=false;
+let autoDataMode=true,marketFetchInFlight=false,autoSignalFetchInFlight=false;
+async function loadLatestAutomaticSignals(){
+ if(autoSignalFetchInFlight||document.hidden)return;
+ autoSignalFetchInFlight=true;
+ try{
+  const result=await api('/api/quant/signals/latest');
+  if(!result.analysis)return;
+  const analysis=result.analysis;
+  lastAnalysis=analysis;
+  renderAnalysis(analysis);
+  $('eightCoreOutput').innerHTML=renderEight(analysis);
+  const when=result.updated_at_ms?new Date(result.updated_at_ms).toLocaleTimeString('fa-IR'):'نامشخص';
+  $('snapshotStatus').textContent='تحلیل هشت‌هسته‌ای خودکار روی سرور انجام شد · '+when+' · بدون اجرای معامله';
+ }catch(e){ /* First run may still be in progress; the next poll retries. */ }
+ finally{autoSignalFetchInFlight=false;}
+}
 async function loadLatestMarketData(){
  if(!autoDataMode||marketFetchInFlight||document.hidden)return;
  marketFetchInFlight=true;
@@ -45,7 +60,8 @@ async function loadLatestMarketData(){
   $('marketDataStatus').textContent=(result.state==='READY'?'داده خودکار فعال · کامل':'دریافت خودکار فعال · داده ناقص')+
    ' · آخرین به‌روزرسانی: '+updated+' · سن داده: '+age+' ثانیه · نوبت بعدی حداکثر '+(result.poll_interval_seconds||60)+' ثانیه'+
    ' · کندل آماده: '+(report.ready_timeframes||0)+'/10 · قیمت تازه: '+q+'/2 · '+parts.join(' | ');
-  $('snapshotStatus').textContent='داده به‌صورت خودکار از سرور دریافت می‌شود؛ برای تحلیل، اجرای هشت هسته یا پیش‌بینی احتمالاتی را بزن.';
+  $('snapshotStatus').textContent='داده خودکار دریافت شد؛ تحلیل هشت‌هسته‌ای در سمت سرور به‌طور خودکار اجرا می‌شود.';
+  loadLatestAutomaticSignals();
  }catch(e){
   $('marketDataStatus').textContent='دریافت خودکار در انتظار داده سرور است؛ تلاش مجدد انجام می‌شود. '+e.message;
  }finally{marketFetchInFlight=false;}
@@ -53,7 +69,8 @@ async function loadLatestMarketData(){
 $('loadMarketData').textContent='فعال‌سازی / به‌روزرسانی فوری داده خودکار';
 $('loadMarketData').onclick=()=>{autoDataMode=true;loadLatestMarketData();};
 setInterval(loadLatestMarketData,20000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadLatestMarketData();});
+setInterval(loadLatestAutomaticSignals,20000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){loadLatestMarketData();loadLatestAutomaticSignals();}});
 
 
 $('runEight').onclick=async()=>{try{const data=snapshot||parseSnapshot();$('eightCoreOutput').textContent='تحلیل هشت‌هسته‌ای در حال اجرا…';const result=await api('/api/quant/eight-core',{snapshot:data});lastAnalysis=result;renderAnalysis(result);$('eightCoreOutput').innerHTML=renderEight(result);}catch(e){show('eightCoreOutput','خطا: '+e.message);}};
