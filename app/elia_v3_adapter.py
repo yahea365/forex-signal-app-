@@ -27,6 +27,10 @@ try:
     from quant_lab.fx_moe_signals import enrich_fx_moe
 except ImportError:
     from .quant_lab.fx_moe_signals import enrich_fx_moe
+try:
+    from quant_lab.signal_governance import assess_signal, classify_signal_clusters, unresolved_high_impact_news
+except ImportError:
+    from .quant_lab.signal_governance import assess_signal, classify_signal_clusters, unresolved_high_impact_news
 
 TIMEFRAMES = {"M5": "m5", "M15": "m15", "H1": "h1", "H4": "h4", "D1": "d1"}
 SUPPORTED_SYMBOLS = ("EURUSD", "GBPUSD")
@@ -237,11 +241,12 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         news_context = build_news_signal_context(
             news, symbol, (snapshot.get("bars") or {}).get(symbol, {}), now_ms
         )
+        unresolved_releases = unresolved_high_impact_news(news, symbol, now_ms, 60)
         recent_high_releases = [
             event for event in news_context.get("events", [])
             if event.get("impact") == "high"
             and isinstance(event.get("event_at_ms"), int)
-            and 0 <= now_ms - event["event_at_ms"] <= 15 * 60_000
+            and 0 <= now_ms - event["event_at_ms"] <= 60 * 60_000
         ]
         post_release_checks = []
         for event in recent_high_releases:
@@ -260,12 +265,14 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
                 "expected_reaction": expected,
             })
 
-        if recent_high_releases:
+        if recent_high_releases or unresolved_releases:
             news_state = {
                 **news_state,
-                "status": "post_release_confirmed" if all(x["confirmed"] for x in post_release_checks)
+                "status": "post_release_confirmed" if post_release_checks and all(x["confirmed"] for x in post_release_checks)
                           else "post_release_observation",
                 "post_release_checks": post_release_checks,
+                "unresolved_high_impact_events": unresolved_releases,
+                "reason": "خبر پراثر منتشر شده اما نتیجه/واکنش کامل تأیید نشده است؛ وضعیت clear مجاز نیست.",
             }
 
         moe = enrich_fx_moe(market, result, snapshot, news_context)
@@ -281,9 +288,18 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
                 if not bool(existing_confirmation.get("confirmed")):
                     swing_signal["reversal_confirmation"] = computed_confirmation
         result["news_research_context"] = news_context
+        result["signal_independence"] = classify_signal_clusters(signal_rows, spread_pips)
         result["fx_moe"] = moe
 
-        for sig in result.get("signals", []):
+        try:
+            spread_pips = max(0.0, ask - bid) / 0.0001 if bid > 0 and ask >= bid else None
+        except (TypeError, ValueError):
+            spread_pips = None
+        signal_rows = result.get("signals", [])
+        for sig in signal_rows:
+            sig["governance"] = assess_signal(
+                sig, bars, news, symbol, now_ms, spread_pips
+            )
             direction = sig.get("direction")
             dxy_aligned = None
             if dxy_ok and direction in ("BUY", "SELL") and dxy_bias:
