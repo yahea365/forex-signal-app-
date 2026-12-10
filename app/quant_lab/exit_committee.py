@@ -109,7 +109,14 @@ def _news_soon(news:Any,now_ms:int|None)->bool:
         if not isinstance(e,dict):continue
         impact=str(e.get("impact") or e.get("importance") or e.get("impact_level") or "").upper()
         if impact not in ("HIGH","HIGH IMPACT","3","RED"):continue
-        ts=_num(e.get("event_ts") or e.get("release_ts") or e.get("ts") or e.get("timestamp_ms"))
+        raw_ts=e.get("event_ts") or e.get("release_ts") or e.get("ts") or e.get("timestamp_ms") or e.get("timestamp") or e.get("datetime") or e.get("time")
+        ts=_num(raw_ts)
+        if ts is None and isinstance(raw_ts,str):
+            try:
+                from datetime import datetime
+                parsed=datetime.fromisoformat(raw_ts.replace("Z","+00:00"))
+                if parsed.tzinfo is not None:ts=parsed.timestamp()*1000
+            except (ValueError,TypeError,OverflowError):pass
         if ts is None:continue
         if ts<10_000_000_000:ts*=1000
         if now_ms and 0<=ts-now_ms<=4*60*60*1000:return True
