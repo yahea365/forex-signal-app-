@@ -1,0 +1,161 @@
+"""Shadow-only risk governance diagnostics for ELIA QUANT.
+
+These checks annotate research signals; they never execute orders or rewrite the
+baseline signal direction. A later release may promote individual checks to
+hard eligibility rules only after forward-demo validation.
+"""
+from __future__ import annotations
+
+import math
+from datetime import datetime, timezone
+from typing import Any
+
+
+def session_weight(now_ms: int) -> tuple[float, str]:
+    hour = datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc).hour
+    if 21 <= hour < 22:
+        return 0.0, "ROLLOVER"
+    if 12 <= hour < 16:
+        return 1.0, "LONDON_NY_OVERLAP"
+    if 7 <= hour < 12:
+        return 0.9, "LONDON"
+    if 16 <= hour < 20:
+        return 0.8, "NEW_YORK"
+    if 0 <= hour < 7:
+        return 0.3, "ASIA"
+    return 0.3, "OFF_PEAK"
+
+
+def ewma_return_volatility(closes: list[float], lam: float = 0.94) -> float | None:
+    """Return EWMA standard deviation of log returns (not EWMA absolute return)."""
+    if len(closes) < 3 or not 0.0 < lam < 1.0:
+        return None
+    returns = []
+    for left, right in zip(closes[:-1], closes[1:]):
+        if left <= 0 or right <= 0 or not math.isfinite(left + right):
+            continue
+        returns.append(math.log(right / left))
+    if len(returns) < 2:
+        return None
+    variance = returns[0] ** 2
+    for value in returns[1:]:
+        variance = lam * variance + (1.0 - lam) * value * value
+    return math.sqrt(max(0.0, variance))
+
+
+def _trend(rows: list[Any]) -> str:
+    closes = [float(row.close) for row in rows if getattr(row, "close", None) is not None]
+    if len(closes) < 55:
+        return "UNKNOWN"
+    def ema(values: list[float], period: int) -> float:
+        alpha = 2.0 / (period + 1.0)
+        value = sum(values[:period]) / period
+        for item in values[period:]:
+            value = alpha * item + (1.0 - alpha) * value
+        return value
+    fast, slow = ema(closes[-100:], 20), ema(closes[-100:], 50)
+    if closes[-1] > fast > slow:
+        return "BUY"
+    if closes[-1] < fast < slow:
+        return "SELL"
+    return "NEUTRAL"
+
+
+def mtf_confluence(bars: dict[str, list[Any]]) -> dict[str, Any]:
+    weights = {"M5": 0.1, "M15": 0.2, "H1": 0.3, "H4": 0.4}
+    sides = {tf: _trend(bars.get(tf, [])) for tf in weights}
+    signed = {"BUY": 1.0, "SELL": -1.0, "NEUTRAL": 0.0}
+    available = sum(weights[tf] for tf, side in sides.items() if side != "UNKNOWN")
+    score = (sum(weights[tf] * signed[side] for tf, side in sides.items()
+                 if side != "UNKNOWN") / available) if available else 0.0
+    return {"score": round(score, 4), "timeframe_directions": sides,
+            "available_weight": round(available, 4),
+            "state": "INSUFFICIENT_DATA" if available < 0.6 else
+                     "BULLISH" if score >= 0.5 else "BEARISH" if score <= -0.5 else "MIXED"}
+
+
+def unresolved_high_impact_news(news: Any, symbol: str, now_ms: int,
+                                window_minutes: int = 60) -> list[dict[str, Any]]:
+    if not isinstance(news, dict) or not isinstance(news.get("events"), list):
+        return []
+    currencies = {"EURUSD": {"EUR", "USD"}, "GBPUSD": {"GBP", "USD"}}.get(symbol, set())
+    found = []
+    for event in news["events"]:
+        if not isinstance(event, dict) or str(event.get("impact", "")).lower() != "high":
+            continue
+        if str(event.get("currency", "")).upper() not in currencies:
+            continue
+        try:
+            event_ms = int(event.get("event_at_ms") or event.get("timestamp_ms") or 0)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        age = (now_ms - event_ms) / 60000 if event_ms else -1
+        if 0 <= age <= window_minutes:
+            actual = event.get("actual")
+            forecast = event.get("forecast")
+            reaction = event.get("reaction") if isinstance(event.get("reaction"), dict) else {}
+            resolved = (actual is not None and forecast is not None
+                        and reaction.get("status") == "measured")
+            if not resolved:
+                found.append({"name": event.get("name", "High-impact release"),
+                              "minutes_since_release": round(age, 1),
+                              "actual_available": actual is not None,
+                              "forecast_available": forecast is not None,
+                              "reaction_status": reaction.get("status", "unavailable")})
+    return found
+
+
+def assess_signal(signal: dict[str, Any], bars: dict[str, list[Any]],
+                  news: Any, now_ms: int, spread_pips: float | None,
+                  pip_size: float = 0.0001) -> dict[str, Any]:
+    """Return transparent advisory diagnostics without modifying the signal."""
+    cycle = str(signal.get("cycle") or signal.get("engine") or "").upper()
+    direction = str(signal.get("direction") or "").upper()
+    weight, session = session_weight(now_ms)
+    confluence = mtf_confluence(bars)
+    m5_closes = [float(x.close) for x in bars.get("M5", [])]
+    m5_sigma = ewma_return_volatility(m5_closes)
+    try:
+        entry, stop = float(signal.get("entry")), float(signal.get("stop_loss"))
+        risk_pips = abs(entry - stop) / pip_size
+    except (TypeError, ValueError, ZeroDivisionError):
+        risk_pips = None
+    pending_news = unresolved_high_impact_news(news, str(signal.get("symbol", "")), now_ms)
+    if not pending_news:
+        # The caller may omit symbol on individual signals; inspect pair currency
+        # through a precomputed symbol field before calling this function.
+        pending_news = []
+    opposing = (direction == "BUY" and confluence["score"] <= -0.5) or (
+        direction == "SELL" and confluence["score"] >= 0.5)
+    warnings = []
+    if cycle == "SCALP" and weight < 0.5:
+        warnings.append("LOW_LIQUIDITY_SESSION")
+    if cycle == "SCALP" and pending_news:
+        warnings.append("UNRESOLVED_HIGH_IMPACT_RELEASE")
+    if cycle == "SCALP" and opposing:
+        warnings.append("STRONG_MTF_OPPOSITION")
+    if cycle == "SCALP" and spread_pips is not None and risk_pips is not None and risk_pips > 0:
+        if spread_pips / risk_pips >= 0.20:
+            warnings.append("SPREAD_CONSUMES_RISK_BUDGET")
+    uncertainty = signal.get("uncertainty")
+    try:
+        uncertainty = float(uncertainty) if uncertainty is not None else None
+    except (TypeError, ValueError):
+        uncertainty = None
+    if cycle in ("SWING", "MULTI_DAY") and uncertainty is not None and uncertainty > 0.60:
+        warnings.append("HIGH_MODEL_UNCERTAINTY")
+    return {
+        "version": "governance-shadow-v1",
+        "mode": "SHADOW_ONLY",
+        "recommended_state": "WATCHLIST" if warnings else "REVIEW",
+        "warnings": warnings,
+        "session": {"name": session, "weight": weight, "timezone": "UTC"},
+        "ewma": {"lambda": 0.94, "m5_log_return_sigma": m5_sigma,
+                 "method": "EWMA_VARIANCE_OF_LOG_RETURNS"},
+        "mtf_confluence": confluence,
+        "spread_to_stop_risk": (round(spread_pips / risk_pips, 4)
+                                if spread_pips is not None and risk_pips else None),
+        "risk_distance_pips": round(risk_pips, 2) if risk_pips is not None else None,
+        "unresolved_high_impact_events": pending_news,
+        "execution_enabled": False,
+    }
