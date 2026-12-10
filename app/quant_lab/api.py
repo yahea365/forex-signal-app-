@@ -129,6 +129,17 @@ async def _market_poll_loop() -> None:
                 await asyncio.to_thread(_persist_market_cache, _market_cache)
                 logger.info("market_snapshot_refreshed age_ms=%s report_ready=%s",
                             _market_cache.get("updated_at_ms"), _market_cache.get("report", {}).get("state"))
+                # Evaluate existing open signals on every fresh quote cycle, independently
+                # of the predictive-analysis pipeline; lifecycle must not wait for run_v3.
+                try:
+                    lifecycle_check = await asyncio.to_thread(
+                        update_signal_history, {}, _market_cache["snapshot"]
+                    )
+                    if lifecycle_check.get("transition_count"):
+                        logger.info("signal_lifecycle_quote_check transitions=%s",
+                                    lifecycle_check.get("transition_count"))
+                except Exception:
+                    logger.exception("signal_lifecycle_quote_check_failed")
                 await _run_automatic_analysis(_market_cache["snapshot"])
             else:
                 _market_cache["last_error"] = result.get("reason", "منبع داده آماده نیست")
