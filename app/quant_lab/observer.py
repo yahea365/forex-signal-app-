@@ -30,7 +30,7 @@ def _connect(path: str | None = None):
     CREATE INDEX IF NOT EXISTS idx_observer_status ON observer_candidates(outcome,decision,created_ms);
     CREATE INDEX IF NOT EXISTS idx_observer_engine ON observer_candidates(engine,cycle,decision);
     CREATE TABLE IF NOT EXISTS observer_calibrator(
-      id INTEGER PRIMARY KEY CHECK(id=1), intercept REAL NOT NULL, slope REAL NOT NULL,
+      engine TEXT PRIMARY KEY, intercept REAL NOT NULL, slope REAL NOT NULL,
       sample_count INTEGER NOT NULL, brier REAL, fitted_ms INTEGER NOT NULL);
     """)
     con.commit()
@@ -144,28 +144,29 @@ def _fit_platt(rows:list[tuple[float,int]])->tuple[float,float,float]|None:
 def recalibrate(path:str|None=None)->dict[str,Any]:
     con=_connect(path)
     try:
-        rows=con.execute("""SELECT score,CASE WHEN outcome IN ('TP1','TP2','TP3') THEN 1 ELSE 0 END
-          FROM observer_candidates WHERE outcome IS NOT NULL AND score IS NOT NULL
-          AND decision IN ('ACCEPTED','REVIEW','WATCHLIST','REJECTED','BLOCKED')""").fetchall()
-        values=[(float(r[0]),int(r[1])) for r in rows if math.isfinite(float(r[0]))]
-        fit=_fit_platt(values)
-        if fit is None:return {"state":"NOT_CALIBRATED","samples":len(values),"minimum_samples":100,"execution_enabled":False}
-        a,b,brier=fit; now=int(time.time()*1000)
-        con.execute("""INSERT INTO observer_calibrator(id,intercept,slope,sample_count,brier,fitted_ms)
-          VALUES(1,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET intercept=excluded.intercept,
-          slope=excluded.slope,sample_count=excluded.sample_count,brier=excluded.brier,fitted_ms=excluded.fitted_ms""",
-          (a,b,len(values),brier,now));con.commit()
-        return {"state":"CALIBRATED_RESEARCH_ONLY","samples":len(values),"brier":round(brier,5),
-                "fitted_ms":now,"execution_enabled":False}
+        engines=con.execute("SELECT DISTINCT engine FROM observer_candidates WHERE outcome IN ('TP1','TP2','TP3','SL') AND score IS NOT NULL").fetchall()
+        results=[]
+        for item in engines:
+            engine=str(item['engine'])
+            rows=con.execute("SELECT score,CASE WHEN outcome IN ('TP1','TP2','TP3') THEN 1 ELSE 0 END FROM observer_candidates WHERE engine=? AND outcome IN ('TP1','TP2','TP3','SL') AND score IS NOT NULL",(engine,)).fetchall()
+            values=[(float(r[0]),int(r[1])) for r in rows if math.isfinite(float(r[0]))]
+            fit=_fit_platt(values)
+            if fit is None:
+                results.append({'engine':engine,'state':'NOT_CALIBRATED','samples':len(values),'minimum_samples':100})
+                continue
+            intercept,slope,brier=fit; now=int(time.time()*1000)
+            con.execute("INSERT INTO observer_calibrator(engine,intercept,slope,sample_count,brier,fitted_ms) VALUES(?,?,?,?,?,?) ON CONFLICT(engine) DO UPDATE SET intercept=excluded.intercept,slope=excluded.slope,sample_count=excluded.sample_count,brier=excluded.brier,fitted_ms=excluded.fitted_ms",(engine,intercept,slope,len(values),brier,now))
+            results.append({'engine':engine,'state':'CALIBRATED_RESEARCH_ONLY','samples':len(values),'brier':round(brier,5),'fitted_ms':now})
+        con.commit()
+        return {'state':'CALIBRATION_UPDATED' if any(x['state']=='CALIBRATED_RESEARCH_ONLY' for x in results) else 'COLLECTING','engines':results,'execution_enabled':False}
     finally: con.close()
-
 def observer_report(path:str|None=None)->dict[str,Any]:
     con=_connect(path)
     try:
         rows=con.execute("""SELECT decision,outcome,COUNT(*) n,AVG(mfe_pips) mfe,AVG(mae_pips) mae,
           AVG(elapsed_minutes) elapsed FROM observer_candidates GROUP BY decision,outcome""").fetchall()
         totals=con.execute("SELECT COUNT(*),SUM(outcome IS NOT NULL) FROM observer_candidates").fetchone()
-        cal=con.execute("SELECT intercept,slope,sample_count,brier,fitted_ms FROM observer_calibrator WHERE id=1").fetchone()
+        cal=con.execute("SELECT engine,intercept,slope,sample_count,brier,fitted_ms FROM observer_calibrator ORDER BY engine").fetchall()
         engines=con.execute("""SELECT engine,cycle,decision,COUNT(*) n,
           SUM(outcome IN ('TP1','TP2','TP3')) wins,SUM(outcome='SL') losses,
           SUM(outcome='TIMEOUT') timeouts,AVG(mfe_pips) mfe,AVG(mae_pips) mae
@@ -181,10 +182,9 @@ def observer_report(path:str|None=None)->dict[str,Any]:
       "tp_first":r["wins"] or 0,"sl_first":r["losses"] or 0,"timeouts":r["timeouts"] or 0,
       "avg_mfe_pips":round(r["mfe"],2) if r["mfe"] is not None else None,
       "avg_mae_pips":round(r["mae"],2) if r["mae"] is not None else None} for r in engines]
-    calibration={"state":"NOT_CALIBRATED","samples":0,"minimum_samples":100,"brier":None,"execution_enabled":False}
-    if cal: calibration={"state":"CALIBRATED_RESEARCH_ONLY","samples":cal["sample_count"],
-      "minimum_samples":100,"brier":cal["brier"],"fitted_ms":cal["fitted_ms"],
-      "intercept":cal["intercept"],"slope":cal["slope"],"execution_enabled":False}
+    calibration={"state":"CALIBRATED_RESEARCH_ONLY" if cal else "NOT_CALIBRATED",
+      "minimum_samples_per_engine":100,"by_engine":[{"engine":r["engine"],"samples":r["sample_count"],
+      "brier":r["brier"],"fitted_ms":r["fitted_ms"]} for r in cal],"execution_enabled":False}
     return {"state":"READY" if totals[0] else "COLLECTING","candidate_count":totals[0],
       "resolved_count":totals[1] or 0,"unresolved_count":totals[0]-(totals[1] or 0),
       "outcomes_by_decision":groups,"engine_breakdown":by_engine,"calibrator":calibration,
