@@ -184,6 +184,7 @@ def build_composite_brain(symbol: str, signals: list[dict[str, Any]],
         "symbol": symbol,
         "state": "AVAILABLE" if output else "WAIT",
         "consensus_24h": consensus,
+        "direction": consensus,
         "horizons": output,
         "technical_evidence": technical_meta,
         "context": {
