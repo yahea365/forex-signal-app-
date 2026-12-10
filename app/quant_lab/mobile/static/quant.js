@@ -333,6 +333,8 @@ function renderEight(r){
  const expertNames={trend:'روند',mean_reversion:'بازگشت به میانگین',volume:'حجم و فعالیت',macro:'کلان و اخبار',intermarket:'بین‌بازاری'};
  for(const [sym,item] of Object.entries(r.symbols||{})){
   pieces.push('<div class="core"><strong>'+escapeHtml(sym)+'</strong><div>'+escapeHtml((item.signals||[]).length+' سیگنال')+'</div><div class="small">'+escapeHtml((item.blocked_reasons||[]).join('؛ ')||item.market_status||'بدون مانع ثبت‌شده')+'</div></div>');
+  const forward=item.forward_math_research||{},frames=forward.timeframes||{};
+  pieces.push('<div class="core"><strong>'+escapeHtml(sym)+' · موتور ریاضی پولبک [FM-CANDLE]</strong><div class="row"><span>جمع‌بندی: '+escapeHtml(forward.state||'WAIT')+' · تأییدشده: '+escapeHtml((forward.confirmed_timeframes||[]).join(', ')||'—')+' · تحت‌نظر: '+escapeHtml((forward.watch_timeframes||[]).join(', ')||'—')+'</span><span>سیگنال مستقل صادر نمی‌کند</span></div><div class="small">'+['M5','M15','H1'].map(tf=>tf+': '+(frames[tf]?.state||'UNKNOWN')+' / '+(frames[tf]?.bias||'WAIT')).join(' · ')+'</div></div>');
   const swing=((r.swing_research||{}).symbols||{})[sym]||{};
   const hmm=swing.hmm||{},probs=hmm.probabilities||{};
   pieces.push('<div class="core"><strong>'+escapeHtml(sym)+' · موتور تشخیص رژیم HMM [HMM-SWING]</strong><div class="row"><span>وضعیت: '+escapeHtml(swing.state||'WAIT')+' · تایم‌فریم: '+escapeHtml(swing.timeframe||'—')+' · روند: '+escapeHtml(swing.trend_context||'—')+'</span><span>کندل معتبر: '+escapeHtml(swing.usable_bars??0)+'</span></div><div class="small">احتمال رژیم: کم‌نوسان '+escapeHtml(probs.LOW_VOL??'—')+' · عادی '+escapeHtml(probs.NORMAL_VOL??'—')+' · پرنوسان '+escapeHtml(probs.HIGH_VOL??'—')+' · Meta-Label: آموزش‌ندیده (فقط تشخیصی)</div></div>');
@@ -347,6 +349,8 @@ function renderEight(r){
    pieces.push('<div class="core"><strong>'+escapeHtml(sym)+' · پنج خبره و Meta-Learner</strong><div class="small">رژیم: '+escapeHtml(moe.regime||'نامشخص')+' · وزن‌دهی تطبیقی بر اساس رژیم؛ بدون اجماع اجباری</div>'+lines.join('')+'<div class="small">Alpha: '+escapeHtml(moe.alpha_beta?.alpha??'—')+' · Beta: '+escapeHtml(moe.alpha_beta?.beta??'—')+'</div><div class="small">علّیت: '+escapeHtml(causal.state||'در انتظار')+' · افزایش R²: '+escapeHtml(causal.granger_style_r2_lift??'—')+' · Transfer Entropy: '+escapeHtml(causal.transfer_entropy_nats??'—')+'</div><div class="small">این آزمون‌ها تشخیصی‌اند، اثبات علت نیستند. وزن‌های Meta-Learner هنوز با نتایج معاملات آموزش ندیده‌اند.</div></div>');
   }
  }
+ const impact=r.economic_event_impact||{};
+ pieces.push('<div class="core"><strong>اثر رویدادهای اقتصادی [NEWS-IMPACT]</strong><div class="row"><span>وضعیت: '+escapeHtml(impact.state||'در انتظار')+' · رویدادهای ارزیابی‌شده: '+escapeHtml(impact.events_evaluated??0)+'</span><span>رویدادهای نامشخص/در انتظار: '+escapeHtml(impact.events_pending_or_unresolved??0)+'</span></div><div class="small">تحلیل واکنش تاریخی فقط توصیفی است؛ به سیگنال رأی نمی‌دهد و آن را مسدود یا تغییر نمی‌دهد.</div></div>');
  pieces.push('<div class="core"><strong>Overlay هشت‌هسته‌ای</strong><pre>'+escapeHtml(JSON.stringify(summary,null,2))+'</pre></div>');
  pieces.push('<div class="small">اجرای خودکار معامله: خاموش · محدوده محصول: EUR/USD و GBP/USD · حالت پژوهشی: '+escapeHtml(r.comparison_mode||'SHADOW_ONLY')+'</div>');
  return pieces.join('');
