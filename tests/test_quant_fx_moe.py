@@ -44,23 +44,13 @@ def test_fx_moe_adds_swing_and_multi_day_for_supported_pair_without_strict_conse
     h1 = _bars(140, start=1.0800, step=0.00012)
     h4 = _bars(140, start=1.0800, step=0.0005, frame_ms=4 * 3_600_000)
     d1 = _bars(140, start=1.0800, step=0.0012, frame_ms=24 * 3_600_000)
-    dxy_bars = []
-    dxy = 105.0
-    for i in range(140):
-        close = dxy - 0.01
-        dxy_bars.append({
-            "ts": (i + 1) * 3_600_000,
-            "open": dxy, "high": dxy + .005,
-            "low": close - .005, "close": close,
-        })
-        dxy = close
     market = MarketSnapshot(
         symbol="EURUSD", bid=1.10, ask=1.1001,
         h1=h1, h4=h4, d1=d1, dxy_bias=None,
         data_age_seconds=5, source="test",
     )
     result = {"signals": []}
-    diag = enrich_fx_moe(market, result, {"now_ms": 10**15, "dxy": {"bars": dxy_bars}}, {})
+    diag = enrich_fx_moe(market, result, {"now_ms": 10**15, "dxy": {"bars": []}}, {})
     added = {item["engine"] for item in result["signals"]}
     assert "SWING" in added
     assert "MULTI_DAY" in added
