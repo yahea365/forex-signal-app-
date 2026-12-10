@@ -66,4 +66,5 @@ def test_composite_brain_maps_scalp_swing_and_multiday_to_distinct_horizons(tmp_
     assert horizons["4h"]["models_used"] == 2
     assert horizons["30m"]["direction"] == "BUY"
     assert horizons["4h"]["direction"] == "SELL"
-    assert horizons["30m"]["technical_evidence"] if "technical_evidence" in horizons["30m"] else True
+    assert result["technical_evidence_by_horizon"]["30m"]["engines"] == ["SCALP"]
+    assert result["technical_evidence_by_horizon"]["4h"]["engines"] == ["SWING"]
