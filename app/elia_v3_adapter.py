@@ -28,9 +28,11 @@ try:
 except ImportError:
     from .quant_lab.fx_moe_signals import enrich_fx_moe
 try:
-    from quant_lab.signal_governance import assess_signal, classify_signal_clusters, unresolved_high_impact_news
+    from quant_lab.signal_governance import (assess_signal, classify_signal_clusters,
+        unresolved_high_impact_news, ewma_return_volatility)
 except ImportError:
-    from .quant_lab.signal_governance import assess_signal, classify_signal_clusters, unresolved_high_impact_news
+    from .quant_lab.signal_governance import (assess_signal, classify_signal_clusters,
+        unresolved_high_impact_news, ewma_return_volatility)
 try:
     from quant_lab.meta_controller import apply_meta_controller
 except ImportError:
@@ -100,6 +102,11 @@ def _adaptive_scalp_levels(signal: dict[str, Any], bars: list[Bar],
     atr = sum(true_ranges) / len(true_ranges)
     if atr <= 0:
         return {"applied": False, "reason": "ATR_UNAVAILABLE"}
+    # Blend ATR with EWMA log-return volatility. The larger realized-volatility
+    # estimate sets a floor so stops are not artificially tight in volatility bursts.
+    ewma_sigma = ewma_return_volatility([float(bar.close) for bar in bars])
+    ewma_move = entry * ewma_sigma * (14 ** 0.5) if ewma_sigma is not None else 0.0
+    volatility_floor = max(atr, ewma_move)
 
     event_nearby = False
     events = news.get("events") if isinstance(news, dict) else []
@@ -120,8 +127,8 @@ def _adaptive_scalp_levels(signal: dict[str, Any], bars: list[Bar],
     volatility_ratio = atr / max(median_range, atr * 0.25, 1e-12)
     volatility_buffer = min(0.08, max(0.0, volatility_ratio - 1.0) * 0.04)
     event_buffer = 0.08 if event_nearby else 0.0
-    stop_floor = atr * (1.00 + volatility_buffer + event_buffer)
-    target_floor = atr * (1.35 + volatility_buffer + event_buffer)
+    stop_floor = volatility_floor * (1.00 + volatility_buffer + event_buffer)
+    target_floor = volatility_floor * (1.35 + volatility_buffer + event_buffer)
 
     sign = 1.0 if direction == "BUY" else -1.0
     base_stop_distance = abs(entry - stop)
@@ -136,6 +143,10 @@ def _adaptive_scalp_levels(signal: dict[str, Any], bars: list[Bar],
         "applied": True,
         "method": "CLOSED_M5_ATR14_CANDLE_RANGE",
         "atr": round(atr, 8),
+        "ewma_log_return_sigma": round(ewma_sigma, 8) if ewma_sigma is not None else None,
+        "ewma_move_floor": round(ewma_move, 8),
+        "volatility_floor": round(volatility_floor, 8),
+        "risk_model": "MAX_ATR14_AND_EWMA_LOG_RETURN_SIGMA_SQRT14",
         "volatility_ratio": round(volatility_ratio, 4),
         "high_impact_event_nearby": event_nearby,
         "stop_distance": round(stop_distance, 8),
