@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#081523"><title>ELIA QUANT</title>
-<link rel="stylesheet" href="/static/quant.css?v=1.2.3">
-<script src="/static/runtime-config.js?v=1.2.3"></script>
+<link rel="stylesheet" href="/static/quant.css?v=1.2.4">
+<script src="/static/runtime-config.js?v=1.2.4"></script>
 </head>
 <body>
 <div class="shell">
@@ -35,15 +35,6 @@
 </nav>
 <main>
 <section id="panel-analysis" role="tabpanel" data-panel="analysis">
- <div class="panel">
-  <h2>ورود داده بازار</h2>
-  <p class="muted">سرور ELIA QUANT داده‌ها را به‌صورت خودکار و فقط‌خواندنی، حتی وقتی برنامه بسته است، هر ۶۰ ثانیه به‌روزرسانی می‌کند. برنامه هنگام باز بودن، آخرین داده ذخیره‌شده را خودکار دریافت می‌کند. ورود فایل JSON نیز اختیاری است.</p>
-  <div class="row"><button id="loadMarketData" class="btn primary">فعال‌سازی / به‌روزرسانی فوری داده خودکار</button><input type="file" id="snapshotFile" accept=".json,application/json"><button id="loadFile" class="btn secondary">خواندن فایل</button></div>
-  <div id="marketDataStatus" class="small">داده خودکار هنوز دریافت نشده است.</div>
-  <textarea id="snapshotInput" spellcheck="false" placeholder='{"bars":{"EURUSD":{"M5":[],"M15":[],"H1":[],"H4":[],"D1":[]},"GBPUSD":{"M5":[],"M15":[],"H1":[],"H4":[],"D1":[]}}}'></textarea>
-  <div class="row"><button id="runEight" class="btn primary">اجرای هشت هسته</button><button id="runForecast" class="btn secondary">پیش‌بینی احتمالاتی</button><button id="recordForecasts" class="btn secondary">ثبت پیش‌بینی‌های ۲۴ساعته</button></div>
-  <div id="snapshotStatus" class="small">هنوز داده‌ای بارگذاری نشده است.</div>
- </div>
  <div class="grid two">
   <article class="panel"><h3>EUR/USD</h3><div id="eurState" class="wait">در انتظار تحلیل</div><div id="eurDetail" class="detail">داده معتبر لازم است.</div></article>
   <article class="panel"><h3>GBP/USD</h3><div id="gbpState" class="wait">در انتظار تحلیل</div><div id="gbpDetail" class="detail">داده معتبر لازم است.</div></article>
@@ -79,7 +70,7 @@
  <div class="panel"><h2>تاریخچه اسکن خودکار</h2><p class="muted">آخرین چرخه‌های دریافت داده و تحلیل سمت سرور.</p><div id="scanHistoryOutput" class="empty">هنوز چرخه‌ای ثبت نشده است.</div></div>
 </section>
 <section id="panel-status" role="tabpanel" data-panel="status" hidden>
- <div class="panel"><h2>وضعیت داده و موتورهای هشت‌گانه</h2><div id="statusPageOutput" class="empty">در حال بررسی اتصال…</div></div>
+ <div class="panel"><h2>وضعیت داده و موتورهای هشت‌گانه</h2><div id="dataFreshness" class="info">دریافت خودکار داده در حال اتصال به سرور است…</div><div id="statusPageOutput" class="empty">در حال بررسی اتصال…</div></div>
 </section>
 <section id="panel-history" role="tabpanel" data-panel="history" hidden>
  <div class="panel">
@@ -122,14 +113,10 @@
   <button id="saveLedgerKey" class="btn secondary">ذخیره کلید در همین گوشی</button>
   <button id="healthAgain" class="btn secondary">بررسی مجدد اتصال</button>
  </div>
- <div class="panel">
-  <h2>ساختار ورودی snapshot</h2>
-  <button id="copyTemplate" class="btn secondary">نمایش قالب JSON</button>
-  <pre id="template" hidden></pre>
- </div>
+
 </section>
 </main>
 <footer>ELIA QUANT · پژوهش مستقل · بدون اجرای خودکار معامله · احتمال‌ها تا زمان کالیبراسیون، احتمال برد نیستند.</footer>
 </div>
-<script src="/static/quant.js?v=1.2.3"></script>
+<script src="/static/quant.js?v=1.2.4"></script>
 </body></html>
