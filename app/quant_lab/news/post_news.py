@@ -104,6 +104,7 @@ class NewsSpikeModel:
         continuation=self.cusum_continuation(df_m5,direction)
         fair_value=self.estimate_fair_value(spike_info,surprise_zscore)
         volume_ok=False
+        volume_state="MISSING"
         if "volume" in df_m5 and len(df_m5)>=4:
             vols=pd.to_numeric(df_m5.volume,errors="coerce").tail(3).to_numpy(dtype=float)
             volume_ok=bool(np.all(np.isfinite(vols)) and vols[-1]<=np.mean(vols[:-1]))
