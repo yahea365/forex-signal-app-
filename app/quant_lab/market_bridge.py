@@ -46,6 +46,7 @@ def _load_m15_history_cache() -> dict[str, Any]:
 
 def _refresh_predictive_m15_history(snapshot: dict[str, Any], now_ms: int) -> dict[str, Any]:
     """Supplement the 300-bar mirror with cached real Dukascopy M15 history."""
+    global _m15_history_cache
     cache = _load_m15_history_cache()
     updated = int(cache.get("updated_at_ms") or 0)
     cached_bars = cache.get("bars") if isinstance(cache.get("bars"), dict) else {}
