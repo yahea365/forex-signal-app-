@@ -288,7 +288,6 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
                 if not bool(existing_confirmation.get("confirmed")):
                     swing_signal["reversal_confirmation"] = computed_confirmation
         result["news_research_context"] = news_context
-        result["signal_independence"] = classify_signal_clusters(signal_rows, spread_pips)
         result["fx_moe"] = moe
 
         try:
@@ -296,6 +295,7 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         except (TypeError, ValueError):
             spread_pips = None
         signal_rows = result.get("signals", [])
+        result["signal_independence"] = classify_signal_clusters(signal_rows, spread_pips)
         for sig in signal_rows:
             sig["governance"] = assess_signal(
                 sig, bars, news, symbol, now_ms, spread_pips
