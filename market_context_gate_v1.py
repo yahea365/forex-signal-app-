@@ -19,6 +19,7 @@ HIGH_IMPACT_POST_MS = 15 * 60_000
 PAIR_CURRENCIES = {
     "EURUSD": {"EUR", "USD"},
     "GBPUSD": {"GBP", "USD"},
+    "USDJPY": {"USD", "JPY"},
 }
 
 
