@@ -73,7 +73,7 @@ async function loadSignalHistory(){
    const evaluated=x.updated_ms?new Date(x.updated_ms).toLocaleString('fa-IR'):'—';
    const exitPrice=x.outcome_price==null?'—':Number(x.outcome_price).toFixed(5);
    const targets=(x.take_profits||[]).map((v,i)=>'TP'+(i+1)+': '+Number(v).toFixed(5)).join(' · ');
-   return '<article class="signal-card"><div class="signal-head"><strong>'+escapeHtml(x.symbol)+' · '+escapeHtml(x.direction)+' · '+escapeHtml(x.cycle)+'</strong><b class="'+(x.status==='SL'||x.status==='INVALIDATED'?'badText':x.status==='OPEN'?'wait':'goodText')+'">'+escapeHtml(labels[x.status]||x.status)+'</b></div><div class="signal-grid"><span>ورود: '+Number(x.entry).toFixed(5)+'</span><span>حد ضرر: '+(x.stop_loss==null?'—':Number(x.stop_loss).toFixed(5))+'</span><span>'+escapeHtml(targets||'هدف ثبت نشده')+'</span><span>موتور: '+escapeHtml(x.engine)+'</span></div><div class="small">ثبت: '+escapeHtml(time)+' · آخرین ارزیابی: '+escapeHtml(evaluated)+' · قیمت ارزیابی: '+escapeHtml(exitPrice)+(x.reason?' · '+escapeHtml(x.reason):'')+'</div></article>';
+   return '<article class="signal-card"><div class="signal-head"><strong>'+escapeHtml(x.symbol)+' · '+escapeHtml(x.direction)+' · '+escapeHtml(x.cycle)+'</strong><b class="'+(x.status==='SL'||x.status==='INVALIDATED'?'badText':x.status==='OPEN'?'wait':'goodText')+'">'+escapeHtml(labels[x.status]||x.status)+'</b></div><div class="motor-line">'+motorBadge(x)+'<span class="small">'+escapeHtml(x.source||'BASE_ENGINE')+'</span></div>'+observerBadges(x)+'<div class="signal-grid"><span>ورود: '+Number(x.entry).toFixed(5)+'</span><span>حد ضرر: '+(x.stop_loss==null?'—':Number(x.stop_loss).toFixed(5))+'</span><span>'+escapeHtml(targets||'هدف ثبت نشده')+'</span><span>موتور: '+escapeHtml(x.engine)+'</span></div><div class="small">ثبت: '+escapeHtml(time)+' · آخرین ارزیابی: '+escapeHtml(evaluated)+' · قیمت ارزیابی: '+escapeHtml(exitPrice)+(x.reason?' · '+escapeHtml(x.reason):'')+'</div></article>';
   }).join('');
   const eventLabels={REVERSAL_WATCH:'هشدار احتمال برگشت روند',REVERSAL_CONFIRMED:'برگشت روند تأیید شد · سیگنال قبلی باطل شد'};
   const eventCards=events.map(e=>{
@@ -184,6 +184,9 @@ function formatSignalDateTime(value){
  if(!Number.isFinite(ms)||ms<=0)return 'زمان ثبت نشده';
  try{return new Date(ms).toLocaleString('fa-IR',{dateStyle:'medium',timeStyle:'medium'});}catch(_){return new Date(ms).toLocaleString('fa-IR');}
 }
+function motorCode(x){const explicit=String(x?.motor_id||"").toUpperCase();if(explicit)return explicit.replace(/[^A-Z0-9_-]/g,"").slice(0,24);return String(x?.source||"").toUpperCase()==="QUANT_FX_MOE"?"Q-MOE":"CORE-"+String(x?.cycle||x?.engine||"SCALP").toUpperCase();}
+function motorBadge(x){return '<span class="motor-badge" title="شناسه مستقل موتور برای بررسی زنده">موتور '+escapeHtml(motorCode(x))+'</span>';}
+function observerBadges(x){const rows=Array.isArray(x?.motor_observers)?x.motor_observers:[];return rows.length?'<div class="motor-observers">همراه: '+rows.map(o=>'<span class="motor-observer" title="'+escapeHtml(o.role||"")+'">'+escapeHtml(o.motor_id)+' · '+escapeHtml(o.status||"RESEARCH_ONLY")+'</span>').join(" ")+'</div>':"";}
 function renderSignalPage(r,generatedAtMs){
  const out=[];
  for(const [sym,item] of Object.entries(r.symbols||{})){
@@ -195,7 +198,7 @@ function renderSignalPage(r,generatedAtMs){
   for(const x of signals){
    const tps=(x.take_profits||[]).map((v,i)=>'TP'+(i+1)+': '+Number(v).toFixed(5)).join(' · ');
    const issuedAt=x.created_ms||x.created_at_ms||x.timestamp_ms||x.ts||generatedAtMs;
-   out.push('<article class="signal-card"><div class="signal-head"><strong>'+escapeHtml(sym)+' · '+escapeHtml(x.direction)+' · '+escapeHtml(x.engine||x.cycle||'')+'</strong><b class="goodText">فعال</b></div><div class="signal-issued">تاریخ و ساعت ارائه: '+escapeHtml(formatSignalDateTime(issuedAt))+'</div><div class="signal-grid"><span>ورود: '+Number(x.entry).toFixed(5)+'</span><span>حد ضرر: '+(x.stop_loss==null?'—':Number(x.stop_loss).toFixed(5))+'</span><span>'+escapeHtml(tps||'هدف ثبت نشده')+'</span><span>اعتبار: '+escapeHtml(x.expires_minutes||'—')+' دقیقه</span></div><div class="small">'+escapeHtml((x.rationale||[]).join('؛ ')||x.confidence_label||'')+'</div></article>');
+   out.push('<article class="signal-card"><div class="signal-head"><strong>'+escapeHtml(sym)+' · '+escapeHtml(x.direction)+' · '+escapeHtml(x.engine||x.cycle||'')+'</strong><b class="goodText">فعال</b></div><div class="signal-issued">تاریخ و ساعت ارائه: '+escapeHtml(formatSignalDateTime(issuedAt))+'</div><div class="motor-line">'+motorBadge(x)+'<span class="small">'+escapeHtml(x.source||'BASE_ENGINE')+'</span></div>'+observerBadges(x)+'<div class="signal-grid"><span>ورود: '+Number(x.entry).toFixed(5)+'</span><span>حد ضرر: '+(x.stop_loss==null?'—':Number(x.stop_loss).toFixed(5))+'</span><span>'+escapeHtml(tps||'هدف ثبت نشده')+'</span><span>اعتبار: '+escapeHtml(x.expires_minutes||'—')+' دقیقه</span></div><div class="small">'+escapeHtml((x.rationale||[]).join('؛ ')||x.confidence_label||'')+'</div></article>');
   }
  }
  $('signalsPageOutput').innerHTML=out.join('')||'<div class="empty">فعلاً سیگنال فعالی وجود ندارد.</div>';
