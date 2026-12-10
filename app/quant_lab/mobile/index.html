@@ -19,22 +19,22 @@
  <div class="row wrap-actions"><button id="checkServer" class="btn secondary">بررسی سرور</button><button id="testNotification" class="btn secondary" onclick="testNativeNotification()">فعال‌سازی اعلان‌ها</button></div>
  <div class="small" id="buildMode">حالت برنامه: در حال خواندن تنظیمات</div>
 </section>
-<nav class="tabs">
- <button class="active" data-tab="analysis">خانه</button>
- <button data-tab="signals">سیگنال‌ها</button>
- <button data-tab="forecast">پیش‌بینی آماری</button>
- <button data-tab="models">هوش پیش‌بینی</button>
- <button data-tab="charts">نمودارها</button>
- <button data-tab="sr">حمایت و مقاومت</button>
- <button data-tab="news">اخبار</button>
- <button data-tab="dxy">شاخص دلار</button>
- <button data-tab="history">تاریخچه سیگنال</button>
- <button data-tab="scan-history">تاریخچه اسکن</button>
- <button data-tab="status">وضعیت داده</button>
- <button data-tab="settings">حساب و تنظیمات</button>
+<nav class="tabs" role="tablist" aria-label="صفحه‌های ELIA QUANT">
+ <button type="button" class="active" data-tab="analysis" role="tab" aria-selected="true">خانه</button>
+ <button type="button" data-tab="signals" role="tab" aria-selected="false">سیگنال‌ها</button>
+ <button type="button" data-tab="forecast" role="tab" aria-selected="false">پیش‌بینی آماری</button>
+ <button type="button" data-tab="models" role="tab" aria-selected="false">هوش پیش‌بینی</button>
+ <button type="button" data-tab="charts" role="tab" aria-selected="false">نمودارها</button>
+ <button type="button" data-tab="sr" role="tab" aria-selected="false">حمایت و مقاومت</button>
+ <button type="button" data-tab="news" role="tab" aria-selected="false">اخبار</button>
+ <button type="button" data-tab="dxy" role="tab" aria-selected="false">شاخص دلار</button>
+ <button type="button" data-tab="history" role="tab" aria-selected="false">تاریخچه سیگنال</button>
+ <button type="button" data-tab="scan-history" role="tab" aria-selected="false">تاریخچه اسکن</button>
+ <button type="button" data-tab="status" role="tab" aria-selected="false">وضعیت داده</button>
+ <button type="button" data-tab="settings" role="tab" aria-selected="false">حساب و تنظیمات</button>
 </nav>
 <main>
-<section data-panel="analysis">
+<section id="panel-analysis" role="tabpanel" data-panel="analysis">
  <div class="panel">
   <h2>ورود داده بازار</h2>
   <p class="muted">سرور ELIA QUANT داده‌ها را به‌صورت خودکار و فقط‌خواندنی، حتی وقتی برنامه بسته است، هر ۶۰ ثانیه به‌روزرسانی می‌کند. برنامه هنگام باز بودن، آخرین داده ذخیره‌شده را خودکار دریافت می‌کند. ورود فایل JSON نیز اختیاری است.</p>
@@ -57,31 +57,31 @@
   <div id="forecastOutput" class="empty">پیش‌بینی‌های ۶ ساعت تا ۳۰ روز پس از دریافت کندل کافی نمایش داده می‌شود.</div>
  </div>
 </section>
-<section data-panel="signals" hidden>
+<section id="panel-signals" role="tabpanel" data-panel="signals" hidden>
  <div class="panel"><h2>سیگنال‌های زنده و خودکار</h2><p class="muted">سیگنال‌های هشت هسته، ورود، حد ضرر، اهداف و دلایل تصمیم. این خروجی پژوهشی است.</p><div id="signalsPageOutput" class="empty">در انتظار تحلیل خودکار سرور…</div></div>
 </section>
-<section data-panel="forecast" hidden>
+<section id="panel-forecast" role="tabpanel" data-panel="forecast" hidden>
  <div class="panel"><h2>پیش‌بینی آماری چندافقی</h2><p class="muted">جهت، احتمال‌های مدل، عدم‌قطعیت و رژیم بازار؛ درصدها احتمال برد معامله نیستند.</p><div id="forecastPageOutput" class="empty">در انتظار داده کافی…</div></div>
 </section>
-<section data-panel="charts" hidden>
+<section id="panel-charts" role="tabpanel" data-panel="charts" hidden>
  <div class="panel"><h2>نمودار قیمت</h2><div class="row"><label>جفت‌ارز<select id="chartSymbol"><option value="EURUSD">EUR/USD</option><option value="GBPUSD">GBP/USD</option></select></label><label>بازه زمانی<select id="chartTimeframe"><option>M5</option><option>M15</option><option>H1</option><option>H4</option><option>D1</option></select></label><label>تعداد کندل<select id="chartWindow"><option value="30">۳۰</option><option value="60" selected>۶۰</option><option value="100">۱۰۰</option><option value="200">۲۰۰</option></select></label></div><div id="chartMeta" class="small">در انتظار کندل معتبر…</div><div id="chartPageOutput" class="chart-scroll empty">نمودار پس از دریافت داده نمایش داده می‌شود.</div></div>
 </section>
-<section data-panel="sr" hidden>
+<section id="panel-sr" role="tabpanel" data-panel="sr" hidden>
  <div class="panel"><h2>حمایت و مقاومت</h2><p class="muted">سطوح محاسبه‌شده از کندل‌های دریافتی؛ در صورت ناکافی‌بودن داده، سطح ساختگی نمایش داده نمی‌شود.</p><div id="srPageOutput" class="empty">در انتظار کندل معتبر…</div></div>
 </section>
-<section data-panel="news" hidden>
+<section id="panel-news" role="tabpanel" data-panel="news" hidden>
  <div class="panel"><h2>اخبار اقتصادی</h2><p class="muted">تقویم و زمینه خبر از snapshot سرور؛ نبود داده به‌معنی نبود خبر نیست.</p><div id="newsPageOutput" class="empty">در انتظار داده تقویم…</div></div>
 </section>
-<section data-panel="dxy" hidden>
+<section id="panel-dxy" role="tabpanel" data-panel="dxy" hidden>
  <div class="panel"><h2>شاخص دلار آمریکا · DXY</h2><p class="muted">DXY فقط زمینه تحلیلی است و به‌تنهایی سیگنال را مسدود نمی‌کند.</p><div id="dxyPageOutput" class="empty">در انتظار داده DXY…</div></div>
 </section>
-<section data-panel="scan-history" hidden>
+<section id="panel-scan-history" role="tabpanel" data-panel="scan-history" hidden>
  <div class="panel"><h2>تاریخچه اسکن خودکار</h2><p class="muted">آخرین چرخه‌های دریافت داده و تحلیل سمت سرور.</p><div id="scanHistoryOutput" class="empty">هنوز چرخه‌ای ثبت نشده است.</div></div>
 </section>
-<section data-panel="status" hidden>
+<section id="panel-status" role="tabpanel" data-panel="status" hidden>
  <div class="panel"><h2>وضعیت داده و موتورهای هشت‌گانه</h2><div id="statusPageOutput" class="empty">در حال بررسی اتصال…</div></div>
 </section>
-<section data-panel="history" hidden>
+<section id="panel-history" role="tabpanel" data-panel="history" hidden>
  <div class="panel">
   <h2>تاریخچه خودکار سیگنال‌ها</h2>
   <p class="muted">ثبت سمت سرور و ارزیابی پیوسته با قیمت قابل‌خروج (BUY با Bid و SELL با Ask). وضعیت‌ها: باز، TP1، TP2، TP3، حد ضرر یا پایان اعتبار. سیگنال تکراری فعال ثبت نمی‌شود.</p>
@@ -98,7 +98,7 @@
  </div>
 </div>
 </section>
-<section data-panel="models" hidden>
+<section id="panel-models" role="tabpanel" data-panel="models" hidden>
  <div class="panel">
   <h2>مدل‌های آموزش‌دیده</h2>
   <p class="muted">خروجی CNN-BiLSTM و XGBoost فقط زمانی نمایش داده می‌شود که فایل وزن آموزش‌دیده در سرور قرار گرفته و بررسی شده باشد.</p>
@@ -109,7 +109,7 @@
  <div class="panel"><h2>آمادگی مدل‌ها</h2><div id="modelReadiness" class="empty">در حال بررسی…</div></div>
 </section>
 
-<section data-panel="settings" hidden>
+<section id="panel-settings" role="tabpanel" data-panel="settings" hidden>
  <div class="panel">
   <h2>وضعیت سامانه</h2>
   <div id="systemInfo" class="detail">هشت هسته، API مستقل و دسترسی به مدل‌ها بررسی نشده است.</div>
