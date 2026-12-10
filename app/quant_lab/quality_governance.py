@@ -350,15 +350,23 @@ class SignalResolver:
         finally:
             con.close()
         report: dict[str, Any] = {}
+        weighted: dict[str, dict[str, float]] = {}
         for row in rows:
             status = str(row["decision"])
             item = report.setdefault(status, {"total": 0, "outcomes": {}, "win_rate": None,
                                                "avg_mfe_pips": None, "avg_mae_pips": None})
             item["outcomes"][str(row["outcome"])] = int(row["n"])
             item["total"] += int(row["n"])
-            item["avg_mfe_pips"] = row["avg_mfe"]
-            item["avg_mae_pips"] = row["avg_mae"]
-        for item in report.values():
+            acc = weighted.setdefault(status, {"mfe": 0.0, "mae": 0.0, "n": 0.0})
+            n = int(row["n"])
+            acc["mfe"] += float(row["avg_mfe"] or 0.0) * n
+            acc["mae"] += float(row["avg_mae"] or 0.0) * n
+            acc["n"] += n
+        for status, item in report.items():
             wins = sum(n for outcome, n in item["outcomes"].items() if outcome.startswith("TP"))
-            item["win_rate"] = round(wins / item["total"], 4) if item["total"] else None
+            decisive = wins + item["outcomes"].get("SL", 0)
+            item["win_rate"] = round(wins / decisive, 4) if decisive else None
+            acc = weighted[status]
+            item["avg_mfe_pips"] = round(acc["mfe"] / acc["n"], 2) if acc["n"] else None
+            item["avg_mae_pips"] = round(acc["mae"] / acc["n"], 2) if acc["n"] else None
         return report
