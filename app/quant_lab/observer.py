@@ -181,6 +181,8 @@ def observer_report(path:str|None=None)->dict[str,Any]:
           FROM observer_candidates GROUP BY engine,cycle,decision ORDER BY engine,cycle,decision""").fetchall()
         recent=con.execute("""SELECT candidate_id,created_ms,symbol,cycle,engine,direction,entry,decision,
           reason_codes_json,score,outcome FROM observer_candidates ORDER BY created_ms DESC LIMIT 50""").fetchall()
+        veto_rows=con.execute("""SELECT reason_codes_json,outcome,mfe_pips,mae_pips FROM observer_candidates
+          WHERE decision IN ('REJECTED','BLOCKED','WATCHLIST')""").fetchall()
     finally: con.close()
     groups=[]
     for r in rows:
@@ -193,8 +195,30 @@ def observer_report(path:str|None=None)->dict[str,Any]:
       "avg_mfe_pips":round(r["mfe"],2) if r["mfe"] is not None else None,
       "avg_mae_pips":round(r["mae"],2) if r["mae"] is not None else None} for r in engines]
     calibration={"state":"CALIBRATED_RESEARCH_ONLY" if cal else "NOT_CALIBRATED",
-      "minimum_samples_per_engine":100,"by_engine":[{"engine":r["engine"],"samples":r["sample_count"],
-      "brier":r["brier"],"fitted_ms":r["fitted_ms"]} for r in cal],"execution_enabled":False}
+      "minimum_samples_per_engine":100,"evaluation":"CHRONOLOGICAL_80_20_HOLDOUT",
+      "by_engine":[{"engine":r["engine"],"samples":r["sample_count"],
+      "holdout_brier":r["brier"],"fitted_ms":r["fitted_ms"]} for r in cal],"execution_enabled":False}
+    veto_map={}
+    for row in veto_rows:
+        try: reasons=json.loads(row["reason_codes_json"])
+        except (TypeError,ValueError): reasons=[]
+        for reason in reasons:
+            item=veto_map.setdefault(str(reason),{"reason":str(reason),"candidates":0,"tp_first":0,"sl_first":0,
+                "timeouts":0,"avg_mfe":0.0,"avg_mae":0.0,"resolved_mfe":0.0,"resolved_mae":0.0})
+            item["candidates"]+=1
+            if row["outcome"] in ("TP1","TP2","TP3"): item["tp_first"]+=1
+            elif row["outcome"]=="SL": item["sl_first"]+=1
+            elif row["outcome"]=="TIMEOUT": item["timeouts"]+=1
+            item["avg_mfe"]+=float(row["mfe_pips"] or 0)
+            item["avg_mae"]+=float(row["mae_pips"] or 0)
+    veto_effectiveness=[]
+    for item in veto_map.values():
+        n=max(1,item["candidates"])
+        veto_effectiveness.append({"reason":item["reason"],"candidates":item["candidates"],
+          "tp_first":item["tp_first"],"sl_first":item["sl_first"],"timeouts":item["timeouts"],
+          "tp_first_rate_pct":round(100*item["tp_first"]/max(1,item["tp_first"]+item["sl_first"]),1) if item["tp_first"]+item["sl_first"] else None,
+          "avg_mfe_pips":round(item["avg_mfe"]/n,2),"avg_mae_pips":round(item["avg_mae"]/n,2)})
+    veto_effectiveness.sort(key=lambda x:x["candidates"],reverse=True)
     calibrators={r["engine"]:(float(r["intercept"]),float(r["slope"])) for r in cal}
     recent_items=[]
     for r in recent:
@@ -208,8 +232,8 @@ def observer_report(path:str|None=None)->dict[str,Any]:
           "score":r["score"],"outcome":r["outcome"],"calibrated_p_win":probability})
     return {"state":"READY" if totals[0] else "COLLECTING","candidate_count":totals[0],
       "resolved_count":totals[1] or 0,"unresolved_count":totals[0]-(totals[1] or 0),
-      "outcomes_by_decision":groups,"engine_breakdown":by_engine,"calibrator":calibration,
-      "recent_candidates":recent_items,
+      "outcomes_by_decision":groups,"engine_breakdown":by_engine,"veto_effectiveness":veto_effectiveness,
+      "calibrator":calibration,"recent_candidates":recent_items,
       "counterfactual_policy":"READ_ONLY_QUOTES; SL_WINS_IF_BARRIER_ORDER_AMBIGUOUS",
       "sizing_enabled":False,"execution_enabled":False}
 
