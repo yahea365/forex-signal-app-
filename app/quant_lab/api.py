@@ -439,6 +439,24 @@ def quant_observer_report() -> dict[str, Any]:
     """Return OBSERVER candidate, counterfactual and calibration diagnostics."""
     return observer_report()
 
+@app.get("/api/quant/exits/latest")
+def quant_exit_committee_latest(limit: int = 100) -> dict[str, Any]:
+    """Return current operational Exit Committee actions for open ELIA QUANT signals."""
+    history = list_signal_history(limit=max(1, min(int(limit), 300)))
+    active = [item for item in (history.get("items") or [])
+              if str(item.get("status") or "").upper() in ("OPEN", "TP1", "TP2")]
+    actions = [item for item in active
+               if (item.get("exit_committee") or {}).get("action") not in (None, "HOLD")]
+    return {
+        "state": "READY" if active else "NO_OPEN_SIGNALS",
+        "open_signals": len(active),
+        "action_required": len([item for item in actions
+                                if (item.get("exit_committee") or {}).get("manual_execution_required")]),
+        "items": active,
+        "execution_enabled": False,
+        "broker_order_sent": False,
+    }
+
 
 @app.post("/api/quant/scan-now")
 async def quant_scan_now() -> dict[str, Any]:
