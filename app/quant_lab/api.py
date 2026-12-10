@@ -72,8 +72,9 @@ async def _run_automatic_analysis(snapshot: dict[str, Any]) -> None:
         except ImportError:
             from elia_v3_adapter import run_v3
         analysis = await asyncio.to_thread(run_v3, snapshot)
+        forecast = await asyncio.to_thread(forecast_snapshot, snapshot)
         payload = {
-            "state": "READY", "analysis": analysis,
+            "state": "READY", "analysis": analysis, "forecast": forecast,
             "updated_at_ms": int(time.time() * 1000),
             "snapshot_signature": signature,
             "execution_enabled": False,
