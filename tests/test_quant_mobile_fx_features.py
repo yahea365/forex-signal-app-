@@ -29,7 +29,7 @@ def test_quant_bundle_version_is_bumped_for_new_fx_moe_release():
     workflow = (ROOT / ".github" / "workflows" / "elia-quant-android.yml").read_text(encoding="utf-8")
     assert "1.3.2" in html
     assert "1.3.1" not in html
-    assert "PfxVersionCode=15" in workflow
+    assert "PfxVersionCode=16" in workflow
     assert "PfxVersionName=1.3.2" in workflow
 
 
@@ -41,3 +41,11 @@ def test_news_ui_includes_thirty_minute_three_color_impact_ribbon():
     assert "news-impact-ribbon.red" in css
     assert "news-impact-ribbon.yellow" in css
     assert "news-impact-ribbon.white" in css
+
+
+def test_global_news_impact_ribbon_is_present_and_refreshed_outside_news_tab():
+    html = (ROOT / "app" / "quant_lab" / "mobile" / "index.html").read_text(encoding="utf-8")
+    js = (ROOT / "app" / "quant_lab" / "mobile" / "static" / "quant.js").read_text(encoding="utf-8")
+    assert 'id="globalNewsImpactBanner"' in html
+    assert "function renderGlobalNewsImpact(data)" in js
+    assert "renderGlobalNewsImpact(data)" in js
