@@ -1,5 +1,5 @@
-name: Build ELIA QUANT E Android APKs
-# ELIA QUANT E 1.3.2 release candidate
+name: Build ELIA QUANT Android APKs (E build marker)
+# ELIA QUANT 1.3.2 release candidate · internal marker E
 
 on:
   push:
@@ -71,7 +71,7 @@ jobs:
               if item.is_file(): shutil.copy2(item,staging/item.name)
           env=dict(os.environ)
           env.update({"FX_ANDROID_APP_ID":"app.elia.quant",
-                      "FX_ANDROID_APP_NAME":"ELIA QUANT E",
+                      "FX_ANDROID_APP_NAME":"ELIA QUANT",
                       "FX_NATIVE_OFFLINE_SHELL":"true",
                       "FX_NATIVE_API_BASE_URL":"",
                       "FX_ALLOWED_ORIGINS":"capacitor://localhost"})
@@ -96,7 +96,7 @@ jobs:
         run: |
           gradle --no-daemon assembleOfflineDebug \
             -PfxApplicationId=app.elia.quant \
-            -PfxAppName="ELIA QUANT E" \
+            -PfxAppName="ELIA QUANT" \
             -PfxVersionCode=16 -PfxVersionName=1.3.2
 
       - name: Audit offline APK and checksum
@@ -138,7 +138,7 @@ jobs:
           for item in (source/"static").iterdir():
               if item.is_file(): shutil.copy2(item,staging/item.name)
           env=dict(os.environ)
-          env.update({"FX_ANDROID_APP_ID":"app.elia.quant","FX_ANDROID_APP_NAME":"ELIA QUANT E",
+          env.update({"FX_ANDROID_APP_ID":"app.elia.quant","FX_ANDROID_APP_NAME":"ELIA QUANT",
                       "FX_NATIVE_OFFLINE_SHELL":"false","FX_ALLOWED_ORIGINS":"capacitor://localhost"})
           result=generate(root/"build/native/quant-online-runtime-config.js",env,source_dir=staging)
           print(json.dumps(result,ensure_ascii=False,indent=2))
@@ -163,7 +163,7 @@ jobs:
         run: |
           gradle --no-daemon assembleOnlineDebug \
             -PfxApplicationId=app.elia.quant \
-            -PfxAppName="ELIA QUANT E" \
+            -PfxAppName="ELIA QUANT" \
             -PfxVersionCode=16 -PfxVersionName=1.3.2 \
             -PfxApiBaseUrl="$ELIA_QUANT_ANDROID_API_BASE_URL"
 
