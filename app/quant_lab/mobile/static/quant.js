@@ -240,9 +240,17 @@ function renderProCandleChart(targetId,metaId,rawBars,symbol,tf,windowSize){
 function eventTimeMs(event){
  let value=Number(event.event_at_ms??event.timestamp_ms??event.time_ms);
  if(Number.isFinite(value)&&value>0)return value<1e11?value*1000:value;
- const raw=event.event_at||event.time||event.date;
+ const raw=event.event_at||event.time||event.date_utc||event.date;
  const parsed=raw?Date.parse(String(raw)):NaN;
  return Number.isFinite(parsed)?parsed:0;
+}
+function eventDisplayMs(event){
+ const exact=eventTimeMs(event);
+ const mode=String(event.time_mode||event.time_precision||'exact').toLowerCase();
+ if(exact&&mode==='exact'&&event.all_day!==true)return exact;
+ const day=String(event.date_utc||'');
+ const noon=day?Date.parse(day+'T12:00:00Z'):NaN;
+ return Number.isFinite(noon)?noon:(exact||0);
 }
 function newsImpact(event){
  const raw=String(event.impact||event.importance||'').toLowerCase();
@@ -261,6 +269,7 @@ function scheduleQuantNewsAlerts(events){
   if(newsImpact(event)!=='high')continue;
   const currency=String(event.currency||event.country||'').toUpperCase();
   if(!['USD','EUR','GBP'].includes(currency))continue;
+  if(event.all_day===true||String(event.time_mode||event.time_precision||'').toLowerCase()==='date')continue;
   const at=eventTimeMs(event);if(!at||at<=now)continue;
   const name=String(event.name||event.title||'خبر مهم').slice(0,100);
   const identity=String(event.id||event.event_id||currency+':'+name+':'+at);
@@ -282,11 +291,18 @@ function renderGlobalNewsImpact(data){
   const target=$('globalNewsImpactBanner');if(!target)return;
   const news=(data&&data.news)||{},rows=Array.isArray(news.events)?news.events:[];
   const events=rows.filter(e=>['USD','EUR','GBP'].includes(String(e.currency||e.country||'').toUpperCase()))
-    .filter(e=>eventTimeMs(e)>0).sort((a,b)=>eventTimeMs(a)-eventTimeMs(b));
+    .filter(e=>eventTimeMs(e)>0||/^\d{4}-\d{2}-\d{2}$/.test(String(e.date_utc||'')))
+    .sort((a,b)=>eventDisplayMs(a)-eventDisplayMs(b));
   const now=Date.now();
   const recent=events.filter(e=>now>=eventTimeMs(e)&&now-eventTimeMs(e)<30*60_000)
     .sort((a,b)=>eventTimeMs(b)-eventTimeMs(a))[0];
-  const next=events.find(e=>eventTimeMs(e)>now);
+  const todayKey=new Date(now).toLocaleDateString('en-CA',{timeZone:'Asia/Tehran'});
+  const next=events.find(e=>{
+    const at=eventTimeMs(e);
+    if(at>now&&String(e.time_mode||'exact').toLowerCase()==='exact'&&e.all_day!==true)return true;
+    const day=String(e.date_utc||'');
+    return (e.all_day===true||!at||String(e.time_mode||'').toLowerCase()!=='exact')&&day>=todayKey;
+  });
   const impactLabel=e=>{const x=newsImpact(e);return x==='high'?'اثر زیاد':x==='medium'?'اثر متوسط':x==='low'?'اثر کم':'اثر نامشخص';};
   const color=e=>{const x=newsImpact(e);return x==='high'?'red':x==='medium'?'yellow':'white';};
   if(recent){
@@ -298,9 +314,13 @@ function renderGlobalNewsImpact(data){
     return;
   }
   if(next){
-    const currency=String(next.currency||next.country||'').toUpperCase(),left=eventTimeMs(next)-now;
-    const mins=Math.max(1,Math.ceil(left/60000)),countdown=mins>=60?Math.floor(mins/60)+' ساعت و '+(mins%60)+' دقیقه':mins+' دقیقه';
-    target.innerHTML='<div class="news-impact-title">نوار زنده اثر خبر · شمارش معکوس</div><div class="news-impact-ribbon '+color(next)+'"><div><b>'+impactLabel(next)+'</b><span>'+escapeHtml(currency+' · '+(next.name||next.title||'خبر اقتصادی'))+'</span></div><strong>تا انتشار: '+countdown+'</strong><small>این هشدار زمینه تحلیلی است و به‌تنهایی سیگنال را مسدود نمی‌کند.</small></div>';
+    const currency=String(next.currency||next.country||'').toUpperCase(),at=eventTimeMs(next),left=at-now;
+    const day=String(next.date_utc||'');
+    const exact=at>now&&String(next.time_mode||'exact').toLowerCase()==='exact'&&next.all_day!==true;
+    const mins=Math.max(1,Math.ceil(left/60000));
+    const countdown=exact?(mins>=60?Math.floor(mins/60)+' ساعت و '+(mins%60)+' دقیقه':mins+' دقیقه')
+      :(day===todayKey?'امروز · ساعت دقیق انتشار اعلام نشده':'تاریخ '+day+' · ساعت دقیق اعلام نشده');
+    target.innerHTML='<div class="news-impact-title">نوار زنده اثر خبر · شمارش معکوس</div><div class="news-impact-ribbon '+color(next)+'"><div><b>'+impactLabel(next)+'</b><span>'+escapeHtml(currency+' · '+(next.name||next.title||'خبر اقتصادی'))+'</span></div><strong>'+(exact?'تا انتشار: ':'')+countdown+'</strong><small>این هشدار زمینه تحلیلی است و به‌تنهایی سیگنال را مسدود نمی‌کند.</small></div>';
     return;
   }
   const coverage=news.coverage_complete===true&&!news.truncated;
@@ -309,13 +329,24 @@ function renderGlobalNewsImpact(data){
 function renderNewsPage(data){
  const news=(data&&data.news)||{},all=Array.isArray(news.events)?news.events:[];
  const events=all.filter(e=>['USD','EUR','GBP'].includes(String(e.currency||e.country||'').toUpperCase()))
-  .sort((a,b)=>eventTimeMs(a)-eventTimeMs(b));
+  .filter(e=>eventTimeMs(e)>0||/^\d{4}-\d{2}-\d{2}$/.test(String(e.date_utc||'')))
+  .sort((a,b)=>eventDisplayMs(a)-eventDisplayMs(b));
  scheduleQuantNewsAlerts(events);
  const now=Date.now();
  const coverage=news.coverage_complete===true&&!news.truncated;
  const source=String(news.source||'منبع در snapshot مشخص نشده');
  const state=String(news.status||'unknown');
- const header='<div class="news-coverage"><b class="'+(coverage?'goodText':'wait')+'">'+(coverage?'پوشش تقویم تأییدشده':'پوشش تقویم کامل تأیید نشده')+'</b><span>منبع: '+escapeHtml(source)+'</span><span>وضعیت: '+escapeHtml(state)+'</span><span>رویدادهای ارزهای مرتبط: '+events.length+'</span></div>';
+ const todayKey=new Date(now).toLocaleDateString('en-CA',{timeZone:'Asia/Tehran'});
+ const eventDay=e=>{
+  const at=eventTimeMs(e),mode=String(e.time_mode||'exact').toLowerCase();
+  if(at>0&&mode==='exact'&&e.all_day!==true)return new Date(at).toLocaleDateString('en-CA',{timeZone:'Asia/Tehran'});
+  return String(e.date_utc||'');
+ };
+ const todayCount=events.filter(e=>eventDay(e)===todayKey).length;
+ const upcomingCount=events.filter(e=>eventDay(e)>=todayKey).length;
+ const impactMotor=(lastAnalysis||{}).economic_event_impact||{};
+ const motorPanel='<div class="core"><strong>موتور NEWS-IMPACT · '+escapeHtml(impactMotor.state||'در انتظار تحلیل')+'</strong><div class="small">رویدادهای بررسی‌شده: '+escapeHtml(impactMotor.events_evaluated??'—')+' · رویدادهای در انتظار نتیجه/داده: '+escapeHtml(impactMotor.events_pending_or_unresolved??'—')+'</div><div class="small">تحلیل واکنش قیمت پس از خبر، صرفاً پژوهشی است و سیگنال پایه را مسدود یا بازنویسی نمی‌کند.</div></div>';
+ const header='<div class="news-coverage"><b class="'+(coverage?'goodText':'wait')+'">'+(coverage?'پوشش تقویم تأییدشده':'پوشش تقویم کامل تأیید نشده')+'</b><span>منبع: '+escapeHtml(source)+'</span><span>وضعیت: '+escapeHtml(state)+'</span><span>رویدادها: '+events.length+'</span><span>امروز: '+todayCount+'</span><span>آینده: '+upcomingCount+'</span></div>'+motorPanel;
  // Keep a visible three-level impact ribbon for 30 minutes after each release.
  // Red=high, yellow=medium, white=low. This is informational, never a signal gate.
  const recentReleases=events.filter(e=>{const at=eventTimeMs(e);return at>0&&now>=at&&now-at<30*60_000;})
@@ -332,15 +363,17 @@ function renderNewsPage(data){
  }).join('');
  const ribbonHtml=impactRibbon?'<div class="news-impact-stack"><div class="news-impact-title">نوار اثر خبر · فعال تا ۳۰ دقیقه پس از انتشار</div>'+impactRibbon+'</div>':'';
  if(!events.length){
-  $('newsPageOutput').innerHTML=header+ribbonHtml+'<div class="empty">فعلاً رویداد زمان‌دار USD، EUR یا GBP در snapshot وجود ندارد. نبود رویداد در داده، به‌معنی نبود خبر در بازار نیست.</div>';
+  $('newsPageOutput').innerHTML=header+ribbonHtml+'<div class="empty">فعلاً رویداد زمان‌دار USD، EUR یا GBP در snapshot وجود ندارد. نبود رویداد در داده، به‌معنی نبود خبر در بازار نیست؛ پوشش منبع را بررسی کن.</div>';
   return;
  }
- const cards=events.slice(0,60).map(e=>{
+ const cards=events.slice(0,150).map(e=>{
   const impact=newsImpact(e),at=eventTimeMs(e),currency=String(e.currency||e.country||'').toUpperCase();
   const pairs=currency==='USD'?'EUR/USD و GBP/USD':currency==='EUR'?'EUR/USD':'GBP/USD';
-  const date=at?new Date(at).toLocaleString('fa-IR',{timeZone:'Asia/Tehran'}):'زمان نامشخص';
+  const day=String(e.date_utc||'');
+  const date=at&&String(e.time_mode||'exact').toLowerCase()==='exact'&&!e.all_day?new Date(at).toLocaleString('fa-IR',{timeZone:'Asia/Tehran'}):(day?new Date(day+'T12:00:00Z').toLocaleDateString('fa-IR',{timeZone:'Asia/Tehran'}):'زمان نامشخص');
   const left=at-now;
-  const countdown=left>0?'تا انتشار: '+(left<60*60_000?Math.max(1,Math.round(left/60_000))+' دقیقه':Math.floor(left/3_600_000)+' ساعت و '+Math.floor((left%3_600_000)/60_000)+' دقیقه'):'منتشر شده / زمان گذشته';
+  const allDay=e.all_day===true||!at||String(e.time_mode||e.time_precision||'').toLowerCase()!=='exact';
+  const countdown=allDay?(day===todayKey?'امروز · ساعت دقیق انتشار اعلام نشده':day?'تاریخ '+day+' · ساعت دقیق اعلام نشده':'زمان دقیق اعلام نشده'):left>0?'تا انتشار: '+(left<60*60_000?Math.max(1,Math.round(left/60_000))+' دقیقه':Math.floor(left/3_600_000)+' ساعت و '+Math.floor((left%3_600_000)/60_000)+' دقیقه'):'منتشر شده / زمان گذشته';
   const label=impact==='high'?'زیاد':impact==='medium'?'متوسط':impact==='low'?'کم':'نامشخص';
   const actual=e.actual??'—',forecast=e.forecast??'—',previous=e.previous??'—';
   return '<article class="news-event-card impact-'+impact+'"><div class="news-card-head"><strong>'+escapeHtml(e.name||e.title||'رویداد اقتصادی')+'</strong><b>'+label+'</b></div><div class="small">'+currency+' · مرتبط با '+pairs+' · '+escapeHtml(date)+'</div><div class="news-countdown">'+escapeHtml(countdown)+'</div><div class="news-values"><span>واقعی: '+escapeHtml(actual)+'</span><span>پیش‌بینی: '+escapeHtml(forecast)+'</span><span>قبلی: '+escapeHtml(previous)+'</span></div><div class="small">اثر خبر باید با دادهٔ واقعی و واکنش قیمت ارزیابی شود؛ این رویداد به‌تنهایی سیگنال را مسدود نمی‌کند.</div></article>';
@@ -357,9 +390,24 @@ function renderMarketPages(data){if(!data)return;renderGlobalNewsImpact(data);
  const d=data.dxy||{};const trend=String(d.trend||'UNKNOWN').toUpperCase();const pairBias=trend==='BUY'?'فشار احتمالی نزولی بر EUR/USD و GBP/USD':trend==='SELL'?'فشار احتمالی صعودی بر EUR/USD و GBP/USD':'جهت معنادار برای جفت‌ارزها تأیید نشده';const levels=d.levels||{};const supports=d.supports||d.support||levels.support||[];const resistances=d.resistances||d.resistance||levels.resistance||[];const list=v=>Array.isArray(v)?v:(v==null?[]:[v]);const fmt=v=>typeof v==='object'&&v!==null?(v.name?String(v.name)+': '+String(v.value??v.price??'—'):String(v.value??v.price??JSON.stringify(v))):String(v);const supportHtml=list(supports).map((v,i)=>'<span class="dxy-level"><b>'+(v.name||('S'+(i+1)))+'</b><strong>'+escapeHtml(fmt(v))+'</strong></span>').join('')||'<span class="small">سطوح حمایت از منبع دریافت نشد</span>';const resistanceHtml=list(resistances).map((v,i)=>'<span class="dxy-level"><b>'+(v.name||('R'+(i+1)))+'</b><strong>'+escapeHtml(fmt(v))+'</strong></span>').join('')||'<span class="small">سطوح مقاومت از منبع دریافت نشد</span>';const ctx=(lastMarketReport||{}).context||{};const unavailable=ctx.dxy?.state||'منبع DXY هنوز داده معتبر برنگردانده است';const stamp=d.ts?new Date(Number(d.ts)).toLocaleString('fa-IR',{timeZone:'Asia/Tehran'}):'زمان ثبت نشده';const ready=Number(d.value??d.last??d.price)>0&&d.source;const cls=trend==='BUY'?'dxy-trend-up':trend==='SELL'?'dxy-trend-down':'dxy-trend-neutral';$('dxyPageOutput').innerHTML='<div class="dxy-outlook"><div class="metric"><div><small>شاخص دلار · DXY</small><b>'+escapeHtml(d.value??d.last??d.price??'—')+'</b></div><div><small>روند شاخص</small><b class="'+cls+'">'+escapeHtml(trend==='BUY'?'صعودی / تقویت دلار':trend==='SELL'?'نزولی / تضعیف دلار':trend)+'</b></div><div><small>تایم‌فریم</small><b>'+escapeHtml(d.timeframe||'—')+'</b></div><div><small>منبع</small><b>'+escapeHtml(d.source||'—')+'</b></div></div><div class="dxy-outlook-title"><strong class="'+cls+'">'+(ready?'تحلیل زمینه‌ای DXY':'داده شاخص دلار در انتظار منبع معتبر')+'</strong><span class="small">'+escapeHtml(stamp)+'</span></div><div class="small">'+escapeHtml(ready?pairBias:unavailable)+'</div><div class="dxy-level-groups"><section><b class="dxy-support-title">حمایت‌ها</b><div class="dxy-level-list">'+supportHtml+'</div></section><section><b class="dxy-resistance-title">مقاومت‌ها</b><div class="dxy-level-list">'+resistanceHtml+'</div></section></div><small>جهت DXY صرفاً زمینه کلان است؛ به‌تنهایی سیگنال ورود یا توقف معامله ایجاد نمی‌کند.</small></div>';
  const dxyWindow=Number($('dxyChartWindow')?.value||60);renderProCandleChart('dxyChartOutput','dxyChartMeta',d.bars||[],'DXY','H1',dxyWindow);
 }
+$('newsRefreshButton')?.addEventListener('click',async()=>{const b=$('newsRefreshButton');if(b){b.disabled=true;b.textContent='در حال دریافت…';}try{await loadLatestMarketData();if(snapshot)renderNewsPage(snapshot);}finally{if(b){b.disabled=false;b.textContent='به‌روزرسانی اخبار و تقویم';}}});
 $('chartSymbol')?.addEventListener('change',()=>renderMarketPages(snapshot));$('chartTimeframe')?.addEventListener('change',()=>renderMarketPages(snapshot));$('chartWindow')?.addEventListener('change',()=>renderMarketPages(snapshot));$('dxyChartWindow')?.addEventListener('change',()=>renderMarketPages(snapshot));
 function renderEight(r){
  const core=r.eight_core||{},summary=core.summary||core,pieces=[];
+ const predictive=r.quant_predictive_models||{};
+ const cycleNames={SCALP:'اسکالپ M15',SWING:'سوئینگ H1',MULTI_DAY:'چندروزه D1'};
+ for(const [symbol,cycles] of Object.entries(predictive)){
+  for(const [cycle,report] of Object.entries(cycles||{})){
+   const rows=Object.entries(report.outputs||{}).map(([name,value])=>{
+    const p=value.probabilities||{};
+    const probabilities=p.UP!==undefined?'صعود '+(p.UP*100).toFixed(1)+'٪ · نزول '+(p.DOWN*100).toFixed(1)+'٪ · خنثی '+(p.FLAT*100).toFixed(1)+'٪':'وزن آموزش‌دیده و تأییدشده موجود نیست';
+    const direction=value.direction==='BUY'?'خروجی مستقل: BUY':value.direction==='SELL'?'خروجی مستقل: SELL':'خروجی مستقل: WAIT';
+    const state=value.state==='READY'?'آماده · پژوهشی':value.state==='ERROR'?'خطای مدل':'وزن تأییدشده نصب نیست';
+    return '<div class="row"><b>'+escapeHtml(name)+'</b><span>'+escapeHtml(state)+' · '+escapeHtml(direction)+'</span></div><div class="small">'+escapeHtml(probabilities)+(value.confidence!==null&&value.confidence!==undefined?' · اطمینان مدل '+(value.confidence*100).toFixed(1)+'٪':'')+' · بدون رأی معاملاتی</div>';
+   }).join('');
+   pieces.push('<div class="core"><strong>موتورهای مستقل · '+escapeHtml(symbol)+' · '+escapeHtml(cycleNames[cycle]||cycle)+'</strong><div class="small">وضعیت چرخه: '+escapeHtml(report.state||'WAIT')+'</div>'+rows+'</div>');
+  }
+ }
  const expertNames={trend:'روند',mean_reversion:'بازگشت به میانگین',volume:'حجم و فعالیت',macro:'کلان و اخبار',intermarket:'بین‌بازاری'};
  for(const [sym,item] of Object.entries(r.symbols||{})){
   pieces.push('<div class="core"><strong>'+escapeHtml(sym)+'</strong><div>'+escapeHtml((item.signals||[]).length+' سیگنال')+'</div><div class="small">'+escapeHtml((item.blocked_reasons||[]).join('؛ ')||item.market_status||'بدون مانع ثبت‌شده')+'</div></div>');
@@ -403,7 +451,23 @@ function renderCompositeBrain(brain){
  const rows=Object.entries(brain.horizons||{}).map(([h,v])=>'<div class="metric"><div><small>افق '+escapeHtml(h)+'</small><b>'+escapeHtml(names[v.direction]||v.direction)+'</b></div><div><small>سهم صعود</small><b>'+Math.round((v.distribution?.UP||0)*100)+'%</b></div><div><small>سهم نزول</small><b>'+Math.round((v.distribution?.DOWN||0)*100)+'%</b></div><div><small>خنثی</small><b>'+Math.round((v.distribution?.FLAT||0)*100)+'%</b></div></div><div class="small">منابع: '+escapeHtml((v.model_sources||[]).join(' + '))+' · اینرسی: '+(v.inertia_applied?'فعال':'خاموش')+' · '+escapeHtml(v.state)+'</div>').join('');
  return '<div class="core"><strong>جمع‌بندی ۲۴ساعته: '+escapeHtml(names[brain.consensus_24h]||brain.consensus_24h)+'</strong>'+rows+'<p class="small">هسته‌های فنی مستقل: '+escapeHtml(JSON.stringify(brain.technical_evidence||{}))+'</p><p class="small">'+escapeHtml(brain.warning||'پژوهشی و کالیبره‌نشده')+'</p></div>';
 }
-$('runModels').onclick=()=>{const symbol=$('modelSymbol').value;const item=((lastAnalysis||{}).symbols||{})[symbol]||{};$('modelOutput').innerHTML=renderCompositeBrain(item.predictive_brain||((item.research_forecasts||{}).composite_brain));};
+function renderIndependentModelPredictions(symbol,cycle){
+ const report=((((lastAnalysis||{}).quant_predictive_models||{})[symbol]||{})[cycle]||{});
+ const names={'CNN-BiLSTM':'CNN-BiLSTM','XGBoost':'XGBoost'};
+ const rows=Object.entries(report.outputs||{}).map(([name,value])=>{
+  const p=value.probabilities||{};
+  const probs=p.UP!==undefined?'صعود '+(p.UP*100).toFixed(1)+'٪ · نزول '+(p.DOWN*100).toFixed(1)+'٪ · خنثی '+(p.FLAT*100).toFixed(1)+'٪':'وزن آموزش‌دیده و تأییدشده روی سرور موجود نیست.';
+  const direction=value.direction==='BUY'?'BUY':value.direction==='SELL'?'SELL':'WAIT';
+  const state=value.state==='READY'?'آماده · پژوهشی':value.state==='ERROR'?'خطای مدل':'آموزش/اعتبارسنجی/وزن در دسترس نیست';
+  return '<div class="core"><strong>'+escapeHtml(names[name]||name)+' · '+escapeHtml(state)+'</strong><div class="metric"><div><small>خروجی مستقل</small><b>'+direction+'</b></div><div><small>اطمینان</small><b>'+(value.confidence==null?'—':(value.confidence*100).toFixed(1)+'٪')+'</b></div></div><div class="small">'+escapeHtml(probs)+'</div><div class="small">این خروجی پژوهشی است و رأی معاملاتی ندارد.</div></div>';
+ }).join('');
+ return '<div class="core"><strong>'+escapeHtml(symbol)+' · '+escapeHtml(cycle)+'</strong><div class="small">وضعیت: '+escapeHtml(report.state||'در انتظار تحلیل')+'</div></div>'+(rows||'<div class="empty">مدل آموزش‌دیده و اعتبارسنجی‌شده برای این جفت‌ارز و افق روی سرور نصب نشده است؛ خروجی ساختگی تولید نمی‌شود.</div>');
+}
+$('runModels').onclick=()=>{
+ const symbol=$('modelSymbol').value,cycle=$('modelCycle').value;
+ const item=((lastAnalysis||{}).symbols||{})[symbol]||{};
+ $('modelOutput').innerHTML=renderIndependentModelPredictions(symbol,cycle)+renderCompositeBrain(item.predictive_brain||((item.research_forecasts||{}).composite_brain));
+};
 async function diagnostics(){
  try{
   const [health,info]=await Promise.all([api('/health'),api('/api/quant/diagnostics')]);

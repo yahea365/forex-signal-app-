@@ -75,6 +75,55 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
         except ImportError:
             from elia_v3_adapter import run_v3
         analysis = await asyncio.to_thread(run_v3, snapshot)
+        # Attach CNN-BiLSTM and XGBoost as independently marked research motors.
+        # Missing/untrained models remain WAIT and never veto or rewrite baseline signals.
+        model_statuses = {}
+        model_dir = os.environ.get("ELIA_QUANT_MODEL_DIR", "").strip()
+        for symbol in ("EURUSD", "GBPUSD"):
+            model_statuses[symbol] = {}
+            for cycle in ("SCALP", "SWING", "MULTI_DAY"):
+                prediction = ({"state": "ARTIFACTS_UNAVAILABLE", "models": {}, "trade_vote": False}
+                              if not model_dir else await asyncio.to_thread(
+                                  predict_from_trained_artifacts, snapshot, symbol, cycle, model_dir))
+                models = prediction.get("models") or {}
+                errors = prediction.get("model_errors") or {}
+                def _research_direction(model_name: str) -> dict[str, Any]:
+                    values = models.get(model_name)
+                    if not isinstance(values, dict):
+                        state = "ERROR" if model_name in errors else "NOT_TRAINED_OR_NOT_VALIDATED"
+                        return {"state": state, "direction": "WAIT", "probabilities": None,
+                                "confidence": None, "trade_vote": False}
+                    try:
+                        down, flat, up = (float(values[k]) for k in ("DOWN", "FLAT", "UP"))
+                        if not all(0.0 <= v <= 1.0 for v in (down, flat, up)):
+                            raise ValueError("invalid probabilities")
+                        total = down + flat + up
+                        if total <= 0 or abs(total - 1.0) > 0.03:
+                            raise ValueError("probabilities are not normalized")
+                        probs = {"DOWN": down / total, "FLAT": flat / total, "UP": up / total}
+                        winner = max(probs, key=probs.get)
+                        direction = ("BUY" if winner == "UP" and probs["UP"] >= 0.40 else
+                                     "SELL" if winner == "DOWN" and probs["DOWN"] >= 0.40 else "WAIT")
+                        return {"state": "READY", "direction": direction,
+                                "probabilities": probs, "confidence": round(probs[winner], 4),
+                                "trade_vote": False}
+                    except (TypeError, ValueError, OverflowError):
+                        return {"state": "INVALID_OUTPUT", "direction": "WAIT",
+                                "probabilities": None, "confidence": None, "trade_vote": False}
+                cnn_output = _research_direction("cnn_bilstm")
+                xgb_output = _research_direction("xgboost")
+                model_statuses[symbol][cycle] = {
+                    "state": prediction.get("state", "WAIT"),
+                    "cnn_bilstm": cnn_output["state"],
+                    "xgboost": xgb_output["state"],
+                    "outputs": {
+                        "CNN-BiLSTM": cnn_output,
+                        "XGBoost": xgb_output,
+                    },
+                    "probabilities": prediction.get("ensemble") or models,
+                    "trade_vote": False,
+                }
+        analysis["quant_predictive_models"] = model_statuses
         # Shadow-only diagnostics: never modify, suppress, or rewrite baseline signals.
         try:
             from .shadow_quality import evaluate_shadow_quality
@@ -133,7 +182,16 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
                      "status": (analysis.get("shadow_quality") or {}).get("state", "RESEARCH_ONLY")},
                 ]
                 for signal in (symbol_item.get("signals") or []):
-                    signal["motor_observers"] = observers
+                    cycle = str(signal.get("cycle") or signal.get("engine") or "SCALP").upper()
+                    model_status = (model_statuses.get(symbol) or {}).get(cycle, {})
+                    signal["motor_observers"] = [
+                        *observers,
+                        {"motor_id": "CNN-BiLSTM", "role": "DEEP_SEQUENCE_PREDICTOR",
+                         "status": model_status.get("cnn_bilstm", "NOT_TRAINED_OR_NOT_VALIDATED")},
+                        {"motor_id": "XGBoost", "role": "GRADIENT_BOOSTED_PREDICTOR",
+                         "status": model_status.get("xgboost", "NOT_TRAINED_OR_NOT_VALIDATED")},
+                    ]
+                    signal["motor_labels"] = ["NEWS-IMPACT", "CNN-BiLSTM", "XGBoost"]
                     signal["motor_id"] = ("Q-MOE" if signal.get("source") == "QUANT_FX_MOE"
                                            else "CORE-" + str(signal.get("cycle") or signal.get("engine") or "SCALP").upper())
         except Exception as impact_exc:
