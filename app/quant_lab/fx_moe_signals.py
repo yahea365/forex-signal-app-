@@ -310,7 +310,7 @@ def _linear_r2(target: list[float], features: list[list[float]]) -> float:
     x = [[1.0] + [row[j] for j in range(cols-1)] for row in features]
     a = [[sum(row[i]*row[j] for row in x) + (1e-8 if i == j else 0.0)
           for j in range(cols)] for i in range(cols)]
-    b = [sum(x[i]*target[k] for k, row in enumerate(x)) for i in range(cols)]
+    b = [sum(row[i] * target[k] for k, row in enumerate(x)) for i in range(cols)]
     for i in range(cols):
         pivot = max(range(i, cols), key=lambda r: abs(a[r][i]))
         if abs(a[pivot][i]) < 1e-14:
