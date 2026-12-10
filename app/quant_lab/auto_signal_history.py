@@ -118,9 +118,12 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                 exit_events.append({"id": event_id, "symbol": row["symbol"], "event": event_type,
                                     "signal_id": row["id"], "message": message,
                                     "details": exit_committee})
-            # Expiry remains time-based even when quotes or candles are temporarily missing.
+            # EXIT_NOW closes the ELIA QUANT virtual signal record at the latest
+            # executable-side quote. This is not a broker order or real-position close.
             price = _price(snapshot, row["symbol"], row["direction"])
-            if now - int(row["created_ms"]) >= ttl * 60_000:
+            if exit_committee.get("action") == "EXIT_NOW" and price is not None:
+                new_status, reason = "EXIT_BY_COMMITTEE", str(exit_committee.get("action_label_fa") or "خروج توسط کمیته خروج")
+            elif now - int(row["created_ms"]) >= ttl * 60_000:
                 new_status, reason = "EXPIRED", "اعتبار زمانی سیگنال پایان یافت"
             elif price is None:
                 continue
@@ -263,7 +266,7 @@ def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = 
             stats = engine_stats.setdefault(motor_id, {
                 "motor_id": motor_id, "total": 0, "open": 0, "tp1_reached": 0,
                 "tp2_reached": 0, "tp3_completed": 0, "stop_losses": 0,
-                "invalidated": 0, "expired": 0,
+                "invalidated": 0, "expired": 0, "exit_by_committee": 0,
             })
             status = str(record["status"] or "").upper()
             target = int(record["current_target"] or 0)
@@ -275,6 +278,7 @@ def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = 
             stats["stop_losses"] += int(status == "SL")
             stats["invalidated"] += int(status == "INVALIDATED")
             stats["expired"] += int(status == "EXPIRED")
+            stats["exit_by_committee"] += int(status == "EXIT_BY_COMMITTEE")
         for stats in engine_stats.values():
             resolved = stats["tp3_completed"] + stats["stop_losses"]
             stats["tp3_completion_rate_pct"] = round(100 * stats["tp3_completed"] / resolved, 1) if resolved else None
