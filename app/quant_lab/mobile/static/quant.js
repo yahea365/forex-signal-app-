@@ -288,8 +288,23 @@ function renderNewsPage(data){
  const source=String(news.source||'منبع در snapshot مشخص نشده');
  const state=String(news.status||'unknown');
  const header='<div class="news-coverage"><b class="'+(coverage?'goodText':'wait')+'">'+(coverage?'پوشش تقویم تأییدشده':'پوشش تقویم کامل تأیید نشده')+'</b><span>منبع: '+escapeHtml(source)+'</span><span>وضعیت: '+escapeHtml(state)+'</span><span>رویدادهای ارزهای مرتبط: '+events.length+'</span></div>';
+ // Keep a visible three-level impact ribbon for 30 minutes after each release.
+ // Red=high, yellow=medium, white=low. This is informational, never a signal gate.
+ const recentReleases=events.filter(e=>{const at=eventTimeMs(e);return at>0&&now>=at&&now-at<30*60_000;})
+  .sort((a,b)=>eventTimeMs(b)-eventTimeMs(a)).slice(0,3);
+ const impactRibbon=recentReleases.map(e=>{
+  const impact=newsImpact(e),currency=String(e.currency||e.country||'').toUpperCase();
+  const color=impact==='high'?'red':impact==='medium'?'yellow':'white';
+  const label=impact==='high'?'اثر زیاد':impact==='medium'?'اثر متوسط':impact==='low'?'اثر کم / سفید':'اثر نامشخص';
+  const elapsed=Math.max(0,Math.floor((now-eventTimeMs(e))/60_000));
+  const remaining=Math.max(0,30-elapsed);
+  const actual=e.actual??'ثبت نشده',forecast=e.forecast??e.consensus??'—';
+  const result=(e.actual!==null&&e.actual!==undefined&&e.actual!=='' )?'واقعی: '+actual+' · پیش‌بینی: '+forecast:'نتیجه واقعی هنوز در منبع ثبت نشده است';
+  return '<div class="news-impact-ribbon '+color+'"><div><b>'+label+'</b><span>'+escapeHtml(currency)+' · '+escapeHtml(e.name||e.title||'خبر اقتصادی')+'</span></div><strong>'+remaining+' دقیقه از پنجره ۳۰ دقیقه‌ای باقی‌مانده</strong><small>'+escapeHtml(result)+'</small></div>';
+ }).join('');
+ const ribbonHtml=impactRibbon?'<div class="news-impact-stack"><div class="news-impact-title">نوار اثر خبر · فعال تا ۳۰ دقیقه پس از انتشار</div>'+impactRibbon+'</div>':'';
  if(!events.length){
-  $('newsPageOutput').innerHTML=header+'<div class="empty">فعلاً رویداد زمان‌دار USD، EUR یا GBP در snapshot وجود ندارد. نبود رویداد در داده، به‌معنی نبود خبر در بازار نیست.</div>';
+  $('newsPageOutput').innerHTML=header+ribbonHtml+'<div class="empty">فعلاً رویداد زمان‌دار USD، EUR یا GBP در snapshot وجود ندارد. نبود رویداد در داده، به‌معنی نبود خبر در بازار نیست.</div>';
   return;
  }
  const cards=events.slice(0,60).map(e=>{
@@ -303,7 +318,7 @@ function renderNewsPage(data){
   return '<article class="news-event-card impact-'+impact+'"><div class="news-card-head"><strong>'+escapeHtml(e.name||e.title||'رویداد اقتصادی')+'</strong><b>'+label+'</b></div><div class="small">'+currency+' · مرتبط با '+pairs+' · '+escapeHtml(date)+'</div><div class="news-countdown">'+escapeHtml(countdown)+'</div><div class="news-values"><span>واقعی: '+escapeHtml(actual)+'</span><span>پیش‌بینی: '+escapeHtml(forecast)+'</span><span>قبلی: '+escapeHtml(previous)+'</span></div><div class="small">اثر خبر باید با دادهٔ واقعی و واکنش قیمت ارزیابی شود؛ این رویداد به‌تنهایی سیگنال را مسدود نمی‌کند.</div></article>';
  }).join('');
  const alertNote=window.FXAndroidBridge?'هشدارهای بومی خبرهای پراثر در پنجره‌های ۸ ساعت، ۱ ساعت، ۳۰، ۵ و ۲ دقیقه قبل از انتشار زمان‌بندی می‌شوند.':'برای هشدار صفحه‌قفل، برنامهٔ اندروید و مجوز اعلان لازم است.';
- $('newsPageOutput').innerHTML=header+cards+'<div class="small news-alert-note">'+alertNote+'</div>';
+ $('newsPageOutput').innerHTML=header+ribbonHtml+cards+'<div class="small news-alert-note">'+alertNote+'</div>';
 }
 function renderMarketPages(data){if(!data)return;
  const sym=$('chartSymbol')?.value||'EURUSD',tf=$('chartTimeframe')?.value||'M5',windowSize=Number($('chartWindow')?.value||60);
