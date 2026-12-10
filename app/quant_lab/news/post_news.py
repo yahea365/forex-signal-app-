@@ -108,6 +108,7 @@ class NewsSpikeModel:
         if "volume" in df_m5 and len(df_m5)>=4:
             vols=pd.to_numeric(df_m5.volume,errors="coerce").tail(3).to_numpy(dtype=float)
             volume_ok=bool(np.all(np.isfinite(vols)) and vols[-1]<=np.mean(vols[:-1]))
+            volume_state="AVAILABLE"
         wait_min=max(5.0,min(15.0,half_life if np.isfinite(half_life) else 15.0))
         sl=float(spike_info["spike_low"])-0.3*atr if spike>0 else float(spike_info["spike_high"])+0.3*atr
         tp1=zone+0.5*abs(spike)*np.sign(spike)
