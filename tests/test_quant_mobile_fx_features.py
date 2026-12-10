@@ -27,6 +27,18 @@ def test_quant_news_ui_scopes_events_and_schedules_native_pre_release_alerts():
 def test_quant_bundle_version_is_bumped_for_new_fx_moe_release():
     html = (ROOT / "app" / "quant_lab" / "mobile" / "index.html").read_text(encoding="utf-8")
     workflow = (ROOT / ".github" / "workflows" / "elia-quant-android.yml").read_text(encoding="utf-8")
-    assert "1.2.8" in html
-    assert "PfxVersionCode=11" in workflow
-    assert "PfxVersionName=1.2.8" in workflow
+    assert "1.3.0" in html
+    assert "PfxVersionCode=13" in workflow
+    assert "PfxVersionName=1.3.0" in workflow
+
+
+def test_live_signals_expose_independent_motor_ids_and_shadow_quality():
+    js = (ROOT / "app" / "quant_lab" / "mobile" / "static" / "quant.js").read_text(encoding="utf-8")
+    assert "function motorCode(x)" in js
+    assert "Q-MOE" in js
+    assert "diagnostic_score" in js
+    assert "engine_stats" in js
+    assert "tp3_completion_rate_pct" in js
+    assert "HMM-SWING" in js
+    assert "FM-CANDLE" in js
+    assert "NEWS-IMPACT" in js
