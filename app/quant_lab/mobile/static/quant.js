@@ -283,7 +283,7 @@ function renderGlobalNewsImpact(data){
   const target=$('globalNewsImpactBanner');if(!target)return;
   const news=(data&&data.news)||{},rows=Array.isArray(news.events)?news.events:[];
   const events=rows.filter(e=>['USD','EUR','GBP'].includes(String(e.currency||e.country||'').toUpperCase()))
-    .filter(e=>event.all_day!==true&&eventTimeMs(e)>0).sort((a,b)=>eventTimeMs(a)-eventTimeMs(b));
+    .filter(e=>e.all_day!==true&&String(e.time_mode||e.time_precision||'').toLowerCase()!=='date'&&eventTimeMs(e)>0).sort((a,b)=>eventTimeMs(a)-eventTimeMs(b));
   const now=Date.now();
   const recent=events.filter(e=>now>=eventTimeMs(e)&&now-eventTimeMs(e)<30*60_000)
     .sort((a,b)=>eventTimeMs(b)-eventTimeMs(a))[0];
