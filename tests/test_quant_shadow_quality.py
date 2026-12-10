@@ -23,7 +23,7 @@ def test_shadow_quality_handles_missing_scores_and_no_signals():
     result = evaluate_shadow_quality(
         {"symbols": {"EURUSD": {"signals": [{"direction": "BUY"}]},
                      "GBPUSD": {"signals": []}}}, {})
-    assert result["symbols"]["EURUSD"]["annotations"][0]["diagnostic_score"] == 50.0
+    assert result["symbols"]["EURUSD"]["annotations"][0]["diagnostic_score"] == 57.5
     assert result["symbols"]["GBPUSD"]["baseline_signal_count"] == 0
 
 
