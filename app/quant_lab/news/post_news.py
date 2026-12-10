@@ -89,10 +89,12 @@ class NewsSpikeModel:
 
     def generate_entry_zones(self, spike_info: dict, df_m5: pd.DataFrame,
                              surprise_zscore: float|None=None) -> dict:
-        if not spike_info.get("detected"):return {"action":"NO_SPIKE"}
+        if not spike_info.get("detected"):return {"action":"NO_SPIKE","execution_enabled":False}
+        if df_m5 is None or df_m5.empty:return {"action":"INSUFFICIENT_POST_EVENT_BARS","execution_enabled":False}
         pre=float(spike_info["pre_price"]); post=float(spike_info["post_price"])
         spike=float(spike_info["spike_size"]); atr=float(spike_info["atr_m5"])
-        if abs(spike)<=0 or atr<=0:return {"action":"INVALID_SPIKE"}
+        if not np.isfinite(spike) or not np.isfinite(atr) or abs(spike)<=0 or atr<=0:
+            return {"action":"INVALID_SPIKE","execution_enabled":False}
         ratio=float(spike_info["spike_atr_ratio"])
         retrace=0.50 if ratio>4 else 0.40 if ratio>2.5 else 0.35
         direction="BUY" if spike>0 else "SELL"
@@ -104,27 +106,37 @@ class NewsSpikeModel:
         continuation=self.cusum_continuation(df_m5,direction)
         fair_value=self.estimate_fair_value(spike_info,surprise_zscore)
         volume_ok=False
-        volume_state="MISSING"
-        if "volume" in df_m5 and len(df_m5)>=4:
+        volume_state="UNAVAILABLE"
+        if "volume" in df_m5.columns:
             vols=pd.to_numeric(df_m5.volume,errors="coerce").tail(3).to_numpy(dtype=float)
-            volume_ok=bool(np.all(np.isfinite(vols)) and vols[-1]<=np.mean(vols[:-1]))
-            volume_state="AVAILABLE"
+            if len(vols)>=3 and np.all(np.isfinite(vols)) and np.all(vols>=0):
+                volume_ok=bool(vols[-1]<=np.mean(vols[:-1]))
+                volume_state="CANDLE_VOLUME_PROXY"
         wait_min=max(5.0,min(15.0,half_life if np.isfinite(half_life) else 15.0))
         sl=float(spike_info["spike_low"])-0.3*atr if spike>0 else float(spike_info["spike_high"])+0.3*atr
         tp1=zone+0.5*abs(spike)*np.sign(spike)
         tp2=zone+1.0*abs(spike)*np.sign(spike)
         risk=abs(zone-sl)
-        action="WAIT_RETRACE"
-        if reached and abs(z)<1.0 and volume_ok and risk>0:action="RESEARCH_CANDIDATE_RETRACE"
-        elif continuation["confirmed"] and hawkes>=0.5:action="RESEARCH_CANDIDATE_CONTINUATION"
-        return {"action":action,"direction":direction,"spike_pips":round(abs(spike)/self.pip,1),
-                "spike_atr_ratio":round(ratio,2),"entry_zone":float(zone),"current_price":current,
-                "retrace_pct":retrace,"retrace_reached":reached,"sl_reference":sl,
-                "tp1_reference":float(tp1),"tp2_reference":float(tp2),
+        retrace_confirmed=bool(reached and abs(z)<1.5 and risk>0)
+        continuation_confirmed=bool(continuation.get("confirmed") and hawkes>=0.5)
+        if retrace_confirmed:
+            action="RETRACE_SETUP"
+        elif continuation_confirmed:
+            action="CONTINUATION_SETUP"
+        else:
+            action="WAIT_FOR_CONFIRMATION"
+        return {"action":action,"direction":direction,"setup_type":action,
+                "spike_pips":round(abs(spike)/self.pip,1),
+                "spike_atr_ratio":round(ratio,2),"entry_zone":float(zone),
+                "current_price":current,"retrace_pct":retrace,
+                "retrace_reached":reached,"retrace_confirmed":retrace_confirmed,
+                "sl_reference":sl,"tp1_reference":float(tp1),"tp2_reference":float(tp2),
                 "risk_reward_tp1":round(abs(tp1-zone)/risk,2) if risk>0 else None,
                 "estimated_wait_min":round(wait_min,1),"ou_z":round(z,3),
                 "ou_half_life_min":round(half_life,2),"ou_theta_per_min":round(theta,6),
-                "hawkes_intensity":round(hawkes,3),"cusum":continuation,
-                "volume_declining":volume_ok,"volume_state":volume_state,"fair_value_reference":float(fair_value),
-                "size_multiplier_research_only":0.5 if ratio>4 else 0.75 if ratio>2.5 else 1.0,
-                "execution_enabled":False}
+                "hawkes_intensity":round(hawkes,3),"continuation":continuation,
+                "continuation_confirmed":continuation_confirmed,
+                "volume_confirmation":volume_ok,"volume_state":volume_state,
+                "fair_value_reference":float(fair_value),
+                "surprise_state":"AVAILABLE" if surprise_zscore is not None else "MISSING_NOT_INFERRED",
+                "execution_enabled":False,"broker_order_sent":False}
