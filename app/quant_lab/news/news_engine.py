@@ -24,9 +24,12 @@ class NewsEngine:
     def _dt(value:Any):
         if value is None:return None
         try:
-            if isinstance(value,(int,float)):
-                return datetime.fromtimestamp(float(value)/1000 if value>10**11 else float(value),tz=timezone.utc)
-            parsed=datetime.fromisoformat(str(value).replace("Z","+00:00"))
+            if isinstance(value,(int,float)) or str(value).strip().replace(".","",1).isdigit():
+                number=float(value)
+                return datetime.fromtimestamp(number/1000 if number>10**11 else number,tz=timezone.utc)
+            raw=str(value).strip()
+            if len(raw)<=10 and "T" not in raw and " " not in raw:return None
+            parsed=datetime.fromisoformat(raw.replace("Z","+00:00"))
             return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
         except (ValueError,TypeError,OverflowError,OSError):return None
 
