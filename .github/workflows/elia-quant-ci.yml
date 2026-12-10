@@ -34,7 +34,7 @@ on:
       - "tests/test_quant_lab_nonlinear.py"
       - "tests/test_eight_core_quality_overlay.py"
       - "tests/test_elia_v3_adapter.py"
-      - "tests/test_elia_quant_swing_reversal_confirmation.py tests/test_elia_quant_news_event_context.py tests/test_elia_quant_news_event_context.py"
+      - "tests/test_elia_quant_swing_reversal_confirmation.py"
       - "tests/test_elia_quant_news_event_context.py"
       - ".github/workflows/elia-quant-ci.yml"
   pull_request:
