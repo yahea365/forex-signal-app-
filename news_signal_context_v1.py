@@ -117,10 +117,10 @@ def build_news_signal_context(news: Any, pair: str, bars_by_timeframe: Any,
         minutes_to_event = (event_at - now_ms) / 60_000
         milestones_due = []
         if event_at > now_ms:
-            for label, lead_ms in ALERT_MILESTONES_MS:
-                remaining = event_at - now_ms
-                if 0 <= remaining <= lead_ms and (label == "8h" or remaining > ALERT_MILESTONES_MS[
-                        ALERT_MILESTONES_MS.index((label, lead_ms)) - 1][1]):
+            remaining = event_at - now_ms
+            for index, (label, lead_ms) in enumerate(ALERT_MILESTONES_MS):
+                lower_bound = ALERT_MILESTONES_MS[index + 1][1] if index + 1 < len(ALERT_MILESTONES_MS) else 0
+                if lower_bound < remaining <= lead_ms:
                     milestones_due.append(label)
                     reminders.append({
                         "event": name, "currency": currency, "impact": impact,
