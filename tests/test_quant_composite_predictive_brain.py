@@ -48,3 +48,22 @@ def test_composite_brain_abstains_when_no_model_or_technical_evidence(tmp_path):
     assert result["state"]=="WAIT"
     assert result["consensus_24h"]=="WAIT"
     assert result["trade_vote"] is False
+
+def test_composite_brain_maps_scalp_swing_and_multiday_to_distinct_horizons(tmp_path):
+    ai={"state":"AVAILABLE","horizons":{
+        "30m":{"state":"PREDICTION","probability_down_pct":15,"probability_flat_pct":15,"probability_up_pct":70},
+        "4h":{"state":"PREDICTION","probability_down_pct":65,"probability_flat_pct":15,"probability_up_pct":20},
+        "24h":{"state":"PREDICTION","probability_down_pct":55,"probability_flat_pct":15,"probability_up_pct":30},
+    }}
+    signals=[
+        {"engine":"SCALP","direction":"BUY"},
+        {"engine":"SWING","direction":"SELL"},
+        {"engine":"MULTI_DAY","direction":"SELL"},
+    ]
+    result=build_composite_brain("EURUSD",signals,{"state":"WAIT","horizons":{}},ai,{},str(tmp_path/"brain.json"))
+    horizons=result["horizons"]
+    assert horizons["30m"]["models_used"] == 2
+    assert horizons["4h"]["models_used"] == 2
+    assert horizons["30m"]["direction"] == "BUY"
+    assert horizons["4h"]["direction"] == "SELL"
+    assert horizons["30m"]["technical_evidence"] if "technical_evidence" in horizons["30m"] else True
