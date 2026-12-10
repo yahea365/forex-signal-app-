@@ -309,6 +309,7 @@ def record_signal_decisions(analysis: dict[str, Any], signature: str,
     now = int(time.time() * 1000)
     con = _connect(path)
     recorded = 0
+    blocked_recorded = 0
     try:
         for index, decision in enumerate(decisions):
             if not isinstance(decision, dict):
@@ -340,9 +341,38 @@ def record_signal_decisions(analysis: dict[str, Any], signature: str,
                  json.dumps(decision, ensure_ascii=False))
             )
             recorded += 1
+        # Preserve engine-level WAIT/BLOCK reasons even when no directional
+        # candidate reached the Meta-Controller. These are diagnostics, not trades.
+        for symbol, item in (analysis.get("symbols") or {}).items():
+            if not isinstance(item, dict):
+                continue
+            reasons = item.get("blocked_reasons") or []
+            if isinstance(reasons, str):
+                reasons = [reasons]
+            for index, reason in enumerate(reasons):
+                identity = "|".join((str(signature), str(symbol), "ENGINE_BLOCKED",
+                                     str(index), str(reason)))
+                event_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:32]
+                exists = con.execute("SELECT 1 FROM signal_events WHERE id=?", (event_id,)).fetchone()
+                if exists:
+                    continue
+                details = {"symbol": symbol, "motor_id": "CORE-ENGINE",
+                           "decision": "WAIT", "reason_codes": [str(reason)],
+                           "candidate_available": False}
+                con.execute(
+                    """INSERT INTO signal_events
+                    (id,created_ms,symbol,signal_id,event_type,previous_direction,
+                     proposed_direction,price,message,details_json)
+                    VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                    (event_id, now, str(symbol), None, "ENGINE_BLOCKED", None,
+                     None, None, "موتور پایه سیگنال صادر نکرد: " + str(reason),
+                     json.dumps(details, ensure_ascii=False))
+                )
+                blocked_recorded += 1
         con.commit()
     finally:
         con.close()
     return {"recorded": recorded, "candidate_count": len(decisions),
             "vetoed": sum(1 for x in decisions if isinstance(x, dict) and x.get("decision") == "VETOED"),
+            "engine_blocked_recorded": blocked_recorded,
             "execution_enabled": False}
