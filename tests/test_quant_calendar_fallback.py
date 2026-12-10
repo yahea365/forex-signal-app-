@@ -31,8 +31,11 @@ def test_bridge_uses_complete_independent_calendar_when_mirror_has_no_events(mon
 
     result = market_bridge.build_readonly_snapshot()
     news = result["snapshot"]["news"]
-    assert news["status"] == "clear"
+    assert news["status"] == "unknown"
     assert news["source"] == "BiQuote Economic Calendar"
     assert news["fallback_used"] is True
     assert news["events"][0]["name"] == "US CPI"
+    assert news["coverage_complete"] is False
+    assert news["advisory_only"] is True
+    assert news["full_pair_gate_clear"] is False
     assert result["report"]["context"]["news_fallback"]["used"] is True
