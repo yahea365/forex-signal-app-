@@ -26,3 +26,16 @@ def test_history_tracks_take_profit_using_executable_bid(tmp_path):
     history=list_signal_history(path=db)
     assert history["items"][0]["status"] == "TP_DONE"
     assert history["open"] == 0
+
+def test_scan_history_is_persistent_and_deduplicated(tmp_path):
+    from app.quant_lab.auto_signal_history import record_scan, list_scan_history
+    db=str(tmp_path/"signals.sqlite3")
+    analysis={"status":"SIGNALS","symbols":{"EURUSD":{"signals":[{"direction":"BUY"}]},"GBPUSD":{"signals":[]}},"eight_core":{"summary":{"active":8}}}
+    snapshot={"quotes":{"EURUSD":{"bid":1.1,"ask":1.1001}}}
+    first=record_scan(analysis,snapshot,"sig-1",db)
+    second=record_scan(analysis,snapshot,"sig-1",db)
+    history=list_scan_history(path=db)
+    assert first["recorded"] is True
+    assert second["recorded"] is False
+    assert history["total"] == 1
+    assert history["items"][0]["signal_count"] == 1
