@@ -28,6 +28,7 @@ $('loadFile').onclick=async()=>{try{const f=$('snapshotFile').files[0];if(!f)thr
 $('snapshotFile').onchange=()=>{const f=$('snapshotFile').files[0];if(f)$('snapshotStatus').textContent='انتخاب شد: '+f.name+' · برای بارگذاری دکمه خواندن فایل را بزن.';};
 let autoDataMode=true,marketFetchInFlight=false,autoSignalFetchInFlight=false,historyFetchInFlight=false;
 let historyPrimed=false;
+async function loadScanHistory(){try{const result=await api('/api/quant/scans/history?limit=100');const rows=result.items||[];$('scanHistoryOutput').innerHTML=rows.map(x=>'<div class="history-item"><div class="history-head"><b>'+escapeHtml(x.status)+'</b><span>'+escapeHtml(x.signal_count)+' سیگنال</span></div><div class="history-meta">'+escapeHtml(new Date(x.created_ms).toLocaleString('fa-IR'))+' · '+escapeHtml(x.summary?.symbols?.EURUSD?.status||'')+' / '+escapeHtml(x.summary?.symbols?.GBPUSD?.status||'')+'</div></div>').join('')||'هنوز چرخه‌ای در سرور ثبت نشده است.';}catch(e){$('scanHistoryOutput').textContent='تاریخچه اسکن سرور در دسترس نیست: '+e.message;}}
 async function loadSignalHistory(){
  if(historyFetchInFlight||document.hidden)return;
  historyFetchInFlight=true;
@@ -69,9 +70,7 @@ async function loadLatestAutomaticSignals(){
   renderSignalPage(analysis);
   if(result.forecast){lastForecast=result.forecast;$('forecastPageOutput').innerHTML=renderForecast(result.forecast);$('forecastOutput').innerHTML=renderForecast(result.forecast);}
   const when=result.updated_at_ms?new Date(result.updated_at_ms).toLocaleTimeString('fa-IR'):'نامشخص';
-  const scanRows=JSON.parse(localStorage.getItem('elia_quant_scan_history')||'[]');
-  if(!scanRows.some(x=>x.updated_at_ms===result.updated_at_ms)){scanRows.unshift({updated_at_ms:result.updated_at_ms,signals:(analysis.summary||{}).signals||0,status:analysis.status||'WAIT'});localStorage.setItem('elia_quant_scan_history',JSON.stringify(scanRows.slice(0,100)));}
-  $('scanHistoryOutput').innerHTML=scanRows.slice(0,50).map(x=>'<div class="history-item"><div class="history-head"><b>'+escapeHtml(x.status)+'</b><span>'+escapeHtml(x.signals)+' سیگنال</span></div><div class="history-meta">'+escapeHtml(x.updated_at_ms?new Date(x.updated_at_ms).toLocaleString('fa-IR'):'—')+'</div></div>').join('')||'هنوز چرخه‌ای ثبت نشده است.';
+  loadScanHistory();
   $('snapshotStatus').textContent='تحلیل هشت‌هسته‌ای خودکار روی سرور انجام شد · '+when+' · بدون اجرای معامله';
  }catch(e){ /* First run may still be in progress; the next poll retries. */ }
  finally{autoSignalFetchInFlight=false;}
@@ -106,7 +105,8 @@ $('loadMarketData').onclick=()=>{autoDataMode=true;loadLatestMarketData();};
 setInterval(loadLatestMarketData,20000);
 setInterval(loadLatestAutomaticSignals,20000);
 setInterval(loadSignalHistory,20000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){loadLatestMarketData();loadLatestAutomaticSignals();loadSignalHistory();}});
+setInterval(loadScanHistory,60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){loadLatestMarketData();loadLatestAutomaticSignals();loadSignalHistory();loadScanHistory();}});
 
 
 $('runEight').onclick=async()=>{try{const data=snapshot||parseSnapshot();$('eightCoreOutput').textContent='تحلیل هشت‌هسته‌ای در حال اجرا…';const result=await api('/api/quant/eight-core',{snapshot:data});lastAnalysis=result;renderAnalysis(result);$('eightCoreOutput').innerHTML=renderEight(result);}catch(e){show('eightCoreOutput','خطا: '+e.message);}};
