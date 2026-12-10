@@ -83,7 +83,7 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
         # Missing/untrained models remain WAIT and never veto or rewrite baseline signals.
         model_statuses = {}
         model_dir = os.environ.get("ELIA_QUANT_MODEL_DIR", "").strip()
-        for symbol in ("EURUSD", "GBPUSD"):
+        for symbol in ("EURUSD", "GBPUSD", "USDJPY"):
             model_statuses[symbol] = {}
             for cycle in ("SCALP", "SWING", "MULTI_DAY"):
                 prediction = ({"state": "ARTIFACTS_UNAVAILABLE", "models": {}, "trade_vote": False}
@@ -515,7 +515,7 @@ def trained_model_predict(request: ModelPredictRequest) -> dict[str, Any]:
     model_dir=os.environ.get("ELIA_QUANT_MODEL_DIR")
     if not model_dir:
         raise HTTPException(status_code=503,detail="No reviewed model artifact directory configured")
-    if request.symbol not in ("EURUSD","GBPUSD") or request.cycle not in ("SCALP","SWING","MULTI_DAY"):
+    if request.symbol not in ("EURUSD","GBPUSD","USDJPY") or request.cycle not in ("SCALP","SWING","MULTI_DAY"):
         raise HTTPException(status_code=422,detail="Unsupported symbol or cycle")
     result=predict_from_trained_artifacts(request.snapshot,request.symbol,
                                           request.cycle,model_dir)
@@ -570,6 +570,7 @@ def quant_diagnostics() -> dict[str, Any]:
         "signal_history_enabled": True,
         "signal_history_database": "persistent_sqlite_on_data_volume",
         "rate_differential_live_feed_configured": False,
+        "supported_symbols": ["EURUSD", "GBPUSD", "USDJPY"],
         "market_data_note": "Snapshot باید با timestamp معتبر و منبع داده تأییدشده به API ارسال شود.",
         "warning": "مدل‌های پژوهشی تا بررسی artifact، کالیبراسیون و آزمون زنده رأی معاملاتی نمی‌دهند."
     }
