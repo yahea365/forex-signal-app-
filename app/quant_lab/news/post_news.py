@@ -24,13 +24,15 @@ class NewsSpikeModel:
             return {"detected":False,"reason":"INSUFFICIENT_M5_HISTORY"}
         df=df_m5.copy()
         atrs=pd.to_numeric(df["atr"],errors="coerce") if "atr" in df else self._atr(df)
+        event_cutoff=float(event_ts_ms) if event_ts_ms is not None else None
+        if event_cutoff is not None and event_cutoff<10_000_000_000:event_cutoff*=1000
         for offset in range(1,min(max(1,int(max_bars)),len(df))+1):
             row=df.iloc[-offset]
-            if event_ts_ms is not None:
+            if event_cutoff is not None:
                 try:
                     ts=float(row["ts"])
                     if ts<10_000_000_000:ts*=1000
-                    if ts<float(event_ts_ms):continue
+                    if ts<event_cutoff:continue
                 except (KeyError,TypeError,ValueError,OverflowError):
                     continue
             atr=float(atrs.iloc[-offset]) if pd.notna(atrs.iloc[-offset]) else 0.0
@@ -118,7 +120,9 @@ class NewsSpikeModel:
         if event_ts_ms is not None and "ts" in df_m5.columns:
             ts=pd.to_numeric(df_m5["ts"],errors="coerce")
             ts_ms=ts.where(ts>=10_000_000_000,ts*1000)
-            post_frame=df_m5.loc[ts_ms>=float(event_ts_ms)].copy()
+            event_cutoff=float(event_ts_ms)
+            if event_cutoff<10_000_000_000:event_cutoff*=1000
+            post_frame=df_m5.loc[ts_ms>=event_cutoff].copy()
         hawkes=self.hawkes_intensity_decay(post_frame)
         continuation=self.cusum_continuation(post_frame,direction)
         fair_value=self.estimate_fair_value(spike_info,surprise_zscore)
