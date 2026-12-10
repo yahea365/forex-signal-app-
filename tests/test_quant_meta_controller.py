@@ -71,7 +71,7 @@ def test_news_pending_and_anti_chasing_go_to_watchlist():
     signal = _sig("SELL", 1.07643, 1.0780, [1.0740, 1.0720, 1.0700])
     signal["governance"] = {"warnings": ["UNRESOLVED_HIGH_IMPACT_RELEASE"]}
     symbols = {"EURUSD": {"signals": [signal]}}
-    prior = {"EURUSD": [{"direction": "SELL", "entry": 1.07924}]}
+    prior = {"EURUSD": [{"direction": "SELL", "entry": 1.07924, "created_ms": 1000}]}
     result = apply_meta_controller(symbols, {"quotes": {}}, 1000, prior_signals=prior)
     assert result["summary"]["watchlist"] == 1
     assert result["decisions"][0]["decision"] == "WATCHLIST"

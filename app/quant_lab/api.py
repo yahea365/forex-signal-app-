@@ -36,6 +36,9 @@ from .auto_signal_history import (update_signal_history, list_signal_history, re
                                     list_scan_history, record_signal_decisions)
 from .observer import record_candidates as observer_record_candidates, update_counterfactuals as observer_update_counterfactuals, observer_report, recalibrate as observer_recalibrate
 from .news.news_engine import evaluate_news_intelligence
+# Quality governance remains annotation-only; no execution path is imported here.
+from .quality_governance import (VetoBalancer, DirectionDiagnostic, PairEngineCheck,
+    SignalResolver, dedupe_signals, format_score)
 
 app = FastAPI(title="ELIA QUANT Research API", version=MODEL_VERSION,
               description="Independent research forecasts only; no trading or broker execution.")
@@ -65,6 +68,43 @@ def _persist_market_cache(payload: dict[str, Any]) -> None:
     _persist_json(MARKET_CACHE_PATH, payload)
 
 
+def _attach_quality_diagnostics(analysis: dict[str, Any]) -> dict[str, Any]:
+    """Dedupe repeated render rows and attach transparent non-probability score labels."""
+    symbols = analysis.get("symbols") if isinstance(analysis, dict) else {}
+    if isinstance(symbols, dict):
+        now_ms = int(time.time() * 1000)
+        for symbol, item in symbols.items():
+            if not isinstance(item, dict):
+                continue
+            rows = item.get("signals") or []
+            if not isinstance(rows, list):
+                continue
+            for signal in rows:
+                if not isinstance(signal, dict):
+                    continue
+                signal.setdefault("symbol", symbol)
+                signal.setdefault("created_ms", now_ms)
+                if signal.get("score") is not None:
+                    # Do not call an uncalibrated score a win probability.
+                    signal["score_display"] = format_score(signal.get("score"))
+            item["signals"] = dedupe_signals(rows, time_window_minutes=15)
+    try:
+        analysis["quality_diagnostics"] = {
+            "direction": DirectionDiagnostic().check(),
+            "veto_health": VetoBalancer().check_veto_health(),
+            "pair_engine_coverage": PairEngineCheck().verify_all_pairs(analysis),
+            "counterfactual": SignalResolver(max_age_hours=48).counterfactual_full_report(),
+            "pending_counterfactuals": len(SignalResolver(max_age_hours=48).get_pending_signals()),
+            "execution_enabled": False,
+        }
+    except Exception as quality_exc:
+        analysis["quality_diagnostics"] = {
+            "state": "PARTIAL", "reason": type(quality_exc).__name__,
+            "execution_enabled": False,
+        }
+    return analysis
+
+
 async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False) -> None:
     """Run the independent eight-core research stack after each changed snapshot."""
     global _auto_signal_cache
@@ -79,6 +119,7 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
         except ImportError:
             from elia_v3_adapter import run_v3
         analysis = await asyncio.to_thread(run_v3, snapshot)
+        analysis = _attach_quality_diagnostics(analysis)
         # Attach CNN-BiLSTM and XGBoost as independently marked research motors.
         # Missing/untrained models remain WAIT and never veto or rewrite baseline signals.
         model_statuses = {}
@@ -437,7 +478,26 @@ def quant_news_intelligence_latest() -> dict[str, Any]:
 @app.get("/api/quant/observer/report")
 def quant_observer_report() -> dict[str, Any]:
     """Return OBSERVER candidate, counterfactual and calibration diagnostics."""
-    return observer_report()
+    report = observer_report()
+    resolver = SignalResolver(max_age_hours=48)
+    report["counterfactual_full_report"] = resolver.counterfactual_full_report()
+    report["pending_counterfactuals"] = len(resolver.get_pending_signals())
+    report["execution_enabled"] = False
+    return report
+
+@app.get("/api/quant/quality/diagnostics")
+def quant_quality_diagnostics() -> dict[str, Any]:
+    """Expose direction, veto-balance, pair coverage and counterfactual health."""
+    analysis = _auto_signal_cache.get("analysis") or {}
+    return {
+        "direction": DirectionDiagnostic().check(),
+        "veto_health": VetoBalancer().check_veto_health(),
+        "pair_engine_coverage": PairEngineCheck().verify_all_pairs(analysis),
+        "counterfactual": SignalResolver(max_age_hours=48).counterfactual_full_report(),
+        "pending_counterfactuals": len(SignalResolver(max_age_hours=48).get_pending_signals()),
+        "execution_enabled": False,
+    }
+
 
 @app.get("/api/quant/exits/latest")
 def quant_exit_committee_latest(limit: int = 100) -> dict[str, Any]:

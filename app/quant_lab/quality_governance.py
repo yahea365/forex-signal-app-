@@ -1,0 +1,372 @@
+"""ELIA QUANT quality governance: veto health, promotion, diagnostics and display helpers.
+
+All outputs are research/monitoring metadata. No broker execution, order sizing or
+automatic position management is performed here.
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import sqlite3
+import time
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+from typing import Any, Iterable
+
+DB_ENV = "ELIA_QUANT_SIGNAL_DB"
+HARD_VETOES = {
+    "INVALID_DIRECTION", "INVALID_ENTRY", "INVALID_STOP", "INVALID_TARGETS",
+    "HIDDEN_SELF_HEDGE_WITHIN_SPREAD", "INVALID_PRICE_DATA", "HIGH_MODEL_UNCERTAINTY",
+}
+
+
+def _db_path(path: str | None = None) -> str:
+    return path or os.environ.get(DB_ENV, "/data/elia_quant_signal_history.sqlite3")
+
+
+def _connect(path: str | None = None):
+    db = _db_path(path)
+    if db != ":memory:":
+        from pathlib import Path
+        Path(db).parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(db)
+    con.row_factory = sqlite3.Row
+    return con
+
+
+class VetoBalancer:
+    """Track veto rates over a rolling window and soften excessive non-hard vetoes.
+
+    The cap is diagnostic and conservative: hard data/price-integrity vetoes are
+    never disabled. A soft veto is retained as a reason and only changes a
+    research risk-budget annotation; it does not calculate trading volume.
+    """
+
+    def __init__(self, ledger: Any = None, max_reject_pct: float = 0.40,
+                 window_hours: int = 24, path: str | None = None):
+        self.ledger = ledger
+        self.max_reject_pct = max(0.05, min(0.95, float(max_reject_pct)))
+        self.window = timedelta(hours=max(1, int(window_hours)))
+        self.path = path
+
+    def check_veto_health(self, now: datetime | None = None) -> dict[str, dict[str, Any]]:
+        now = now or datetime.now(timezone.utc)
+        if now.tzinfo is None:
+            now = now.replace(tzinfo=timezone.utc)
+        since_ms = int((now - self.window).timestamp() * 1000)
+        con = _connect(self.path)
+        try:
+            exists = con.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='observer_candidates'"
+            ).fetchone()
+            if not exists:
+                return {}
+            rows = con.execute(
+                """SELECT decision,reason_codes_json FROM observer_candidates
+                   WHERE created_ms >= ?""", (since_ms,)
+            ).fetchall()
+        finally:
+            con.close()
+        total = len(rows)
+        if not total:
+            return {}
+        counts: Counter[str] = Counter()
+        for row in rows:
+            try:
+                reasons = json.loads(row["reason_codes_json"] or "[]")
+            except (TypeError, ValueError):
+                reasons = []
+            for reason in set(str(x) for x in reasons):
+                counts[reason] += 1
+        health: dict[str, dict[str, Any]] = {}
+        for name, count in counts.items():
+            pct = count / total
+            if name in HARD_VETOES:
+                status = "HARD_VETO"
+            elif pct > self.max_reject_pct * 1.5:
+                status = "SOFT_MODE"
+            elif pct > self.max_reject_pct:
+                status = "SOFT_MODE"
+            else:
+                status = "OK"
+            health[name] = {
+                "count": count, "total_candidates": total,
+                "pct": round(pct, 4), "cap_pct": self.max_reject_pct,
+                "status": status,
+            }
+        return health
+
+    def apply_soft_mode(self, veto_name: str, signal: dict[str, Any]) -> dict[str, Any]:
+        meta = signal.setdefault("risk_governance", {})
+        meta.setdefault("soft_vetoes", []).append(veto_name)
+        # Annotation only. No order size is computed or sent.
+        meta["risk_budget_multiplier"] = min(
+            float(meta.get("risk_budget_multiplier", 1.0)), 0.5
+        )
+        meta["execution_enabled"] = False
+        return signal
+
+
+class PromotionRule:
+    """Explicit WATCHLIST -> ACTIVE gate; never promotes on score alone."""
+
+    def __init__(self, score_threshold: float = 3.50,
+                 uncertainty_max: float = 0.50,
+                 require_corroboration: bool = True):
+        self.score_threshold = float(score_threshold)
+        self.uncertainty_max = float(uncertainty_max)
+        self.require_corroboration = bool(require_corroboration)
+
+    def evaluate(self, signal: dict[str, Any], context: dict[str, Any] | None = None) -> dict[str, Any]:
+        context = context or {}
+        score = _finite(signal.get("score"))
+        uncertainty = _finite(signal.get("uncertainty"))
+        engines = signal.get("contributing_engines") or signal.get("motor_observers") or []
+        if isinstance(engines, dict):
+            engines = [k for k, v in engines.items() if v not in (False, None, "WAIT", "UNAVAILABLE")]
+        engines = list(dict.fromkeys(str(x) for x in engines)) if isinstance(engines, (list, tuple, set)) else []
+        checks = {
+            "score_ok": score is not None and score >= self.score_threshold,
+            "uncertainty_ok": uncertainty is not None and uncertainty <= self.uncertainty_max,
+            "session_ok": bool(context.get("session_ok", signal.get("session_ok", False))),
+            "gates_passed": not bool(context.get("gates_blocked", signal.get("gates_blocked", False))),
+            "corroboration_ok": (len(engines) >= 2) if self.require_corroboration else True,
+        }
+        passed = all(checks.values())
+        return {
+            "status": "ACTIVE" if passed else "WATCHLIST",
+            "checks": checks,
+            "failed": [key for key, value in checks.items() if not value],
+            "score_threshold": self.score_threshold,
+            "uncertainty_max": self.uncertainty_max,
+            "execution_enabled": False,
+        }
+
+
+def _finite(value: Any) -> float | None:
+    try:
+        x = float(value)
+        return x if math.isfinite(x) else None
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+class DirectionDiagnostic:
+    """Detect one-sided candidate generation; reports a warning, never flips signals."""
+
+    def __init__(self, ledger: Any = None, window_hours: int = 6, path: str | None = None):
+        self.ledger = ledger
+        self.window_hours = max(1, int(window_hours))
+        self.path = path
+
+    def check(self) -> dict[str, Any]:
+        since = int((time.time() - self.window_hours * 3600) * 1000)
+        con = _connect(self.path)
+        try:
+            exists = con.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='observer_candidates'"
+            ).fetchone()
+            if not exists:
+                return {"status": "NO_OBSERVER_DATA", "counts": {}, "total": 0}
+            rows = con.execute(
+                """SELECT direction,COUNT(*) n FROM observer_candidates
+                   WHERE created_ms >= ? GROUP BY direction""", (since,)
+            ).fetchall()
+        finally:
+            con.close()
+        counts = {str(r["direction"]).upper(): int(r["n"]) for r in rows}
+        total = sum(counts.values())
+        if total < 10:
+            return {"status": "INSUFFICIENT_DATA", "counts": counts, "total": total}
+        buy = counts.get("BUY", 0) / total
+        sell = counts.get("SELL", 0) / total
+        if sell > 0.90:
+            state = "BUG_ALL_SELL_SUSPECTED"
+        elif buy > 0.90:
+            state = "BUG_ALL_BUY_SUSPECTED"
+        else:
+            state = "OK"
+        return {"status": state, "buy_pct": round(buy, 3),
+                "sell_pct": round(sell, 3), "counts": counts, "total": total}
+
+    def diagnose_engines(self) -> dict[str, Any]:
+        since = int((time.time() - 24 * 3600) * 1000)
+        con = _connect(self.path)
+        try:
+            rows = con.execute(
+                """SELECT engine,direction,COUNT(*) n FROM observer_candidates
+                   WHERE created_ms >= ? GROUP BY engine,direction""", (since,)
+            ).fetchall()
+        finally:
+            con.close()
+        detail: dict[str, dict[str, int]] = {}
+        for row in rows:
+            detail.setdefault(str(row["engine"]), {"BUY": 0, "SELL": 0})[
+                str(row["direction"]).upper()
+            ] = int(row["n"])
+        suspicious = []
+        for engine, counts in detail.items():
+            if sum(counts.values()) >= 5 and (not counts["BUY"] or not counts["SELL"]):
+                suspicious.append({"engine": engine,
+                                   "issue": "never_BUY" if not counts["BUY"] else "never_SELL"})
+        return {"suspicious_engines": suspicious, "detail": detail}
+
+
+class PairEngineCheck:
+    """Inspect actual analysis output for per-pair engine coverage (no synthetic runs)."""
+
+    def verify_all_pairs(self, analysis: dict[str, Any],
+                         expected_pairs: Iterable[str] = ("EURUSD", "GBPUSD", "USDJPY")) -> dict[str, Any]:
+        symbols = analysis.get("symbols") if isinstance(analysis, dict) else {}
+        symbols = symbols if isinstance(symbols, dict) else {}
+        report: dict[str, Any] = {}
+        for pair in expected_pairs:
+            item = symbols.get(pair)
+            if not isinstance(item, dict):
+                report[pair] = {"state": "NO_PAIR_OUTPUT", "signals": 0, "engines": {}}
+                continue
+            signals = item.get("signals") or []
+            counts: Counter[str] = Counter()
+            for signal in signals:
+                if isinstance(signal, dict):
+                    engine = str(signal.get("motor_id") or signal.get("engine") or signal.get("source") or "UNKNOWN")
+                    counts[engine] += 1
+            report[pair] = {
+                "state": "READY" if item else "NO_PAIR_OUTPUT",
+                "signals": len(signals) if isinstance(signals, list) else 0,
+                "engines": dict(counts),
+                "data_state": (item.get("data_state") or item.get("status") or "NOT_EXPOSED"),
+            }
+        return report
+
+
+def dedupe_signals(signals: list[dict[str, Any]], time_window_minutes: int = 15) -> list[dict[str, Any]]:
+    """Deduplicate repeated same-engine setup rows while preserving independent motors."""
+    window_ms = max(1, int(time_window_minutes)) * 60_000
+    chosen: dict[tuple[Any, ...], dict[str, Any]] = {}
+    for sig in signals or []:
+        if not isinstance(sig, dict):
+            continue
+        pair = str(sig.get("symbol") or sig.get("pair") or "").upper()
+        direction = str(sig.get("direction") or "").upper()
+        entry = _finite(sig.get("entry"))
+        pip = _finite(sig.get("pip_size")) or (0.01 if pair.endswith("JPY") else 0.0001)
+        stamp = _finite(sig.get("timestamp_ms") or sig.get("created_ms") or sig.get("ts"))
+        if stamp is None:
+            stamp = _finite(sig.get("timestamp"))
+        if not pair or direction not in ("BUY", "SELL") or entry is None or pip <= 0 or stamp is None:
+            # Unknown identity/time: retain instead of accidentally hiding a valid signal.
+            chosen[(id(sig),)] = sig
+            continue
+        engine = str(sig.get("motor_id") or (sig.get("meta_decision") or {}).get("motor_id") or sig.get("engine") or sig.get("source") or "UNKNOWN")
+        bucket = int(stamp // window_ms)
+        key = (pair, direction, engine, round(entry / (2 * pip)), bucket)
+        old = chosen.get(key)
+        if old is None:
+            chosen[key] = sig
+        else:
+            old_stamp = _finite(old.get("timestamp_ms") or old.get("created_ms") or old.get("ts") or old.get("timestamp")) or 0
+            if stamp >= old_stamp:
+                chosen[key] = sig
+    return sorted(chosen.values(), key=lambda s: _finite(s.get("timestamp_ms") or s.get("created_ms") or s.get("ts") or s.get("timestamp")) or 0, reverse=True)
+
+
+def format_score(score: Any, scale_max: float | None = None,
+                 active_threshold: float = 3.50) -> dict[str, Any]:
+    """Format a score without presenting an uncalibrated score as win probability."""
+    value = _finite(score)
+    if value is None:
+        return {"raw": None, "display": "N/A", "confidence_pct": None,
+                "verdict": "نامشخص", "is_probability": False}
+    if scale_max is None or not math.isfinite(float(scale_max)) or float(scale_max) <= 0:
+        return {"raw": value, "display": f"{value:+.2f} · امتیاز خام (مقیاس تأییدنشده)",
+                "confidence_pct": None, "verdict": "بدون کالیبراسیون",
+                "above_active_threshold": None, "is_probability": False}
+    maximum = float(scale_max)
+    pct = min(100.0, abs(value) / maximum * 100.0)
+    verdict = "قوی" if abs(value) >= active_threshold else "زیر آستانه"
+    return {
+        "raw": value, "display": f"{value:+.2f} / {maximum:.2f} · امتیاز جهت‌گیری ({pct:.0f}% از مقیاس)",
+        "confidence_pct": None, "scale_position_pct": round(pct, 1),
+        "verdict": verdict, "above_active_threshold": abs(value) >= active_threshold,
+        "is_probability": False,
+    }
+
+
+
+class SignalResolver:
+    """Thin adapter over the existing OBSERVER ledger resolver.
+
+    The ledger already stores every candidate decision (including REJECTED and
+    WATCHLIST) separately from the live signal-history table. This adapter makes
+    pending/resolved state explicit without mixing counterfactual outcomes with
+    executed trades.
+    """
+
+    def __init__(self, ledger: Any = None, max_age_hours: int = 48, path: str | None = None):
+        self.ledger = ledger
+        self.max_age_hours = max(1, int(max_age_hours))
+        self.path = path
+
+    def get_pending_signals(self) -> list[dict[str, Any]]:
+        con = _connect(self.path)
+        try:
+            exists = con.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='observer_candidates'"
+            ).fetchone()
+            if not exists:
+                return []
+            rows = con.execute(
+                """SELECT candidate_id AS id,symbol AS pair,direction,entry,stop_loss AS sl,
+                          take_profits_json AS tps,created_ms,decision AS status,expiry_ms
+                   FROM observer_candidates WHERE outcome IS NULL ORDER BY created_ms"""
+            ).fetchall()
+            return [dict(row) for row in rows]
+        finally:
+            con.close()
+
+    def resolve_batch(self, snapshot: dict[str, Any], now: datetime | None = None) -> dict[str, Any]:
+        from .observer import update_counterfactuals
+        if now is not None:
+            snapshot = dict(snapshot)
+            snapshot["now_ms"] = int(now.timestamp() * 1000)
+        return update_counterfactuals(snapshot, self.path)
+
+    def counterfactual_full_report(self) -> dict[str, Any]:
+        con = _connect(self.path)
+        try:
+            exists = con.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='observer_candidates'"
+            ).fetchone()
+            if not exists:
+                return {}
+            rows = con.execute(
+                """SELECT decision,outcome,COUNT(*) n,AVG(mfe_pips) avg_mfe,
+                          AVG(mae_pips) avg_mae
+                   FROM observer_candidates WHERE outcome IS NOT NULL
+                   GROUP BY decision,outcome ORDER BY decision,outcome"""
+            ).fetchall()
+        finally:
+            con.close()
+        report: dict[str, Any] = {}
+        weighted: dict[str, dict[str, float]] = {}
+        for row in rows:
+            status = str(row["decision"])
+            item = report.setdefault(status, {"total": 0, "outcomes": {}, "win_rate": None,
+                                               "avg_mfe_pips": None, "avg_mae_pips": None})
+            item["outcomes"][str(row["outcome"])] = int(row["n"])
+            item["total"] += int(row["n"])
+            acc = weighted.setdefault(status, {"mfe": 0.0, "mae": 0.0, "n": 0.0})
+            n = int(row["n"])
+            acc["mfe"] += float(row["avg_mfe"] or 0.0) * n
+            acc["mae"] += float(row["avg_mae"] or 0.0) * n
+            acc["n"] += n
+        for status, item in report.items():
+            wins = sum(n for outcome, n in item["outcomes"].items() if outcome.startswith("TP"))
+            decisive = wins + item["outcomes"].get("SL", 0)
+            item["win_rate"] = round(wins / decisive, 4) if decisive else None
+            acc = weighted[status]
+            item["avg_mfe_pips"] = round(acc["mfe"] / acc["n"], 2) if acc["n"] else None
+            item["avg_mae_pips"] = round(acc["mae"] / acc["n"], 2) if acc["n"] else None
+        return report
