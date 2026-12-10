@@ -40,3 +40,12 @@ def test_exit_committee_rejects_invalid_direction():
     result=evaluate_exit_committee({}, "SIDEWAYS")
     assert result["state"]=="INVALID_DIRECTION"
     assert result["execution_enabled"] is False
+
+
+def test_exit_committee_api_returns_open_signal_actions(monkeypatch, tmp_path):
+    monkeypatch.setenv("ELIA_QUANT_SIGNAL_DB", str(tmp_path / "exit-api.sqlite3"))
+    from app.quant_lab.api import quant_exit_committee_latest
+    result=quant_exit_committee_latest(limit=20)
+    assert result["state"]=="NO_OPEN_SIGNALS"
+    assert result["open_signals"]==0
+    assert result["execution_enabled"] is False
