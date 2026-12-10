@@ -127,8 +127,25 @@ function renderEight(r){const core=r.eight_core||{};const summary=core.summary||
  pieces.push('<div class="core"><strong>Overlay هشت‌هسته‌ای</strong><pre>'+escapeHtml(JSON.stringify(summary,null,2))+'</pre></div>');
  pieces.push('<div class="small">اجرای خودکار معامله: خاموش · حالت پژوهشی: '+escapeHtml(r.comparison_mode||'SHADOW_ONLY')+'</div>');
  return pieces.join('');}
-function renderForecast(r){const out=[];for(const [sym,item] of Object.entries(r.symbols||{})){out.push('<div class="core"><strong>'+escapeHtml(sym)+'</strong> · '+escapeHtml(item.state||'WAIT')+' · رژیم: '+escapeHtml((item.regime||{}).state||'نامشخص')+'</div>');for(const [h,v] of Object.entries(item.horizons||{})){if(v.status)out.push('<div class="metric"><div><small>'+escapeHtml(h)+' · جهت</small><b>'+escapeHtml(v.direction)+'</b></div><div><small>احتمال صعود</small><b>'+escapeHtml(v.model_probability_up_pct)+'%</b></div><div><small>احتمال نزول</small><b>'+escapeHtml(v.model_probability_down_pct)+'%</b></div><div><small>عدم‌قطعیت ۱σ</small><b>'+escapeHtml(v.uncertainty_pct_1sigma)+'%</b></div></div>');}}
- return out.join('')||'<div class="empty">داده کافی برای پیش‌بینی وجود ندارد.</div>';}
+function renderForecast(r){
+ const out=[];
+ for(const [sym,item] of Object.entries(r.symbols||{})){
+  out.push('<div class="core"><strong>'+escapeHtml(sym)+'</strong> · '+escapeHtml(item.state||'WAIT')+' · رژیم: '+escapeHtml((item.regime||{}).state||'نامشخص')+'</div>');
+  for(const [h,v] of Object.entries(item.horizons||{})){
+   if(!v||!v.status)continue;
+   const p=v.probabilities||{};
+   const up=Number.isFinite(Number(p.UP))?Number(p.UP)*100:Number(v.model_probability_up_pct);
+   const down=Number.isFinite(Number(p.DOWN))?Number(p.DOWN)*100:Number(v.model_probability_down_pct);
+   const flat=Number.isFinite(Number(p.FLAT))?Number(p.FLAT)*100:Number(v.model_probability_flat_pct);
+   const direction=v.direction|| (Number.isFinite(up)&&Number.isFinite(down)?(up-down>8?'BUY':down-up>8?'SELL':'NEUTRAL'):'نامشخص');
+   const interval=v.price_interval_80||[];
+   const range=interval.length===2?' · دامنه ۸۰٪: '+Number(interval[0]).toFixed(5)+' تا '+Number(interval[1]).toFixed(5):'';
+   out.push('<div class="metric"><div><small>'+escapeHtml(h)+' · جهت</small><b>'+escapeHtml(direction)+'</b></div><div><small>سهم صعود</small><b>'+(Number.isFinite(up)?up.toFixed(1)+'%':'—')+'</b></div><div><small>سهم نزول</small><b>'+(Number.isFinite(down)?down.toFixed(1)+'%':'—')+'</b></div><div><small>خنثی</small><b>'+(Number.isFinite(flat)?flat.toFixed(1)+'%':'—')+'</b></div></div><div class="small">'+escapeHtml(v.status||'پژوهشی')+escapeHtml(range)+'</div>');
+  }
+ }
+ return out.join('')||'<div class="empty">داده کافی برای پیش‌بینی وجود ندارد.</div>';
+}
+
 function renderCompositeBrain(brain){
  if(!brain||brain.state!=='AVAILABLE')return '<div class="empty">موتور ترکیبی منتظر پیش‌بینی معتبر آماری یا هوشمند است؛ خروجی ساختگی تولید نمی‌شود.</div>';
  const names={BUY:'تمایل صعودی',SELL:'تمایل نزولی',NEUTRAL:'خنثی',WAIT:'عدم جمع‌بندی'};
