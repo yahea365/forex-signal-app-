@@ -115,3 +115,39 @@ def test_api_exposes_artifact_readiness_and_decision_trace_routes():
     assert "/health/config" in paths
     assert "/api/quant/decision-trace/latest" in paths
     assert "/health" in paths
+
+
+def test_artifact_registry_rejects_training_report_tampering(tmp_path):
+    model_path = tmp_path / "model.json"
+    model_path.write_text('{"model":"test"}', encoding="utf-8")
+    report_path = tmp_path / "training_report.json"
+    report_path.write_text(json.dumps({
+        "model_version": "test-v2",
+        "training_policy_version": "horizon-purged-wf-v2",
+        "results": [{"symbol":"EURUSD","cycle":"SCALP",
+                     "xgboost":{"artifact":"model.json","inference_eligible":True}}]
+    }), encoding="utf-8")
+    manifest = {
+        "model_version": "test-v2",
+        "files": {
+            "model.json": hashlib.sha256(model_path.read_bytes()).hexdigest(),
+            "training_report.json": hashlib.sha256(report_path.read_bytes()).hexdigest()
+        }
+    }
+    (tmp_path / "artifact_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    report_path.write_text(report_path.read_text(encoding="utf-8") + " ", encoding="utf-8")
+    report = ArtifactRegistry(ReleaseConfig(
+        artifact_dir=str(tmp_path), log_dir=str(tmp_path), min_candles=20,
+        symbols=("EURUSD",), cycles=("SCALP",), models=("xgboost",)
+    )).inspect()
+    assert report["manifest_state"] == "INVALID"
+    assert report["ready"] is False
+
+
+def test_artifact_registry_quarantines_legacy_training_policy(tmp_path):
+    (tmp_path / "training_report.json").write_text(json.dumps({
+        "model_version": "legacy-v1", "results": []
+    }), encoding="utf-8")
+    report = ArtifactRegistry(_config(tmp_path)).inspect()
+    assert report["state"] == "ARTIFACTS_OUTDATED"
+    assert report["reason"] == "TRAINING_POLICY_OUTDATED"
