@@ -80,6 +80,8 @@ class ScalpContext:
     upcoming_events: list[dict] = field(default_factory=list)
     model_probability_up: Optional[float] = None
     scalp_score: Optional[float] = None
+    model_probability_down: Optional[float] = None
+    model_probability_flat: Optional[float] = None
 
     @property
     def spread_pips(self) -> float:
@@ -297,17 +299,33 @@ class ScalpDecisionEngine:
         if not ok: return no_trade(why)
         ok, why = gate_volatility(cfg, ctx.m15)
         if not ok: return no_trade(why)
-        p_up = ctx.model_probability_up
-        if p_up is None or not math.isfinite(float(p_up)) or not 0 <= float(p_up) <= 1:
-            return no_trade("NO_VALIDATED_MODEL_PROBABILITY")
-        p_up = float(p_up)
-        if p_up >= cfg.min_probability: direction, confidence = "BUY", p_up
-        elif p_up <= cfg.max_probability: direction, confidence = "SELL", 1.0 - p_up
+        raw_probs = (ctx.model_probability_down, ctx.model_probability_flat, ctx.model_probability_up)
+        if any(value is None for value in raw_probs):
+            return no_trade("NO_VALIDATED_THREE_CLASS_PROBABILITY")
+        try:
+            down, flat, up = (float(value) for value in raw_probs)
+        except (TypeError, ValueError, OverflowError):
+            return no_trade("INVALID_MODEL_PROBABILITIES")
+        total = down + flat + up
+        if (not all(math.isfinite(value) and 0.0 <= value <= 1.0 for value in (down, flat, up))
+                or total <= 0 or abs(total - 1.0) > 0.03):
+            return no_trade("INVALID_MODEL_PROBABILITIES")
+        down, flat, up = down / total, flat / total, up / total
+        distribution = {"DOWN": round(down, 5), "FLAT": round(flat, 5), "UP": round(up, 5)}
+        if flat >= max(down, up):
+            return no_trade("FLAT_CLASS_DOMINANT", f"DOWN={down:.4f};FLAT={flat:.4f};UP={up:.4f}",
+                            confidence=flat, snapshot={"probabilities": distribution,
+                                                       "probability_is_signal": False})
+        if up >= cfg.min_probability and up > down:
+            direction, confidence = "BUY", up
+        elif down >= cfg.min_probability and down > up:
+            direction, confidence = "SELL", down
         else:
-            return no_trade("LOW_CONFIDENCE", f"p_up={p_up:.4f}",
-                            confidence=max(p_up, 1.0-p_up),
-                            snapshot={"p_up": round(p_up, 4), "probability_is_signal": False})
-        diagnostic = {"p_up": round(p_up, 4), "probability_is_signal": False}
+            return no_trade("LOW_DIRECTIONAL_PROBABILITY",
+                            f"DOWN={down:.4f};FLAT={flat:.4f};UP={up:.4f}",
+                            confidence=max(down, flat, up),
+                            snapshot={"probabilities": distribution, "probability_is_signal": False})
+        diagnostic = {"probabilities": distribution, "probability_is_signal": False}
         ok, why = gate_trend_alignment(direction, ctx.h1)
         if not ok:
             return no_trade(why, confidence=confidence, snapshot=diagnostic)
@@ -339,7 +357,7 @@ class ScalpDecisionEngine:
         snapshot = {"spread_pips": round(spread, 3),
                     "atr_m15_pips": round(atr_value / pip_size(pair), 2),
                     "atr_percentile": round(atr_percentile(ctx.m15, 14, cfg.atr_lookback), 1),
-                    "p_up": round(p_up, 4), "confirmations": confirmations,
+                    "probabilities": distribution, "confirmations": confirmations,
                     "confirmation_notes": notes}
         return ScalpDecision(direction, pair, confidence, [], notes, target, snapshot)
 
@@ -588,33 +606,44 @@ def frame_from_snapshot(rows: list[dict]) -> pd.DataFrame:
     return frame[~frame.index.duplicated(keep="last")].sort_index()
 
 
-def _probability_up(model_status: dict) -> Optional[float]:
-    # Only checksum-approved artifacts that the runtime actually loaded may vote.
-    # The artifact inference service reports PREDICTIONS_AVAILABLE when it has
-    # loaded an eligible model and produced research probabilities. Requiring
-    # the literal state READY here silently disabled every valid model output.
-    if not isinstance(model_status, dict) or not model_status.get("verified_models"):
+def _probability_distribution(model_status: dict) -> Optional[dict[str, float]]:
+    """Return probabilities only from individually checksum-verified READY models."""
+    if not isinstance(model_status, dict):
         return None
-    # The per-model outputs are authoritative: the aggregate wrapper may report
-    # WAIT when one sibling model is unavailable even though a checksum-verified
-    # sibling has produced a valid READY probability distribution.
+    verified = {str(name).strip().lower().replace("-", "_") for name in
+                (model_status.get("verified_models") or [])}
     outputs = model_status.get("outputs") if isinstance(model_status.get("outputs"), dict) else {}
-    candidates = [model_status.get("probabilities"),
-                  (outputs.get("CNN-BiLSTM") or {}).get("probabilities"),
-                  (outputs.get("XGBoost") or {}).get("probabilities")]
-    for item in candidates:
-        if not isinstance(item, dict): continue
+    names = (("cnn_bilstm", "CNN-BiLSTM"), ("xgboost", "XGBoost"))
+    valid = []
+    for model_id, display_name in names:
+        if model_id not in verified:
+            continue
+        row = outputs.get(display_name)
+        if not isinstance(row, dict) or str(row.get("state", "")).upper() != "READY":
+            continue
+        item = row.get("probabilities")
+        if not isinstance(item, dict):
+            continue
         try:
-            down = float(item.get("DOWN", item.get("down", 0.0)))
-            flat = float(item.get("FLAT", item.get("flat", 0.0)))
-            up = float(item.get("UP", item.get("up", 0.0)))
-            total = down + flat + up
-            if (all(math.isfinite(x) and x >= 0 for x in (down, flat, up))
-                    and abs(total - 1.0) <= 0.03 and total > 0):
-                return up / total
+            values = {key: float(item.get(key)) for key in ("DOWN", "FLAT", "UP")}
+            total = sum(values.values())
+            if (not all(math.isfinite(v) and 0.0 <= v <= 1.0 for v in values.values())
+                    or total <= 0 or abs(total - 1.0) > 0.03):
+                continue
+            valid.append({key: value / total for key, value in values.items()})
         except (TypeError, ValueError, OverflowError):
             continue
-    return None
+    if not valid:
+        return None
+    # Ensemble only the verified READY members; a missing sibling never contributes.
+    return {key: sum(row[key] for row in valid) / len(valid)
+            for key in ("DOWN", "FLAT", "UP")}
+
+
+def _probability_up(model_status: dict) -> Optional[float]:
+    """Compatibility accessor; callers must not use this scalar to infer SELL."""
+    distribution = _probability_distribution(model_status)
+    return distribution.get("UP") if distribution else None
 
 
 def evaluate_scalp_snapshot(snapshot: dict, analysis: dict, model_statuses: dict,
@@ -632,13 +661,16 @@ def evaluate_scalp_snapshot(snapshot: dict, analysis: dict, model_statuses: dict
         try: bid, ask = float(quote["bid"]), float(quote["ask"])
         except (KeyError, TypeError, ValueError): bid = ask = 0.0
         model = ((model_statuses.get(pair) or {}).get("SCALP") or {})
-        p_up = _probability_up(model)
+        probabilities = _probability_distribution(model)
+        p_up = probabilities.get("UP") if probabilities else None
         base_signals = ((analysis.get("symbols") or {}).get(pair) or {}).get("signals") or []
         score = None
         if base_signals:
             direction = str(base_signals[0].get("direction") or "").upper()
             if direction in ("BUY","SELL"): score = 1.0 if direction == "BUY" else -1.0
-        ctx = ScalpContext(pair, now, m15, h1, bid, ask, news, p_up, score)
+        ctx = ScalpContext(pair, now, m15, h1, bid, ask, news, p_up, score,
+                            probabilities.get("DOWN") if probabilities else None,
+                            probabilities.get("FLAT") if probabilities else None)
         decision = engine.decide(ctx)
         if logger:
             logger.log_decision(decision)
@@ -653,10 +685,21 @@ def evaluate_scalp_snapshot(snapshot: dict, analysis: dict, model_statuses: dict
                     tracker.update(candidate, bid, ask, now)
                     if logger and before != candidate.status:
                         logger.log_candidate(candidate, "closed")
-        results[pair] = {"decision": decision.to_dict(), "model_probability_available": p_up is not None,
+        data_ready, data_reason = gate_data(engine.cfg, m15, h1)
+        results[pair] = {"decision": decision.to_dict(),
+                         "readiness": {"data": "READY" if data_ready else "WAIT",
+                                       "data_reason": data_reason or None,
+                                       "model": "READY" if probabilities else "WAIT",
+                                       "model_reason": None if probabilities else "NO_VERIFIED_READY_MODEL"},
+                         "model_probability_available": probabilities is not None,
+                         "model_probabilities": probabilities,
                          "open_count": sum(c.pair == pair for c in tracker.open_candidates())}
-    return {"state": "READY", "symbols": results,
+    ready_count = sum(1 for item in results.values()
+                      if item["readiness"]["data"] == "READY" and item["readiness"]["model"] == "READY")
+    state = "READY" if ready_count == len(results) else "PARTIAL" if ready_count else "WAIT"
+    return {"state": state, "ready_symbols": ready_count, "symbols": results,
             "metrics": ScalpMetrics.summary(tracker.closed_candidates()),
             "health": ScalpMetrics.health(tracker.closed_candidates()),
             "execution_enabled": False, "broker_orders_enabled": False,
+            "persistence_error": tracker.persistence_error,
             "log_error": logger.last_error if logger else None}
