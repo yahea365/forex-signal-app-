@@ -5,7 +5,7 @@ import pandas as pd
 from app.quant_lab.scalping import (
     ScalpConfig, ScalpContext, ScalpDecisionEngine, ScalpTracker,
     ScalpCandidate, ScalpMetrics, ScalpModelGate, ScalpBacktest,
-    frame_from_snapshot, gate_news, gate_data, _probability_up,
+    frame_from_snapshot, gate_news, gate_data, gate_session, _probability_up,
 )
 
 
