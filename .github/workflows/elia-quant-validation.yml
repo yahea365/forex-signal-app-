@@ -21,6 +21,8 @@ jobs:
           cache-dependency-path: requirements-app.txt
       - name: Install application dependencies
         run: python -m pip install -r requirements-app.txt
+      - name: Install test-only image dependency
+        run: python -m pip install Pillow>=10,<13
       - name: Compile application modules
         run: python -m compileall -q app signal_engine_v1.py market_context_gate_v1.py news_signal_context_v1.py
       - name: Run test suite
