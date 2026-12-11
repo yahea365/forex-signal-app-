@@ -39,3 +39,38 @@ def test_scan_history_is_persistent_and_deduplicated(tmp_path):
     assert second["recorded"] is False
     assert history["total"] == 1
     assert history["items"][0]["signal_count"] == 1
+
+
+def test_history_projection_compacts_exit_details_without_losing_card_fields():
+    from app.quant_lab.auto_signal_history import _compact_committee_payload
+    details = {
+        "version": "exit-v2", "action": "EXIT_NOW", "action_label_fa": "خروج",
+        "score": 5, "severity": "high", "news_priority": True,
+        "manual_execution_required": True, "internal_debug_dump": {"huge": list(range(5000))},
+        "components": {
+            "hurst": {"value": 0.62, "state": "READY", "series": list(range(5000))},
+            "ou": {"z_score": -2.1, "state": "READY", "samples": list(range(5000))},
+            "divergence": {"confirmed_timeframes": 2, "state": "READY"},
+            "atr_chandelier": {"candidate_stop": 1.0990, "state": "READY", "history": list(range(5000))},
+        },
+    }
+    compact = _compact_committee_payload(details)
+    assert compact["action"] == "EXIT_NOW"
+    assert compact["score"] == 5
+    assert compact["components"]["hurst"]["value"] == 0.62
+    assert compact["components"]["ou"]["z_score"] == -2.1
+    assert compact["components"]["divergence"]["confirmed_timeframes"] == 2
+    assert compact["components"]["atr_chandelier"]["candidate_stop"] == 1.0990
+    assert "internal_debug_dump" not in compact
+    assert len(str(compact)) < 1000
+
+
+def test_history_projection_preserves_engine_block_reasons():
+    from app.quant_lab.auto_signal_history import _compact_committee_payload
+    compact = _compact_committee_payload({
+        "motor_id": "CORE-ENGINE", "decision": "WAIT",
+        "reason_codes": ["NO_VALID_SETUP"], "candidate_available": False,
+    })
+    assert compact["motor_id"] == "CORE-ENGINE"
+    assert compact["decision"] == "WAIT"
+    assert compact["reason_codes"] == ["NO_VALID_SETUP"]
