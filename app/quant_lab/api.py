@@ -215,7 +215,7 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
             global _scalp_latest
             _scalp_latest = await asyncio.to_thread(
                 evaluate_scalp_snapshot, snapshot, analysis, model_statuses,
-                _SCALP_TRACKER, _SCALP_ENGINE
+                _SCALP_TRACKER, _SCALP_ENGINE, _SCALP_LOGGER
             )
             analysis["scalping"] = _scalp_latest
         except Exception as scalp_exc:
