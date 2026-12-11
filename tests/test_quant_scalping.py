@@ -194,6 +194,14 @@ def test_scalp_gates_are_balanced_without_weakening_data_integrity():
     assert cfg.max_nan_ratio == 0.01
 
 
+def test_scalp_session_covers_london_and_new_york_overlap_without_overnight():
+    cfg = ScalpConfig()
+    assert gate_session(cfg, datetime(2026, 1, 7, 18, 0, tzinfo=timezone.utc)) == (True, "")
+    allowed, reason = gate_session(cfg, datetime(2026, 1, 7, 20, 0, tzinfo=timezone.utc))
+    assert allowed is False
+    assert reason == "OUT_OF_SESSION"
+
+
 def test_low_confidence_wait_keeps_actual_probability_visible():
     engine = ScalpDecisionEngine(ScalpConfig(atr_percentile_min=0.0, atr_percentile_max=100.0))
     decision = engine.decide(_balanced_scalp_context(probability=0.55))
