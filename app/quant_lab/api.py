@@ -148,6 +148,23 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
         except ImportError:
             from elia_v3_adapter import run_v3
         analysis = await asyncio.to_thread(run_v3, snapshot)
+        # Persist every candidate (including WATCHLIST/REJECTED) before rendering
+        # diagnostics, then resolve outcomes from post-creation bars/quotes only.
+        # Both operations are counterfactual ledger bookkeeping; neither places orders.
+        try:
+            analysis["observer_ledger"] = observer_record_candidates(analysis, signature)
+        except Exception as observer_exc:
+            analysis["observer_ledger"] = {
+                "state": "WRITE_FAILED", "reason": type(observer_exc).__name__,
+                "execution_enabled": False,
+            }
+        try:
+            analysis["counterfactual_update"] = SignalResolver(max_age_hours=48).resolve_batch(snapshot)
+        except Exception as resolver_exc:
+            analysis["counterfactual_update"] = {
+                "state": "RESOLUTION_FAILED", "reason": type(resolver_exc).__name__,
+                "execution_enabled": False,
+            }
         analysis = _attach_quality_diagnostics(analysis)
         # Attach CNN-BiLSTM and XGBoost as independently marked research motors.
         # Missing/untrained models remain WAIT and never veto or rewrite baseline signals.
