@@ -48,8 +48,16 @@ jobs:
                   raise SystemExit(f"Checksum mismatch: {name}")
           print(f"Validated {len(files)} model files for {report['model_version']}")
           PY
-          cd quant-training-output
-          zip -q -r ../elia-quant-models.zip training_report.json artifact_manifest.json *.pt *.json
+          python - <<'PY'
+          import json, zipfile
+          from pathlib import Path
+          root=Path("quant-training-output")
+          manifest=json.loads((root/"artifact_manifest.json").read_text())
+          names=["training_report.json","artifact_manifest.json",*manifest["files"].keys()]
+          with zipfile.ZipFile("elia-quant-models.zip","w",compression=zipfile.ZIP_DEFLATED) as archive:
+              for name in names:
+                  archive.write(root/name,arcname=name)
+          PY
       - name: Publish versioned public model asset
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
