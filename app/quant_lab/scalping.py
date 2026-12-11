@@ -38,7 +38,7 @@ class ScalpConfig:
     min_candles_h1: int = 100
     max_nan_ratio: float = 0.01
     max_gap_minutes: int = 30
-    sessions_utc: tuple[tuple[str, str], ...] = (("07:00", "11:00"), ("12:00", "16:00"))
+    sessions_utc: tuple[tuple[str, str], ...] = (("06:00", "20:00"),)
     news_blackout_minutes: int = 30
     max_spread_pips: float = 1.5
     min_tp_to_spread_ratio: float = 4.0
