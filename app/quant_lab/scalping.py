@@ -541,53 +541,91 @@ class ScalpBacktest:
         self.engine = ScalpDecisionEngine(self.cfg)
 
     def run(self, pair: str, m15: pd.DataFrame, h1: pd.DataFrame,
-            proba_series: Optional[pd.Series] = None, spread_pips: float = 0.8) -> dict:
+            proba_series: Optional[pd.DataFrame] = None, spread_pips: float = 0.8,
+            commission_pips: float = 0.0, slippage_pips: float = 0.0) -> dict:
+        """Research backtest requiring timestamped DOWN/FLAT/UP probabilities.
+
+        Commission and slippage are round-trip pip costs supplied by the caller.
+        Scalar UP-only probabilities are intentionally rejected because they
+        cannot distinguish DOWN from FLAT.
+        """
+        costs = (float(commission_pips), float(slippage_pips), float(spread_pips))
+        if not all(math.isfinite(value) and value >= 0 for value in costs):
+            return {"n": 0, "reason": "INVALID_COST_INPUT", "execution_enabled": False}
+        required = {"DOWN", "FLAT", "UP"}
+        if not isinstance(proba_series, pd.DataFrame) or not required.issubset(proba_series.columns):
+            return {"n": 0, "reason": "THREE_CLASS_PROBABILITY_FRAME_REQUIRED",
+                    "execution_enabled": False}
         trades, next_free = [], 0
         for i in range(max(self.cfg.min_candles_m15, 200), len(m15)-1):
-            if i < next_free: continue
+            if i < next_free:
+                continue
+            eligible = proba_series.loc[proba_series.index <= m15.index[i]]
+            if eligible.empty:
+                continue
+            row = eligible.iloc[-1]
+            try:
+                down, flat, up = (float(row[key]) for key in ("DOWN", "FLAT", "UP"))
+            except (TypeError, ValueError, KeyError, OverflowError):
+                continue
             now = m15.index[i].to_pydatetime()
             now = now.replace(tzinfo=UTC) if now.tzinfo is None else now.astimezone(UTC)
-            p_up = None
-            if proba_series is not None:
-                eligible = proba_series.loc[proba_series.index <= m15.index[i]]
-                if len(eligible): p_up = float(eligible.iloc[-1])
-            mid = float(m15["close"].iloc[i]); half = spread_pips * pip_size(pair)/2
+            mid = float(m15["close"].iloc[i])
+            half = spread_pips * pip_size(pair)/2
             h1_slice = h1.loc[h1.index <= m15.index[i]].tail(200)
             ctx = ScalpContext(pair, now, m15.iloc[:i+1], h1_slice,
-                               mid-half, mid+half, model_probability_up=p_up)
+                               mid-half, mid+half, model_probability_up=up,
+                               model_probability_down=down, model_probability_flat=flat)
             decision = self.engine.decide(ctx)
-            if decision.action not in ("BUY","SELL") or not decision.target: continue
-            buy = decision.action == "BUY"; target = decision.target
+            if decision.action not in ("BUY","SELL") or not decision.target:
+                continue
+            buy = decision.action == "BUY"
+            target = decision.target
             outcome, exit_price, exit_index = "TIMEOUT", mid, min(len(m15)-1, i+6)
             max_bars = max(1, self.cfg.timeout_minutes // 15)
             end = min(i+1+max_bars, len(m15))
             for j in range(i+1, end):
                 hi, lo = float(m15["high"].iloc[j]), float(m15["low"].iloc[j])
-                # Convert midpoint OHLC into executable bid/ask extremes.
-                bid_high, bid_low = hi - half, lo - half
-                ask_high, ask_low = hi + half, lo + half
+                bid_high, bid_low = hi-half, lo-half
+                ask_high, ask_low = hi+half, lo+half
                 hit_sl = bid_low <= target.sl_price if buy else ask_high >= target.sl_price
                 hit_tp = bid_high >= target.tp_price if buy else ask_low <= target.tp_price
-                if hit_sl and hit_tp: outcome, exit_price = "SL", target.sl_price if buy else target.sl_price
-                elif hit_sl: outcome, exit_price = "SL", target.sl_price
-                elif hit_tp: outcome, exit_price = "TP", target.tp_price
-                else: continue
-                exit_index = j; break
+                if hit_sl and hit_tp:
+                    outcome, exit_price = "SL", target.sl_price
+                elif hit_sl:
+                    outcome, exit_price = "SL", target.sl_price
+                elif hit_tp:
+                    outcome, exit_price = "TP", target.tp_price
+                else:
+                    continue
+                exit_index = j
+                break
             if outcome == "TIMEOUT" and end > i+1:
                 exit_index = end-1
                 exit_price = float(m15["close"].iloc[exit_index]) - (half if buy else -half)
-            pnl = ((exit_price-target.entry) if buy else (target.entry-exit_price))/pip_size(pair)
-            trades.append({"outcome": outcome, "pnl_pips": round(pnl, 3), "entry_index": i, "exit_index": exit_index})
+            gross_pnl = ((exit_price-target.entry) if buy else (target.entry-exit_price))/pip_size(pair)
+            total_cost = commission_pips + slippage_pips
+            net_pnl = gross_pnl - total_cost
+            trades.append({"outcome": outcome, "gross_pnl_pips": round(gross_pnl, 3),
+                           "cost_pips": round(total_cost, 3), "pnl_pips": round(net_pnl, 3),
+                           "entry_index": i, "exit_index": exit_index})
             next_free = exit_index + 1
-        if not trades: return {"n": 0, "reason": "NO_QUALIFIED_TRADES", "execution_enabled": False}
+        if not trades:
+            return {"n": 0, "reason": "NO_QUALIFIED_TRADES", "execution_enabled": False,
+                    "cost_model": "bid_ask_spread_plus_round_trip_commission_and_slippage"}
         frame = pd.DataFrame(trades)
+        costs_complete = commission_pips > 0 and slippage_pips > 0
         return {"n": len(frame), "tp_rate": round(float((frame.outcome=="TP").mean()),4),
                 "sl_rate": round(float((frame.outcome=="SL").mean()),4),
                 "timeout_rate": round(float((frame.outcome=="TIMEOUT").mean()),4),
+                "mean_gross_pnl_pips": round(float(frame.gross_pnl_pips.mean()),3),
                 "mean_pnl_pips": round(float(frame.pnl_pips.mean()),3),
                 "sum_pnl_pips": round(float(frame.pnl_pips.sum()),2),
                 "expectancy_pips": round(float(frame.pnl_pips.mean()),3),
-                "cost_model": "bid_ask_spread_only; commission_and_slippage_not_included",
+                "cost_inputs": {"spread_pips": spread_pips, "commission_pips_round_trip": commission_pips,
+                                "slippage_pips_round_trip": slippage_pips},
+                "cost_model": "bid_ask_spread_plus_round_trip_commission_and_slippage",
+                "cost_inputs_complete": costs_complete,
                 "execution_enabled": False}
 
 
