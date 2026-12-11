@@ -32,7 +32,8 @@ def pip_size(pair: str) -> float:
 @dataclass(frozen=True)
 class ScalpConfig:
     enabled_pairs: tuple[str, ...] = ("EURUSD", "GBPUSD")
-    timeframes: tuple[str, ...] = ("M15", "H1")\n    log_every_tick: bool = False
+    timeframes: tuple[str, ...] = ("M15", "H1")
+    log_every_tick: bool = False
     min_candles_m15: int = 200
     min_candles_h1: int = 100
     max_nan_ratio: float = 0.01
