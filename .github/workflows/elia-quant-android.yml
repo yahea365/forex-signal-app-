@@ -177,13 +177,13 @@ jobs:
           PY
 
       - name: Build online APK only with configured Quant HTTPS backend
-        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || github.ref == 'refs/heads/elia-quant-1.3.7-balanced-scalp')) || (github.event_name == 'pull_request' && github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-balanced-scalp')  }}
+        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || github.ref == 'refs/heads/elia-quant-1.3.7-balanced-scalp' || github.ref == 'refs/heads/elia-quant-1.3.8-ui-polish')) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-balanced-scalp' || github.head_ref == 'elia-quant-1.3.8-ui-polish'))  }}
         working-directory: android-offline-shell
         run: |
           gradle --no-daemon assembleOnlineRelease \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=22 -PfxVersionName=1.3.7 \
+            -PfxVersionCode=23 -PfxVersionName=1.3.8 \
             -PfxApiBaseUrl="$ELIA_QUANT_ANDROID_API_BASE_URL"
 
       - name: Audit online APK and checksum
@@ -207,7 +207,7 @@ jobs:
           retention-days: 30
 
       - name: Install online APK on Android 14 emulator (best-effort validation)
-        if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || github.ref == 'refs/heads/elia-quant-1.3.7-balanced-scalp') }}
+        if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || github.ref == 'refs/heads/elia-quant-1.3.7-balanced-scalp' || github.ref == 'refs/heads/elia-quant-1.3.8-ui-polish') }}
         # Emulator boot can stall on hosted runners. APK build, audit, checksum and upload
         # are completed above; keep emulator validation bounded and non-blocking.
         continue-on-error: true
