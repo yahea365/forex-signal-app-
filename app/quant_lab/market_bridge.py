@@ -30,6 +30,38 @@ M15_HISTORY_PATH = Path(os.environ.get(
     "ELIA_QUANT_M15_HISTORY_CACHE", "/data/elia_quant_m15_history.json"))
 M15_HISTORY_REFRESH_MS = 15 * 60 * 1000
 _m15_history_cache: dict[str, Any] | None = None
+DXY_HISTORY_CACHE_PATH = Path(os.environ.get(
+    "ELIA_QUANT_DXY_HISTORY_CACHE", "/data/elia_quant_dxy_history.json"))
+_dxy_history_cache: dict[str, Any] | None = None
+
+
+def _dxy_with_cache(fresh: dict[str, Any] | None = None,
+                    error: str | None = None) -> dict[str, Any]:
+    """Keep the last verified DXY chart visible without presenting it as live."""
+    global _dxy_history_cache
+    if isinstance(fresh, dict) and fresh.get("value") and fresh.get("source") and fresh.get("bars"):
+        _dxy_history_cache = dict(fresh)
+        try:
+            DXY_HISTORY_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+            temporary = DXY_HISTORY_CACHE_PATH.with_suffix(DXY_HISTORY_CACHE_PATH.suffix + ".tmp")
+            temporary.write_text(json.dumps(_dxy_history_cache, ensure_ascii=False), encoding="utf-8")
+            temporary.replace(DXY_HISTORY_CACHE_PATH)
+        except OSError:
+            # Cache persistence is best-effort; fresh DXY remains usable.
+            pass
+        return dict(fresh)
+    cached = _dxy_history_cache
+    if cached is None:
+        try:
+            loaded = json.loads(DXY_HISTORY_CACHE_PATH.read_text(encoding="utf-8"))
+            cached = loaded if isinstance(loaded, dict) else None
+        except (OSError, ValueError, TypeError):
+            cached = None
+    if isinstance(cached, dict) and cached.get("value") and cached.get("source") and isinstance(cached.get("bars"), list):
+        return {**cached, "status": "STALE", "is_stale": True,
+                "reason": error or "DXY live feed temporarily unavailable"}
+    return {"status": "UNAVAILABLE", "trend": "UNKNOWN",
+            "is_stale": True, "reason": error or "DXY history unavailable"}
 
 
 def _load_m15_history_cache() -> dict[str, Any]:
@@ -276,6 +308,32 @@ def _fetch_biquote_dxy(client: httpx.Client, now_ms: int) -> dict[str, Any]:
     }
 
 
+def fetch_scalp_quotes() -> dict[str, Any]:
+    """Fetch only fresh EURUSD/GBPUSD quotes for the independent scalp tracker."""
+    now_ms = int(time.time() * 1000)
+    quotes: dict[str, dict[str, Any]] = {}
+    with httpx.Client(timeout=httpx.Timeout(5.0, connect=3.0),
+                      follow_redirects=False) as client:
+        for symbol in ("EURUSD", "GBPUSD"):
+            try:
+                payload = _get_json(client, f"https://biquote.io/api/{symbol}",
+                                    {"allowStale": "false"})
+                ts = _timestamp(payload.get("timestamp") or payload.get("lastQuoteAt"))
+                bid, ask = float(payload.get("bid")), float(payload.get("ask"))
+                source = str(payload.get("source") or "").strip()
+                age_ms = int(time.time() * 1000) - ts if ts is not None else -1
+                if (ts is None or bid <= 0 or ask < bid or payload.get("stale") is True
+                        or payload.get("marketState") != "open" or not 0 <= age_ms <= 20_000
+                        or not source):
+                    continue
+                quotes[symbol] = {"bid": bid, "ask": ask, "ts": ts,
+                                  "source": "BiQuote:" + source}
+            except Exception:
+                # One pair failing must not stop tracking the other pair.
+                continue
+    return {"quotes": quotes, "now_ms": now_ms, "execution_enabled": False}
+
+
 def build_readonly_snapshot() -> dict[str, Any]:
     """Collect timestamped candles/context with read-only GET requests only."""
     base = os.environ.get("ELIA_TRADE_READONLY_BASE_URL", "").strip().rstrip("/")
@@ -355,21 +413,21 @@ def build_readonly_snapshot() -> dict[str, Any]:
         # DXY is fetched independently from the same read-only BiQuote feed.
         # ELIA TRADE's legacy market-context route is not guaranteed to expose DXY.
         try:
-            snapshot["dxy"] = _fetch_biquote_dxy(client, int(time.time() * 1000))
-            report["context"]["dxy"] = {
-                "state": snapshot["dxy"].get("status"),
-                "source": snapshot["dxy"].get("source"),
-                "ts": snapshot["dxy"].get("ts"),
-                "value": snapshot["dxy"].get("value"),
-                "trend": snapshot["dxy"].get("trend"),
-                "timeframe": snapshot["dxy"].get("timeframe"),
-                "history_bars": snapshot["dxy"].get("history_bars"),
-            }
+            fresh_dxy = _fetch_biquote_dxy(client, int(time.time() * 1000))
+            snapshot["dxy"] = _dxy_with_cache(fresh_dxy)
         except Exception as exc:
-            snapshot["dxy"] = {"status": "UNAVAILABLE", "trend": "UNKNOWN",
-                               "reason": type(exc).__name__}
-            report["context"]["dxy"] = {"state": "UNAVAILABLE",
-                                        "reason": type(exc).__name__}
+            snapshot["dxy"] = _dxy_with_cache(error=type(exc).__name__)
+        report["context"]["dxy"] = {
+            "state": snapshot["dxy"].get("status"),
+            "source": snapshot["dxy"].get("source"),
+            "ts": snapshot["dxy"].get("ts"),
+            "value": snapshot["dxy"].get("value"),
+            "trend": snapshot["dxy"].get("trend"),
+            "timeframe": snapshot["dxy"].get("timeframe"),
+            "history_bars": snapshot["dxy"].get("history_bars"),
+            "is_stale": bool(snapshot["dxy"].get("is_stale")),
+            "reason": snapshot["dxy"].get("reason"),
+        }
 
         # ELIA TRADE's public status endpoint intentionally omits raw bid/ask.
         # Obtain a fresh, attributed top-of-book quote via its keyless BiQuote

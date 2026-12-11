@@ -11,6 +11,7 @@ import json
 import math
 import os
 import time
+import threading
 import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, time as dtime, timedelta, timezone
@@ -79,6 +80,8 @@ class ScalpContext:
     upcoming_events: list[dict] = field(default_factory=list)
     model_probability_up: Optional[float] = None
     scalp_score: Optional[float] = None
+    model_probability_down: Optional[float] = None
+    model_probability_flat: Optional[float] = None
 
     @property
     def spread_pips(self) -> float:
@@ -137,11 +140,13 @@ class ScalpCandidate:
     trailing_active: bool = False
     confidence: float = 0.0
     reasons: list[str] = field(default_factory=list)
+    last_quote_at: Optional[datetime] = None
 
     def to_dict(self) -> dict:
         row = asdict(self)
         row["opened_at"] = self.opened_at.isoformat()
         row["closed_at"] = self.closed_at.isoformat() if self.closed_at else None
+        row["last_quote_at"] = self.last_quote_at.isoformat() if self.last_quote_at else None
         return row
 
     @classmethod
@@ -149,6 +154,7 @@ class ScalpCandidate:
         data = dict(row)
         data["opened_at"] = _datetime(data["opened_at"])
         data["closed_at"] = _datetime(data["closed_at"]) if data.get("closed_at") else None
+        data["last_quote_at"] = _datetime(data["last_quote_at"]) if data.get("last_quote_at") else None
         return cls(**data)
 
 
@@ -292,12 +298,25 @@ class ScalpDecisionEngine:
         ok, why = gate_volatility(cfg, ctx.m15)
         if not ok: return no_trade(why)
         p_up = ctx.model_probability_up
+        p_down = ctx.model_probability_down
+        p_flat = ctx.model_probability_flat
         if p_up is None or not math.isfinite(float(p_up)) or not 0 <= float(p_up) <= 1:
             return no_trade("NO_VALIDATED_MODEL_PROBABILITY")
         p_up = float(p_up)
-        if p_up >= cfg.min_probability: direction, confidence = "BUY", p_up
-        elif p_up <= cfg.max_probability: direction, confidence = "SELL", 1.0 - p_up
-        else: return no_trade("LOW_CONFIDENCE")
+        # Three-class models must use the DOWN class directly. 1-P(UP)
+        # incorrectly folds FLAT probability into the SELL vote.
+        if p_down is None:
+            p_down = 1.0 - p_up  # backward-compatible binary callers
+        if not math.isfinite(float(p_down)) or not 0 <= float(p_down) <= 1:
+            return no_trade("INVALID_MODEL_PROBABILITIES")
+        p_down = float(p_down)
+        p_flat = float(p_flat) if p_flat is not None and math.isfinite(float(p_flat)) else max(0.0, 1.0-p_up-p_down)
+        if p_up >= cfg.min_probability and p_up > p_down:
+            direction, confidence = "BUY", p_up
+        elif p_down >= cfg.min_probability and p_down > p_up:
+            direction, confidence = "SELL", p_down
+        else:
+            return no_trade("LOW_CONFIDENCE", f"UP={p_up:.3f}, DOWN={p_down:.3f}, FLAT={p_flat:.3f}")
         ok, why = gate_trend_alignment(direction, ctx.h1)
         if not ok: return no_trade(why)
         last = ctx.m15.iloc[-1]
@@ -307,6 +326,23 @@ class ScalpDecisionEngine:
             confirmations += 1; notes.append("M15_TREND_UP")
         if direction == "SELL" and last["close"] < e20 < e50:
             confirmations += 1; notes.append("M15_TREND_DOWN")
+        # RSI momentum is an independent, volume-optional confirmation. It
+        # must be directional and moving with price; neutral RSI adds no vote.
+        close_series = ctx.m15["close"].astype(float)
+        delta = close_series.diff()
+        gains = delta.clip(lower=0).ewm(alpha=1/14, adjust=False, min_periods=14).mean()
+        losses = (-delta.clip(upper=0)).ewm(alpha=1/14, adjust=False, min_periods=14).mean()
+        rs = gains / losses.replace(0, np.nan)
+        rsi_series = 100.0 - (100.0 / (1.0 + rs))
+        rsi_series = rsi_series.where(losses.ne(0), 100.0)
+        rsi_series = rsi_series.where(~(gains.eq(0) & losses.eq(0)), 50.0)
+        rsi_now = float(rsi_series.iloc[-1]) if pd.notna(rsi_series.iloc[-1]) else None
+        rsi_prev = float(rsi_series.iloc[-2]) if len(rsi_series) > 1 and pd.notna(rsi_series.iloc[-2]) else None
+        if rsi_now is not None and rsi_prev is not None:
+            if direction == "BUY" and rsi_now > 50.0 and rsi_now >= rsi_prev:
+                confirmations += 1; notes.append("RSI_MOMENTUM_UP")
+            elif direction == "SELL" and rsi_now < 50.0 and rsi_now <= rsi_prev:
+                confirmations += 1; notes.append("RSI_MOMENTUM_DOWN")
         if ctx.scalp_score is not None and math.isfinite(float(ctx.scalp_score)):
             if (direction == "BUY" and ctx.scalp_score > 0) or (direction == "SELL" and ctx.scalp_score < 0):
                 confirmations += 1; notes.append("BASE_ENGINE_AGREES")
@@ -323,8 +359,9 @@ class ScalpDecisionEngine:
         snapshot = {"spread_pips": round(spread, 3),
                     "atr_m15_pips": round(atr_value / pip_size(pair), 2),
                     "atr_percentile": round(atr_percentile(ctx.m15, 14, cfg.atr_lookback), 1),
-                    "p_up": round(p_up, 4), "confirmations": confirmations,
-                    "confirmation_notes": notes}
+                    "p_up": round(p_up, 4), "p_down": round(p_down, 4),
+                    "p_flat": round(p_flat, 4), "rsi_m15": round(rsi_now, 2) if rsi_now is not None else None,
+                    "confirmations": confirmations, "confirmation_notes": notes}
         return ScalpDecision(direction, pair, confidence, [], notes, target, snapshot)
 
 
@@ -336,6 +373,7 @@ class ScalpTracker:
         self._open: list[ScalpCandidate] = []
         self._closed: list[ScalpCandidate] = []
         self.persistence_error: Optional[str] = None
+        self._lock = threading.RLock()
         self._load()
 
     def _load(self) -> None:
@@ -363,49 +401,60 @@ class ScalpTracker:
             self.persistence_error = "STATE_WRITE_FAILED:" + type(exc).__name__
 
     def open_count(self) -> int:
-        return len(self._open)
+        with self._lock:
+            return len(self._open)
 
     def open_candidates(self) -> list[ScalpCandidate]:
-        return list(self._open)
+        with self._lock:
+            return list(self._open)
 
     def closed_candidates(self) -> list[ScalpCandidate]:
-        return list(self._closed)
+        with self._lock:
+            return list(self._closed)
 
     def open(self, decision: ScalpDecision, ctx: ScalpContext) -> Optional[ScalpCandidate]:
-        if decision.action not in ("BUY", "SELL") or decision.target is None:
-            return None
-        if any(c.pair == decision.pair and c.direction == decision.action for c in self._open):
-            return None
-        if self.open_count() >= self.cfg.max_concurrent:
-            return None
-        t = decision.target
-        candidate = ScalpCandidate(decision.decision_id, decision.pair, decision.action,
-            t.entry, t.tp_pips, t.sl_pips, t.tp_price, t.sl_price, _datetime(ctx.now_utc),
-            confidence=decision.confidence, reasons=list(decision.reason_codes))
-        self._open.append(candidate); self._save()
-        return candidate
+        with self._lock:
+            if decision.action not in ("BUY", "SELL") or decision.target is None:
+                return None
+            if any(c.pair == decision.pair and c.direction == decision.action for c in self._open):
+                return None
+            if len(self._open) >= self.cfg.max_concurrent:
+                return None
+            t = decision.target
+            candidate = ScalpCandidate(decision.decision_id, decision.pair, decision.action,
+                t.entry, t.tp_pips, t.sl_pips, t.tp_price, t.sl_price, _datetime(ctx.now_utc),
+                confidence=decision.confidence, reasons=list(decision.reason_codes))
+            self._open.append(candidate); self._save()
+            return candidate
 
     def update(self, candidate: ScalpCandidate, bid: float, ask: float, now: datetime) -> None:
-        if candidate.status != "OPEN" or not (0 < bid <= ask): return
-        now = _datetime(now); ps = pip_size(candidate.pair); buy = candidate.direction == "BUY"
-        exit_px = bid if buy else ask
-        pnl = ((exit_px - candidate.entry) if buy else (candidate.entry - exit_px)) / ps
-        candidate.mfe_pips = max(candidate.mfe_pips, pnl)
-        candidate.mae_pips = max(candidate.mae_pips, -pnl)
-        if not candidate.breakeven_armed and candidate.mfe_pips >= self.cfg.breakeven_at_mfe_pips:
-            candidate.breakeven_armed = True
-            candidate.sl_price = max(candidate.sl_price, candidate.entry) if buy else min(candidate.sl_price, candidate.entry)
-        if candidate.mfe_pips >= self.cfg.trail_at_mfe_pips:
-            candidate.trailing_active = True
-            new_sl = candidate.entry + (candidate.mfe_pips - self.cfg.trail_gap_pips) * ps * (1 if buy else -1)
-            candidate.sl_price = max(candidate.sl_price, new_sl) if buy else min(candidate.sl_price, new_sl)
-        if buy and bid >= candidate.tp_price: self._close(candidate, "TP", bid, now)
-        elif not buy and ask <= candidate.tp_price: self._close(candidate, "TP", ask, now)
-        elif buy and bid <= candidate.sl_price: self._close(candidate, "BREAKEVEN" if candidate.breakeven_armed and candidate.sl_price >= candidate.entry else "SL", bid, now)
-        elif not buy and ask >= candidate.sl_price: self._close(candidate, "BREAKEVEN" if candidate.breakeven_armed and candidate.sl_price <= candidate.entry else "SL", ask, now)
-        elif (now - candidate.opened_at).total_seconds() >= self.cfg.timeout_minutes * 60:
-            self._close(candidate, "TIMEOUT", exit_px, now)
-        else: self._save()
+        with self._lock:
+            if candidate.status != "OPEN" or not (0 < bid <= ask): return
+            now = _datetime(now)
+            # Ignore duplicate/out-of-order quotes so repeated snapshots cannot
+            # fabricate extra tracker observations or advance timeout state.
+            if candidate.last_quote_at is not None and now <= candidate.last_quote_at:
+                return
+            candidate.last_quote_at = now
+            ps = pip_size(candidate.pair); buy = candidate.direction == "BUY"
+            exit_px = bid if buy else ask
+            pnl = ((exit_px - candidate.entry) if buy else (candidate.entry - exit_px)) / ps
+            candidate.mfe_pips = max(candidate.mfe_pips, pnl)
+            candidate.mae_pips = max(candidate.mae_pips, -pnl)
+            if not candidate.breakeven_armed and candidate.mfe_pips >= self.cfg.breakeven_at_mfe_pips:
+                candidate.breakeven_armed = True
+                candidate.sl_price = max(candidate.sl_price, candidate.entry) if buy else min(candidate.sl_price, candidate.entry)
+            if candidate.mfe_pips >= self.cfg.trail_at_mfe_pips:
+                candidate.trailing_active = True
+                new_sl = candidate.entry + (candidate.mfe_pips - self.cfg.trail_gap_pips) * ps * (1 if buy else -1)
+                candidate.sl_price = max(candidate.sl_price, new_sl) if buy else min(candidate.sl_price, new_sl)
+            if buy and bid >= candidate.tp_price: self._close(candidate, "TP", bid, now)
+            elif not buy and ask <= candidate.tp_price: self._close(candidate, "TP", ask, now)
+            elif buy and bid <= candidate.sl_price: self._close(candidate, "BREAKEVEN" if candidate.breakeven_armed and candidate.sl_price >= candidate.entry else "SL", bid, now)
+            elif not buy and ask >= candidate.sl_price: self._close(candidate, "BREAKEVEN" if candidate.breakeven_armed and candidate.sl_price <= candidate.entry else "SL", ask, now)
+            elif (now - candidate.opened_at).total_seconds() >= self.cfg.timeout_minutes * 60:
+                self._close(candidate, "TIMEOUT", exit_px, now)
+            else: self._save()
 
     def _close(self, candidate: ScalpCandidate, status: str, price: float, now: datetime) -> None:
         candidate.status, candidate.close_price, candidate.closed_at = status, float(price), now
@@ -415,8 +464,9 @@ class ScalpTracker:
         self._closed.append(candidate); self._closed = self._closed[-2000:]; self._save()
 
     def force_close(self, reason: str, bid: float, ask: float, now: datetime) -> None:
-        for candidate in list(self._open):
-            self._close(candidate, reason, bid if candidate.direction == "BUY" else ask, _datetime(now))
+        with self._lock:
+            for candidate in list(self._open):
+                self._close(candidate, reason, bid if candidate.direction == "BUY" else ask, _datetime(now))
 
 
 class ScalpMetrics:
@@ -572,20 +622,21 @@ def frame_from_snapshot(rows: list[dict]) -> pd.DataFrame:
     return frame[~frame.index.duplicated(keep="last")].sort_index()
 
 
-def _probability_up(model_status: dict) -> Optional[float]:
-    # Only checksum-approved artifacts that the runtime actually loaded may vote.
-    # The artifact inference service reports PREDICTIONS_AVAILABLE when it has
-    # loaded an eligible model and produced research probabilities. Requiring
-    # the literal state READY here silently disabled every valid model output.
+def _probability_distribution(model_status: dict) -> Optional[dict[str, float]]:
+    """Return validated raw DOWN/FLAT/UP probabilities without collapsing FLAT."""
     if not isinstance(model_status, dict) or model_status.get("state") not in {"READY", "PREDICTIONS_AVAILABLE"}:
         return None
     if not model_status.get("verified_models"):
         return None
-    candidates = [model_status.get("probabilities"),
-                  model_status.get("outputs", {}).get("CNN-BiLSTM", {}).get("probabilities"),
-                  model_status.get("outputs", {}).get("XGBoost", {}).get("probabilities")]
+    outputs = model_status.get("outputs") if isinstance(model_status.get("outputs"), dict) else {}
+    candidates = [model_status.get("probabilities")]
+    for name in ("CNN-BiLSTM", "XGBoost"):
+        output = outputs.get(name)
+        if isinstance(output, dict):
+            candidates.append(output.get("probabilities"))
     for item in candidates:
-        if not isinstance(item, dict): continue
+        if not isinstance(item, dict):
+            continue
         try:
             down = float(item.get("DOWN", item.get("down", 0.0)))
             flat = float(item.get("FLAT", item.get("flat", 0.0)))
@@ -593,10 +644,16 @@ def _probability_up(model_status: dict) -> Optional[float]:
             total = down + flat + up
             if (all(math.isfinite(x) and x >= 0 for x in (down, flat, up))
                     and abs(total - 1.0) <= 0.03 and total > 0):
-                return up / total
+                return {"DOWN": down / total, "FLAT": flat / total, "UP": up / total}
         except (TypeError, ValueError, OverflowError):
             continue
     return None
+
+
+def _probability_up(model_status: dict) -> Optional[float]:
+    """Compatibility helper retained for existing callers and tests."""
+    distribution = _probability_distribution(model_status)
+    return distribution["UP"] if distribution else None
 
 
 def evaluate_scalp_snapshot(snapshot: dict, analysis: dict, model_statuses: dict,
@@ -614,13 +671,16 @@ def evaluate_scalp_snapshot(snapshot: dict, analysis: dict, model_statuses: dict
         try: bid, ask = float(quote["bid"]), float(quote["ask"])
         except (KeyError, TypeError, ValueError): bid = ask = 0.0
         model = ((model_statuses.get(pair) or {}).get("SCALP") or {})
-        p_up = _probability_up(model)
+        distribution = _probability_distribution(model)
+        p_up = distribution["UP"] if distribution else None
+        p_down = distribution["DOWN"] if distribution else None
+        p_flat = distribution["FLAT"] if distribution else None
         base_signals = ((analysis.get("symbols") or {}).get(pair) or {}).get("signals") or []
         score = None
         if base_signals:
             direction = str(base_signals[0].get("direction") or "").upper()
             if direction in ("BUY","SELL"): score = 1.0 if direction == "BUY" else -1.0
-        ctx = ScalpContext(pair, now, m15, h1, bid, ask, news, p_up, score)
+        ctx = ScalpContext(pair, now, m15, h1, bid, ask, news, p_up, score, p_down, p_flat)
         decision = engine.decide(ctx)
         if logger:
             logger.log_decision(decision)
@@ -629,13 +689,21 @@ def evaluate_scalp_snapshot(snapshot: dict, analysis: dict, model_statuses: dict
             if opened and logger:
                 logger.log_candidate(opened, "opened")
         if bid > 0 and ask >= bid:
+            quote_ts = quote.get("ts")
+            try:
+                quote_time = datetime.fromtimestamp(float(quote_ts) / 1000.0, tz=UTC) if quote_ts else now
+            except (TypeError, ValueError, OverflowError, OSError):
+                quote_time = now
             for candidate in tracker.open_candidates():
                 if candidate.pair == pair:
                     before = candidate.status
-                    tracker.update(candidate, bid, ask, now)
+                    tracker.update(candidate, bid, ask, quote_time)
                     if logger and before != candidate.status:
                         logger.log_candidate(candidate, "closed")
         results[pair] = {"decision": decision.to_dict(), "model_probability_available": p_up is not None,
+                         "model_probabilities": distribution,
+                         "bar_counts": {"M15": len(m15), "H1": len(h1)},
+                         "quote": {"bid": bid, "ask": ask, "spread_pips": round((ask-bid)/pip_size(pair), 3) if bid > 0 and ask >= bid else None},
                          "open_count": sum(c.pair == pair for c in tracker.open_candidates())}
     return {"state": "READY", "symbols": results,
             "metrics": ScalpMetrics.summary(tracker.closed_candidates()),
