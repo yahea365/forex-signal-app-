@@ -204,3 +204,29 @@ def test_post_release_news_warning_alone_does_not_prevent_active_promotion(monke
     assert "UNRESOLVED_HIGH_IMPACT_RELEASE" in kept["meta_decision"]["reason_codes"]
     assert kept["promotion"]["status"] == "ACTIVE"
     assert result["execution_enabled"] is False
+
+def test_regime_engine_mismatch_is_counterfactual_only_not_a_gate(monkeypatch):
+    from app.quant_lab.quality_governance import VetoBalancer
+    monkeypatch.setattr(VetoBalancer, "check_veto_health", lambda self, now=None: {})
+    signal = _sig()
+    signal["governance"] = {"warnings": ["REGIME_ENGINE_MISMATCH"]}
+    symbols = {"EURUSD": {"signals": [signal]}}
+    result = apply_meta_controller(symbols, {"quotes": {}}, 1000, prior_signals={})
+    decision = result["decisions"][0]
+    assert decision["decision"] == "ACCEPTED"
+    assert "REGIME_ENGINE_MISMATCH_COUNTERFACTUAL_ONLY" in decision["reason_codes"]
+    assert signal["counterfactual_only_vetoes"] == ["REGIME_ENGINE_MISMATCH"]
+    assert signal["risk_governance"]["risk_budget_multiplier"] == 1.0
+
+
+def test_core_scalp_is_quarantined_as_watchlist_and_never_promoted():
+    signal = _sig()
+    signal["motor_id"] = "CORE-SCALP"
+    symbols = {"EURUSD": {"signals": [signal]}}
+    result = apply_meta_controller(symbols, {"quotes": {}}, 1000, prior_signals={})
+    decision = result["decisions"][0]
+    assert decision["decision"] == "WATCHLIST"
+    assert "CORE_SCALP_QUARANTINE" in decision["reason_codes"]
+    assert decision["decision"] != "ACTIVE"
+    assert signal["promotion"]["status"] == "QUARANTINED"
+
