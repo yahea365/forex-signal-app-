@@ -41,10 +41,19 @@ from .quality_governance import (VetoBalancer, DirectionDiagnostic, PairEngineCh
     SignalResolver, dedupe_signals, format_score)
 from .release_137 import ArtifactRegistry, ReleaseConfig, DecisionTrace, evaluate_candidate
 from .release_137.artifact_sync import sync_latest_release
+from .scalping import (ScalpConfig, ScalpDecisionEngine, ScalpTracker,
+                      ScalpMetrics, ScalpBacktest, frame_from_snapshot,
+                      evaluate_scalp_snapshot)
+
 
 _RELEASE_CONFIG = ReleaseConfig()
 _ARTIFACT_REGISTRY = ArtifactRegistry(_RELEASE_CONFIG)
 _DECISION_TRACE = DecisionTrace()
+_SCALP_CONFIG = ScalpConfig()
+_SCALP_ENGINE = ScalpDecisionEngine(_SCALP_CONFIG)
+_SCALP_TRACKER = ScalpTracker(_SCALP_CONFIG)
+_scalp_latest: dict[str, Any] = {"state":"WAITING_FOR_SCAN","execution_enabled":False}
+
 _artifact_sync_task: asyncio.Task | None = None
 _artifact_sync_state: dict[str, Any] = {"state":"NOT_STARTED","execution_enabled":False}
 
@@ -199,6 +208,21 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
                     "trade_vote": False,
                 }
         analysis["quant_predictive_models"] = model_statuses
+        # Independent scalp engine: uses only checksum-approved model probabilities.
+        # Missing models yield an explicit WAIT and never veto the baseline motors.
+        try:
+            global _scalp_latest
+            _scalp_latest = await asyncio.to_thread(
+                evaluate_scalp_snapshot, snapshot, analysis, model_statuses,
+                _SCALP_TRACKER, _SCALP_ENGINE
+            )
+            analysis["scalping"] = _scalp_latest
+        except Exception as scalp_exc:
+            logger.exception("scalping_research_unavailable")
+            _scalp_latest = {"state":"UNAVAILABLE","reason":type(scalp_exc).__name__,
+                             "execution_enabled":False,"broker_orders_enabled":False}
+            analysis["scalping"] = _scalp_latest
+
         # 1.3.7: explicit artifact readiness, independent from baseline signal eligibility.
         analysis["artifact_registry"] = artifact_report
         # Persist an auditable trace for emitted candidates and silent engines.
@@ -702,6 +726,32 @@ def health_config() -> dict[str, Any]:
         "artifact_sync_state": _artifact_sync_state.get("state", "NOT_STARTED"),
         "execution_enabled": False,
     }
+
+
+
+@app.get("/api/quant/scalping/latest")
+def quant_scalping_latest() -> dict[str, Any]:
+    """Latest additive scalp-engine decisions; shadow-only."""
+    return {**_scalp_latest, "execution_enabled": False, "broker_orders_enabled": False}
+
+
+@app.get("/api/quant/scalping/health")
+def quant_scalping_health() -> dict[str, Any]:
+    return ScalpMetrics.health(_SCALP_TRACKER.closed_candidates())
+
+
+@app.get("/api/quant/scalping/open")
+def quant_scalping_open() -> dict[str, Any]:
+    return {"items":[x.to_dict() for x in _SCALP_TRACKER.open_candidates()],
+            "execution_enabled":False}
+
+
+@app.get("/api/quant/scalping/closed")
+def quant_scalping_closed(limit: int = 100) -> dict[str, Any]:
+    limit = max(1, min(int(limit), 2000))
+    return {"items":[x.to_dict() for x in _SCALP_TRACKER.closed_candidates()[-limit:]],
+            "metrics":ScalpMetrics.summary(_SCALP_TRACKER.closed_candidates()),
+            "execution_enabled":False}
 
 
 @app.get("/api/quant/decision-trace/latest")
