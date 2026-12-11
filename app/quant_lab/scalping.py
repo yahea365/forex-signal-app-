@@ -79,6 +79,8 @@ class ScalpContext:
     upcoming_events: list[dict] = field(default_factory=list)
     model_probability_up: Optional[float] = None
     scalp_score: Optional[float] = None
+    model_probability_down: Optional[float] = None
+    model_probability_flat: Optional[float] = None
 
     @property
     def spread_pips(self) -> float:
@@ -292,12 +294,25 @@ class ScalpDecisionEngine:
         ok, why = gate_volatility(cfg, ctx.m15)
         if not ok: return no_trade(why)
         p_up = ctx.model_probability_up
+        p_down = ctx.model_probability_down
+        p_flat = ctx.model_probability_flat
         if p_up is None or not math.isfinite(float(p_up)) or not 0 <= float(p_up) <= 1:
             return no_trade("NO_VALIDATED_MODEL_PROBABILITY")
         p_up = float(p_up)
-        if p_up >= cfg.min_probability: direction, confidence = "BUY", p_up
-        elif p_up <= cfg.max_probability: direction, confidence = "SELL", 1.0 - p_up
-        else: return no_trade("LOW_CONFIDENCE")
+        # Three-class models must use the DOWN class directly. 1-P(UP)
+        # incorrectly folds FLAT probability into the SELL vote.
+        if p_down is None:
+            p_down = 1.0 - p_up  # backward-compatible binary callers
+        if not math.isfinite(float(p_down)) or not 0 <= float(p_down) <= 1:
+            return no_trade("INVALID_MODEL_PROBABILITIES")
+        p_down = float(p_down)
+        p_flat = float(p_flat) if p_flat is not None and math.isfinite(float(p_flat)) else max(0.0, 1.0-p_up-p_down)
+        if p_up >= cfg.min_probability and p_up > p_down:
+            direction, confidence = "BUY", p_up
+        elif p_down >= cfg.min_probability and p_down > p_up:
+            direction, confidence = "SELL", p_down
+        else:
+            return no_trade("LOW_CONFIDENCE", f"UP={p_up:.3f}, DOWN={p_down:.3f}, FLAT={p_flat:.3f}")
         ok, why = gate_trend_alignment(direction, ctx.h1)
         if not ok: return no_trade(why)
         last = ctx.m15.iloc[-1]
@@ -307,6 +322,23 @@ class ScalpDecisionEngine:
             confirmations += 1; notes.append("M15_TREND_UP")
         if direction == "SELL" and last["close"] < e20 < e50:
             confirmations += 1; notes.append("M15_TREND_DOWN")
+        # RSI momentum is an independent, volume-optional confirmation. It
+        # must be directional and moving with price; neutral RSI adds no vote.
+        close_series = ctx.m15["close"].astype(float)
+        delta = close_series.diff()
+        gains = delta.clip(lower=0).ewm(alpha=1/14, adjust=False, min_periods=14).mean()
+        losses = (-delta.clip(upper=0)).ewm(alpha=1/14, adjust=False, min_periods=14).mean()
+        rs = gains / losses.replace(0, np.nan)
+        rsi_series = 100.0 - (100.0 / (1.0 + rs))
+        rsi_series = rsi_series.where(losses.ne(0), 100.0)
+        rsi_series = rsi_series.where(~(gains.eq(0) & losses.eq(0)), 50.0)
+        rsi_now = float(rsi_series.iloc[-1]) if pd.notna(rsi_series.iloc[-1]) else None
+        rsi_prev = float(rsi_series.iloc[-2]) if len(rsi_series) > 1 and pd.notna(rsi_series.iloc[-2]) else None
+        if rsi_now is not None and rsi_prev is not None:
+            if direction == "BUY" and 50.0 < rsi_now < 75.0 and rsi_now >= rsi_prev:
+                confirmations += 1; notes.append("RSI_MOMENTUM_UP")
+            elif direction == "SELL" and 25.0 < rsi_now < 50.0 and rsi_now <= rsi_prev:
+                confirmations += 1; notes.append("RSI_MOMENTUM_DOWN")
         if ctx.scalp_score is not None and math.isfinite(float(ctx.scalp_score)):
             if (direction == "BUY" and ctx.scalp_score > 0) or (direction == "SELL" and ctx.scalp_score < 0):
                 confirmations += 1; notes.append("BASE_ENGINE_AGREES")
@@ -323,8 +355,9 @@ class ScalpDecisionEngine:
         snapshot = {"spread_pips": round(spread, 3),
                     "atr_m15_pips": round(atr_value / pip_size(pair), 2),
                     "atr_percentile": round(atr_percentile(ctx.m15, 14, cfg.atr_lookback), 1),
-                    "p_up": round(p_up, 4), "confirmations": confirmations,
-                    "confirmation_notes": notes}
+                    "p_up": round(p_up, 4), "p_down": round(p_down, 4),
+                    "p_flat": round(p_flat, 4), "rsi_m15": round(rsi_now, 2) if rsi_now is not None else None,
+                    "confirmations": confirmations, "confirmation_notes": notes}
         return ScalpDecision(direction, pair, confidence, [], notes, target, snapshot)
 
 
@@ -572,20 +605,21 @@ def frame_from_snapshot(rows: list[dict]) -> pd.DataFrame:
     return frame[~frame.index.duplicated(keep="last")].sort_index()
 
 
-def _probability_up(model_status: dict) -> Optional[float]:
-    # Only checksum-approved artifacts that the runtime actually loaded may vote.
-    # The artifact inference service reports PREDICTIONS_AVAILABLE when it has
-    # loaded an eligible model and produced research probabilities. Requiring
-    # the literal state READY here silently disabled every valid model output.
+def _probability_distribution(model_status: dict) -> Optional[dict[str, float]]:
+    """Return validated raw DOWN/FLAT/UP probabilities without collapsing FLAT."""
     if not isinstance(model_status, dict) or model_status.get("state") not in {"READY", "PREDICTIONS_AVAILABLE"}:
         return None
     if not model_status.get("verified_models"):
         return None
-    candidates = [model_status.get("probabilities"),
-                  model_status.get("outputs", {}).get("CNN-BiLSTM", {}).get("probabilities"),
-                  model_status.get("outputs", {}).get("XGBoost", {}).get("probabilities")]
+    outputs = model_status.get("outputs") if isinstance(model_status.get("outputs"), dict) else {}
+    candidates = [model_status.get("probabilities")]
+    for name in ("CNN-BiLSTM", "XGBoost"):
+        output = outputs.get(name)
+        if isinstance(output, dict):
+            candidates.append(output.get("probabilities"))
     for item in candidates:
-        if not isinstance(item, dict): continue
+        if not isinstance(item, dict):
+            continue
         try:
             down = float(item.get("DOWN", item.get("down", 0.0)))
             flat = float(item.get("FLAT", item.get("flat", 0.0)))
@@ -593,10 +627,16 @@ def _probability_up(model_status: dict) -> Optional[float]:
             total = down + flat + up
             if (all(math.isfinite(x) and x >= 0 for x in (down, flat, up))
                     and abs(total - 1.0) <= 0.03 and total > 0):
-                return up / total
+                return {"DOWN": down / total, "FLAT": flat / total, "UP": up / total}
         except (TypeError, ValueError, OverflowError):
             continue
     return None
+
+
+def _probability_up(model_status: dict) -> Optional[float]:
+    """Compatibility helper retained for existing callers and tests."""
+    distribution = _probability_distribution(model_status)
+    return distribution["UP"] if distribution else None
 
 
 def evaluate_scalp_snapshot(snapshot: dict, analysis: dict, model_statuses: dict,
@@ -614,13 +654,16 @@ def evaluate_scalp_snapshot(snapshot: dict, analysis: dict, model_statuses: dict
         try: bid, ask = float(quote["bid"]), float(quote["ask"])
         except (KeyError, TypeError, ValueError): bid = ask = 0.0
         model = ((model_statuses.get(pair) or {}).get("SCALP") or {})
-        p_up = _probability_up(model)
+        distribution = _probability_distribution(model)
+        p_up = distribution["UP"] if distribution else None
+        p_down = distribution["DOWN"] if distribution else None
+        p_flat = distribution["FLAT"] if distribution else None
         base_signals = ((analysis.get("symbols") or {}).get(pair) or {}).get("signals") or []
         score = None
         if base_signals:
             direction = str(base_signals[0].get("direction") or "").upper()
             if direction in ("BUY","SELL"): score = 1.0 if direction == "BUY" else -1.0
-        ctx = ScalpContext(pair, now, m15, h1, bid, ask, news, p_up, score)
+        ctx = ScalpContext(pair, now, m15, h1, bid, ask, news, p_up, score, p_down, p_flat)
         decision = engine.decide(ctx)
         if logger:
             logger.log_decision(decision)
@@ -636,6 +679,9 @@ def evaluate_scalp_snapshot(snapshot: dict, analysis: dict, model_statuses: dict
                     if logger and before != candidate.status:
                         logger.log_candidate(candidate, "closed")
         results[pair] = {"decision": decision.to_dict(), "model_probability_available": p_up is not None,
+                         "model_probabilities": distribution,
+                         "bar_counts": {"M15": len(m15), "H1": len(h1)},
+                         "quote": {"bid": bid, "ask": ask, "spread_pips": round((ask-bid)/pip_size(pair), 3) if bid > 0 and ask >= bid else None},
                          "open_count": sum(c.pair == pair for c in tracker.open_candidates())}
     return {"state": "READY", "symbols": results,
             "metrics": ScalpMetrics.summary(tracker.closed_candidates()),
