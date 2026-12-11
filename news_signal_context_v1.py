@@ -74,6 +74,92 @@ def _reaction(bars: list[tuple[int, float]], event_at_ms: int,
     }
 
 
+
+def _valid_closed_m5_ohlc(bars: Any, now_ms: int) -> list[dict[str, float | int]]:
+    valid = []
+    if not isinstance(bars, list):
+        return valid
+    for row in bars:
+        if not isinstance(row, dict):
+            continue
+        ts = row.get("ts", row.get("timestamp"))
+        values = [_finite_number(row.get(key)) for key in ("open", "high", "low", "close")]
+        if (not isinstance(ts, int) or isinstance(ts, bool) or any(v is None or v <= 0 for v in values)
+                or row.get("complete") is not True or ts + M5_MS > now_ms):
+            continue
+        op, high, low, close = values
+        if high < max(op, close, low) or low > min(op, close, high):
+            continue
+        valid.append({"ts": ts, "open": op, "high": high, "low": low, "close": close})
+    return sorted(valid, key=lambda x: x["ts"])
+
+
+def _pre_news_bias(rows: list[dict[str, float | int]], event_at_ms: int) -> dict[str, Any]:
+    cutoff = event_at_ms - 60 * 60_000
+    selected = [x for x in rows if cutoff <= int(x["ts"]) < event_at_ms]
+    if len(selected) < 6:
+        return {"state": "INSUFFICIENT", "bias_direction": 0, "confidence": 0.0}
+    closes = [float(x["close"]) for x in selected]
+    ranges = [float(x["high"]) - float(x["low"]) for x in selected]
+    avg_range = sum(ranges) / len(ranges)
+    recent_range = sum(ranges[-6:]) / 6.0
+    compression = recent_range / max(avg_range, 1e-12)
+    weights = [math.exp(-2.5 * (len(closes) - i - 2) / max(len(closes) - 1, 2))
+               for i in range(len(closes) - 1)]
+    changes = [closes[i + 1] - closes[i] for i in range(len(closes) - 1)]
+    drift = sum(w * d for w, d in zip(weights, changes)) / max(sum(weights), 1e-12)
+    drift_strength = abs(drift) / max(avg_range, 1e-12)
+    up_wick = sum(max(0.0, float(x["high"]) - max(float(x["open"]), float(x["close"])))
+                  for x in selected[-6:])
+    down_wick = sum(max(0.0, min(float(x["open"]), float(x["close"])) - float(x["low"]))
+                    for x in selected[-6:])
+    wick = (up_wick - down_wick) / max(up_wick + down_wick, 1e-12)
+    confidence = min(1.0, 0.45 * min(drift_strength * 3.0, 1.0)
+                     + 0.30 * abs(wick) + 0.25 * max(0.0, 1.0 - compression))
+    return {"state": "READY", "bias_direction": 1 if drift > 0 else -1 if drift < 0 else 0,
+            "confidence": round(confidence, 3), "drift_atr_ratio": round(drift_strength, 3),
+            "volatility_compression": round(compression, 3), "wick_asymmetry": round(wick, 3),
+            "bars": len(selected), "advisory_only": True}
+
+
+def _post_news_scalp(rows: list[dict[str, float | int]], event_at_ms: int,
+                     now_ms: int) -> dict[str, Any]:
+    if now_ms - event_at_ms < 10 * 60_000:
+        return {"state": "SPIKE_PHASE", "entry_allowed": False,
+                "wait_remaining_min": round(max(0, 10 - (now_ms - event_at_ms) / 60_000), 1),
+                "advisory_only": True}
+    spike = [x for x in rows if event_at_ms <= int(x["ts"]) < event_at_ms + 5 * 60_000]
+    if len(spike) < 1:
+        return {"state": "NO_SPIKE_DATA", "entry_allowed": False, "advisory_only": True}
+    origin = float(spike[0]["open"])
+    high = max(float(x["high"]) for x in spike)
+    low = min(float(x["low"]) for x in spike)
+    last = next((x for x in reversed(rows) if int(x["ts"]) + M5_MS <= now_ms), None)
+    if last is None or high <= low:
+        return {"state": "NO_CURRENT_DATA", "entry_allowed": False, "advisory_only": True}
+    close = float(last["close"])
+    spike_close = float(spike[-1]["close"])
+    direction = 1 if spike_close >= origin else -1
+    size = high - low
+    retrace = (high - close) / size if direction > 0 else (close - low) / size
+    if (direction > 0 and close < low) or (direction < 0 and close > high):
+        return {"state": "FAILURE_REVERSAL", "entry_allowed": True,
+                "direction": "SELL" if direction > 0 else "BUY",
+                "suggested_entry": close, "confidence": 0.65,
+                "advisory_only": True, "manual_review_required": True}
+    recent = [float(x["close"]) for x in rows[-3:]]
+    reclaim = len(recent) >= 2 and (recent[-1] > recent[0] if direction > 0 else recent[-1] < recent[0])
+    if 0.30 <= retrace <= 0.70 and reclaim:
+        return {"state": "PULLBACK_OBSERVATION", "entry_allowed": True,
+                "direction": "BUY" if direction > 0 else "SELL",
+                "suggested_entry": close, "retrace_pct": round(retrace * 100, 1),
+                "confidence": 0.72, "advisory_only": True,
+                "manual_review_required": True}
+    return {"state": "AWAITING_PULLBACK", "entry_allowed": False,
+            "direction": "BUY" if direction > 0 else "SELL",
+            "retrace_pct": round(retrace * 100, 1), "advisory_only": True}
+
+
 def build_news_signal_context(news: Any, pair: str, bars_by_timeframe: Any,
                               now_ms: int) -> dict[str, Any]:
     """Build upcoming reminders and measured release-reaction diagnostics for one pair."""
@@ -98,6 +184,10 @@ def build_news_signal_context(news: Any, pair: str, bars_by_timeframe: Any,
         return base
 
     m5 = _valid_closed_m5(
+        (bars_by_timeframe.get("M5", []) if isinstance(bars_by_timeframe, dict) else []),
+        now_ms,
+    )
+    m5_ohlc = _valid_closed_m5_ohlc(
         (bars_by_timeframe.get("M5", []) if isinstance(bars_by_timeframe, dict) else []),
         now_ms,
     )
@@ -148,6 +238,10 @@ def build_news_signal_context(news: Any, pair: str, bars_by_timeframe: Any,
                 reactions[f"{horizon}m"] = _reaction(
                     m5, event_at, now_ms, horizon, PIP_SIZE[pair]
                 )
+        pre_news = (_pre_news_bias(m5_ohlc, event_at) if event_at > now_ms
+                    else {"state": "POST_NEWS", "bias_direction": 0, "confidence": 0.0})
+        post_news = (_post_news_scalp(m5_ohlc, event_at, now_ms) if event_at <= now_ms
+                     else {"state": "NOT_RELEASED", "entry_allowed": False, "advisory_only": True})
         summaries.append({
             "name": name, "currency": currency, "impact": impact,
             "event_at_ms": event_at, "minutes_to_event": round(minutes_to_event, 1),
@@ -160,6 +254,8 @@ def build_news_signal_context(news: Any, pair: str, bars_by_timeframe: Any,
             "currency_bias": bias, "pair_bias": pair_bias,
             "reactions": reactions,
             "reaction": reactions.get("5m", {"status": "scheduled" if event_at > now_ms else "unavailable"}),
+            "pre_news_bias": pre_news if impact == "high" else None,
+            "post_news_scalp": post_news if impact == "high" else None,
         })
     base["events"] = sorted(summaries, key=lambda x: x["event_at_ms"])
     base["upcoming_alerts"] = sorted(reminders, key=lambda x: x["event_at_ms"])
