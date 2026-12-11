@@ -76,7 +76,9 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
             new_status = status
             reason = None
             raw = json.loads(row["raw_json"])
-            ttl = max(1, int(raw.get("expires_minutes") or 1440))
+            cycle_name = str(row["cycle"] or "").upper()
+            default_ttl = {"SCALP": 90, "SWING": 2880, "MULTI_DAY": 10080, "REVERSAL": 240}.get(cycle_name, 1440)
+            ttl = max(1, int(raw.get("expires_minutes") or default_ttl))
             # Evaluate the operational Exit Committee on every fresh quote cycle.
             # Actions are surfaced as phone/dashboard alerts; no broker order is sent.
             exit_committee = None
@@ -153,7 +155,7 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
         for symbol, item in (analysis.get("symbols") or {}).items():
             for sig in item.get("signals") or []:
                 meta_state = str((sig.get("meta_decision") or {}).get("state") or "ACCEPTED").upper()
-                if meta_state in ("WATCHLIST", "REJECTED", "VETOED"):
+                if meta_state in ("WATCHLIST", "REVIEW", "REJECTED", "VETOED"):
                     continue
                 direction = str(sig.get("direction", "")).upper()
                 if direction not in ("BUY", "SELL"):
