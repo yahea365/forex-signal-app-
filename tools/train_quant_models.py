@@ -132,7 +132,7 @@ def main():
                           classes.get("2",{}).get("recall",0)>=0.08 and
                           (wf.get("state")=="WALK_FORWARD_COMPLETE") and
                           wf.get("folds",0)>=5 and
-                          wf.get("mean_accuracy",0)>majority_baseline+0.02 and
+                          wf.get("mean_accuracy",0)>wf.get("mean_majority_baseline",1.0)+0.02 and
                           (met.get("multiclass_brier") is not None) and
                           met.get("multiclass_brier",2.0)<=0.90)
                 item["xgboost"]["inference_eligible"]=bool(eligible)
@@ -140,7 +140,7 @@ def main():
                     reason for condition,reason in (
                         (wf.get("state")!="WALK_FORWARD_COMPLETE","WALK_FORWARD_NOT_COMPLETE"),
                         (wf.get("folds",0)<5,"TOO_FEW_WALK_FORWARD_FOLDS"),
-                        (wf.get("mean_accuracy",0)<=majority_baseline+0.02,"WALK_FORWARD_NOT_ABOVE_MAJORITY_BASELINE"),
+                        (wf.get("mean_accuracy",0)<=wf.get("mean_majority_baseline",1.0)+0.02,"WALK_FORWARD_NOT_ABOVE_FOLD_MAJORITY_BASELINE"),
                         (met.get("multiclass_brier") is None or met.get("multiclass_brier",2.0)>0.90,"MULTICLASS_BRIER_HIGH"),
                         (met.get("balanced_accuracy",0)<0.38,"BALANCED_ACCURACY_LOW"),
                         (classes.get("0",{}).get("recall",0)<0.08,"DOWN_RECALL_LOW"),
