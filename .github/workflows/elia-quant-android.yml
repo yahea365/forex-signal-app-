@@ -200,7 +200,7 @@ jobs:
         with:
           name: elia-quant-android-online-apk
           path: |
-            android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk
-            android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk.sha256
+            android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk
+            android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
           if-no-files-found: error
           retention-days: 30
