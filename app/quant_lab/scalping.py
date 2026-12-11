@@ -569,7 +569,10 @@ def frame_from_snapshot(rows: list[dict]) -> pd.DataFrame:
 
 def _probability_up(model_status: dict) -> Optional[float]:
     # Only checksum-approved artifacts that the runtime actually loaded may vote.
-    if not isinstance(model_status, dict) or model_status.get("state") != "READY":
+    # The artifact inference service reports PREDICTIONS_AVAILABLE when it has
+    # loaded an eligible model and produced research probabilities. Requiring
+    # the literal state READY here silently disabled every valid model output.
+    if not isinstance(model_status, dict) or model_status.get("state") not in {"READY", "PREDICTIONS_AVAILABLE"}:
         return None
     if not model_status.get("verified_models"):
         return None
