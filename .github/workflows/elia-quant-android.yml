@@ -1,5 +1,5 @@
 name: Build ELIA QUANT Android APKs
-# ELIA QUANT 1.3.6 engine-repair release candidate
+# ELIA QUANT 1.3.7 USDJPY history and install-validation release candidate
 
 on:
   push:
