@@ -59,9 +59,9 @@ def _refresh_predictive_m15_history(snapshot: dict[str, Any], now_ms: int) -> di
                 from app.dukascopy_history_provider import fetch_dukascopy_m15
             except ImportError:
                 from ..dukascopy_history_provider import fetch_dukascopy_m15
-            downloaded = fetch_dukascopy_m15(days=30, now_ms=now_ms)
+            downloaded = fetch_dukascopy_m15(days=60, now_ms=now_ms)
             accepted = {
-                symbol: rows[-1200:]
+                symbol: rows[-3000:]
                 for symbol, rows in downloaded.items()
                 if isinstance(rows, list) and len(rows) >= 520
             }
@@ -106,7 +106,7 @@ def _refresh_predictive_m15_history(snapshot: dict[str, Any], now_ms: int) -> di
                                  "close": c, "complete": True}
             except (KeyError, TypeError, ValueError, OverflowError):
                 continue
-        combined = [by_ts[k] for k in sorted(by_ts)][-1200:]
+        combined = [by_ts[k] for k in sorted(by_ts)][-3000:]
         if combined:
             symbol_root["M15"] = combined
             # USDJPY fallback: aggregate genuine closed M15 bars into larger
@@ -140,7 +140,7 @@ def _refresh_predictive_m15_history(snapshot: dict[str, Any], now_ms: int) -> di
         details[symbol] = {
             "state": "READY" if len(combined) >= 520 else "INSUFFICIENT",
             "bars": len(combined),
-            "source": "Dukascopy 30-day tick history + live ELIA TRADE M15" if history else "ELIA TRADE M15 only",
+            "source": "Dukascopy 60-day tick history + live ELIA TRADE M15" if history else "ELIA TRADE M15 only",
             "latest_bar_ts": combined[-1]["ts"] if combined else None,
         }
     return {"symbols": details, "cache_refreshed": refreshed,
@@ -314,6 +314,17 @@ def build_readonly_snapshot() -> dict[str, Any]:
         # closed OHLC bars; each symbol/timeframe is handled independently.
         for symbol in SYMBOLS:
             report["candles"][symbol] = {}
+            if symbol == "USDJPY":
+                # ELIA TRADE exposes EURUSD/GBPUSD candles only. USDJPY is
+                # supplied by the independent Dukascopy M15 history path below;
+                # M5 is explicitly optional until a validated source exists.
+                for timeframe in TIMEFRAMES:
+                    report["candles"][symbol][timeframe] = {
+                        "state": "UNAVAILABLE" if timeframe == "M5" else "PENDING_FALLBACK",
+                        "count": 0,
+                        "reason": "USDJPY uses validated Dukascopy fallback; M5 is optional",
+                    }
+                continue
             for timeframe in TIMEFRAMES:
                 try:
                     data = _get_json(client, base + "/api/candles",
@@ -506,14 +517,21 @@ def build_readonly_snapshot() -> dict[str, Any]:
             "reason": "USDJPY M5 source not validated; no synthetic M5 candles",
         }
 
-    candle_ready = sum(1 for sym in SYMBOLS for tf in TIMEFRAMES
-                       if report["candles"].get(sym, {}).get(tf, {}).get("state") == "READY")
+    required_timeframes = [
+        (sym, tf) for sym in SYMBOLS for tf in TIMEFRAMES
+        if not (sym == "USDJPY" and tf == "M5")
+    ]
+    candle_ready = sum(
+        1 for sym, tf in required_timeframes
+        if report["candles"].get(sym, {}).get(tf, {}).get("state") == "READY"
+    )
     quotes_ready = sum(1 for sym in SYMBOLS
                        if report["quotes"].get(sym, {}).get("state") == "FRESH")
     report["ready_timeframes"] = candle_ready
-    report["total_timeframes"] = len(SYMBOLS) * len(TIMEFRAMES)
+    report["total_timeframes"] = len(required_timeframes)
+    report["optional_timeframes"] = ["USDJPY:M5"]
     report["fresh_quotes"] = quotes_ready
-    report["state"] = "READY" if candle_ready == len(SYMBOLS) * len(TIMEFRAMES) and quotes_ready == len(SYMBOLS) else "PARTIAL"
+    report["state"] = "READY" if candle_ready == len(required_timeframes) and quotes_ready == len(SYMBOLS) else "PARTIAL"
     snapshot["now_ms"] = int(time.time() * 1000)
     report["snapshot_created_at"] = snapshot["now_ms"]
     report["note"] = ("داده کندل از API فقط‌خواندنی ELIA TRADE؛ قیمت لحظه‌ای از BiQuote؛ "
