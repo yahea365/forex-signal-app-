@@ -41,6 +41,8 @@ on:
       - "app/elia_eight_core.py"
       - "tests/test_elia_eight_core.py"
       - "app/elia_v3_adapter.py"
+      - "app/dukascopy_history_provider.py"
+      - "tests/test_dukascopy_history_provider.py"
       - "market_context_gate_v1.py"
       - "news_signal_context_v1.py"
       - "tests/test_quant_news_release_policy.py"
