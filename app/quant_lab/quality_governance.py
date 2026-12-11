@@ -461,7 +461,7 @@ class SignalResolver:
         if now is not None:
             snapshot = dict(snapshot)
             snapshot["now_ms"] = int(now.timestamp() * 1000)
-        return update_counterfactuals(snapshot, self.path)
+        return update_counterfactuals(snapshot, self.path, max_age_hours=self.max_age_hours)
 
     def counterfactual_full_report(self) -> dict[str, Any]:
         con = _connect(self.path)
