@@ -16,7 +16,8 @@ def test_invalid_stop_is_vetoed_and_preserved_in_decisions():
     assert result["decisions"][0]["reason_codes"] == ["INVALID_STOP"]
 
 
-def test_news_context_does_not_create_blanket_veto():
+def test_news_context_does_not_create_blanket_veto(tmp_path):
+    from app.quant_lab.auto_signal_history import record_signal_decisions, list_signal_history
     signal = _sig()
     signal["governance"] = {"warnings": ["UNRESOLVED_HIGH_IMPACT_RELEASE"]}
     symbols = {"EURUSD": {"signals": [signal]}}
@@ -26,6 +27,12 @@ def test_news_context_does_not_create_blanket_veto():
     assert result["decisions"][0]["decision"] == "REVIEW"
     assert "UNRESOLVED_HIGH_IMPACT_RELEASE" in result["decisions"][0]["reason_codes"]
     assert len(symbols["EURUSD"]["signals"]) == 1
+    db = str(tmp_path / "post-release-review.sqlite3")
+    ledger = record_signal_decisions({"meta_governance": result, "symbols": symbols},
+                                     "post-release-scan", db)
+    assert ledger["recorded"] == 1
+    events = list_signal_history(path=db)["events"]
+    assert any(event["event"] == "META_REVIEW" for event in events)
 
 
 def test_hidden_self_hedge_vetoes_both_candidates():
