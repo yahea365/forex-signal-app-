@@ -29,7 +29,7 @@ def test_quant_bundle_version_is_bumped_for_engine_repair_release():
     workflow = (ROOT / ".github" / "workflows" / "elia-quant-android.yml").read_text(encoding="utf-8")
     assert "1.3.7" in html
     assert "1.3.1" not in html
-    assert "PfxVersionCode=23" in workflow
+    assert "PfxVersionCode=24" in workflow
     assert "PfxVersionName=1.3.7" in workflow
 
 
