@@ -8,7 +8,7 @@ on:
       - "Dockerfile.quant"
       - "app/quant_lab/**"
       - "app/quant_lab/release_137/**"
-      - "tests/test_release_137_governance.py"
+      - "tests/test_release_137_governance.py tests/test_elia_eight_core.py"
       - "requirements-quant-ml.txt"
       - "tests/test_quant_predictive_models_ledger.py"
       - "tests/test_quant_api_ledger.py"
