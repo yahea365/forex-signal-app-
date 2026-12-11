@@ -312,7 +312,7 @@ def dedupe_signals(signals: list[dict[str, Any]], time_window_minutes: int = 15)
     for stamp, index, identity, entry, pip, sig in sorted(prepared, key=lambda x: (x[0], x[1]), reverse=True):
         duplicate = any(
             old_identity == identity and abs(stamp-old_stamp) <= window_ms
-            and abs(entry-old_entry) <= max(pip, old_pip) * 0.5
+            and abs(entry-old_entry) <= max(pip, old_pip) * 1.0
             for old_stamp, old_identity, old_entry, old_pip, _ in kept
         )
         if not duplicate:
