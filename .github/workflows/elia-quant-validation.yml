@@ -1,0 +1,26 @@
+name: ELIA QUANT validation
+
+on:
+  push:
+    branches:
+      - "repair/elia-quant-full-package-*"
+  pull_request:
+    branches:
+      - "repair/elia-quant-engine-quality-*"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install application dependencies
+        run: python -m pip install -r requirements-app.txt
+      - name: Compile application modules
+        run: python -m compileall -q app signal_engine_v1.py market_context_gate_v1.py news_signal_context_v1.py
+      - name: Run test suite
+        run: python -m pytest -q
