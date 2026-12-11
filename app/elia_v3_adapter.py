@@ -170,6 +170,27 @@ def _adaptive_scalp_levels(signal: dict[str, Any], bars: list[Bar],
     return result
 
 
+def _apply_pair_eligibility_guard(signal: dict[str, Any], symbol: str) -> dict[str, Any]:
+    """Quarantine USDJPY candidates from Meta acceptance until its math audit passes."""
+    if str(symbol).upper().replace("/", "") != "USDJPY":
+        return signal
+    governance = signal.get("governance")
+    if not isinstance(governance, dict):
+        governance = {}
+        signal["governance"] = governance
+    warnings = list(governance.get("warnings") or [])
+    if "USDJPY_CALCULATION_QUARANTINE" not in warnings:
+        warnings.append("USDJPY_CALCULATION_QUARANTINE")
+    governance["warnings"] = warnings
+    signal["usd_jpy_eligibility"] = {
+        "state": "QUARANTINED",
+        "accepted_for_signal_history": False,
+        "reason": "USDJPY calculation audit and independent validation are pending",
+        "execution_enabled": False,
+    }
+    return signal
+
+
 def _swing_reversal_confirmation(direction: str, h1: list[Bar], h4: list[Bar]) -> dict[str, Any]:
     """Confirm a swing reversal only after closed-H1 structure break and H1/H4 alignment.
 
@@ -338,11 +359,19 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         result["signal_independence"] = classify_signal_clusters(signal_rows, spread_pips, pip_size=(0.01 if symbol.endswith("JPY") else 0.0001))
         for sig in signal_rows:
             # Apply one cycle-aligned observation horizon to baseline, MoE and USDJPY motors.
-            cycle = str(sig.get("cycle") or sig.get("engine") or "SCALP").upper()
+            raw_cycle = str(sig.get("cycle") or sig.get("engine") or "SCALP").upper()
+            if "MULTI" in raw_cycle or "POSITION" in raw_cycle:
+                cycle = "MULTI_DAY"
+            elif "SWING" in raw_cycle:
+                cycle = "SWING"
+            elif "REVERSAL" in raw_cycle:
+                cycle = "REVERSAL"
+            else:
+                cycle = "SCALP"
+            sig["cycle"] = cycle
             cycle_timeout = {"SCALP": 90, "SWING": 2 * 24 * 60,
-                             "MULTI_DAY": 7 * 24 * 60, "REVERSAL": 240}.get(cycle)
-            if cycle_timeout is not None:
-                sig["expires_minutes"] = cycle_timeout
+                             "MULTI_DAY": 7 * 24 * 60, "REVERSAL": 240}[cycle]
+            sig["expires_minutes"] = cycle_timeout
             # Give each independently generated source a stable motor marker
             # before corroboration/promotion is evaluated.
             sig.setdefault("motor_id", (
@@ -353,6 +382,7 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
                 sig, bars, news, symbol, now_ms, spread_pips,
                 pip_size=(0.01 if symbol.endswith("JPY") else 0.0001)
             )
+            _apply_pair_eligibility_guard(sig, symbol)
             direction = sig.get("direction")
             dxy_aligned = None
             if dxy_ok and direction in ("BUY", "SELL") and market_dxy_bias:
