@@ -39,6 +39,11 @@ from .news.news_engine import evaluate_news_intelligence
 # Quality governance remains annotation-only; no execution path is imported here.
 from .quality_governance import (VetoBalancer, DirectionDiagnostic, PairEngineCheck,
     SignalResolver, dedupe_signals, format_score)
+from .release_137 import ArtifactRegistry, ReleaseConfig, DecisionTrace, evaluate_candidate
+
+_RELEASE_CONFIG = ReleaseConfig()
+_ARTIFACT_REGISTRY = ArtifactRegistry(_RELEASE_CONFIG)
+_DECISION_TRACE = DecisionTrace()
 
 app = FastAPI(title="ELIA QUANT Research API", version=MODEL_VERSION,
               description="Independent research forecasts only; no trading or broker execution.")
@@ -180,6 +185,31 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
                     "trade_vote": False,
                 }
         analysis["quant_predictive_models"] = model_statuses
+        # 1.3.7: explicit artifact readiness, independent from baseline signal eligibility.
+        artifact_report = _ARTIFACT_REGISTRY.inspect()
+        analysis["artifact_registry"] = artifact_report
+        # Persist an auditable trace for emitted candidates and silent engines.
+        for trace_symbol, trace_item in (analysis.get("symbols") or {}).items():
+            if not isinstance(trace_item, dict):
+                continue
+            bars_by_tf = ((snapshot.get("bars") or {}).get(trace_symbol) or {})
+            for candidate in (trace_item.get("signals") or []):
+                if not isinstance(candidate, dict):
+                    continue
+                cycle = str(candidate.get("cycle") or candidate.get("engine") or "SCALP").upper()
+                tf = _RELEASE_CONFIG.timeframe(cycle) or "M15"
+                trace = evaluate_candidate(candidate, symbol=trace_symbol, cycle=cycle,
+                    candle_count=len(bars_by_tf.get(tf) or []), min_candles=_RELEASE_CONFIG.min_candles,
+                    artifact_state=artifact_report.get("state", "ARTIFACTS_UNAVAILABLE"))
+                _DECISION_TRACE.record({"kind":"SIGNAL_CANDIDATE", **trace,
+                    "engine":candidate.get("engine"), "motor_id":candidate.get("motor_id"),
+                    "entry":candidate.get("entry"), "stop_loss":candidate.get("stop_loss"),
+                    "take_profits":candidate.get("take_profits")})
+            for engine_name, engine_diag in (trace_item.get("engine_diagnostics") or {}).items():
+                if isinstance(engine_diag, dict) and str(engine_diag.get("status", "WAIT")).upper() in {"WAIT","BLOCKED","SILENCE"}:
+                    _DECISION_TRACE.record({"kind":"ENGINE_NON_SIGNAL", "symbol":trace_symbol,
+                        "engine":engine_name, "decision":str(engine_diag.get("status","WAIT")).upper(),
+                        "reason_codes":engine_diag.get("reasons") or [], "research_models_can_veto":False})
         # Shadow-only diagnostics: never modify, suppress, or rewrite baseline signals.
         try:
             from .shadow_quality import evaluate_shadow_quality
@@ -598,6 +628,19 @@ def quant_latest_automatic_signals() -> dict[str, Any]:
 def health() -> dict[str, Any]:
     return {"status": "ok", "service": "elia-quant", "model_version": MODEL_VERSION,
             "execution_enabled": False}
+
+@app.get("/health/artifacts")
+def health_artifacts() -> dict[str, Any]:
+    """Readiness of reviewed research weights; not used as Railway liveness check."""
+    report = _ARTIFACT_REGISTRY.inspect()
+    if not report.get("ready"):
+        raise HTTPException(status_code=503, detail=report)
+    return report
+
+
+@app.get("/api/quant/decision-trace/latest")
+def decision_trace_latest(limit: int = 100) -> dict[str, Any]:
+    return {"items": _DECISION_TRACE.tail(limit), "execution_enabled": False}
 
 
 @app.post("/api/quant/forecast")
