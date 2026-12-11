@@ -157,3 +157,17 @@ def test_three_class_sell_confidence_uses_down_not_one_minus_up():
     )).decide(ctx)
     assert decision.action == "SELL"
     assert decision.confidence == 0.70
+
+
+def test_tracker_ignores_duplicate_quote_timestamps(tmp_path):
+    tracker = ScalpTracker(ScalpConfig(), tmp_path / "scalp-state.json")
+    opened = datetime(2026, 1, 1, 10, tzinfo=timezone.utc)
+    candidate = ScalpCandidate("dup", "EURUSD", "BUY", 1.1000, 10, 5,
+                               1.1010, 1.0995, opened)
+    tracker._open.append(candidate)
+    tick = datetime(2026, 1, 1, 10, 1, tzinfo=timezone.utc)
+    tracker.update(candidate, 1.1006, 1.1007, tick)
+    first_mfe = candidate.mfe_pips
+    tracker.update(candidate, 1.1009, 1.1010, tick)
+    assert candidate.mfe_pips == first_mfe
+    assert candidate.last_quote_at == tick
