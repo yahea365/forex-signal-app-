@@ -145,6 +145,7 @@ class ScalpCandidate:
         row = asdict(self)
         row["opened_at"] = self.opened_at.isoformat()
         row["closed_at"] = self.closed_at.isoformat() if self.closed_at else None
+        row["last_quote_at"] = self.last_quote_at.isoformat() if self.last_quote_at else None
         return row
 
     @classmethod
