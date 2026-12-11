@@ -412,7 +412,7 @@ class SignalResolver:
     executed trades.
     """
 
-    def __init__(self, ledger: Any = None, max_age_hours: int = 48, path: str | None = None):
+    def __init__(self, ledger: Any = None, max_age_hours: int = 192, path: str | None = None):
         self.ledger = ledger
         self.max_age_hours = max(1, int(max_age_hours))
         self.path = path
