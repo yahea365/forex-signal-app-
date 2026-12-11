@@ -157,10 +157,12 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
                                   predict_from_trained_artifacts, snapshot, symbol, cycle, model_dir))
                 models = prediction.get("models") or {}
                 errors = prediction.get("model_errors") or {}
+                model_artifact_states = cycle_artifacts.get("models") or {}
                 def _research_direction(model_name: str) -> dict[str, Any]:
                     values = models.get(model_name)
                     if not isinstance(values, dict):
-                        state = "ERROR" if model_name in errors else "NOT_TRAINED_OR_NOT_VALIDATED"
+                        artifact_state = (model_artifact_states.get(model_name) or {}).get("state")
+                        state = ("ERROR_" + str(errors[model_name])) if model_name in errors else (artifact_state or "NOT_TRAINED_OR_NOT_VALIDATED")
                         return {"state": state, "direction": "WAIT", "probabilities": None,
                                 "confidence": None, "trade_vote": False}
                     try:
