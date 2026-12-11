@@ -739,6 +739,30 @@ def quant_scalping_latest() -> dict[str, Any]:
             "execution_enabled": False, "broker_orders_enabled": False}
 
 
+@app.get("/api/quant/scalping/diagnose/{pair}")
+def quant_scalping_diagnose(pair: str) -> dict[str, Any]:
+    """Explain the latest scalp decision and expose non-secret model/data gates."""
+    pair = str(pair or "").upper()
+    if pair not in ("EURUSD", "GBPUSD"):
+        raise HTTPException(status_code=404, detail="Unsupported scalp pair")
+    item = ((_scalp_latest.get("symbols") or {}).get(pair) or {})
+    if not item:
+        raise HTTPException(status_code=503, detail="Scalp diagnostics are waiting for the next market scan")
+    decision = item.get("decision") or {}
+    return {
+        "pair": pair,
+        "state": _scalp_latest.get("state", "WAIT"),
+        "decision": decision,
+        "model_probabilities": item.get("model_probabilities"),
+        "bar_counts": item.get("bar_counts") or {},
+        "quote": item.get("quote") or {},
+        "model_probability_available": bool(item.get("model_probability_available")),
+        "open_count": int(item.get("open_count") or 0),
+        "execution_enabled": False,
+        "broker_orders_enabled": False,
+    }
+
+
 @app.get("/api/quant/scalping/health")
 def quant_scalping_health() -> dict[str, Any]:
     return {**ScalpMetrics.health(_SCALP_TRACKER.closed_candidates()),
