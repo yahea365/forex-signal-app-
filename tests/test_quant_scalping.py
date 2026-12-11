@@ -121,3 +121,48 @@ def test_tracker_surfaces_corrupt_persistent_state(tmp_path):
     assert tracker.persistence_error == "STATE_READ_FAILED"
     tracker._save()
     assert tracker.persistence_error is None
+
+
+def _balanced_scalp_context(probability=0.60):
+    idx = pd.date_range("2026-01-05 08:00", periods=240, freq="15min", tz="UTC")
+    close = np.linspace(1.05, 1.08, len(idx))
+    m15 = pd.DataFrame({"open": close, "high": close + .0003,
+                        "low": close - .0003, "close": close}, index=idx)
+    h1idx = pd.date_range("2026-01-01", periods=120, freq="1h", tz="UTC")
+    hclose = np.linspace(1.04, 1.08, len(h1idx))
+    h1 = pd.DataFrame({"open":hclose,"high":hclose+.0004,
+                       "low":hclose-.0004,"close":hclose}, index=h1idx)
+    return ScalpContext("EURUSD", datetime(2026,1,7,9,tzinfo=timezone.utc),
+                        m15, h1, 1.07995, 1.08000,
+                        model_probability_up=probability)
+
+
+def test_scalp_gates_are_balanced_without_weakening_data_integrity():
+    cfg = ScalpConfig()
+    assert cfg.min_probability == 0.58
+    assert cfg.max_probability == 0.42
+    assert cfg.min_confirmations == 1
+    assert cfg.atr_percentile_min == 10.0
+    assert cfg.atr_percentile_max == 90.0
+    assert cfg.max_spread_pips == 1.5
+    assert cfg.min_tp_to_spread_ratio == 4.0
+    assert cfg.min_candles_m15 == 200
+    assert cfg.min_candles_h1 == 100
+    assert cfg.max_nan_ratio == 0.01
+
+
+def test_low_confidence_wait_keeps_actual_probability_visible():
+    engine = ScalpDecisionEngine(ScalpConfig())
+    decision = engine.decide(_balanced_scalp_context(probability=0.55))
+    assert decision.action == "NO_TRADE"
+    assert decision.reason_codes == ["LOW_CONFIDENCE"]
+    assert decision.confidence == 0.55
+    assert decision.ctx_snapshot["probability_is_signal"] is False
+
+
+def test_one_independent_confirmation_is_enough_after_probability_and_h1_gates():
+    engine = ScalpDecisionEngine(ScalpConfig())
+    decision = engine.decide(_balanced_scalp_context(probability=0.60))
+    assert decision.action == "BUY"
+    assert decision.confidence == 0.60
+    assert decision.ctx_snapshot["confirmations"] >= 1
