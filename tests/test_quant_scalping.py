@@ -152,7 +152,7 @@ def test_scalp_gates_are_balanced_without_weakening_data_integrity():
 
 
 def test_low_confidence_wait_keeps_actual_probability_visible():
-    engine = ScalpDecisionEngine(ScalpConfig())
+    engine = ScalpDecisionEngine(ScalpConfig(atr_percentile_min=0.0, atr_percentile_max=100.0))
     decision = engine.decide(_balanced_scalp_context(probability=0.55))
     assert decision.action == "NO_TRADE"
     assert decision.reason_codes == ["LOW_CONFIDENCE"]
@@ -161,7 +161,7 @@ def test_low_confidence_wait_keeps_actual_probability_visible():
 
 
 def test_one_independent_confirmation_is_enough_after_probability_and_h1_gates():
-    engine = ScalpDecisionEngine(ScalpConfig())
+    engine = ScalpDecisionEngine(ScalpConfig(atr_percentile_min=0.0, atr_percentile_max=100.0))
     decision = engine.decide(_balanced_scalp_context(probability=0.60))
     assert decision.action == "BUY"
     assert decision.confidence == 0.60
