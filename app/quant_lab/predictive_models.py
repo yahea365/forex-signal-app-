@@ -233,8 +233,10 @@ def classification_metrics(y_true: Any, predicted: Any, probabilities: Any=None)
             "confusion_matrix":matrix}
     if probabilities is not None:
         try:
+            # Standard multiclass Brier score: sum over classes, then mean over samples.
+            # Do not divide by class count; doing so understated calibration error by 3x.
             brier=sum(sum((float(probabilities[i][j])-(1.0 if int(y_true[i])==j else 0.0))**2
-                          for j in labels)/3 for i in range(n))/n
+                          for j in labels) for i in range(n))/n
             result["multiclass_brier"]=round(brier,6)
         except (IndexError,TypeError,ValueError):
             result["multiclass_brier"]=None
@@ -323,7 +325,7 @@ except ImportError:
             raise RuntimeError("PyTorch نصب نیست؛ معماری CNN-BiLSTM فقط تعریف پژوهشی است.")
 
 def train_cnn_bilstm_chronological(X: Any, y: Any, epochs: int=25,
-                                  patience: int=5) -> dict[str,Any]:
+                                  patience: int=5, purge_gap: int=3) -> dict[str,Any]:
     """Train optional PyTorch CNN-BiLSTM using ordered train/validation/test splits."""
     try:
         import torch
@@ -332,7 +334,7 @@ def train_cnn_bilstm_chronological(X: Any, y: Any, epochs: int=25,
         return {"state":"DEPENDENCY_MISSING","dependency":"torch","trained":False}
     try:
         torch.manual_seed(17)
-        (Xtr,ytr),(Xv,yv),(Xt,yt)=chronological_split(X,y,purge_gap=3)
+        (Xtr,ytr),(Xv,yv),(Xt,yt)=chronological_split(X,y,purge_gap=purge_gap)
         tx=torch.tensor(Xtr,dtype=torch.float32); ty=torch.tensor(ytr,dtype=torch.long)
         vx=torch.tensor(Xv,dtype=torch.float32); vy=torch.tensor(yv,dtype=torch.long)
         testx=torch.tensor(Xt,dtype=torch.float32); testy=torch.tensor(yt,dtype=torch.long)
@@ -363,7 +365,7 @@ def train_cnn_bilstm_chronological(X: Any, y: Any, epochs: int=25,
             metrics=classification_metrics(yt,pred.tolist(),probs.tolist())
         return {"state":"TRAINED_RESEARCH_ONLY","trained":True,"model":model,
                 "metrics":metrics,"chronological_test_accuracy":metrics["accuracy"],"test_samples":len(yt),
-                "best_validation_loss":round(best,6),"shuffle":False,"purge_gap":3,"scaler_fit_scope":"train_only",
+                "best_validation_loss":round(best,6),"shuffle":False,"purge_gap":purge_gap,"scaler_fit_scope":"train_only",
                 "feature_mean":mean.reshape(-1).tolist(),"feature_scale":scale.reshape(-1).tolist(),
                 "class_weights":class_weights.tolist(),
                 "warning":"یک آزمون زمانی واحد است؛ برای ارزیابی معتبر به walk-forward تکرارشونده و هزینه معاملات نیاز است."}
