@@ -19,7 +19,7 @@ android {
     defaultConfig {
         applicationId fxApplicationId
         minSdk 26
-        targetSdk 35
+        targetSdk 34
         versionCode fxVersionCode
         versionName fxVersionName
         resValue 'string', 'app_name', fxAppName
@@ -48,7 +48,7 @@ android {
 
     buildTypes {
         debug { applicationIdSuffix '.debug'; versionNameSuffix '-debug' }
-        release { minifyEnabled false }
+        release {\n            minifyEnabled false\n            // Signed with the standard local debug key for a directly installable test APK.\n            signingConfig signingConfigs.debug\n        }
     }
 }
 
