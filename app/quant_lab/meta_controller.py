@@ -6,7 +6,8 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 from .quality_governance import VetoBalancer, PromotionRule
-HARD_VETOES = {"INVALID_DIRECTION", "INVALID_ENTRY", "INVALID_STOP", "INVALID_TARGETS", "HIDDEN_SELF_HEDGE_WITHIN_SPREAD", "INVALID_PRICE_DATA", "HIGH_MODEL_UNCERTAINTY"}
+HARD_VETOES = {"INVALID_DIRECTION", "INVALID_ENTRY", "INVALID_STOP", "INVALID_TARGETS", "INVALID_PRICE_DATA", "HIGH_MODEL_UNCERTAINTY"}
+ADVISORY_VETOES = {"REGIME_ENGINE_MISMATCH", "REVERSAL_PENDING_50_TP_SAMPLES"}
 def _number(value: Any) -> float | None:
     try:
         result = float(value)
@@ -80,33 +81,40 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
             soft_vetoes = list(signal.get("soft_vetoes") or [])
             reasons = list(hard) + list(incomplete)
             for warning in warnings:
-                if str(warning) in HARD_VETOES:
-                    if str(warning) not in hard:
-                        hard.append(str(warning))
-                    reasons.append(str(warning))
+                name = str(warning)
+                if name in HARD_VETOES:
+                    if name not in hard:
+                        hard.append(name)
+                    reasons.append(name)
                     continue
-                health = veto_health.get(str(warning), {})
-                veto_status = str(health.get("status") or "OK").upper()
-                # Non-integrity vetoes above the 40% cap become annotations,
-                # not candidate rejection/watchlist gates. Hard vetoes never soften.
-                if str(warning) not in HARD_VETOES and veto_status in ("SOFT_MODE", "DISABLED"):
-                    veto_balancer.apply_soft_mode(
-                        str(warning), signal, multiplier=0.5,
-                        disabled=(veto_status == "DISABLED")
-                    )
-                    if str(warning) not in soft_vetoes:
-                        soft_vetoes.append(str(warning))
-                    reasons.append(str(warning) + "_" + veto_status)
+                health = veto_health.get(name, {})
+                veto_status = str(health.get("status") or "INSUFFICIENT_EVIDENCE").upper()
+                # Regime mismatch is retained as an auditable advisory, not a veto.
+                # A reversal sample gate is also informational until outcomes mature.
+                if name in ADVISORY_VETOES:
+                    veto_balancer.apply_soft_mode(name, signal, multiplier=0.75, disabled=False)
+                    if name not in soft_vetoes:
+                        soft_vetoes.append(name)
+                    reasons.append(name + "_ADVISORY")
+                elif veto_status == "REVIEW_SOFTEN":
+                    veto_balancer.apply_soft_mode(name, signal, multiplier=0.75, disabled=False)
+                    if name not in soft_vetoes:
+                        soft_vetoes.append(name)
+                    reasons.append(name + "_OUTCOME_REVIEW_SOFTEN")
                 else:
-                    effective_warnings.append(str(warning))
-                    reasons.append(str(warning))
+                    effective_warnings.append(name)
+                    reasons.append(name)
             signal["soft_vetoes"] = list(dict.fromkeys(soft_vetoes))
             state = "REJECTED" if hard else "REVIEW" if incomplete or effective_warnings else "ACCEPTED"
             if not hard and any(reason in effective_warnings for reason in (
-                "UNRESOLVED_HIGH_IMPACT_RELEASE", "REGIME_ENGINE_MISMATCH",
+                "UNRESOLVED_HIGH_IMPACT_RELEASE",
                 "VOLATILITY_DEAD_SCALP_REVIEW", "VOLATILITY_EXTREME_MANUAL_REVIEW",
             )):
                 state = "WATCHLIST"
+            engine_name = str(signal.get("motor_id") or signal.get("engine") or signal.get("source") or "").upper().replace("_", "-")
+            if not hard and "CORE-SCALP" in engine_name:
+                state = "REVIEW"
+                reasons.append("CORE_SCALP_QUARANTINED_REVIEW_ONLY")
             entry = _number(signal.get("entry"))
             if not hard and entry is not None:
                 for previous in (history.get(symbol) or []):
@@ -144,7 +152,9 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                 if tolerance > 0 and right["decision"] != "REJECTED" and a.get("direction") != b.get("direction") and ea is not None and eb is not None and abs(ea-eb) <= tolerance + 1e-12:
                     left["reasons"].append("HIDDEN_SELF_HEDGE_WITHIN_SPREAD")
                     right["reasons"].append("HIDDEN_SELF_HEDGE_WITHIN_SPREAD")
-                    left["decision"] = right["decision"] = "REJECTED"
+                    # Preserve both counterfactual candidates for review; do not erase
+                    # potentially useful setups or label a spread-level conflict as invalid data.
+                    left["decision"] = right["decision"] = "REVIEW"
         active = []
         for candidate in prepared:
             signal, state = candidate["signal"], candidate["decision"]
@@ -154,31 +164,50 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
             beta_multiplier = 0.5 if beta is not None and abs(beta) >= 0.95 else 1.0
             if beta_multiplier < 1: reasons.append("REGIME_EXTREME")
             soft_vetoes = list(dict.fromkeys(signal.get("soft_vetoes") or []))
-            if soft_vetoes: beta_multiplier = min(beta_multiplier, 0.5)
-            # Preserve regime-router and volatility reductions attached upstream.
+            # Advisory vetoes reduce the research risk budget modestly (25%), not by
+            # an arbitrary 50%; hard data-integrity checks remain separate.
             existing_risk = signal.get("risk_governance") if isinstance(signal.get("risk_governance"), dict) else {}
             upstream_multiplier = _number(existing_risk.get("risk_budget_multiplier")) or 1.0
-            multiplier = min(upstream_multiplier, beta_multiplier)
+            soft_multiplier = 0.75 if soft_vetoes else 1.0
+            multiplier = min(upstream_multiplier, beta_multiplier, soft_multiplier)
             signal["risk_governance"] = {**existing_risk,
                 "regime_extreme": beta_multiplier < 1, "risk_budget_multiplier": multiplier,
                 "beta": beta, "soft_vetoes": soft_vetoes, "execution_enabled": False}
-            # REVERSAL candidates remain shadow-only until at least 50 resolved TP outcomes.
-            engine_name = str(signal.get("motor_id") or signal.get("engine") or signal.get("source") or "").upper()
+            # Reversal sample count is a confidence annotation, not a veto.
             if "REVERSAL" in engine_name:
                 try:
                     from .observer import _connect as _observer_connect
                     _oc = _observer_connect()
                     try:
-                        _tp_n = _oc.execute("SELECT COUNT(*) FROM observer_candidates WHERE engine LIKE ? AND outcome IN ('TP1','TP2','TP3')", (f"%{engine_name}%",)).fetchone()[0]
+                        _counts = _oc.execute(
+                            "SELECT COUNT(*), SUM(outcome IN ('TP1','TP2','TP3')), SUM(outcome='SL') "
+                            "FROM observer_candidates WHERE engine LIKE ? AND outcome IN ('TP1','TP2','TP3','SL')",
+                            (f"%{engine_name}%",)
+                        ).fetchone()
                     finally:
                         _oc.close()
+                    _resolved_n = int(_counts[0] or 0)
+                    _tp_n = int(_counts[1] or 0)
+                    _sl_n = int(_counts[2] or 0)
                 except Exception:
-                    _tp_n = 0
-                signal["reversal_engine_status"] = {"state": "DISABLED_PENDING_SAMPLES" if _tp_n < 50 else "SHADOW_EVALUATION_READY",
-                    "resolved_tp_samples": int(_tp_n), "required_tp_samples": 50}
-                if _tp_n < 50:
-                    state = "WATCHLIST"
+                    _resolved_n = _tp_n = _sl_n = 0
+                signal["reversal_engine_status"] = {
+                    "state": "PROVISIONAL_REVIEW" if _resolved_n < 50 else "OUTCOME_SAMPLE_READY",
+                    "resolved_samples": _resolved_n, "tp_first": _tp_n,
+                    "sl_first": _sl_n, "required_resolved_samples": 50,
+                    "win_rate": round(_tp_n / _resolved_n, 4) if _resolved_n else None,
+                    "execution_enabled": False,
+                }
+                if _resolved_n < 50:
                     reasons.append("REVERSAL_PENDING_50_TP_SAMPLES")
+                    if "REVERSAL_PENDING_50_TP_SAMPLES" not in soft_vetoes:
+                        soft_vetoes.append("REVERSAL_PENDING_50_TP_SAMPLES")
+                    veto_balancer.apply_soft_mode(
+                        "REVERSAL_PENDING_50_TP_SAMPLES", signal,
+                        multiplier=0.75, disabled=False
+                    )
+                    signal["soft_vetoes"] = list(dict.fromkeys(soft_vetoes))
+                    multiplier = min(multiplier, 0.75)
             # Evaluate both clean candidates and WATCHLIST candidates. Soft vetoes
             # remain visible and reduce the research risk budget; they do not prevent
             # promotion once the explicit quality checks pass.
@@ -195,8 +224,7 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                     promotion = promotion_rule.evaluate(signal, {
                         "session_ok": bool(signal.get("session_ok", fx_week_open)),
                         "gates_blocked": any(reason in reasons for reason in (
-                            "UNRESOLVED_HIGH_IMPACT_RELEASE", "REVERSAL_PENDING_50_TP_SAMPLES",
-                            "REGIME_ENGINE_MISMATCH", "VOLATILITY_DEAD_SCALP_REVIEW",
+                            "UNRESOLVED_HIGH_IMPACT_RELEASE", "VOLATILITY_DEAD_SCALP_REVIEW",
                             "VOLATILITY_EXTREME_MANUAL_REVIEW",
                         )),
                     })
