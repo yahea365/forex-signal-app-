@@ -278,35 +278,49 @@ class PairEngineCheck:
         return report
 
 
+def _timestamp_ms(value: Any) -> float | None:
+    stamp = _finite(value)
+    if stamp is None:
+        return None
+    return stamp * 1000.0 if abs(stamp) < 100_000_000_000 else stamp
+
+
 def dedupe_signals(signals: list[dict[str, Any]], time_window_minutes: int = 15) -> list[dict[str, Any]]:
-    """Deduplicate repeated same-engine setup rows while preserving independent motors."""
+    """Suppress same-engine same-setup duplicates using a rolling time window.
+
+    A sliding comparison catches duplicates across clock-bucket boundaries.
+    Different engines remain independent and are never deduplicated together.
+    """
     window_ms = max(1, int(time_window_minutes)) * 60_000
-    chosen: dict[tuple[Any, ...], dict[str, Any]] = {}
-    for sig in signals or []:
+    prepared, passthrough = [], []
+    for index, sig in enumerate(signals or []):
         if not isinstance(sig, dict):
             continue
         pair = str(sig.get("symbol") or sig.get("pair") or "").upper()
         direction = str(sig.get("direction") or "").upper()
         entry = _finite(sig.get("entry"))
         pip = _finite(sig.get("pip_size")) or (0.01 if pair.endswith("JPY") else 0.0001)
-        stamp = _finite(sig.get("timestamp_ms") or sig.get("created_ms") or sig.get("ts"))
-        if stamp is None:
-            stamp = _finite(sig.get("timestamp"))
+        stamp = _timestamp_ms(sig.get("timestamp_ms") or sig.get("created_ms") or sig.get("ts") or sig.get("timestamp"))
         if not pair or direction not in ("BUY", "SELL") or entry is None or pip <= 0 or stamp is None:
-            # Unknown identity/time: retain instead of accidentally hiding a valid signal.
-            chosen[(id(sig),)] = sig
+            passthrough.append((index, sig))
             continue
-        engine = str(sig.get("motor_id") or (sig.get("meta_decision") or {}).get("motor_id") or sig.get("engine") or sig.get("source") or "UNKNOWN")
-        bucket = int(stamp // window_ms)
-        key = (pair, direction, engine, round(entry / (2 * pip)), bucket)
-        old = chosen.get(key)
-        if old is None:
-            chosen[key] = sig
-        else:
-            old_stamp = _finite(old.get("timestamp_ms") or old.get("created_ms") or old.get("ts") or old.get("timestamp")) or 0
-            if stamp >= old_stamp:
-                chosen[key] = sig
-    return sorted(chosen.values(), key=lambda s: _finite(s.get("timestamp_ms") or s.get("created_ms") or s.get("ts") or s.get("timestamp")) or 0, reverse=True)
+        engine = str(sig.get("motor_id") or (sig.get("meta_decision") or {}).get("motor_id")
+                     or sig.get("engine") or sig.get("source") or "UNKNOWN")
+        prepared.append((stamp, index, (pair, direction, engine), entry, pip, sig))
+
+    kept = []
+    for stamp, index, identity, entry, pip, sig in sorted(prepared, key=lambda x: (x[0], x[1]), reverse=True):
+        duplicate = any(
+            old_identity == identity and abs(stamp-old_stamp) <= window_ms
+            and abs(entry-old_entry) <= max(pip, old_pip) * 0.5
+            for old_stamp, old_identity, old_entry, old_pip, _ in kept
+        )
+        if not duplicate:
+            kept.append((stamp, identity, entry, pip, sig))
+    merged = [(stamp, sig) for stamp, _, _, _, sig in kept]
+    merged.extend((_timestamp_ms(sig.get("timestamp_ms") or sig.get("created_ms") or sig.get("ts") or sig.get("timestamp")) or 0, sig)
+                  for _, sig in passthrough)
+    return [sig for _, sig in sorted(merged, key=lambda x: x[0], reverse=True)]
 
 
 def format_score(score: Any, scale_max: float | None = None,
@@ -356,10 +370,29 @@ class SignalResolver:
                 return []
             rows = con.execute(
                 """SELECT candidate_id AS id,symbol AS pair,direction,entry,stop_loss AS sl,
-                          take_profits_json AS tps,created_ms,decision AS status,expiry_ms
+                          take_profits_json AS tps,created_ms,decision AS status,expiry_ms,
+                          engine,cycle,reason_codes_json,score,uncertainty
                    FROM observer_candidates WHERE outcome IS NULL ORDER BY created_ms"""
             ).fetchall()
-            return [dict(row) for row in rows]
+            now_ms = int(time.time() * 1000)
+            output = []
+            for row in rows:
+                item = dict(row)
+                try:
+                    item["tps"] = json.loads(item.get("tps") or "[]")
+                except (TypeError, ValueError):
+                    item["tps"] = []
+                try:
+                    item["reason_codes"] = json.loads(item.pop("reason_codes_json", "[]") or "[]")
+                except (TypeError, ValueError):
+                    item["reason_codes"] = []
+                age_ms = max(0, now_ms - int(item.get("created_ms") or now_ms))
+                item["age_hours"] = round(age_ms / 3_600_000, 2)
+                item["expired"] = bool(item.get("expiry_ms") and now_ms >= int(item["expiry_ms"]))
+                item["resolver_state"] = "EXPIRED_PENDING_COUNTERFACTUAL" if item["expired"] else "PENDING"
+                if item["age_hours"] <= self.max_age_hours or item["expired"]:
+                    output.append(item)
+            return output
         finally:
             con.close()
 
