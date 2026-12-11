@@ -139,12 +139,18 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
         # Attach CNN-BiLSTM and XGBoost as independently marked research motors.
         # Missing/untrained models remain WAIT and never veto or rewrite baseline signals.
         model_statuses = {}
-        model_dir = os.environ.get("ELIA_QUANT_MODEL_DIR", "").strip()
+        artifact_report = _ARTIFACT_REGISTRY.inspect()
+        model_dir = os.environ.get("ELIA_QUANT_MODEL_DIR", _RELEASE_CONFIG.artifact_dir).strip()
         for symbol in ("EURUSD", "GBPUSD", "USDJPY"):
             model_statuses[symbol] = {}
             for cycle in ("SCALP", "SWING", "MULTI_DAY"):
-                prediction = ({"state": "ARTIFACTS_UNAVAILABLE", "models": {}, "trade_vote": False}
-                              if not model_dir else await asyncio.to_thread(
+                cycle_artifacts = (((artifact_report.get("models") or {}).get(symbol) or {}).get(cycle) or {})
+                verified_models = [name for name, item in (cycle_artifacts.get("models") or {}).items()
+                                   if isinstance(item, dict) and item.get("eligible") is True]
+                prediction = ({"state": cycle_artifacts.get("state", "ARTIFACTS_UNAVAILABLE"),
+                               "reason": artifact_report.get("reason") or "NO_CHECKSUM_VERIFIED_ELIGIBLE_MODEL",
+                               "models": {}, "trade_vote": False}
+                              if not model_dir or not verified_models else await asyncio.to_thread(
                                   predict_from_trained_artifacts, snapshot, symbol, cycle, model_dir))
                 models = prediction.get("models") or {}
                 errors = prediction.get("model_errors") or {}
@@ -186,7 +192,6 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
                 }
         analysis["quant_predictive_models"] = model_statuses
         # 1.3.7: explicit artifact readiness, independent from baseline signal eligibility.
-        artifact_report = _ARTIFACT_REGISTRY.inspect()
         analysis["artifact_registry"] = artifact_report
         # Persist an auditable trace for emitted candidates and silent engines.
         for trace_symbol, trace_item in (analysis.get("symbols") or {}).items():
@@ -689,9 +694,14 @@ def ledger_get_metrics(x_elia_ledger_key: str | None = Header(default=None)) -> 
 @app.post("/api/quant/models/predict")
 def trained_model_predict(request: ModelPredictRequest) -> dict[str, Any]:
     """Run reviewed offline model artifacts as research-only probability outputs."""
-    model_dir=os.environ.get("ELIA_QUANT_MODEL_DIR")
-    if not model_dir:
-        raise HTTPException(status_code=503,detail="No reviewed model artifact directory configured")
+    model_dir=os.environ.get("ELIA_QUANT_MODEL_DIR", _RELEASE_CONFIG.artifact_dir).strip()
+    registry = _ARTIFACT_REGISTRY.inspect()
+    cycle_report = (((registry.get("models") or {}).get(request.symbol) or {}).get(request.cycle) or {})
+    verified = any(isinstance(item, dict) and item.get("eligible") is True
+                   for item in (cycle_report.get("models") or {}).values())
+    if not verified:
+        raise HTTPException(status_code=503,detail={"state":cycle_report.get("state","ARTIFACTS_UNAVAILABLE"),
+                                                    "artifact_registry":registry})
     if request.symbol not in ("EURUSD","GBPUSD","USDJPY") or request.cycle not in ("SCALP","SWING","MULTI_DAY"):
         raise HTTPException(status_code=422,detail="Unsupported symbol or cycle")
     result=predict_from_trained_artifacts(request.snapshot,request.symbol,
@@ -704,9 +714,10 @@ def trained_model_predict(request: ModelPredictRequest) -> dict[str, Any]:
 def quant_diagnostics() -> dict[str, Any]:
     """Expose a non-secret readiness report for the ELIA QUANT dashboard."""
     from .predictive_models import model_readiness
-    model_dir = os.environ.get("ELIA_QUANT_MODEL_DIR", "").strip()
+    model_dir = os.environ.get("ELIA_QUANT_MODEL_DIR", _RELEASE_CONFIG.artifact_dir).strip()
     model_report = Path(model_dir) / "training_report.json" if model_dir else None
-    artifacts_ready = bool(model_report and model_report.is_file())
+    artifact_registry = _ARTIFACT_REGISTRY.inspect()
+    artifacts_ready = bool(artifact_registry.get("ready"))
     training_summary = None
     if artifacts_ready:
         try:
@@ -729,6 +740,7 @@ def quant_diagnostics() -> dict[str, Any]:
         "execution_enabled": False,
         "predictive_models": model_readiness(),
         "reviewed_model_artifacts_configured": artifacts_ready,
+        "artifact_registry": artifact_registry,
         "trained_model_summary": training_summary,
         "ledger_db_configured": bool(os.environ.get("ELIA_QUANT_LEDGER_DB")),
         "elia_trade_readonly_source_configured": bool(os.environ.get("ELIA_TRADE_READONLY_BASE_URL")),
