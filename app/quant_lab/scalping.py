@@ -43,8 +43,8 @@ class ScalpConfig:
     max_spread_pips: float = 1.5
     min_tp_to_spread_ratio: float = 4.0
     # Balanced volatility envelope: avoid only dead/extreme markets, not normal sessions.
-    atr_percentile_min: float = 10.0
-    atr_percentile_max: float = 90.0
+    atr_percentile_min: float = 5.0
+    atr_percentile_max: float = 95.0
     atr_period: int = 14
     atr_lookback: int = 200
     tp_min_pips: float = 5.0
@@ -57,8 +57,8 @@ class ScalpConfig:
     breakeven_at_mfe_pips: float = 3.0
     trail_at_mfe_pips: float = 6.0
     trail_gap_pips: float = 2.0
-    min_probability: float = 0.58
-    max_probability: float = 0.42
+    min_probability: float = 0.56
+    max_probability: float = 0.44
     min_confirmations: int = 1
     timeout_minutes: int = 90
     max_concurrent: int = 3
@@ -593,13 +593,15 @@ def _probability_up(model_status: dict) -> Optional[float]:
     # The artifact inference service reports PREDICTIONS_AVAILABLE when it has
     # loaded an eligible model and produced research probabilities. Requiring
     # the literal state READY here silently disabled every valid model output.
-    if not isinstance(model_status, dict) or model_status.get("state") not in {"READY", "PREDICTIONS_AVAILABLE"}:
+    if not isinstance(model_status, dict) or not model_status.get("verified_models"):
         return None
-    if not model_status.get("verified_models"):
-        return None
+    # The per-model outputs are authoritative: the aggregate wrapper may report
+    # WAIT when one sibling model is unavailable even though a checksum-verified
+    # sibling has produced a valid READY probability distribution.
+    outputs = model_status.get("outputs") if isinstance(model_status.get("outputs"), dict) else {}
     candidates = [model_status.get("probabilities"),
-                  model_status.get("outputs", {}).get("CNN-BiLSTM", {}).get("probabilities"),
-                  model_status.get("outputs", {}).get("XGBoost", {}).get("probabilities")]
+                  (outputs.get("CNN-BiLSTM") or {}).get("probabilities"),
+                  (outputs.get("XGBoost") or {}).get("probabilities")]
     for item in candidates:
         if not isinstance(item, dict): continue
         try:
