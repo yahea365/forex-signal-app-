@@ -340,7 +340,9 @@ def swing(s: MarketSnapshot) -> Optional[Signal]:
     h4_trend=_trend(s.h4)
     if h4_trend==0: return None
     r4=market_regime(s.h4)
-    if r4["state"]=="RANGE" or r4["kama"] not in (0,h4_trend): return None
+    soft_risks=[]
+    if r4["state"]=="RANGE": soft_risks.append("رژیم H4 رنج است؛ اطمینان کاهش یافت")
+    if r4["kama"] not in (0,h4_trend): soft_risks.append("KAMA با جهت H4 هم‌سو نیست؛ اطمینان کاهش یافت")
     bars=s.h1
     pullback_ok,pullback_detail=_pullback_reclaim(bars,h4_trend)
     continuation_ok,continuation_detail=_trend_continuation(bars,h4_trend,1.8)
@@ -349,8 +351,10 @@ def swing(s: MarketSnapshot) -> Optional[Signal]:
     extension=_extension_atr(bars)
     vol_ratio=_volatility_ratio(bars)
     if atr<=0: return None
-    if (h4_trend<0 and rsi<30) or (h4_trend>0 and rsi>70): return None
-    if extension>2.0 or vol_ratio>2.8: return None
+    if (h4_trend<0 and rsi<30) or (h4_trend>0 and rsi>70):
+        soft_risks.append("RSI در ناحیه اشباع هم‌جهت؛ خطر ورود دیرهنگام")
+    if extension>2.0: soft_risks.append("فاصله از EMA20 بیش از 2 ATR؛ خطر تعقیب قیمت")
+    if vol_ratio>2.8: soft_risks.append("نوسان بسیار بالا؛ اندازه ریسک باید کاهش یابد")
     entry=s.ask if h4_trend>0 else s.bid
     sl_dist=max(1.8*atr,_pip(s.symbol)*12)
     tp_dist=max(2.4*atr,1.35*sl_dist,_pip(s.symbol)*18,
@@ -365,11 +369,12 @@ def swing(s: MarketSnapshot) -> Optional[Signal]:
              f"نسبت نوسان={vol_ratio:.2f}",
              f"جزئیات پولبک: {pullback_detail}",
              f"جزئیات ادامه روند: {continuation_detail}",
-             "فیلتر فرسودگی: فروش زیر RSI 30 و خرید بالای RSI 70 ممنوع",
-             "حد ضرر و هدف بر پایه ATR، با لحاظ حداقل حاشیه هزینه"]
+             "RSI، امتداد قیمت و نوسان به‌صورت جریمه اطمینان لحاظ می‌شوند، نه veto",
+             "حد ضرر و هدف بر پایه ATR، با لحاظ حداقل حاشیه هزینه"] + soft_risks
     if d1_trend and d1_trend!=h4_trend: reasons.append("D1 خلاف جهت H4 است؛ هشدار زمینه‌ای، نه رد خودکار سیگنال")
+    score=max(1.0, 3.0 - 0.5*len(soft_risks))
     return Signal(s.symbol,"SWING",d,entry,entry-sl_dist if h4_trend>0 else entry+sl_dist,
-        [entry+tp_dist if h4_trend>0 else entry-tp_dist],1440,3.0,"نیازمند آزمون زنده",
+        [entry+tp_dist if h4_trend>0 else entry-tp_dist],1440,score,"نیازمند آزمون زنده",
         aligned,reasons,"شکست ساختار H4 یا لمس حد ضرر",
         "اگر پولبک عمیق‌تر شود یا H4 تغییر رژیم دهد، سناریو باطل است",_cost_pips(s))
 
@@ -381,22 +386,27 @@ def multi_day(s: MarketSnapshot) -> Optional[Signal]:
     h4,d1=_trend(s.h4),_trend(s.d1)
     r4,rd=market_regime(s.h4),market_regime(s.d1)
     if not d1 or h4!=d1: return None
-    if r4["state"]=="RANGE" or rd["state"]=="RANGE": return None
-    if rd["kama"] not in (0,d1): return None
+    soft_risks=[]
+    if r4["state"]=="RANGE" or rd["state"]=="RANGE":
+        soft_risks.append("رژیم رنج در H4/D1؛ اطمینان کاهش یافت")
+    if rd["kama"] not in (0,d1):
+        soft_risks.append("KAMA روزانه با جهت روند هم‌سو نیست")
     pullback_ok,pullback_detail=_pullback_reclaim(s.h4,d1)
     continuation_ok,continuation_detail=_trend_continuation(s.h4,d1,2.0)
     if not pullback_ok and not continuation_ok: return None
     bars=s.d1; atr=_atr(bars); rsi=_rsi(bars)
     extension=_extension_atr(bars); vol_ratio=_volatility_ratio(bars)
-    if (d1<0 and rsi<30) or (d1>0 and rsi>70): return None
-    if extension>2.0 or vol_ratio>2.8: return None
+    if (d1<0 and rsi<30) or (d1>0 and rsi>70):
+        soft_risks.append("RSI روزانه در ناحیه اشباع هم‌جهت؛ خطر فرسودگی")
+    if extension>2.0: soft_risks.append("فاصله روزانه از EMA20 بیش از 2 ATR")
+    if vol_ratio>2.8: soft_risks.append("نوسان روزانه بسیار بالا؛ کاهش بودجه ریسک لازم است")
     d="BUY" if d1>0 else "SELL"; entry=s.ask if d1>0 else s.bid
     distances=[2.6*atr,3.8*atr,5.2*atr]
     tps=[entry+x if d1>0 else entry-x for x in distances]
     sl_dist=max(2.0*atr,_pip(s.symbol)*25)
     trigger="پولبک و reclaim در H4" if pullback_ok else "تداوم روند با کندل بسته H4 و فاصله کنترل‌شده از EMA20"
     return Signal(s.symbol,"MULTI_DAY",d,entry,
-        entry-sl_dist if d1>0 else entry+sl_dist,tps,5*24*60,4.0,
+        entry-sl_dist if d1>0 else entry+sl_dist,tps,5*24*60,max(1.0,4.0-0.5*len(soft_risks)),
         "نیازمند کالیبراسیون؛ هدف‌ها تطبیقی",True,
         ["تأیید جهت در H4 و D1",
          "ورود چندروزه در جهت روند؛ "+trigger,
@@ -404,7 +414,8 @@ def multi_day(s: MarketSnapshot) -> Optional[Signal]:
          f"نسبت نوسان={vol_ratio:.2f}",
          f"جزئیات پولبک H4: {pullback_detail}",
          f"جزئیات ادامه روند H4: {continuation_detail}",
-         "TPهای مرحله‌ای بر اساس ATR و حد ضرر تطبیقی"],
+         "RSI، امتداد قیمت و نوسان به‌صورت جریمه اطمینان لحاظ می‌شوند، نه veto",
+         "TPهای مرحله‌ای بر اساس ATR و حد ضرر تطبیقی"] + soft_risks,
         "ابطال ساختار D1 یا لمس SL","تغییر رژیم/شکست سطح کلیدی در جهت مخالف",
         _cost_pips(s))
 
