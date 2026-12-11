@@ -179,12 +179,19 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                 if _tp_n < 50:
                     state = "WATCHLIST"
                     reasons.append("REVERSAL_PENDING_50_TP_SAMPLES")
-            # Promotion is explicit and auditable; a score alone cannot activate a signal.
-            if state == "WATCHLIST":
+            # Evaluate both clean candidates and WATCHLIST candidates. Soft vetoes
+            # remain visible and reduce the research risk budget; they do not prevent
+            # promotion once the explicit quality checks pass.
+            if state in ("ACCEPTED", "WATCHLIST"):
                 try:
                     utc_now = datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc)
                     fx_week_open = utc_now.weekday() < 5 and not (utc_now.weekday() == 4 and utc_now.hour >= 22)
                     fx_week_open = fx_week_open or (utc_now.weekday() == 6 and utc_now.hour >= 22)
+                    same_side_engines = signal.get("contributing_engines") or []
+                    if not same_side_engines:
+                        same_side_engines = [str(x.get("motor_id")) for x in (signal.get("motor_observers") or [])
+                                             if isinstance(x, dict) and str(x.get("status") or "").upper()
+                                             in ("SIGNAL", "ACTIVE", "BUY", "SELL")]
                     promotion = promotion_rule.evaluate(signal, {
                         "session_ok": bool(signal.get("session_ok", fx_week_open)),
                         "gates_blocked": any(reason in reasons for reason in (
@@ -193,11 +200,19 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                             "VOLATILITY_EXTREME_MANUAL_REVIEW",
                         )),
                     })
+                    # Use only independently emitted technical engines; research
+                    # forecasts, DXY and news context are not corroborating votes.
+                    promotion["confirmed_engines"] = list(dict.fromkeys(str(x) for x in same_side_engines if x))
                     signal["promotion"] = promotion
-                    if promotion.get("status") == "ACTIVE" and not signal.get("soft_vetoes"):
+                    if promotion.get("status") == "ACTIVE":
                         state = "ACTIVE"
+                    elif state == "ACCEPTED":
+                        state = "WATCHLIST"
+                        reasons.extend(promotion.get("failed") or ["PROMOTION_CHECK_FAILED"])
                 except Exception:
                     signal["promotion"] = {"status": "WATCHLIST", "failed": ["PROMOTION_CHECK_UNAVAILABLE"]}
+                    if state == "ACCEPTED":
+                        state = "WATCHLIST"
             thesis = _thesis_key(symbol, str(signal.get("direction") or "").upper())
             signal["thesis"] = {"id": thesis, "risk_budget_unit": "ONE_RISK_PER_THESIS"}
             motor = str(signal.get("motor_id") or signal.get("source") or signal.get("engine") or signal.get("cycle") or "CORE")
