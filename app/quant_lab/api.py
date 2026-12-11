@@ -34,7 +34,9 @@ from .predictive_models import predict_from_trained_artifacts
 from .market_bridge import build_readonly_snapshot
 from .auto_signal_history import (update_signal_history, list_signal_history, record_scan,
                                     list_scan_history, record_signal_decisions)
-from .observer import record_candidates as observer_record_candidates, observer_report, recalibrate as observer_recalibrate
+from .observer import (record_candidates as observer_record_candidates,
+                       update_counterfactuals as observer_update_counterfactuals,
+                       observer_report, recalibrate as observer_recalibrate)
 from .news.news_engine import evaluate_news_intelligence
 # Quality governance remains annotation-only; no execution path is imported here.
 from .quality_governance import (VetoBalancer, DirectionDiagnostic, PairEngineCheck,
@@ -360,17 +362,21 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
         lifecycle = await asyncio.to_thread(update_signal_history, analysis, snapshot)
         try:
             observer_record = await asyncio.to_thread(observer_record_candidates, analysis, signature)
+            # Resolve the independent Auditor ledger itself, including REJECTED/WATCHLIST candidates.
+            observer_counterfactual = await asyncio.to_thread(observer_update_counterfactuals, snapshot)
             observer_snapshot = await asyncio.to_thread(SignalResolver(max_age_hours=192).resolve_batch, snapshot)
             observer_state = await asyncio.to_thread(observer_report)
         except Exception as observer_exc:
             logger.exception("observer_feedback_unavailable")
             observer_record = {"state": "UNAVAILABLE", "reason": type(observer_exc).__name__}
+            observer_counterfactual = {"state": "UNAVAILABLE", "execution_enabled": False}
             observer_snapshot = {"state": "UNAVAILABLE"}
             observer_state = {"state": "UNAVAILABLE", "execution_enabled": False}
         scan_record = await asyncio.to_thread(record_scan, analysis, snapshot, signature)
         payload["meta_governance"] = analysis.get("meta_governance") or {}
         payload["decision_ledger"] = decision_ledger
         payload["observer_record"] = observer_record
+        payload["observer_counterfactual"] = observer_counterfactual
         payload["observer_snapshot"] = observer_snapshot
         payload["observer"] = observer_state
         payload["signal_lifecycle"] = lifecycle
@@ -417,7 +423,9 @@ async def _market_poll_loop() -> None:
                 except Exception:
                     logger.exception("signal_lifecycle_quote_check_failed")
                 try:
-                    observer_check = await asyncio.to_thread(SignalResolver(max_age_hours=192).resolve_batch, _market_cache["snapshot"])
+                    observer_check = await asyncio.to_thread(observer_update_counterfactuals, _market_cache["snapshot"])
+                    # Keep the pre-existing lifecycle resolver alongside the independent Auditor.
+                    await asyncio.to_thread(SignalResolver(max_age_hours=192).resolve_batch, _market_cache["snapshot"])
                     global _observer_last_fit_ms
                     if observer_check.get("resolved") and int(time.time() * 1000) - _observer_last_fit_ms >= 6 * 60 * 60 * 1000:
                         await asyncio.to_thread(observer_recalibrate)
