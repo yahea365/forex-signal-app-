@@ -76,9 +76,28 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
             summary["received"] += 1
             hard, incomplete = _validate_candidate(signal)
             warnings = list((signal.get("governance") or {}).get("warnings") or [])
-            reasons = list(hard) + list(incomplete) + warnings
-            state = "REJECTED" if hard else "REVIEW" if incomplete or warnings else "ACCEPTED"
-            if not hard and any(reason in warnings for reason in (
+            effective_warnings = []
+            soft_vetoes = list(signal.get("soft_vetoes") or [])
+            reasons = list(hard) + list(incomplete)
+            for warning in warnings:
+                health = veto_health.get(str(warning), {})
+                veto_status = str(health.get("status") or "OK").upper()
+                # Non-integrity vetoes above the 40% cap become annotations,
+                # not candidate rejection/watchlist gates. Hard vetoes never soften.
+                if str(warning) not in HARD_VETOES and veto_status in ("SOFT_MODE", "DISABLED"):
+                    veto_balancer.apply_soft_mode(
+                        str(warning), signal, multiplier=0.5,
+                        disabled=(veto_status == "DISABLED")
+                    )
+                    if str(warning) not in soft_vetoes:
+                        soft_vetoes.append(str(warning))
+                    reasons.append(str(warning) + "_" + veto_status)
+                else:
+                    effective_warnings.append(str(warning))
+                    reasons.append(str(warning))
+            signal["soft_vetoes"] = list(dict.fromkeys(soft_vetoes))
+            state = "REJECTED" if hard else "REVIEW" if incomplete or effective_warnings else "ACCEPTED"
+            if not hard and any(reason in effective_warnings for reason in (
                 "UNRESOLVED_HIGH_IMPACT_RELEASE", "REGIME_ENGINE_MISMATCH",
                 "VOLATILITY_DEAD_SCALP_REVIEW", "VOLATILITY_EXTREME_MANUAL_REVIEW",
             )):
