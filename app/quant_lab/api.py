@@ -733,12 +733,18 @@ def health_config() -> dict[str, Any]:
 @app.get("/api/quant/scalping/latest")
 def quant_scalping_latest() -> dict[str, Any]:
     """Latest additive scalp-engine decisions; shadow-only."""
-    return {**_scalp_latest, "execution_enabled": False, "broker_orders_enabled": False}
+    return {**_scalp_latest,
+            "tracker_persistence_error": _SCALP_TRACKER.persistence_error,
+            "logger_error": _SCALP_LOGGER.last_error,
+            "execution_enabled": False, "broker_orders_enabled": False}
 
 
 @app.get("/api/quant/scalping/health")
 def quant_scalping_health() -> dict[str, Any]:
-    return ScalpMetrics.health(_SCALP_TRACKER.closed_candidates())
+    return {**ScalpMetrics.health(_SCALP_TRACKER.closed_candidates()),
+            "tracker_persistence_error": _SCALP_TRACKER.persistence_error,
+            "logger_error": _SCALP_LOGGER.last_error,
+            "execution_enabled": False}
 
 
 @app.get("/api/quant/scalping/open")
