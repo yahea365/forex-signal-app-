@@ -36,6 +36,12 @@ def record_forecast(payload: dict[str,Any], path: str|None=None) -> dict[str,Any
     ident=str(uuid.uuid4())
     con=_connect(path)
     try:
+        existing = con.execute(
+            "SELECT id FROM forecasts WHERE symbol=? AND cycle=? AND horizon=? AND created_ms=?",
+            (symbol, cycle, horizon, created)
+        ).fetchone()
+        if existing:
+            return {"state":"ALREADY_RECORDED","id":existing[0],"created_ms":created}
         con.execute("INSERT INTO forecasts(id,created_ms,symbol,cycle,horizon,reference_price,probabilities_json,model_versions_json,spread_pips,slippage_pips) VALUES(?,?,?,?,?,?,?,?,?,?)",
           (ident,created,symbol,cycle,horizon,price,json.dumps(p),json.dumps(payload.get("model_versions") or {}),spread,slippage))
         con.commit()
