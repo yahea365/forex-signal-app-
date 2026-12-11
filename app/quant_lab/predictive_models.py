@@ -233,8 +233,10 @@ def classification_metrics(y_true: Any, predicted: Any, probabilities: Any=None)
             "confusion_matrix":matrix}
     if probabilities is not None:
         try:
+            # Standard multiclass Brier score: sum over classes, then mean over samples.
+            # Do not divide by class count; doing so understated calibration error by 3x.
             brier=sum(sum((float(probabilities[i][j])-(1.0 if int(y_true[i])==j else 0.0))**2
-                          for j in labels)/3 for i in range(n))/n
+                          for j in labels) for i in range(n))/n
             result["multiclass_brier"]=round(brier,6)
         except (IndexError,TypeError,ValueError):
             result["multiclass_brier"]=None
@@ -284,20 +286,27 @@ def evaluate_walk_forward(X: Any, y: Any, trainer: Any,
     """Evaluate a caller-supplied trainer/predictor on repeated chronological folds."""
     folds=walk_forward_indices(len(X),min_train,validation_size,test_size,step,purge_gap)
     if not folds: return {"state":"INSUFFICIENT_FOLDS","folds":0}
-    scores=[]
+    scores=[]; majority_scores=[]
     for fold in folds:
         a,b=fold["train"]; c,d=fold["validation"]; e,g=fold["test"]
         try:
             model=trainer(X[a:b],y[a:b],X[c:d],y[c:d])
             pred=model.predict(X[e:g]); actual=y[e:g]
             scores.append(sum(int(p)==int(t) for p,t in zip(pred,actual))/len(actual))
+            majority=max(set(int(value) for value in y[a:b]),
+                         key=lambda label:sum(int(value)==label for value in y[a:b]))
+            majority_scores.append(sum(int(value)==majority for value in actual)/len(actual))
         except Exception as exc:
             return {"state":"FOLD_FAILED","fold":len(scores),"reason":type(exc).__name__}
     mean=sum(scores)/len(scores)
     std=(sum((x-mean)**2 for x in scores)/len(scores))**0.5
+    mean_majority=sum(majority_scores)/len(majority_scores)
     return {"state":"WALK_FORWARD_COMPLETE","folds":len(scores),
             "fold_accuracies":[round(x,4) for x in scores],
+            "fold_majority_baselines":[round(x,4) for x in majority_scores],
             "mean_accuracy":round(mean,4),"std_accuracy":round(std,4),
+            "mean_majority_baseline":round(mean_majority,4),
+            "accuracy_lift_over_majority":round(mean-mean_majority,4),
             "purge_gap":purge_gap,"shuffle":False}
 
 
@@ -323,7 +332,7 @@ except ImportError:
             raise RuntimeError("PyTorch نصب نیست؛ معماری CNN-BiLSTM فقط تعریف پژوهشی است.")
 
 def train_cnn_bilstm_chronological(X: Any, y: Any, epochs: int=25,
-                                  patience: int=5) -> dict[str,Any]:
+                                  patience: int=5, purge_gap: int=3) -> dict[str,Any]:
     """Train optional PyTorch CNN-BiLSTM using ordered train/validation/test splits."""
     try:
         import torch
@@ -332,7 +341,7 @@ def train_cnn_bilstm_chronological(X: Any, y: Any, epochs: int=25,
         return {"state":"DEPENDENCY_MISSING","dependency":"torch","trained":False}
     try:
         torch.manual_seed(17)
-        (Xtr,ytr),(Xv,yv),(Xt,yt)=chronological_split(X,y,purge_gap=3)
+        (Xtr,ytr),(Xv,yv),(Xt,yt)=chronological_split(X,y,purge_gap=purge_gap)
         tx=torch.tensor(Xtr,dtype=torch.float32); ty=torch.tensor(ytr,dtype=torch.long)
         vx=torch.tensor(Xv,dtype=torch.float32); vy=torch.tensor(yv,dtype=torch.long)
         testx=torch.tensor(Xt,dtype=torch.float32); testy=torch.tensor(yt,dtype=torch.long)
@@ -363,7 +372,7 @@ def train_cnn_bilstm_chronological(X: Any, y: Any, epochs: int=25,
             metrics=classification_metrics(yt,pred.tolist(),probs.tolist())
         return {"state":"TRAINED_RESEARCH_ONLY","trained":True,"model":model,
                 "metrics":metrics,"chronological_test_accuracy":metrics["accuracy"],"test_samples":len(yt),
-                "best_validation_loss":round(best,6),"shuffle":False,"purge_gap":3,"scaler_fit_scope":"train_only",
+                "best_validation_loss":round(best,6),"shuffle":False,"purge_gap":purge_gap,"scaler_fit_scope":"train_only",
                 "feature_mean":mean.reshape(-1).tolist(),"feature_scale":scale.reshape(-1).tolist(),
                 "class_weights":class_weights.tolist(),
                 "warning":"یک آزمون زمانی واحد است؛ برای ارزیابی معتبر به walk-forward تکرارشونده و هزینه معاملات نیاز است."}
@@ -372,12 +381,17 @@ def train_cnn_bilstm_chronological(X: Any, y: Any, epochs: int=25,
 
 
 def predict_from_trained_artifacts(snapshot: dict[str,Any], symbol: str, cycle: str,
-                                  artifact_dir: str) -> dict[str,Any]:
+                                  artifact_dir: str,
+                                  verified_models: list[str] | tuple[str, ...] | set[str] | None = None) -> dict[str,Any]:
     """Load reviewed offline artifacts and return research probabilities only.
 
     Historical training neutralizes DXY/rates/news until timestamp-aligned
     macro histories exist; live inference does the same to preserve parity.
     """
+    allowed = {str(name).strip().lower().replace("-", "_") for name in (verified_models or [])}
+    if not allowed:
+        return {"state":"NO_CHECKSUM_VERIFIED_MODELS","models":{},"model_errors":{},
+                "trade_vote":False,"verified_models":[]}
     root=Path(artifact_dir)
     report_path=root/"training_report.json"
     if not report_path.is_file():
@@ -407,9 +421,10 @@ def predict_from_trained_artifacts(snapshot: dict[str,Any], symbol: str, cycle: 
         output={"state":"PREDICTIONS_AVAILABLE","symbol":symbol,"cycle":cycle,
                 "timeframe":cfg["timeframe"],"horizon_bars":cfg["horizon_bars"],
                 "models":{},"model_errors":{},"trade_vote":False,"calibration":"NOT_CALIBRATED",
+                "verified_models":sorted(allowed),
                 "warning":"احتمال‌ها صرفاً پژوهشی‌اند؛ سیگنال یا دستور معامله نیستند."}
         cnn_meta=entry.get("cnn_bilstm") or {}
-        if cnn_meta.get("inference_eligible") is True and cnn_meta.get("artifact"):
+        if "cnn_bilstm" in allowed and cnn_meta.get("inference_eligible") is True and cnn_meta.get("artifact"):
             try:
                 import torch
                 checkpoint=torch.load(root/cnn_meta["artifact"],map_location="cpu",weights_only=True)
@@ -423,7 +438,7 @@ def predict_from_trained_artifacts(snapshot: dict[str,Any], symbol: str, cycle: 
             except Exception as exc:
                 output["model_errors"]["cnn_bilstm"]=type(exc).__name__
         xgb_meta=entry.get("xgboost") or {}
-        if xgb_meta.get("inference_eligible") is True and xgb_meta.get("artifact") and xgb_meta.get("scaler"):
+        if "xgboost" in allowed and xgb_meta.get("inference_eligible") is True and xgb_meta.get("artifact") and xgb_meta.get("scaler"):
             try:
                 import xgboost as xgb
                 scaler=xgb_meta["scaler"]; rows=_tabularize([sequence])

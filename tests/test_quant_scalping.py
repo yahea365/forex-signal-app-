@@ -5,7 +5,7 @@ import pandas as pd
 from app.quant_lab.scalping import (
     ScalpConfig, ScalpContext, ScalpDecisionEngine, ScalpTracker,
     ScalpCandidate, ScalpMetrics, ScalpModelGate, ScalpBacktest,
-    frame_from_snapshot, gate_news, _probability_up,
+    frame_from_snapshot, gate_news, gate_data, _probability_up,
 )
 
 
@@ -22,7 +22,7 @@ def test_missing_probability_is_wait_not_veto_of_other_engines():
                        m15, h1, 1.0799, 1.0800)
     decision = ScalpDecisionEngine(ScalpConfig(atr_percentile_max=100.0)).decide(ctx)
     assert decision.action == "NO_TRADE"
-    assert "NO_VALIDATED_MODEL_PROBABILITY" in decision.reason_codes
+    assert "NO_VALIDATED_THREE_CLASS_PROBABILITY" in decision.reason_codes
 
 
 def test_news_gate_only_blocks_upcoming_high_impact():
@@ -105,13 +105,54 @@ def test_probability_gate_rejects_unverified_or_invalid_artifacts():
     assert _probability_up(invalid) is None
 
 
-def test_probability_gate_accepts_ready_normalized_ensemble():
+
+
+def test_probability_gate_uses_verified_ready_model_even_if_aggregate_state_is_wait():
     status = {
-        "state": "READY",
+        "state": "WAIT",
+        "verified_models": ["cnn_bilstm"],
+        "outputs": {
+            "CNN-BiLSTM": {
+                "state": "READY",
+                "probabilities": {"DOWN": 0.12, "FLAT": 0.18, "UP": 0.70},
+            },
+            "XGBoost": {"state": "NOT_TRAINED_OR_NOT_VALIDATED", "probabilities": None},
+        },
+    }
+    assert _probability_up(status) == 0.70
+
+
+def test_probability_gate_ignores_aggregate_and_uses_only_verified_ready_members():
+    status = {
+        "state": "WAIT",
         "verified_models": ["cnn_bilstm", "xgboost"],
-        "probabilities": {"DOWN": .2, "FLAT": .1, "UP": .7, "weights": "equal_research_only"},
+        "probabilities": {"DOWN": .2, "FLAT": .1, "UP": .7},
+        "outputs": {
+            "CNN-BiLSTM": {"state": "READY", "probabilities": {"DOWN": .2, "FLAT": .1, "UP": .7}},
+            "XGBoost": {"state": "NOT_READY", "probabilities": {"DOWN": .9, "FLAT": .05, "UP": .05}},
+        },
     }
     assert _probability_up(status) == .7
+
+
+def test_probability_gate_never_uses_unverified_sibling_output():
+    status = {
+        "verified_models": ["cnn_bilstm"],
+        "outputs": {
+            "CNN-BiLSTM": {"state": "READY", "probabilities": {"DOWN": .2, "FLAT": .1, "UP": .7}},
+            "XGBoost": {"state": "READY", "probabilities": {"DOWN": .9, "FLAT": .05, "UP": .05}},
+        },
+    }
+    assert _probability_up(status) == .7
+
+
+def test_probability_gate_requires_ready_state_for_each_verified_output():
+    status = {
+        "verified_models": ["cnn_bilstm"],
+        "outputs": {"CNN-BiLSTM": {"state": "WAIT",
+            "probabilities": {"DOWN": .2, "FLAT": .1, "UP": .7}}},
+    }
+    assert _probability_up(status) is None
 
 
 def test_tracker_surfaces_corrupt_persistent_state(tmp_path):
@@ -121,3 +162,114 @@ def test_tracker_surfaces_corrupt_persistent_state(tmp_path):
     assert tracker.persistence_error == "STATE_READ_FAILED"
     tracker._save()
     assert tracker.persistence_error is None
+
+
+def _balanced_scalp_context(probability=0.60):
+    idx = pd.date_range("2026-01-05 08:00", periods=240, freq="15min", tz="UTC")
+    close = np.linspace(1.05, 1.08, len(idx))
+    m15 = pd.DataFrame({"open": close, "high": close + .0003,
+                        "low": close - .0003, "close": close}, index=idx)
+    h1idx = pd.date_range("2026-01-01", periods=120, freq="1h", tz="UTC")
+    hclose = np.linspace(1.04, 1.08, len(h1idx))
+    h1 = pd.DataFrame({"open":hclose,"high":hclose+.0004,
+                       "low":hclose-.0004,"close":hclose}, index=h1idx)
+    return ScalpContext("EURUSD", datetime(2026,1,7,9,tzinfo=timezone.utc),
+                        m15, h1, 1.07995, 1.08000,
+                        model_probability_up=probability,
+                        model_probability_down=0.20,
+                        model_probability_flat=max(0.0, 0.80-probability))
+
+
+def test_scalp_gates_are_balanced_without_weakening_data_integrity():
+    cfg = ScalpConfig()
+    assert cfg.min_probability == 0.56
+    assert cfg.max_probability == 0.44
+    assert cfg.min_confirmations == 1
+    assert cfg.atr_percentile_min == 5.0
+    assert cfg.atr_percentile_max == 95.0
+    assert cfg.max_spread_pips == 1.5
+    assert cfg.min_tp_to_spread_ratio == 4.0
+    assert cfg.min_candles_m15 == 200
+    assert cfg.min_candles_h1 == 100
+    assert cfg.max_nan_ratio == 0.01
+
+
+def test_low_confidence_wait_keeps_actual_probability_visible():
+    engine = ScalpDecisionEngine(ScalpConfig(atr_percentile_min=0.0, atr_percentile_max=100.0))
+    decision = engine.decide(_balanced_scalp_context(probability=0.55))
+    assert decision.action == "NO_TRADE"
+    assert decision.reason_codes == ["LOW_DIRECTIONAL_PROBABILITY"]
+    assert decision.confidence == 0.55
+    assert decision.ctx_snapshot["probability_is_signal"] is False
+
+
+def test_one_independent_confirmation_is_enough_after_probability_and_h1_gates():
+    engine = ScalpDecisionEngine(ScalpConfig(atr_percentile_min=0.0, atr_percentile_max=100.0))
+    decision = engine.decide(_balanced_scalp_context(probability=0.60))
+    assert decision.action == "BUY"
+    assert decision.confidence == 0.60
+    assert decision.ctx_snapshot["confirmations"] >= 1
+
+
+def test_flat_dominant_three_class_output_never_becomes_sell():
+    ctx = _balanced_scalp_context(probability=0.10)
+    ctx.model_probability_down = 0.10
+    ctx.model_probability_flat = 0.80
+    engine = ScalpDecisionEngine(ScalpConfig(atr_percentile_min=0.0, atr_percentile_max=100.0))
+    decision = engine.decide(ctx)
+    assert decision.action == "NO_TRADE"
+    assert decision.reason_codes == ["FLAT_CLASS_DOMINANT"]
+
+
+def test_binary_probability_without_down_and_flat_is_not_enough_for_sell():
+    ctx = _balanced_scalp_context(probability=0.20)
+    ctx.model_probability_down = None
+    ctx.model_probability_flat = None
+    engine = ScalpDecisionEngine(ScalpConfig(atr_percentile_min=0.0, atr_percentile_max=100.0))
+    decision = engine.decide(ctx)
+    assert decision.action == "NO_TRADE"
+    assert decision.reason_codes == ["NO_VALIDATED_THREE_CLASS_PROBABILITY"]
+
+
+def test_scalp_model_gate_reports_standard_multiclass_brier_scale():
+    from app.quant_lab.predictive_models import classification_metrics
+    metrics = classification_metrics([0], [0], [[0.0, 1.0, 0.0]])
+    assert metrics["multiclass_brier"] == 2.0
+
+
+def test_scalp_data_gate_checks_h1_nan_and_invalid_ohlc():
+    idx = pd.date_range("2026-01-05 08:00", periods=240, freq="15min", tz="UTC")
+    close = np.linspace(1.05, 1.08, len(idx))
+    m15 = pd.DataFrame({"open": close, "high": close + .0003,
+                        "low": close - .0003, "close": close}, index=idx)
+    hidx = pd.date_range("2026-01-01", periods=120, freq="1h", tz="UTC")
+    hclose = np.linspace(1.04, 1.08, len(hidx))
+    h1 = pd.DataFrame({"open":hclose,"high":hclose+.0004,
+                       "low":hclose-.0004,"close":hclose}, index=hidx)
+    h1.iloc[-1, h1.columns.get_loc("close")] = np.nan
+    ok, reason = gate_data(ScalpConfig(max_nan_ratio=0.001), m15, h1)
+    assert not ok and reason == "H1_NAN_RATIO_HIGH"
+    h1.iloc[-1, h1.columns.get_loc("close")] = h1.iloc[-1]["open"]
+    h1.iloc[-1, h1.columns.get_loc("high")] = h1.iloc[-1]["low"] - .0001
+    ok, reason = gate_data(ScalpConfig(), m15, h1)
+    assert not ok and reason == "H1_INVALID_OHLC_RANGE"
+
+
+def test_sell_uses_down_probability_not_one_minus_up():
+    idx = pd.date_range("2026-01-05 08:00", periods=240, freq="15min", tz="UTC")
+    close = np.linspace(1.08, 1.05, len(idx))
+    m15 = pd.DataFrame({"open": close, "high": close + .0003,
+                        "low": close - .0003, "close": close}, index=idx)
+    hidx = pd.date_range("2026-01-01", periods=120, freq="1h", tz="UTC")
+    hclose = np.linspace(1.09, 1.05, len(hidx))
+    h1 = pd.DataFrame({"open":hclose,"high":hclose+.0004,
+                       "low":hclose-.0004,"close":hclose}, index=hidx)
+    ctx = ScalpContext("EURUSD", datetime(2026,1,7,9,tzinfo=timezone.utc),
+                       m15, h1, 1.04995, 1.05000,
+                       model_probability_up=.15, model_probability_down=.65,
+                       model_probability_flat=.20)
+    decision = ScalpDecisionEngine(ScalpConfig(
+        atr_percentile_min=0.0, atr_percentile_max=100.0
+    )).decide(ctx)
+    assert decision.action == "SELL"
+    assert decision.confidence == .65

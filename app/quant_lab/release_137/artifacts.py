@@ -31,6 +31,11 @@ class ArtifactRegistry:
                 raise ValueError("invalid training report schema")
         except Exception as exc:
             return {"state":"ARTIFACTS_INVALID","reason":"TRAINING_REPORT_INVALID","detail":type(exc).__name__,"ready":False,"models":{}}
+        policy_version = report.get("training_policy_version")
+        if policy_version != "horizon-purged-wf-v2":
+            return {"state":"ARTIFACTS_OUTDATED","reason":"TRAINING_POLICY_OUTDATED",
+                    "training_policy_version":policy_version,"required_training_policy_version":"horizon-purged-wf-v2",
+                    "artifact_dir":str(self.root),"ready":False,"models":{},"execution_enabled":False}
         manifest = {}
         manifest_state = "MISSING"
         if manifest_path.is_file():
@@ -43,7 +48,10 @@ class ArtifactRegistry:
                     for digest in manifest.values()
                 )
                 version_matches = isinstance(raw, dict) and raw.get("model_version") == report.get("model_version")
-                manifest_state = "VALID" if hashes_valid and version_matches else "INVALID"
+                report_digest = manifest.get("training_report.json") if isinstance(manifest, dict) else None
+                report_matches = (isinstance(report_digest, str) and
+                                  self._sha256(report_path) == report_digest.lower())
+                manifest_state = "VALID" if hashes_valid and version_matches and report_matches else "INVALID"
                 if not isinstance(manifest, dict): manifest = {}
             except Exception:
                 manifest_state = "INVALID"
