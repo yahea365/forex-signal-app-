@@ -130,7 +130,7 @@ def update_counterfactuals(snapshot:dict[str,Any],path:str|None=None,
     Fresh executable-side quotes are used only when no post-entry candle exists.
     """
     now=int(snapshot.get("now_ms") or time.time()*1000)
-    con=_connect(path);resolved=0;marked=0;by_source={"OHLC_CANDLE_RANGE":0,"LIVE_EXIT_SIDE_QUOTE":0,"EXPIRY_WITHOUT_PRICE":0}
+    con=_connect(path);resolved=0;marked=0;by_source={"OHLC_CANDLE_RANGE":0,"LIVE_EXIT_SIDE_QUOTE":0,"EXPIRY_WITHOUT_PRICE":0,"MAX_AGE_EXPIRED":0}
     try:
         rows=con.execute("SELECT * FROM observer_candidates WHERE outcome IS NULL").fetchall()
         for r in rows:
