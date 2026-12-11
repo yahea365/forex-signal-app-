@@ -133,7 +133,7 @@ def test_dedupe_sliding_window_catches_boundary_and_seconds_timestamp():
 
 def test_veto_balancer_disables_excessive_soft_veto_but_never_hard_veto(tmp_path):
     db = str(tmp_path / "observer.sqlite3")
-    rows = [(i, "WATCHLIST", ["LOW_LIQUIDITY_SESSION"], "BUY", "CORE") for i in range(7)]
+    rows = [(i, "WATCHLIST", ["LOW_LIQUIDITY_SESSION"], "BUY", "CORE") for i in range(20)]
     rows += [(i + 20, "ACCEPTED", [], "SELL", "CORE") for i in range(3)]
     rows += [(i + 40, "REJECTED", ["INVALID_PRICE_DATA"], "BUY", "CORE") for i in range(10)]
     _observer_db(db, rows)
@@ -144,6 +144,7 @@ def test_veto_balancer_disables_excessive_soft_veto_but_never_hard_veto(tmp_path
 
 def test_pending_resolver_decodes_levels_and_marks_expired(tmp_path, monkeypatch):
     db = str(tmp_path / "observer.sqlite3")
+    _observer_db(db, [(1, "WATCHLIST", ["ANTI_CHASING_ENTRY"], "BUY", "CORE")])
     now = int(time.time() * 1000)
     con = sqlite3.connect(db)
     con.execute("ALTER TABLE observer_candidates ADD COLUMN expiry_ms INTEGER")
