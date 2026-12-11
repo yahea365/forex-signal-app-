@@ -112,3 +112,12 @@ def test_probability_gate_accepts_ready_normalized_ensemble():
         "probabilities": {"DOWN": .2, "FLAT": .1, "UP": .7, "weights": "equal_research_only"},
     }
     assert _probability_up(status) == .7
+
+
+def test_tracker_surfaces_corrupt_persistent_state(tmp_path):
+    path = tmp_path / "scalp-state.json"
+    path.write_text("{broken", encoding="utf-8")
+    tracker = ScalpTracker(ScalpConfig(), path)
+    assert tracker.persistence_error == "STATE_READ_FAILED"
+    tracker._save()
+    assert tracker.persistence_error is None
