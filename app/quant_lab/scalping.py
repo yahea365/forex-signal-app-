@@ -335,6 +335,7 @@ class ScalpTracker:
         self.path = Path(path or os.environ.get("ELIA_QUANT_SCALP_STATE", "/data/elia_quant_scalp.json"))
         self._open: list[ScalpCandidate] = []
         self._closed: list[ScalpCandidate] = []
+        self.persistence_error: Optional[str] = None
         self._load()
 
     def _load(self) -> None:
@@ -342,8 +343,11 @@ class ScalpTracker:
             data = json.loads(self.path.read_text(encoding="utf-8"))
             self._open = [ScalpCandidate.from_dict(x) for x in data.get("open", [])]
             self._closed = [ScalpCandidate.from_dict(x) for x in data.get("closed", [])[-2000:]]
+        except FileNotFoundError:
+            self._open, self._closed = [], []
         except (OSError, ValueError, TypeError, KeyError):
             self._open, self._closed = [], []
+            self.persistence_error = "STATE_READ_FAILED"
 
     def _save(self) -> None:
         try:
@@ -353,9 +357,10 @@ class ScalpTracker:
                                        "closed": [x.to_dict() for x in self._closed[-2000:]]},
                                       ensure_ascii=False), encoding="utf-8")
             tmp.replace(self.path)
-        except OSError:
+            self.persistence_error = None
+        except OSError as exc:
             # Research state persistence failure is visible in health, not a trade action.
-            self.persistence_error = "STATE_WRITE_FAILED"
+            self.persistence_error = "STATE_WRITE_FAILED:" + type(exc).__name__
 
     def open_count(self) -> int:
         return len(self._open)
