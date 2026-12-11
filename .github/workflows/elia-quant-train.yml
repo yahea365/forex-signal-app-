@@ -2,7 +2,7 @@ name: ELIA QUANT offline model training
 
 on:
   push:
-    branches: [elia-quant-independent]
+    branches: [elia-quant-independent, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.7-artifact-governance]
     paths:
       - "tools/train_quant_models.py"
       - "app/quant_lab/predictive_models.py"
@@ -41,5 +41,7 @@ jobs:
         with:
           name: elia-quant-offline-models
           path: quant-training-output/
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 30
+      - name: Verify artifact manifest exists
+        run: test -s quant-training-output/artifact_manifest.json && test -s quant-training-output/training_report.json
