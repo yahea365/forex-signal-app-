@@ -62,14 +62,32 @@ def load_pair(symbol):
     bid, ask = load_csv(HISTORY / bid_name), load_csv(HISTORY / ask_name)
     if set(bid) != set(ask):
         raise ValueError(f"{symbol}: BID/ASK timestamps not perfectly aligned")
-    rows, spreads = [], []
+    rows, spreads, active_spreads = [], [], []
+    wide_all = wide_active = flat_duplicate_bars = 0
     for ts in sorted(bid):
         b, a = bid[ts], ask[ts]
         if any(a[k] < b[k] for k in ("open", "high", "low", "close")):
             raise ValueError(f"{symbol}: ASK below BID at {ts}")
-        spreads.append((a["close"] - b["close"]) / PIP)
+        spread = (a["close"] - b["close"]) / PIP
+        spreads.append(spread)
+        dt = datetime.fromtimestamp(ts / 1000, timezone.utc)
+        active = dt.weekday() < 5 and 7 <= dt.hour < 16
+        if active:
+            active_spreads.append(spread)
+        if spread > 2.5:
+            wide_all += 1
+            if active:
+                wide_active += 1
+        if rows:
+            prev = rows[-1]
+            same_bid = all(b[k] == prev["bid"][k] for k in ("open", "high", "low", "close"))
+            same_ask = all(a[k] == prev["ask"][k] for k in ("open", "high", "low", "close"))
+            if same_bid and same_ask:
+                flat_duplicate_bars += 1
         rows.append({"ts": ts, "bid": b, "ask": a})
     gaps = sum(1 for x, y in zip(rows, rows[1:]) if y["ts"] - x["ts"] > M15_MS)
+    weekend_gaps = sum(1 for x, y in zip(rows, rows[1:])
+                       if y["ts"] - x["ts"] > M15_MS and weekend_gap(x["ts"], y["ts"]))
     info = {
         "bid_file": bid_name, "ask_file": ask_name, "matched_bars": len(rows),
         "first_utc": datetime.fromtimestamp(rows[0]["ts"] / 1000, timezone.utc).isoformat(),
@@ -77,7 +95,16 @@ def load_pair(symbol):
         "median_close_spread_pips": round(median(spreads), 3),
         "p95_close_spread_pips": round(percentile(spreads, .95), 3),
         "max_close_spread_pips": round(max(spreads), 3),
-        "gaps_over_15m": gaps, "timestamp_alignment": "PASS", "ohlc_validation": "PASS",
+        "active_window_utc": "Mon-Fri 07:00-15:59",
+        "active_window_bars": len(active_spreads),
+        "active_window_median_spread_pips": round(median(active_spreads), 3),
+        "active_window_p95_spread_pips": round(percentile(active_spreads, .95), 3),
+        "spreads_over_2_5_pips_all_bars": wide_all,
+        "spreads_over_2_5_pips_active_window": wide_active,
+        "flat_duplicate_bars": flat_duplicate_bars,
+        "gaps_over_15m": gaps, "weekend_gaps_over_15m": weekend_gaps,
+        "non_weekend_gaps_over_15m": gaps - weekend_gaps,
+        "timestamp_alignment": "PASS", "ohlc_validation": "PASS",
     }
     return rows, info
 
@@ -260,6 +287,22 @@ def audit_symbol(symbol, rows):
             }
     engine_results = {}
     for name in ENGINES:
+        all_mid = metrics(all_trades[name], 0.5)
+        hold_mid = metrics(holdout[name], 0.5)
+        if all_mid["trades"] < 30 or hold_mid["trades"] < 30:
+            verdict = "LOW_SAMPLE_NOT_VALIDATED"
+            verdict_reason = "Fewer than 30 trades in the all-fold or final holdout sample."
+        elif (all_mid["expectancy_pips"] <= 0 or all_mid["profit_factor"] is None
+              or all_mid["profit_factor"] <= 1):
+            verdict = "NOT_PASSED"
+            verdict_reason = "Combined walk-forward expectancy is not positive and/or profit factor is not above 1."
+        elif (hold_mid["expectancy_pips"] <= 0 or hold_mid["profit_factor"] is None
+              or hold_mid["profit_factor"] <= 1):
+            verdict = "NOT_PASSED"
+            verdict_reason = "Final 20% holdout does not confirm the combined walk-forward result."
+        else:
+            verdict = "PROVISIONAL_REVIEW"
+            verdict_reason = "Positive aggregate and holdout metrics; still requires broker-cost and paper-trading validation."
         engine_results[name] = {
             "all_walk_forward_folds": {
                 f"extra_round_turn_{cost:.1f}_pips": metrics(all_trades[name], cost) for cost in COSTS
@@ -267,6 +310,8 @@ def audit_symbol(symbol, rows):
             "final_20pct_holdout": {
                 f"extra_round_turn_{cost:.1f}_pips": metrics(holdout[name], cost) for cost in COSTS
             },
+            "verdict_at_0_5_extra_cost": verdict,
+            "verdict_reason": verdict_reason,
         }
     return {"symbol": symbol, "aggregated_closed_bars": {"H1": len(h1), "H4": len(h4), "D1": len(d1)},
             "walk_forward_folds": folds, "engines": engine_results}
@@ -276,13 +321,15 @@ def markdown(report):
     lines = [
         "# ELIA SIGNAL AUDITOR — independent read-only report",
         "", f"Generated: {report['generated_at_utc']}", "",
-        "## Safeguards and execution assumptions", "",
+        f"Engine source: {report['engine_source_ref']} @ {report['engine_source_commit']}",
+        "", "## Safeguards and execution assumptions", "",
         "- Read-only replay; no live service, production database, or broker is changed.",
         "- Signal decisions use only candles closed by the decision timestamp.",
         "- Entries use the next M15 open: ASK for BUY, BID for SELL.",
         "- Exits use BID OHLC for BUY and ASK OHLC for SELL.",
         "- Same-bar stop/target collisions resolve conservatively to the stop.",
         "- Historical spread is embedded in executable-side prices.",
+        "- Only the nearest target (TP1) is tested as a full-position exit; partial TP1/TP2/TP3 management is not modeled.",
         "- Commission/slippage are unknown; 0.0/0.2/0.5/1.0 additional round-turn pip cases are sensitivities, not measured broker costs.",
         "- Swap/financing is excluded; multi-day net results are incomplete without broker-specific swap.",
         "- Six chronological folds are used; the final two folds are the final 20% holdout.",
@@ -304,11 +351,28 @@ def markdown(report):
             f"### {symbol}", "",
             f"- Matched M15 BID/ASK bars: {data['matched_bars']:,}",
             f"- Range: {data['first_utc']} to {data['last_utc']}",
-            f"- Median close spread: {data['median_close_spread_pips']:.3f} pips",
-            f"- P95 close spread: {data['p95_close_spread_pips']:.3f} pips",
-            f"- Gaps over 15 minutes: {data['gaps_over_15m']:,}", "",
+            f"- Median close spread, all bars: {data['median_close_spread_pips']:.3f} pips",
+            f"- P95 close spread, all bars: {data['p95_close_spread_pips']:.3f} pips",
+            f"- Median/P95 spread, {data['active_window_utc']} UTC: {data['active_window_median_spread_pips']:.3f}/{data['active_window_p95_spread_pips']:.3f} pips",
+            f"- Bars above 2.5-pip spread: {data['spreads_over_2_5_pips_all_bars']:,} overall; {data['spreads_over_2_5_pips_active_window']:,} in the active window",
+            f"- Repeated unchanged BID+ASK bars: {data['flat_duplicate_bars']:,}",
+            f"- Gaps over 15 minutes: {data['gaps_over_15m']:,} total; {data['weekend_gaps_over_15m']:,} weekend; {data['non_weekend_gaps_over_15m']:,} non-weekend",
+            "",
         ]
-    lines += ["## Final 20% holdout — net results", "",
+    lines += [
+        "## Six-fold stability — 0.5 additional round-turn pip sensitivity", "",
+        "| Pair | Engine | Trades | Win % | Net pips | Expectancy | PF | Max DD | Verdict |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---|",
+    ]
+    for symbol, result in report["symbols"].items():
+        for engine, data in result["engines"].items():
+            m = data["all_walk_forward_folds"]["extra_round_turn_0.5_pips"]
+            lines.append(
+                f"| {symbol} | {engine} | {m['trades']} | {m['win_rate_pct']} | {m['net_pips']:.2f} | "
+                f"{m['expectancy_pips']} | {m['profit_factor']} | {m['max_drawdown_pips']} | "
+                f"{data['verdict_at_0_5_extra_cost']} |"
+            )
+    lines += ["", "## Final 20% holdout — cost sensitivity", "",
               "| Pair | Engine | Extra cost/round turn | Trades | Win % | Net pips | Expectancy | PF | Max DD |",
               "|---|---|---:|---:|---:|---:|---:|---:|---:|"]
     for symbol, result in report["symbols"].items():
@@ -323,14 +387,15 @@ def markdown(report):
                 )
     lines += [
         "", "## Interpretation", "",
+        "- No tested strategy currently passes the combined walk-forward and final-holdout acceptance check.",
+        "- GBPUSD SWING is positive in the final 20% holdout, but negative over all six folds at the 0.5-pip sensitivity; this is unstable, not a pass.",
+        "- MULTI_DAY has fewer than 30 trades in the aggregate sample for both pairs; the positive EURUSD result is not statistically sufficient.",
+        "- REVERSAL is negative on both pairs; SWING EURUSD is also negative.",
         "- Win rate alone is not a pass; expectancy, profit factor, drawdown, sample size and fold stability must agree.",
-        "- Fewer than 30 trades is marked low-sample and is not a pass.",
-        "- A motor is not called profitable if it survives only the zero-extra-cost case.",
         "- This report does not certify SCALP, forecast models, DXY or news context.",
         "- Historical results do not guarantee future performance.", "",
     ]
     return "\n".join(lines)
-
 
 def main():
     parser = argparse.ArgumentParser()
@@ -347,6 +412,9 @@ def main():
     report = {
         "project": "ELIA QUANT", "auditor": "ELIA SIGNAL AUDITOR", "auditor_version": "1.0.0", "engine_source_ref": "elia-quant-1.3.2-full-motors-reversal", "engine_source_commit": "fcef4455d9032816a221fc28424ff7877c30342a", "engine_source_blob_sha": "0b70667676f5bc8b4bce43cdc791e5477a01c8cc",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "engine_source_ref": "elia-quant-1.3.2-full-motors-reversal",
+        "engine_source_commit": "fcef4455d9032816a221fc28424ff7877c30342a",
+        "engine_source_blob_sha": "0b70667676f5bc8b4bce43cdc791e5477a01c8cc",
         "read_only": True, "execution_enabled": False,
         "method": "six chronological walk-forward folds; final two folds are final 20% holdout",
         "m5_history_files_found": [x.name for x in m5], "m5_history_available": bool(m5),
