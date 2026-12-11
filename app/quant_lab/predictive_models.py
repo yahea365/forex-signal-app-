@@ -372,12 +372,17 @@ def train_cnn_bilstm_chronological(X: Any, y: Any, epochs: int=25,
 
 
 def predict_from_trained_artifacts(snapshot: dict[str,Any], symbol: str, cycle: str,
-                                  artifact_dir: str) -> dict[str,Any]:
+                                  artifact_dir: str,
+                                  verified_models: list[str] | tuple[str, ...] | set[str] | None = None) -> dict[str,Any]:
     """Load reviewed offline artifacts and return research probabilities only.
 
     Historical training neutralizes DXY/rates/news until timestamp-aligned
     macro histories exist; live inference does the same to preserve parity.
     """
+    allowed = {str(name).strip().lower().replace("-", "_") for name in (verified_models or [])}
+    if not allowed:
+        return {"state":"NO_CHECKSUM_VERIFIED_MODELS","models":{},"model_errors":{},
+                "trade_vote":False,"verified_models":[]}
     root=Path(artifact_dir)
     report_path=root/"training_report.json"
     if not report_path.is_file():
@@ -407,9 +412,10 @@ def predict_from_trained_artifacts(snapshot: dict[str,Any], symbol: str, cycle: 
         output={"state":"PREDICTIONS_AVAILABLE","symbol":symbol,"cycle":cycle,
                 "timeframe":cfg["timeframe"],"horizon_bars":cfg["horizon_bars"],
                 "models":{},"model_errors":{},"trade_vote":False,"calibration":"NOT_CALIBRATED",
+                "verified_models":sorted(allowed),
                 "warning":"احتمال‌ها صرفاً پژوهشی‌اند؛ سیگنال یا دستور معامله نیستند."}
         cnn_meta=entry.get("cnn_bilstm") or {}
-        if cnn_meta.get("inference_eligible") is True and cnn_meta.get("artifact"):
+        if "cnn_bilstm" in allowed and cnn_meta.get("inference_eligible") is True and cnn_meta.get("artifact"):
             try:
                 import torch
                 checkpoint=torch.load(root/cnn_meta["artifact"],map_location="cpu",weights_only=True)
@@ -423,7 +429,7 @@ def predict_from_trained_artifacts(snapshot: dict[str,Any], symbol: str, cycle: 
             except Exception as exc:
                 output["model_errors"]["cnn_bilstm"]=type(exc).__name__
         xgb_meta=entry.get("xgboost") or {}
-        if xgb_meta.get("inference_eligible") is True and xgb_meta.get("artifact") and xgb_meta.get("scaler"):
+        if "xgboost" in allowed and xgb_meta.get("inference_eligible") is True and xgb_meta.get("artifact") and xgb_meta.get("scaler"):
             try:
                 import xgboost as xgb
                 scaler=xgb_meta["scaler"]; rows=_tabularize([sequence])
