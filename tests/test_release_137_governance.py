@@ -27,6 +27,7 @@ def test_artifact_registry_requires_eligible_file_and_matching_checksum(tmp_path
     (tmp_path / "model.json").write_text('{"model":"test"}', encoding="utf-8")
     (tmp_path / "training_report.json").write_text(json.dumps({
         "model_version": "test-v1",
+        "training_policy_version": "horizon-purged-wf-v2",
         "results": [{
             "symbol": "EURUSD", "cycle": "SCALP",
             "status": "RESEARCH_MODEL_PASSED_DIRECTIONAL_VALIDATION",
