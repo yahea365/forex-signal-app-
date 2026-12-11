@@ -233,11 +233,12 @@ class CorrelationBalancer:
             series[pair] = returns
             used_by_pair[pair] = len(returns)
         matrix: dict[str, dict[str, float]] = {}
+        minimum_common = min(self.minimum_fallback_bars, self.lookback_bars)
         for left in series:
             matrix[left] = {}
             for right in series:
                 common = sorted(set(series[left]).intersection(series[right]))
-                if len(common) < self.minimum_fallback_bars:
+                if len(common) < minimum_common:
                     continue
                 a = [series[left][t] for t in common]
                 b = [series[right][t] for t in common]
@@ -523,8 +524,7 @@ def apply_correlation_and_trade_management(analysis: dict[str, Any],
             }
             risk = sig.get("risk_governance") if isinstance(sig.get("risk_governance"), dict) else {}
             existing = _num(risk.get("risk_budget_multiplier")) or 1.0
-            vol_mult = _num((sig.get("volatility_filter") or {}).get("risk_budget_multiplier")) or 1.0
-            risk["risk_budget_multiplier"] = round(min(existing, bal["multiplier"]*vol_mult), 4)
+            risk["risk_budget_multiplier"] = round(max(0.0, min(1.0, existing*bal["multiplier"])), 4)
             risk["correlation_multiplier"] = bal["multiplier"]
             risk["execution_enabled"] = False
             sig["risk_governance"] = risk
