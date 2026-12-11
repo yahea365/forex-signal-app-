@@ -135,13 +135,28 @@ def dominant_cycle(closes: list[float], max_period: int = 60) -> dict[str, Any] 
 
 def enrich(closes: list[float]) -> dict[str, Any]:
     x = _clean(closes)
+    h = hurst_exponent(x)
+    e = entropy(x)
+    if h is None:
+        hurst_state = "INSUFFICIENT_DATA"
+    elif h > 0.55:
+        hurst_state = "PERSISTENCE_TREND_TENDENCY"
+    elif h < 0.45:
+        hurst_state = "MEAN_REVERSION_TENDENCY"
+    else:
+        hurst_state = "NEAR_RANDOM_WALK"
+    entropy_state = ("INSUFFICIENT_DATA" if e is None else
+                     "HIGH_NOISE" if e >= 0.85 else
+                     "LOWER_ENTROPY_NOT_A_DIRECTIONAL_EDGE" if e < 0.70 else "MODERATE_NOISE")
     return {
         "state": "DIAGNOSTIC_ONLY",
         "derivatives": derivatives(x),
         "cumulative_momentum_20": cumulative_momentum(x, 20),
         "kalman": kalman_velocity(x),
-        "hurst": hurst_exponent(x),
-        "entropy": entropy(x),
+        "hurst": h,
+        "hurst_interpretation": hurst_state,
+        "entropy": e,
+        "entropy_interpretation": entropy_state,
         "dominant_cycle": dominant_cycle(x),
         "trade_vote": False,
         "execution_enabled": False,
