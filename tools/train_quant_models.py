@@ -80,7 +80,11 @@ def main():
     report={"service":"ELIA_QUANT","model_version":"elia-quant-research-models-v1.3.7",
             "trained_at_utc":datetime.now(timezone.utc).isoformat(),
             "mode":"OFFLINE_RESEARCH_ONLY",
-            "model_acceptance_policy":"balanced_accuracy >= 0.38 and recall(DOWN), recall(UP) >= 0.08; all others quarantined from inference",
+            "model_acceptance_policy":"RESEARCH_ONLY: balanced_accuracy >= 0.38 and recall(DOWN), recall(UP) >= 0.08; this is not trade validation",
+            "trade_validation":"NOT_PERFORMED: committed history is BID OHLC only; ASK, spread, slippage and commission are unavailable",
+            "data_coverage":{"requested_symbols":["EURUSD","GBPUSD","USDJPY"],
+                             "available_symbols":list(FILES),
+                             "missing_symbols":[symbol for symbol in ("EURUSD","GBPUSD","USDJPY") if symbol not in FILES]},
             "data_basis":"committed Dukascopy BID OHLC; no ASK/spread/slippage history",
             "macro_policy":"DXY, yields and news neutralized in historical training until timestamp-aligned history exists",
             "results":[]}
@@ -138,8 +142,8 @@ def main():
                           classes.get("2",{}).get("recall",0)>=0.08)
                 item["cnn_bilstm"]["inference_eligible"]=bool(eligible)
             else: item["cnn_bilstm"]=cnn
-            item["status"]="RESEARCH_MODEL_PASSED_DIRECTIONAL_VALIDATION" if (
-                item["xgboost"].get("inference_eligible") or item["cnn_bilstm"].get("inference_eligible")) else "NO_MODEL_PASSED_DIRECTIONAL_VALIDATION"
+            item["status"]="RESEARCH_INFERENCE_ELIGIBLE_NOT_TRADE_VALIDATED" if (
+                item["xgboost"].get("inference_eligible") or item["cnn_bilstm"].get("inference_eligible")) else "NO_MODEL_PASSED_RESEARCH_GATE"
             report["results"].append(item)
             (OUT/"training_report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False))
     (OUT/"training_report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False))
