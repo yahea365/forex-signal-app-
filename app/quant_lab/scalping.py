@@ -31,7 +31,7 @@ def pip_size(pair: str) -> float:
 
 @dataclass(frozen=True)
 class ScalpConfig:
-    enabled_pairs: tuple[str, ...] = ("EURUSD", "GBPUSD")
+    enabled_pairs: tuple[str, ...] = ("EURUSD", "GBPUSD")\n    timeframes: tuple[str, ...] = ("M15", "H1")\n    log_every_tick: bool = False
     min_candles_m15: int = 200
     min_candles_h1: int = 100
     max_nan_ratio: float = 0.01
@@ -437,6 +437,30 @@ class ScalpMetrics:
                 "execution_enabled": False}
 
 
+class ScalpLogger:
+    """Append-only JSONL audit log for decisions and simulated lifecycle events."""
+    def __init__(self, path: str | Path | None = None):
+        self.path = Path(path or os.environ.get("ELIA_QUANT_SCALP_LOG", "/data/logs/scalp.jsonl"))
+        self.last_error: Optional[str] = None
+
+    def log(self, kind: str, payload: dict) -> None:
+        record = {"ts": time.time(), "iso": datetime.now(UTC).isoformat(),
+                  "kind": kind, **payload}
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(record, ensure_ascii=False, default=str) + "\\n")
+            self.last_error = None
+        except OSError as exc:
+            self.last_error = type(exc).__name__
+
+    def log_decision(self, decision: ScalpDecision) -> None:
+        self.log("decision", decision.to_dict())
+
+    def log_candidate(self, candidate: ScalpCandidate, event: str) -> None:
+        self.log(event, candidate.to_dict())
+
+
 class ScalpModelGate:
     """Evaluate already out-of-sample chronological predictions; never random-split."""
     def __init__(self, cfg: ScalpConfig | None = None):
@@ -561,7 +585,7 @@ def _probability_up(model_status: dict) -> Optional[float]:
 
 
 def evaluate_scalp_snapshot(snapshot: dict, analysis: dict, model_statuses: dict,
-                            tracker: ScalpTracker, engine: ScalpDecisionEngine) -> dict:
+                            tracker: ScalpTracker, engine: ScalpDecisionEngine,\n                            logger: Optional[ScalpLogger] = None) -> dict:
     """Attach independent scalp observations and update shadow lifecycle from fresh quotes."""
     now_ms = int(snapshot.get("now_ms") or time.time()*1000)
     now = datetime.fromtimestamp(now_ms/1000, tz=UTC)
