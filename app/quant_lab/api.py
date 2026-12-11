@@ -225,6 +225,16 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
                     _DECISION_TRACE.record({"kind":"ENGINE_NON_SIGNAL", "symbol":trace_symbol,
                         "engine":engine_name, "decision":str(engine_diag.get("status","WAIT")).upper(),
                         "reason_codes":engine_diag.get("reasons") or [], "research_models_can_veto":False})
+            for core in ((trace_item.get("eight_core") or {}).get("cores") or []):
+                if not isinstance(core, dict):
+                    continue
+                core_status = str(core.get("status", "WAIT")).upper()
+                if core_status in {"WAIT","BLOCKED","SILENCE","NO_DATA"}:
+                    _DECISION_TRACE.record({"kind":"CORE_NON_SIGNAL","symbol":trace_symbol,
+                        "engine":core.get("id") or core.get("name") or "UNKNOWN",
+                        "decision":core_status,
+                        "reason_codes":core.get("reasons") or core.get("reason_codes") or [],
+                        "research_models_can_veto":False})
         # Shadow-only diagnostics: never modify, suppress, or rewrite baseline signals.
         try:
             from .shadow_quality import evaluate_shadow_quality
