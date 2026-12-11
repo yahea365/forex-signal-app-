@@ -9,6 +9,11 @@ from typing import Optional, Literal, Sequence
 from math import isfinite
 from datetime import datetime, timezone
 
+try:
+    from quant_lab.pair_config import (MAX_QUOTE_AGE_SECONDS, CATASTROPHIC_SPREAD_MULTIPLIER, spread_cap_pips)
+except ImportError:
+    from .quant_lab.pair_config import (MAX_QUOTE_AGE_SECONDS, CATASTROPHIC_SPREAD_MULTIPLIER, spread_cap_pips)
+
 Direction = Literal["BUY", "SELL", "WAIT"]
 Horizon = Literal["SCALP", "SWING", "MULTI_DAY", "REVERSAL"]
 
@@ -114,13 +119,23 @@ def _cost_pips(s: MarketSnapshot) -> float:
     return max(0.0,(s.ask-s.bid)/_pip(s.symbol))
 
 def _quality(s: MarketSnapshot) -> tuple[bool,list[str]]:
+    """Only structural quote failures veto analysis; context risks stay advisory."""
     why=[]
-    if s.bid<=0 or s.ask<=s.bid: why.append("قیمت Bid/Ask نامعتبر")
-    if s.data_age_seconds>90: why.append("داده قیمت قدیمی‌تر از ۹۰ ثانیه")
-    if s.news_risk>=0.9 and s.event_minutes is not None and abs(s.event_minutes)<=10:
-        why.append("ریسک خبر بسیار مهم در بازه نزدیک انتشار")
-    if _cost_pips(s)>2.5: why.append("اسپرد بیش از سقف محافظه‌کارانه ۲.۵ پیپ")
-    return not why,why
+    if (not isfinite(s.bid) or not isfinite(s.ask) or s.bid <= 0 or s.ask <= s.bid):
+        why.append("قیمت Bid/Ask نامعتبر یا غیرمتناهی")
+        return False, why
+    if not isfinite(s.data_age_seconds) or s.data_age_seconds < 0:
+        why.append("سن داده نامعتبر")
+        return False, why
+    if s.data_age_seconds > MAX_QUOTE_AGE_SECONDS:
+        why.append("داده قیمت بیش از یک ساعت قدیمی است")
+    cap = spread_cap_pips(s.symbol)
+    spread = _cost_pips(s)
+    if not isfinite(spread) or spread > cap * CATASTROPHIC_SPREAD_MULTIPLIER:
+        why.append(f"اسپرد بحرانی: {spread:.2f} پیپ؛ سقف عادی {cap:.2f} پیپ")
+    # News proximity/risk is intentionally not a hard veto. It is carried by
+    # the news context and risk annotations in the adapter.
+    return not why, why
 
 
 def _choppiness(bars: Sequence[Bar], period: int = 14) -> float:
