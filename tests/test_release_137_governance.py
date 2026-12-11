@@ -109,5 +109,6 @@ def test_api_exposes_artifact_readiness_and_decision_trace_routes():
     from app.quant_lab.api import app
     paths = {route.path for route in app.routes}
     assert "/health/artifacts" in paths
+    assert "/health/config" in paths
     assert "/api/quant/decision-trace/latest" in paths
     assert "/health" in paths
