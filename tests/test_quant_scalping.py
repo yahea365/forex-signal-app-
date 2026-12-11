@@ -122,13 +122,37 @@ def test_probability_gate_uses_verified_ready_model_even_if_aggregate_state_is_w
     assert _probability_up(status) == 0.70
 
 
-def test_probability_gate_accepts_ready_normalized_ensemble():
+def test_probability_gate_ignores_aggregate_and_uses_only_verified_ready_members():
     status = {
-        "state": "READY",
+        "state": "WAIT",
         "verified_models": ["cnn_bilstm", "xgboost"],
-        "probabilities": {"DOWN": .2, "FLAT": .1, "UP": .7, "weights": "equal_research_only"},
+        "probabilities": {"DOWN": .2, "FLAT": .1, "UP": .7},
+        "outputs": {
+            "CNN-BiLSTM": {"state": "READY", "probabilities": {"DOWN": .2, "FLAT": .1, "UP": .7}},
+            "XGBoost": {"state": "NOT_READY", "probabilities": {"DOWN": .9, "FLAT": .05, "UP": .05}},
+        },
     }
     assert _probability_up(status) == .7
+
+
+def test_probability_gate_never_uses_unverified_sibling_output():
+    status = {
+        "verified_models": ["cnn_bilstm"],
+        "outputs": {
+            "CNN-BiLSTM": {"state": "READY", "probabilities": {"DOWN": .2, "FLAT": .1, "UP": .7}},
+            "XGBoost": {"state": "READY", "probabilities": {"DOWN": .9, "FLAT": .05, "UP": .05}},
+        },
+    }
+    assert _probability_up(status) == .7
+
+
+def test_probability_gate_requires_ready_state_for_each_verified_output():
+    status = {
+        "verified_models": ["cnn_bilstm"],
+        "outputs": {"CNN-BiLSTM": {"state": "WAIT",
+            "probabilities": {"DOWN": .2, "FLAT": .1, "UP": .7}}},
+    }
+    assert _probability_up(status) is None
 
 
 def test_tracker_surfaces_corrupt_persistent_state(tmp_path):
@@ -151,7 +175,9 @@ def _balanced_scalp_context(probability=0.60):
                        "low":hclose-.0004,"close":hclose}, index=h1idx)
     return ScalpContext("EURUSD", datetime(2026,1,7,9,tzinfo=timezone.utc),
                         m15, h1, 1.07995, 1.08000,
-                        model_probability_up=probability)
+                        model_probability_up=probability,
+                        model_probability_down=0.20,
+                        model_probability_flat=max(0.0, 0.80-probability))
 
 
 def test_scalp_gates_are_balanced_without_weakening_data_integrity():
@@ -183,3 +209,29 @@ def test_one_independent_confirmation_is_enough_after_probability_and_h1_gates()
     assert decision.action == "BUY"
     assert decision.confidence == 0.60
     assert decision.ctx_snapshot["confirmations"] >= 1
+
+
+def test_flat_dominant_three_class_output_never_becomes_sell():
+    ctx = _balanced_scalp_context(probability=0.10)
+    ctx.model_probability_down = 0.10
+    ctx.model_probability_flat = 0.80
+    engine = ScalpDecisionEngine(ScalpConfig(atr_percentile_min=0.0, atr_percentile_max=100.0))
+    decision = engine.decide(ctx)
+    assert decision.action == "NO_TRADE"
+    assert decision.reason_codes == ["FLAT_CLASS_DOMINANT"]
+
+
+def test_binary_probability_without_down_and_flat_is_not_enough_for_sell():
+    ctx = _balanced_scalp_context(probability=0.20)
+    ctx.model_probability_down = None
+    ctx.model_probability_flat = None
+    engine = ScalpDecisionEngine(ScalpConfig(atr_percentile_min=0.0, atr_percentile_max=100.0))
+    decision = engine.decide(ctx)
+    assert decision.action == "NO_TRADE"
+    assert decision.reason_codes == ["NO_VALIDATED_THREE_CLASS_PROBABILITY"]
+
+
+def test_scalp_model_gate_reports_standard_multiclass_brier_scale():
+    from app.quant_lab.predictive_models import classification_metrics
+    metrics = classification_metrics([0], [0], [[1.0, 0.0, 0.0]])
+    assert metrics["multiclass_brier"] == 0.0
