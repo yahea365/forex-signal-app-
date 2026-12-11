@@ -34,7 +34,7 @@ from .predictive_models import predict_from_trained_artifacts
 from .market_bridge import build_readonly_snapshot
 from .auto_signal_history import (update_signal_history, list_signal_history, record_scan,
                                     list_scan_history, record_signal_decisions)
-from .observer import record_candidates as observer_record_candidates, update_counterfactuals as observer_update_counterfactuals, observer_report, recalibrate as observer_recalibrate
+from .observer import record_candidates as observer_record_candidates, observer_report, recalibrate as observer_recalibrate
 from .news.news_engine import evaluate_news_intelligence
 # Quality governance remains annotation-only; no execution path is imported here.
 from .quality_governance import (VetoBalancer, DirectionDiagnostic, PairEngineCheck,
@@ -86,7 +86,7 @@ def _attach_quality_diagnostics(analysis: dict[str, Any]) -> dict[str, Any]:
                 signal.setdefault("created_ms", now_ms)
                 if signal.get("score") is not None:
                     # Do not call an uncalibrated score a win probability.
-                    signal["score_display"] = format_score(signal.get("score"))
+                    signal["score_display"] = format_score(signal.get("score"), scale_max=5.0)
             item["signals"] = dedupe_signals(rows, time_window_minutes=15)
     try:
         analysis["quality_diagnostics"] = {
@@ -279,7 +279,7 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
         lifecycle = await asyncio.to_thread(update_signal_history, analysis, snapshot)
         try:
             observer_record = await asyncio.to_thread(observer_record_candidates, analysis, signature)
-            observer_snapshot = await asyncio.to_thread(observer_update_counterfactuals, snapshot)
+            observer_snapshot = await asyncio.to_thread(SignalResolver(max_age_hours=48).resolve_batch, snapshot)
             observer_state = await asyncio.to_thread(observer_report)
         except Exception as observer_exc:
             logger.exception("observer_feedback_unavailable")
@@ -336,7 +336,7 @@ async def _market_poll_loop() -> None:
                 except Exception:
                     logger.exception("signal_lifecycle_quote_check_failed")
                 try:
-                    observer_check = await asyncio.to_thread(observer_update_counterfactuals, _market_cache["snapshot"])
+                    observer_check = await asyncio.to_thread(SignalResolver(max_age_hours=48).resolve_batch, _market_cache["snapshot"])
                     global _observer_last_fit_ms
                     if observer_check.get("resolved") and int(time.time() * 1000) - _observer_last_fit_ms >= 6 * 60 * 60 * 1000:
                         await asyncio.to_thread(observer_recalibrate)
