@@ -464,8 +464,9 @@ class ScalpTracker:
         self._closed.append(candidate); self._closed = self._closed[-2000:]; self._save()
 
     def force_close(self, reason: str, bid: float, ask: float, now: datetime) -> None:
-        for candidate in list(self._open):
-            self._close(candidate, reason, bid if candidate.direction == "BUY" else ask, _datetime(now))
+        with self._lock:
+            for candidate in list(self._open):
+                self._close(candidate, reason, bid if candidate.direction == "BUY" else ask, _datetime(now))
 
 
 class ScalpMetrics:
