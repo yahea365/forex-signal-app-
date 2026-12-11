@@ -20,6 +20,7 @@ import os
 import secrets
 import hashlib
 import logging
+from datetime import datetime, timezone
 
 ROOT = Path(__file__).resolve().parents[2]
 APP_DIR = ROOT / "app"
@@ -31,7 +32,7 @@ if str(APP_DIR) not in sys.path:
 from .engine import forecast_snapshot, MODEL_VERSION
 from .forward_ledger import record_forecast, resolve_forecast, ledger_metrics
 from .predictive_models import predict_from_trained_artifacts
-from .market_bridge import build_readonly_snapshot
+from .market_bridge import build_readonly_snapshot, fetch_scalp_quotes
 from .auto_signal_history import (update_signal_history, list_signal_history, record_scan,
                                     list_scan_history, record_signal_decisions)
 from .observer import record_candidates as observer_record_candidates, observer_report, recalibrate as observer_recalibrate
@@ -70,6 +71,7 @@ _auto_signal_cache: dict[str, Any] = {"state": "WAITING", "analysis": None, "upd
 _market_cache: dict[str, Any] = {"state": "WAITING", "snapshot": None, "report": None,
                                  "updated_at_ms": None, "last_error": None}
 _market_refresh_task: asyncio.Task | None = None
+_scalp_quote_refresh_task: asyncio.Task | None = None
 _observer_last_fit_ms = 0
 logger = logging.getLogger('elia_quant.automatic')
 
@@ -436,6 +438,34 @@ async def _market_poll_loop() -> None:
         await asyncio.sleep(max(5, MARKET_POLL_SECONDS - elapsed))
 
 
+async def _scalp_quote_poll_loop() -> None:
+    """Update open scalp research candidates from fresh top-of-book quotes every 10s."""
+    while True:
+        try:
+            if _SCALP_TRACKER.open_candidates():
+                result = await asyncio.to_thread(fetch_scalp_quotes)
+                quotes = result.get("quotes") or {}
+                now_ms = int(time.time() * 1000)
+                for candidate in _SCALP_TRACKER.open_candidates():
+                    quote = quotes.get(candidate.pair) or {}
+                    try:
+                        bid, ask, ts = float(quote["bid"]), float(quote["ask"]), int(quote["ts"])
+                    except (KeyError, TypeError, ValueError, OverflowError):
+                        continue
+                    if not (0 < bid <= ask and 0 <= now_ms - ts <= 20_000):
+                        continue
+                    quote_time = datetime.fromtimestamp(ts / 1000.0, tz=timezone.utc)
+                    before = candidate.status
+                    _SCALP_TRACKER.update(candidate, bid, ask, quote_time)
+                    if before != candidate.status:
+                        _SCALP_LOGGER.log_candidate(candidate, "closed")
+                        logger.info("scalp_quote_lifecycle pair=%s status=%s quote_ts=%s",
+                                    candidate.pair, candidate.status, ts)
+        except Exception:
+            logger.exception("scalp_quote_poll_failed")
+        await asyncio.sleep(10)
+
+
 async def _artifact_sync_loop() -> None:
     """Refresh public, checksum-verified model assets into the persistent Railway volume."""
     try:
@@ -457,7 +487,7 @@ async def _artifact_sync_loop() -> None:
 
 @app.on_event("startup")
 async def start_market_polling() -> None:
-    global _market_refresh_task, _market_cache, _artifact_sync_task
+    global _market_refresh_task, _market_cache, _artifact_sync_task, _scalp_quote_refresh_task
     global _auto_signal_cache
     try:
         if AUTO_SIGNAL_PATH.is_file():
@@ -485,11 +515,13 @@ async def start_market_polling() -> None:
         _artifact_sync_task = asyncio.create_task(_artifact_sync_loop())
     if _market_refresh_task is None or _market_refresh_task.done():
         _market_refresh_task = asyncio.create_task(_market_poll_loop())
+    if _scalp_quote_refresh_task is None or _scalp_quote_refresh_task.done():
+        _scalp_quote_refresh_task = asyncio.create_task(_scalp_quote_poll_loop())
 
 
 @app.on_event("shutdown")
 async def stop_market_polling() -> None:
-    global _market_refresh_task, _artifact_sync_task
+    global _market_refresh_task, _artifact_sync_task, _scalp_quote_refresh_task
     if _artifact_sync_task is not None:
         _artifact_sync_task.cancel()
         with suppress(asyncio.CancelledError):
@@ -500,6 +532,11 @@ async def stop_market_polling() -> None:
         with suppress(asyncio.CancelledError):
             await _market_refresh_task
         _market_refresh_task = None
+    if _scalp_quote_refresh_task is not None:
+        _scalp_quote_refresh_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await _scalp_quote_refresh_task
+        _scalp_quote_refresh_task = None
 
 
 MOBILE_DIR = Path(__file__).resolve().parent / "mobile"
