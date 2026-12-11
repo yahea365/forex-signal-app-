@@ -133,16 +133,36 @@ class PromotionRule:
         context = context or {}
         score = _finite(signal.get("score"))
         uncertainty = _finite(signal.get("uncertainty"))
-        engines = signal.get("contributing_engines") or signal.get("motor_observers") or []
+        engines = signal.get("contributing_engines")
+        if engines is None:
+            engines = signal.get("motor_observers") or []
+        confirmed_engines: list[str] = []
         if isinstance(engines, dict):
-            engines = [k for k, v in engines.items() if v not in (False, None, "WAIT", "UNAVAILABLE")]
-        engines = list(dict.fromkeys(str(x) for x in engines)) if isinstance(engines, (list, tuple, set)) else []
+            for name, value in engines.items():
+                if value in (False, None, "WAIT", "UNAVAILABLE", "NOT_TRAINED_OR_NOT_VALIDATED"):
+                    continue
+                if isinstance(value, dict):
+                    status = str(value.get("status") or value.get("state") or "").upper()
+                    if status not in ("SIGNAL", "ACTIVE", "BUY", "SELL", "READY", "AVAILABLE", "CLEAR"):
+                        continue
+                confirmed_engines.append(str(name))
+        elif isinstance(engines, (list, tuple, set)):
+            for value in engines:
+                if isinstance(value, dict):
+                    name = str(value.get("motor_id") or value.get("engine") or "").strip()
+                    status = str(value.get("status") or value.get("state") or "").upper()
+                    if name and status in ("SIGNAL", "ACTIVE", "BUY", "SELL", "READY", "AVAILABLE", "CLEAR"):
+                        confirmed_engines.append(name)
+                elif str(value).upper() not in ("", "WAIT", "UNAVAILABLE", "NOT_TRAINED_OR_NOT_VALIDATED"):
+                    confirmed_engines.append(str(value))
+        confirmed_engines = list(dict.fromkeys(confirmed_engines))
         checks = {
-            "score_ok": score is not None and score >= self.score_threshold,
+            # SELL scores are directional and may be negative.
+            "score_ok": score is not None and abs(score) >= self.score_threshold,
             "uncertainty_ok": uncertainty is not None and uncertainty <= self.uncertainty_max,
             "session_ok": bool(context.get("session_ok", signal.get("session_ok", False))),
             "gates_passed": not bool(context.get("gates_blocked", signal.get("gates_blocked", False))),
-            "corroboration_ok": (len(engines) >= 2) if self.require_corroboration else True,
+            "corroboration_ok": (len(confirmed_engines) >= 2) if self.require_corroboration else True,
         }
         passed = all(checks.values())
         return {
@@ -151,6 +171,7 @@ class PromotionRule:
             "failed": [key for key, value in checks.items() if not value],
             "score_threshold": self.score_threshold,
             "uncertainty_max": self.uncertainty_max,
+            "confirmed_engines": confirmed_engines,
             "execution_enabled": False,
         }
 
@@ -205,6 +226,11 @@ class DirectionDiagnostic:
         since = int((time.time() - 24 * 3600) * 1000)
         con = _connect(self.path)
         try:
+            exists = con.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='observer_candidates'"
+            ).fetchone()
+            if not exists:
+                return {"suspicious_engines": [], "detail": {}, "state": "NO_OBSERVER_DATA"}
             rows = con.execute(
                 """SELECT engine,direction,COUNT(*) n FROM observer_candidates
                    WHERE created_ms >= ? GROUP BY engine,direction""", (since,)
