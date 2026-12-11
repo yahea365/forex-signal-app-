@@ -43,7 +43,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: elia-quant-android-${{ github.ref }}
+  group: elia-quant-android-${{ github.ref }}-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
