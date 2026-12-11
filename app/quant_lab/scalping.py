@@ -537,18 +537,26 @@ def frame_from_snapshot(rows: list[dict]) -> pd.DataFrame:
 
 
 def _probability_up(model_status: dict) -> Optional[float]:
-    candidates = [model_status.get("probabilities"), model_status.get("outputs", {}).get("CNN-BiLSTM", {}).get("probabilities"),
+    # Only checksum-approved artifacts that the runtime actually loaded may vote.
+    if not isinstance(model_status, dict) or model_status.get("state") != "READY":
+        return None
+    if not model_status.get("verified_models"):
+        return None
+    candidates = [model_status.get("probabilities"),
+                  model_status.get("outputs", {}).get("CNN-BiLSTM", {}).get("probabilities"),
                   model_status.get("outputs", {}).get("XGBoost", {}).get("probabilities")]
     for item in candidates:
         if not isinstance(item, dict): continue
-        up = item.get("UP", item.get("up"))
-        down = item.get("DOWN", item.get("down"))
-        if up is not None and down is not None:
-            try:
-                up, down = float(up), float(down)
-                if math.isfinite(up) and math.isfinite(down) and up >= 0 and down >= 0 and up+down > 0:
-                    return up/(up+down)
-            except (TypeError, ValueError, OverflowError): pass
+        try:
+            down = float(item.get("DOWN", item.get("down", 0.0)))
+            flat = float(item.get("FLAT", item.get("flat", 0.0)))
+            up = float(item.get("UP", item.get("up", 0.0)))
+            total = down + flat + up
+            if (all(math.isfinite(x) and x >= 0 for x in (down, flat, up))
+                    and abs(total - 1.0) <= 0.03 and total > 0):
+                return up / total
+        except (TypeError, ValueError, OverflowError):
+            continue
     return None
 
 
