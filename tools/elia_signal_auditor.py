@@ -7,6 +7,9 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from statistics import median
+import sys
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 from signal_auditor.engine_snapshot import Bar, MarketSnapshot, swing, multi_day, reversal
 
 ROOT = Path(__file__).resolve().parents[1]
