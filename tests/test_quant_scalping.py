@@ -171,3 +171,17 @@ def test_tracker_ignores_duplicate_quote_timestamps(tmp_path):
     tracker.update(candidate, 1.1009, 1.1010, tick)
     assert candidate.mfe_pips == first_mfe
     assert candidate.last_quote_at == tick
+
+
+def test_tracker_force_close_persists_manual_research_exit(tmp_path):
+    tracker = ScalpTracker(ScalpConfig(), tmp_path / "scalp-state.json")
+    opened = datetime(2026, 1, 1, 10, tzinfo=timezone.utc)
+    candidate = ScalpCandidate("force", "EURUSD", "BUY", 1.1000, 10, 5,
+                               1.1010, 1.0995, opened)
+    tracker._open.append(candidate)
+    closed_at = datetime(2026, 1, 1, 10, 2, tzinfo=timezone.utc)
+    tracker.force_close("MANUAL_RESEARCH_EXIT", 1.1005, 1.1006, closed_at)
+    assert tracker.open_count() == 0
+    assert tracker.closed_candidates()[0].status == "MANUAL_RESEARCH_EXIT"
+    restored = ScalpTracker(ScalpConfig(), tmp_path / "scalp-state.json")
+    assert restored.closed_candidates()[0].status == "MANUAL_RESEARCH_EXIT"
