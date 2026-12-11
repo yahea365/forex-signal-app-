@@ -39,3 +39,7 @@ The workflow artifact contains a Markdown report and a JSON report. A result is 
 
 ## Engine provenance
 The replay imports a frozen copy of app/elia_ai_engine_v3.py from the active ELIA QUANT deployment source branch at commit fcef4455d9032816a221fc28424ff7877c30342a (blob 0b70667676f5bc8b4bce43cdc791e5477a01c8cc). The auditor does not import the potentially older default-branch engine file.
+
+
+## Phase 1 boundary
+The M15 input window is capped at 300 bars per decision to match the production snapshot contract. The Q-MOE candidate layer and separate ML scalp module are not yet replayed in this first stage; their expert coverage requires additional volume and historical macro/event inputs. They remain explicit follow-up audit targets.
