@@ -40,10 +40,13 @@ from .news.news_engine import evaluate_news_intelligence
 from .quality_governance import (VetoBalancer, DirectionDiagnostic, PairEngineCheck,
     SignalResolver, dedupe_signals, format_score)
 from .release_137 import ArtifactRegistry, ReleaseConfig, DecisionTrace, evaluate_candidate
+from .release_137.artifact_sync import sync_latest_release
 
 _RELEASE_CONFIG = ReleaseConfig()
 _ARTIFACT_REGISTRY = ArtifactRegistry(_RELEASE_CONFIG)
 _DECISION_TRACE = DecisionTrace()
+_artifact_sync_task: asyncio.Task | None = None
+_artifact_sync_state: dict[str, Any] = {"state":"NOT_STARTED","execution_enabled":False}
 
 app = FastAPI(title="ELIA QUANT Research API", version=MODEL_VERSION,
               description="Independent research forecasts only; no trading or broker execution.")
@@ -394,9 +397,25 @@ async def _market_poll_loop() -> None:
         await asyncio.sleep(max(5, MARKET_POLL_SECONDS - elapsed))
 
 
+async def _artifact_sync_loop() -> None:
+    """Refresh public, checksum-verified model assets into the persistent Railway volume."""
+    interval = max(900, int(os.environ.get("ELIA_QUANT_ARTIFACT_SYNC_SECONDS", "1800")))
+    global _artifact_sync_state
+    while True:
+        try:
+            result = await asyncio.to_thread(sync_latest_release, _RELEASE_CONFIG.artifact_dir)
+            _artifact_sync_state = {**result, "last_checked_ms": int(time.time() * 1000)}
+            logger.info("model_artifact_sync state=%s tag=%s", result.get("state"), result.get("tag"))
+        except Exception as exc:
+            _artifact_sync_state = {"state":"SYNC_FAILED","reason":type(exc).__name__,
+                                    "last_checked_ms":int(time.time()*1000),"execution_enabled":False}
+            logger.exception("model_artifact_sync_failed")
+        await asyncio.sleep(interval)
+
+
 @app.on_event("startup")
 async def start_market_polling() -> None:
-    global _market_refresh_task, _market_cache
+    global _market_refresh_task, _market_cache, _artifact_sync_task
     global _auto_signal_cache
     try:
         if AUTO_SIGNAL_PATH.is_file():
@@ -420,13 +439,20 @@ async def start_market_polling() -> None:
                 _market_cache = saved
     except (OSError, ValueError, TypeError):
         pass
+    if _artifact_sync_task is None or _artifact_sync_task.done():
+        _artifact_sync_task = asyncio.create_task(_artifact_sync_loop())
     if _market_refresh_task is None or _market_refresh_task.done():
         _market_refresh_task = asyncio.create_task(_market_poll_loop())
 
 
 @app.on_event("shutdown")
 async def stop_market_polling() -> None:
-    global _market_refresh_task
+    global _market_refresh_task, _artifact_sync_task
+    if _artifact_sync_task is not None:
+        _artifact_sync_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await _artifact_sync_task
+        _artifact_sync_task = None
     if _market_refresh_task is not None:
         _market_refresh_task.cancel()
         with suppress(asyncio.CancelledError):
@@ -744,6 +770,7 @@ def quant_diagnostics() -> dict[str, Any]:
         "predictive_models": model_readiness(),
         "reviewed_model_artifacts_configured": artifacts_ready,
         "artifact_registry": artifact_registry,
+        "artifact_sync": _artifact_sync_state,
         "trained_model_summary": training_summary,
         "ledger_db_configured": bool(os.environ.get("ELIA_QUANT_LEDGER_DB")),
         "elia_trade_readonly_source_configured": bool(os.environ.get("ELIA_TRADE_READONLY_BASE_URL")),
