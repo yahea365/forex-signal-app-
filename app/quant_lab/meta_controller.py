@@ -119,8 +119,12 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                         signal["anti_chasing"] = {"previous_entry": old, "new_entry": entry,
                             "adverse_entry_move_pips": round(abs(move), 1), "lookback_minutes": 60,
                             "veto_health": anti_health.get("status", "OK")}
-                        if anti_health.get("status") == "SOFT_MODE":
-                            reasons.append("ANTI_CHASING_ENTRY_SOFT_MODE")
+                        if anti_health.get("status") in ("SOFT_MODE", "DISABLED"):
+                            disabled = anti_health.get("status") == "DISABLED"
+                            veto_balancer.apply_soft_mode(
+                                "ANTI_CHASING_ENTRY", signal, multiplier=0.5, disabled=disabled
+                            )
+                            reasons.append("ANTI_CHASING_ENTRY_" + anti_health.get("status"))
                             signal.setdefault("soft_vetoes", []).append("ANTI_CHASING_ENTRY")
                         else:
                             reasons.append("ANTI_CHASING_ENTRY")
