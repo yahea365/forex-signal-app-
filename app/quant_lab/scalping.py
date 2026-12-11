@@ -40,10 +40,11 @@ class ScalpConfig:
     max_gap_minutes: int = 30
     sessions_utc: tuple[tuple[str, str], ...] = (("07:00", "11:00"), ("12:00", "16:00"))
     news_blackout_minutes: int = 30
-    max_spread_pips: float = 1.2
-    min_tp_to_spread_ratio: float = 5.0
-    atr_percentile_min: float = 20.0
-    atr_percentile_max: float = 80.0
+    max_spread_pips: float = 1.5
+    min_tp_to_spread_ratio: float = 4.0
+    # Balanced volatility envelope: avoid only dead/extreme markets, not normal sessions.
+    atr_percentile_min: float = 5.0
+    atr_percentile_max: float = 95.0
     atr_period: int = 14
     atr_lookback: int = 200
     tp_min_pips: float = 5.0
@@ -56,9 +57,9 @@ class ScalpConfig:
     breakeven_at_mfe_pips: float = 3.0
     trail_at_mfe_pips: float = 6.0
     trail_gap_pips: float = 2.0
-    min_probability: float = 0.62
-    max_probability: float = 0.38
-    min_confirmations: int = 2
+    min_probability: float = 0.56
+    max_probability: float = 0.44
+    min_confirmations: int = 1
     timeout_minutes: int = 90
     max_concurrent: int = 3
     model_min_oos: int = 500
@@ -273,8 +274,13 @@ class ScalpDecisionEngine:
 
     def decide(self, ctx: ScalpContext) -> ScalpDecision:
         cfg = self.cfg
-        def no_trade(code: str, detail: str = "") -> ScalpDecision:
-            return ScalpDecision("NO_TRADE", ctx.pair, 0.0, [code], [detail] if detail else [])
+        def no_trade(code: str, detail: str = "", confidence: float = 0.0,
+                     snapshot: Optional[dict] = None) -> ScalpDecision:
+            # Keep diagnostic model confidence visible on a rejected candidate;
+            # zero confidence is reserved for cases where no valid probability exists.
+            return ScalpDecision("NO_TRADE", ctx.pair, float(confidence),
+                                 [code], [detail] if detail else [],
+                                 ctx_snapshot=dict(snapshot or {}))
         pair = ctx.pair.upper()
         if pair not in cfg.enabled_pairs:
             return no_trade("PAIR_DISABLED")
@@ -297,9 +303,14 @@ class ScalpDecisionEngine:
         p_up = float(p_up)
         if p_up >= cfg.min_probability: direction, confidence = "BUY", p_up
         elif p_up <= cfg.max_probability: direction, confidence = "SELL", 1.0 - p_up
-        else: return no_trade("LOW_CONFIDENCE")
+        else:
+            return no_trade("LOW_CONFIDENCE", f"p_up={p_up:.4f}",
+                            confidence=max(p_up, 1.0-p_up),
+                            snapshot={"p_up": round(p_up, 4), "probability_is_signal": False})
+        diagnostic = {"p_up": round(p_up, 4), "probability_is_signal": False}
         ok, why = gate_trend_alignment(direction, ctx.h1)
-        if not ok: return no_trade(why)
+        if not ok:
+            return no_trade(why, confidence=confidence, snapshot=diagnostic)
         last = ctx.m15.iloc[-1]
         e20, e50 = ema(ctx.m15["close"], 20).iloc[-1], ema(ctx.m15["close"], 50).iloc[-1]
         confirmations, notes = 0, []
@@ -315,11 +326,16 @@ class ScalpDecisionEngine:
             if pd.notna(last["volume"]) and vol_ma > 0 and last["volume"] > 1.2 * vol_ma:
                 confirmations += 1; notes.append("VOLUME_SPIKE")
         if confirmations < cfg.min_confirmations:
-            return no_trade("NOT_ENOUGH_CONFIRMATIONS", f"confirmations={confirmations}")
+            return no_trade("NOT_ENOUGH_CONFIRMATIONS", f"confirmations={confirmations}",
+                            confidence=confidence,
+                            snapshot={**diagnostic, "confirmations": confirmations,
+                                      "required_confirmations": cfg.min_confirmations,
+                                      "confirmation_notes": notes})
         atr_value = float(atr(ctx.m15, cfg.atr_period).iloc[-1])
         entry = float(ctx.ask if direction == "BUY" else ctx.bid)
         target = compute_targets(cfg, pair, entry, direction, atr_value, spread)
-        if target is None: return no_trade("TARGETS_INVALID")
+        if target is None:
+            return no_trade("TARGETS_INVALID", confidence=confidence, snapshot=diagnostic)
         snapshot = {"spread_pips": round(spread, 3),
                     "atr_m15_pips": round(atr_value / pip_size(pair), 2),
                     "atr_percentile": round(atr_percentile(ctx.m15, 14, cfg.atr_lookback), 1),
@@ -577,13 +593,15 @@ def _probability_up(model_status: dict) -> Optional[float]:
     # The artifact inference service reports PREDICTIONS_AVAILABLE when it has
     # loaded an eligible model and produced research probabilities. Requiring
     # the literal state READY here silently disabled every valid model output.
-    if not isinstance(model_status, dict) or model_status.get("state") not in {"READY", "PREDICTIONS_AVAILABLE"}:
+    if not isinstance(model_status, dict) or not model_status.get("verified_models"):
         return None
-    if not model_status.get("verified_models"):
-        return None
+    # The per-model outputs are authoritative: the aggregate wrapper may report
+    # WAIT when one sibling model is unavailable even though a checksum-verified
+    # sibling has produced a valid READY probability distribution.
+    outputs = model_status.get("outputs") if isinstance(model_status.get("outputs"), dict) else {}
     candidates = [model_status.get("probabilities"),
-                  model_status.get("outputs", {}).get("CNN-BiLSTM", {}).get("probabilities"),
-                  model_status.get("outputs", {}).get("XGBoost", {}).get("probabilities")]
+                  (outputs.get("CNN-BiLSTM") or {}).get("probabilities"),
+                  (outputs.get("XGBoost") or {}).get("probabilities")]
     for item in candidates:
         if not isinstance(item, dict): continue
         try:
