@@ -300,7 +300,12 @@ def dedupe_signals(signals: list[dict[str, Any]], time_window_minutes: int = 15)
         direction = str(sig.get("direction") or "").upper()
         entry = _finite(sig.get("entry"))
         pip = _finite(sig.get("pip_size")) or (0.01 if pair.endswith("JPY") else 0.0001)
-        stamp = _timestamp_ms(sig.get("timestamp_ms") or sig.get("created_ms") or sig.get("ts") or sig.get("timestamp"))
+        raw_stamp = sig.get("timestamp_ms")
+        if raw_stamp is None:
+            raw_stamp = sig.get("created_ms")
+        if raw_stamp is None:
+            raw_stamp = sig.get("ts")
+        stamp = _finite(raw_stamp) if raw_stamp is not None else _timestamp_ms(sig.get("timestamp"))
         if not pair or direction not in ("BUY", "SELL") or entry is None or pip <= 0 or stamp is None:
             passthrough.append((index, sig))
             continue
@@ -318,8 +323,14 @@ def dedupe_signals(signals: list[dict[str, Any]], time_window_minutes: int = 15)
         if not duplicate:
             kept.append((stamp, identity, entry, pip, sig))
     merged = [(stamp, sig) for stamp, _, _, _, sig in kept]
-    merged.extend((_timestamp_ms(sig.get("timestamp_ms") or sig.get("created_ms") or sig.get("ts") or sig.get("timestamp")) or 0, sig)
-                  for _, sig in passthrough)
+    for _, sig in passthrough:
+        raw_stamp = sig.get("timestamp_ms")
+        if raw_stamp is None:
+            raw_stamp = sig.get("created_ms")
+        if raw_stamp is None:
+            raw_stamp = sig.get("ts")
+        stamp = _finite(raw_stamp) if raw_stamp is not None else _timestamp_ms(sig.get("timestamp"))
+        merged.append((stamp or 0, sig))
     return [sig for _, sig in sorted(merged, key=lambda x: x[0], reverse=True)]
 
 
