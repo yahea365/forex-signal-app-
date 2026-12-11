@@ -253,3 +253,23 @@ def test_scalp_data_gate_checks_h1_nan_and_invalid_ohlc():
     h1.iloc[-1, h1.columns.get_loc("high")] = h1.iloc[-1]["low"] - .0001
     ok, reason = gate_data(ScalpConfig(), m15, h1)
     assert not ok and reason == "H1_INVALID_OHLC_RANGE"
+
+
+def test_sell_uses_down_probability_not_one_minus_up():
+    idx = pd.date_range("2026-01-05 08:00", periods=240, freq="15min", tz="UTC")
+    close = np.linspace(1.08, 1.05, len(idx))
+    m15 = pd.DataFrame({"open": close, "high": close + .0003,
+                        "low": close - .0003, "close": close}, index=idx)
+    hidx = pd.date_range("2026-01-01", periods=120, freq="1h", tz="UTC")
+    hclose = np.linspace(1.09, 1.05, len(hidx))
+    h1 = pd.DataFrame({"open":hclose,"high":hclose+.0004,
+                       "low":hclose-.0004,"close":hclose}, index=hidx)
+    ctx = ScalpContext("EURUSD", datetime(2026,1,7,9,tzinfo=timezone.utc),
+                       m15, h1, 1.04995, 1.05000,
+                       model_probability_up=.15, model_probability_down=.65,
+                       model_probability_flat=.20)
+    decision = ScalpDecisionEngine(ScalpConfig(
+        atr_percentile_min=0.0, atr_percentile_max=100.0
+    )).decide(ctx)
+    assert decision.action == "SELL"
+    assert decision.confidence == .65
