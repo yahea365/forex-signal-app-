@@ -20,7 +20,7 @@ def test_missing_probability_is_wait_not_veto_of_other_engines():
                        "low":hclose-.0004,"close":hclose}, index=h1idx)
     ctx = ScalpContext("EURUSD", datetime(2026,1,7,9,tzinfo=timezone.utc),
                        m15, h1, 1.0799, 1.0800)
-    decision = ScalpDecisionEngine().decide(ctx)
+    decision = ScalpDecisionEngine(ScalpConfig(atr_percentile_max=100.0)).decide(ctx)
     assert decision.action == "NO_TRADE"
     assert "NO_VALIDATED_MODEL_PROBABILITY" in decision.reason_codes
 
