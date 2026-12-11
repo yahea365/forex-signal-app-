@@ -30,6 +30,7 @@ on:
       - "app/dukascopy_history_provider.py"
       - "app/quant_lab/mobile/**"
       - "android-offline-shell/**"
+      - "android-offline-shell/settings.gradle"
       - "scripts/generate_native_runtime_config.py"
       - "scripts/audit_native_bundle.py"
       - "scripts/audit_android_apk.py"
