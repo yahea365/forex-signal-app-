@@ -206,13 +206,11 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                     signal["promotion"] = promotion
                     if promotion.get("status") == "ACTIVE":
                         state = "ACTIVE"
-                    elif state == "ACCEPTED":
-                        state = "WATCHLIST"
-                        reasons.extend(promotion.get("failed") or ["PROMOTION_CHECK_FAILED"])
+                    # Keep an otherwise clean candidate visible as ACCEPTED when
+                    # promotion evidence is incomplete; never relabel it ACTIVE.
                 except Exception:
                     signal["promotion"] = {"status": "WATCHLIST", "failed": ["PROMOTION_CHECK_UNAVAILABLE"]}
-                    if state == "ACCEPTED":
-                        state = "WATCHLIST"
+                    # Preserve the underlying accepted/watchlist state on diagnostic failure.
             thesis = _thesis_key(symbol, str(signal.get("direction") or "").upper())
             signal["thesis"] = {"id": thesis, "risk_budget_unit": "ONE_RISK_PER_THESIS"}
             motor = str(signal.get("motor_id") or signal.get("source") or signal.get("engine") or signal.get("cycle") or "CORE")
