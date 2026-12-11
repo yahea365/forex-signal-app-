@@ -25,7 +25,7 @@ def record_forecast(payload: dict[str,Any], path: str|None=None) -> dict[str,Any
         symbol=str(payload["symbol"]).upper(); cycle=str(payload["cycle"]).upper()
         horizon=str(payload["horizon"]); price=float(payload["reference_price"])
         probs=payload["probabilities"]; created=int(payload.get("created_ms") or time.time()*1000)
-        if symbol not in ("EURUSD","GBPUSD") or cycle not in ("SCALP","SWING","MULTI_DAY") or not math.isfinite(price) or price<=0: raise ValueError()
+        if symbol not in ("EURUSD","GBPUSD","USDJPY") or cycle not in ("SCALP","SWING","MULTI_DAY") or not math.isfinite(price) or price<=0: raise ValueError()
         if not isinstance(probs,dict) or set(probs)!={"DOWN","FLAT","UP"}: raise ValueError()
         p={k:float(probs[k]) for k in probs}
         if any(not math.isfinite(v) or v<0 or v>1 for v in p.values()) or abs(sum(p.values())-1)>0.02: raise ValueError()
@@ -48,18 +48,21 @@ def resolve_forecast(ident: str, outcome_return: float, path: str|None=None) -> 
     if not math.isfinite(value): return {"state":"INVALID"}
     con=_connect(path)
     try:
-        row=con.execute("SELECT symbol,spread_pips,slippage_pips FROM forecasts WHERE id=?",(ident,)).fetchone()
+        row=con.execute("SELECT symbol,reference_price,spread_pips,slippage_pips FROM forecasts WHERE id=?",(ident,)).fetchone()
         if not row: return {"state":"NOT_FOUND"}
-        # Both supported pairs are quoted to four decimal places: 1 pip = 0.0001.
-        costs_pips=float(row[1] or 0)+float(row[2] or 0)
-        net_value=value-costs_pips*0.0001
+        # Convert pair-specific pip costs to the same relative-return unit as outcome_return.
+        from .pair_config import pip_size
+        costs_pips=float(row[2] or 0)+float(row[3] or 0)
+        reference_price=float(row[1])
+        cost_return=(costs_pips*pip_size(str(row[0])))/reference_price
+        net_value=value-cost_return
         cls="UP" if net_value>0 else "DOWN" if net_value<0 else "FLAT"
         con.execute("UPDATE forecasts SET outcome_return=?,outcome_class=?,resolved_ms=? WHERE id=?",
                     (net_value,cls,int(time.time()*1000),ident)); con.commit()
     finally: con.close()
     return {"state":"RESOLVED","id":ident,"outcome_class":cls,
             "gross_outcome_return":value,"net_outcome_return":net_value,
-            "estimated_cost_return":costs_pips*0.0001}
+            "estimated_cost_return":cost_return}
 
 def ledger_metrics(path: str|None=None) -> dict[str,Any]:
     con=_connect(path)
