@@ -187,7 +187,7 @@ jobs:
             -PfxApiBaseUrl="$ELIA_QUANT_ANDROID_API_BASE_URL"
 
       - name: Audit online APK and checksum
-        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || github.ref == 'refs/heads/elia-quant-1.3.7-balanced-scalp')) || (github.event_name == 'pull_request' && github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-balanced-scalp')  }}
+        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || github.ref == 'refs/heads/elia-quant-1.3.7-balanced-scalp' || github.ref == 'refs/heads/elia-quant-1.3.8-ui-polish')) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-balanced-scalp' || github.head_ref == 'elia-quant-1.3.8-ui-polish'))  }}
         run: |
           python scripts/audit_android_apk.py \
             android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk \
@@ -196,7 +196,7 @@ jobs:
             > android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
 
       - name: Upload ELIA QUANT online APK
-        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || github.ref == 'refs/heads/elia-quant-1.3.7-balanced-scalp')) || (github.event_name == 'pull_request' && github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-balanced-scalp')  }}
+        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || github.ref == 'refs/heads/elia-quant-1.3.7-balanced-scalp' || github.ref == 'refs/heads/elia-quant-1.3.8-ui-polish')) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-balanced-scalp' || github.head_ref == 'elia-quant-1.3.8-ui-polish'))  }}
         uses: actions/upload-artifact@v4
         with:
           name: elia-quant-android-online-apk
