@@ -66,7 +66,12 @@ class ArtifactRegistry:
                             elif manifest_state != "VALID" or filename not in manifest:
                                 item["state"] = "CHECKSUM_UNVERIFIED"
                             else:
-                                actual = self._sha256(candidate)
+                                try:
+                                    actual = self._sha256(candidate)
+                                except OSError:
+                                    item["state"] = "ARTIFACT_READ_FAILED"
+                                    cycle_result["models"][model_name] = item
+                                    continue
                                 expected = str(manifest[filename]).lower()
                                 if actual != expected:
                                     item["state"] = "CHECKSUM_MISMATCH"
