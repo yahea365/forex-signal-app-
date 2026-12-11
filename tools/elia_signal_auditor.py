@@ -237,7 +237,7 @@ def run_fold(symbol, rows, h1, h4, d1, engine_name, engine_fn, cadence, start, e
         if close_ts % cadence != 0:
             continue
         n1, n4, nd = bisect_right(h1_ends, close_ts), bisect_right(h4_ends, close_ts), bisect_right(d1_ends, close_ts)
-        m15_bars = [to_bar(x["ts"], x["bid"]) for x in rows[max(0, i - 499):i + 1]]
+        m15_bars = [to_bar(x["ts"], x["bid"]) for x in rows[max(0, i - 299):i + 1]]
         h1_bars = [x[1] for x in h1[max(0, n1 - 300):n1]]
         h4_bars = [x[1] for x in h4[max(0, n4 - 300):n4]]
         d1_bars = [x[1] for x in d1[max(0, nd - 300):nd]]
@@ -392,7 +392,7 @@ def markdown(report):
         "- MULTI_DAY has fewer than 30 trades in the aggregate sample for both pairs; the positive EURUSD result is not statistically sufficient.",
         "- REVERSAL is negative on both pairs; SWING EURUSD is also negative.",
         "- Win rate alone is not a pass; expectancy, profit factor, drawdown, sample size and fold stability must agree.",
-        "- This report does not certify SCALP, forecast models, DXY or news context.",
+        "- This report does not certify SCALP, forecast models, DXY, news context, the separate ML scalp module, or the additional Q-MOE candidate layer.",
         "- Historical results do not guarantee future performance.", "",
     ]
     return "\n".join(lines)
@@ -420,8 +420,8 @@ def main():
         "m5_history_files_found": [x.name for x in m5], "m5_history_available": bool(m5),
         "data": data, "symbols": results,
         "limitations": [
-            "M5 historical candles are not present in the committed history directory.",
-            "Historical DXY and complete event actual/forecast/reaction series are not bundled.",
+            "M5 historical candles are not present in the committed history directory. The tested M15 input is capped at 300 bars per decision, matching the live data contract.",
+            "Historical DXY and complete event actual/forecast/reaction series are not bundled. The Q-MOE and ML scalp add-on layers require a separate replay; their volume/macro inputs are not fully represented in the current history.",
             "Commission, slippage and swap are not verified broker-specific values; cost cases are sensitivities.",
             "The eight-core architecture contains four setup engines, two research forecasts and two context engines; they are not eight independent trade motors.",
         ],
