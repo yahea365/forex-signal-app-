@@ -192,7 +192,7 @@ jobs:
             android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk \
             --app-id app.elia.quant --sdk "$ANDROID_SDK_ROOT"
           sha256sum android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk \
-            > android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk.sha256
+            > android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
 
       - name: Upload ELIA QUANT online APK
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal'  }}
