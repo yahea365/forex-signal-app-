@@ -181,6 +181,9 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
                 xgb_output = _research_direction("xgboost")
                 model_statuses[symbol][cycle] = {
                     "state": prediction.get("state", "WAIT"),
+                    "reason": prediction.get("reason") or artifact_report.get("reason"),
+                    "artifact_cycle_state": cycle_artifacts.get("state", "ARTIFACTS_UNAVAILABLE"),
+                    "verified_models": verified_models,
                     "cnn_bilstm": cnn_output["state"],
                     "xgboost": xgb_output["state"],
                     "outputs": {
@@ -694,6 +697,8 @@ def ledger_get_metrics(x_elia_ledger_key: str | None = Header(default=None)) -> 
 @app.post("/api/quant/models/predict")
 def trained_model_predict(request: ModelPredictRequest) -> dict[str, Any]:
     """Run reviewed offline model artifacts as research-only probability outputs."""
+    if request.symbol not in ("EURUSD","GBPUSD","USDJPY") or request.cycle not in ("SCALP","SWING","MULTI_DAY"):
+        raise HTTPException(status_code=422,detail="Unsupported symbol or cycle")
     model_dir=os.environ.get("ELIA_QUANT_MODEL_DIR", _RELEASE_CONFIG.artifact_dir).strip()
     registry = _ARTIFACT_REGISTRY.inspect()
     cycle_report = (((registry.get("models") or {}).get(request.symbol) or {}).get(request.cycle) or {})
@@ -702,8 +707,6 @@ def trained_model_predict(request: ModelPredictRequest) -> dict[str, Any]:
     if not verified:
         raise HTTPException(status_code=503,detail={"state":cycle_report.get("state","ARTIFACTS_UNAVAILABLE"),
                                                     "artifact_registry":registry})
-    if request.symbol not in ("EURUSD","GBPUSD","USDJPY") or request.cycle not in ("SCALP","SWING","MULTI_DAY"):
-        raise HTTPException(status_code=422,detail="Unsupported symbol or cycle")
     result=predict_from_trained_artifacts(request.snapshot,request.symbol,
                                           request.cycle,model_dir)
     if result.get("state") in ("ARTIFACT_READ_FAILED","MODEL_NOT_FOUND"):
