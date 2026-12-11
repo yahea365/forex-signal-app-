@@ -102,3 +102,12 @@ def test_release_bundle_rejects_zip_path_traversal(tmp_path):
         assert "unsafe" in str(exc)
     else:
         raise AssertionError("path traversal archive member was accepted")
+
+
+
+def test_api_exposes_artifact_readiness_and_decision_trace_routes():
+    from app.quant_lab.api import app
+    paths = {route.path for route in app.routes}
+    assert "/health/artifacts" in paths
+    assert "/api/quant/decision-trace/latest" in paths
+    assert "/health" in paths
