@@ -121,3 +121,39 @@ def test_tracker_surfaces_corrupt_persistent_state(tmp_path):
     assert tracker.persistence_error == "STATE_READ_FAILED"
     tracker._save()
     assert tracker.persistence_error is None
+
+
+def test_three_class_probabilities_preserve_down_and_flat_classes():
+    from app.quant_lab.scalping import _probability_distribution
+    status = {
+        "state": "PREDICTIONS_AVAILABLE",
+        "verified_models": ["cnn_bilstm"],
+        "outputs": {"CNN-BiLSTM": {"probabilities": {
+            "DOWN": 0.70, "FLAT": 0.20, "UP": 0.10,
+        }}},
+    }
+    assert _probability_distribution(status) == {
+        "DOWN": 0.70, "FLAT": 0.20, "UP": 0.10,
+    }
+
+
+def test_three_class_sell_confidence_uses_down_not_one_minus_up():
+    idx = pd.date_range("2026-01-05 08:00", periods=240, freq="15min", tz="UTC")
+    close = np.linspace(1.10, 1.07, len(idx))
+    m15 = pd.DataFrame({"open": close, "high": close + .0003,
+                        "low": close - .0003, "close": close}, index=idx)
+    h1idx = pd.date_range("2026-01-01", periods=120, freq="1h", tz="UTC")
+    hclose = np.linspace(1.12, 1.07, len(h1idx))
+    h1 = pd.DataFrame({"open": hclose, "high": hclose + .0004,
+                       "low": hclose - .0004, "close": hclose}, index=h1idx)
+    ctx = ScalpContext(
+        "EURUSD", datetime(2026, 1, 7, 9, tzinfo=timezone.utc),
+        m15, h1, 1.0699, 1.0700,
+        model_probability_up=0.10, model_probability_down=0.70,
+        model_probability_flat=0.20,
+    )
+    decision = ScalpDecisionEngine(ScalpConfig(
+        min_confirmations=1, atr_percentile_min=0, atr_percentile_max=100,
+    )).decide(ctx)
+    assert decision.action == "SELL"
+    assert decision.confidence == 0.70
