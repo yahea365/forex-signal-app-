@@ -182,7 +182,7 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
             # Evaluate both clean candidates and WATCHLIST candidates. Soft vetoes
             # remain visible and reduce the research risk budget; they do not prevent
             # promotion once the explicit quality checks pass.
-            if state in ("ACCEPTED", "WATCHLIST"):
+            if state in ("ACCEPTED", "REVIEW", "WATCHLIST"):
                 try:
                     utc_now = datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc)
                     fx_week_open = utc_now.weekday() < 5 and not (utc_now.weekday() == 4 and utc_now.hour >= 22)
