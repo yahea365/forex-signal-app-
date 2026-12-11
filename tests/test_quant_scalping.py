@@ -5,7 +5,7 @@ import pandas as pd
 from app.quant_lab.scalping import (
     ScalpConfig, ScalpContext, ScalpDecisionEngine, ScalpTracker,
     ScalpCandidate, ScalpMetrics, ScalpModelGate, ScalpBacktest,
-    frame_from_snapshot, gate_news,
+    frame_from_snapshot, gate_news, _probability_up,
 )
 
 
@@ -74,3 +74,41 @@ def test_frame_from_snapshot_sorts_and_deduplicates():
 
 def test_backtest_is_non_overlapping_and_research_only():
     assert ScalpBacktest().run("EURUSD", pd.DataFrame(), pd.DataFrame())["execution_enabled"] is False
+
+
+def test_probability_gate_accepts_actual_artifact_inference_state():
+    status = {
+        "state": "PREDICTIONS_AVAILABLE",
+        "verified_models": ["cnn_bilstm"],
+        "outputs": {
+            "CNN-BiLSTM": {
+                "state": "READY",
+                "probabilities": {"DOWN": 0.10, "FLAT": 0.15, "UP": 0.75},
+            }
+        },
+    }
+    assert _probability_up(status) == 0.75
+
+
+def test_probability_gate_rejects_unverified_or_invalid_artifacts():
+    unverified = {
+        "state": "PREDICTIONS_AVAILABLE",
+        "verified_models": [],
+        "outputs": {"CNN-BiLSTM": {"probabilities": {"DOWN": .1, "FLAT": .1, "UP": .8}}},
+    }
+    invalid = {
+        "state": "PREDICTIONS_AVAILABLE",
+        "verified_models": ["cnn_bilstm"],
+        "outputs": {"CNN-BiLSTM": {"probabilities": {"DOWN": .1, "FLAT": .1, "UP": .6}}},
+    }
+    assert _probability_up(unverified) is None
+    assert _probability_up(invalid) is None
+
+
+def test_probability_gate_accepts_ready_normalized_ensemble():
+    status = {
+        "state": "READY",
+        "verified_models": ["cnn_bilstm", "xgboost"],
+        "probabilities": {"DOWN": .2, "FLAT": .1, "UP": .7, "weights": "equal_research_only"},
+    }
+    assert _probability_up(status) == .7
