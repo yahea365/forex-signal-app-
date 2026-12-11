@@ -37,7 +37,13 @@ class ArtifactRegistry:
             try:
                 raw = json.loads(manifest_path.read_text(encoding="utf-8"))
                 manifest = raw.get("files", {}) if isinstance(raw, dict) else {}
-                manifest_state = "VALID" if isinstance(manifest, dict) else "INVALID"
+                hashes_valid = isinstance(manifest, dict) and all(
+                    isinstance(digest, str) and len(digest) == 64
+                    and all(char in "0123456789abcdefABCDEF" for char in digest)
+                    for digest in manifest.values()
+                )
+                version_matches = isinstance(raw, dict) and raw.get("model_version") == report.get("model_version")
+                manifest_state = "VALID" if hashes_valid and version_matches else "INVALID"
                 if not isinstance(manifest, dict): manifest = {}
             except Exception:
                 manifest_state = "INVALID"
