@@ -382,7 +382,7 @@ class SignalResolver:
             rows = con.execute(
                 """SELECT candidate_id AS id,symbol AS pair,direction,entry,stop_loss AS sl,
                           take_profits_json AS tps,created_ms,decision AS status,expiry_ms,
-                          engine,cycle,reason_codes_json,score,uncertainty
+                          engine,cycle,reason_codes_json
                    FROM observer_candidates WHERE outcome IS NULL ORDER BY created_ms"""
             ).fetchall()
             now_ms = int(time.time() * 1000)
