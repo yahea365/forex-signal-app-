@@ -48,7 +48,11 @@ android {
 
     buildTypes {
         debug { applicationIdSuffix '.debug'; versionNameSuffix '-debug' }
-        release {\n            minifyEnabled false\n            // Signed with the standard local debug key for a directly installable test APK.\n            signingConfig signingConfigs.debug\n        }
+        release {
+            minifyEnabled false
+            // Signed with the standard local debug key for a directly installable test APK.
+            signingConfig signingConfigs.debug
+        }
     }
 }
 
