@@ -140,7 +140,7 @@ def _refresh_predictive_m15_history(snapshot: dict[str, Any], now_ms: int) -> di
         details[symbol] = {
             "state": "READY" if len(combined) >= 520 else "INSUFFICIENT",
             "bars": len(combined),
-            "source": "Dukascopy + live ELIA TRADE M15" if history else "ELIA TRADE M15 only",
+            "source": "Dukascopy 30-day tick history + live ELIA TRADE M15" if history else "ELIA TRADE M15 only",
             "latest_bar_ts": combined[-1]["ts"] if combined else None,
         }
     return {"symbols": details, "cache_refreshed": refreshed,
