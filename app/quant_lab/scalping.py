@@ -630,4 +630,5 @@ def evaluate_scalp_snapshot(snapshot: dict, analysis: dict, model_statuses: dict
     return {"state": "READY", "symbols": results,
             "metrics": ScalpMetrics.summary(tracker.closed_candidates()),
             "health": ScalpMetrics.health(tracker.closed_candidates()),
-            "execution_enabled": False, "broker_orders_enabled": False,\n            "log_error": logger.last_error if logger else None}
+            "execution_enabled": False, "broker_orders_enabled": False,
+            "log_error": logger.last_error if logger else None}
