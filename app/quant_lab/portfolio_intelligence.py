@@ -55,6 +55,8 @@ class RegimeEngineRouter:
         "breakout": {"TREND_UP", "TREND_DOWN", "TRANSITION", "RANGE"},
         "mean_reversion": {"RANGE"},
         "session_breakout": {"TRANSITION", "TREND_UP", "TREND_DOWN"},
+        "carry": {"TREND_UP", "TREND_DOWN"},
+        "real_yield": {"TREND_UP", "TREND_DOWN"},
         "reversal": {"TRANSITION", "RANGE"},
     }
     WEIGHTS = {
@@ -83,7 +85,11 @@ class RegimeEngineRouter:
             return "mean_reversion"
         if "BREAKOUT" in name:
             return "session_breakout" if "SESSION" in name else "breakout"
-        if any(x in name for x in ("MULTI_DAY", "SWING", "CARRY", "REAL_YIELD", "TREND")):
+        if "REAL_YIELD" in name:
+            return "real_yield"
+        if "CARRY" in name:
+            return "carry"
+        if any(x in name for x in ("MULTI_DAY", "SWING", "TREND")):
             return "trend"
         if "SCALP" in name:
             return "breakout"
@@ -192,10 +198,22 @@ class CorrelationBalancer:
 
     def __init__(self, cfg: dict[str, Any] | None = None):
         cfg = cfg or {}
-        self.lookback_bars = max(30, int((cfg.get("risk") or {}).get("corr_lookback_bars", 96)))
+        risk = cfg.get("risk") or {}
+        self.lookback_days = max(1, int(risk.get("corr_lookback_days", 60)))
+        # M15 bars: 4 bars/hour, 24 hours/day. If the feed has less history,
+        # use a clearly labelled short-sample fallback rather than pretending
+        # that a 60-day matrix was computed.
+        self.lookback_bars = max(30, int(risk.get(
+            "corr_lookback_bars", self.lookback_days * 24 * 4)))
+        self.minimum_fallback_bars = max(30, int(risk.get("corr_min_fallback_bars", 96)))
+        self.last_matrix_meta: dict[str, Any] = {
+            "state": "NOT_COMPUTED", "requested_lookback_days": self.lookback_days,
+            "requested_lookback_bars": self.lookback_bars, "used_lookback_bars": 0,
+        }
 
     def compute_matrix(self, price_data: dict[str, Any]) -> dict[str, dict[str, float]]:
         series: dict[str, dict[int, float]] = {}
+        used_by_pair: dict[str, int] = {}
         for pair, rows in (price_data or {}).items():
             values = {}
             for row in rows or []:
@@ -204,19 +222,22 @@ class CorrelationBalancer:
                 if ts is not None and close is not None and close > 0:
                     values[int(ts)] = close
             ordered = sorted(values.items())
-            if len(ordered) < self.lookback_bars + 1:
+            available = max(0, len(ordered)-1)
+            if available < self.minimum_fallback_bars:
                 continue
+            used = min(self.lookback_bars, available)
             returns = {}
-            for (t0, p0), (t1, p1) in zip(ordered[-self.lookback_bars-1:-1], ordered[-self.lookback_bars:]):
+            for (t0, p0), (t1, p1) in zip(ordered[-used-1:-1], ordered[-used:]):
                 if p0 > 0 and p1 > 0:
                     returns[t1] = math.log(p1/p0)
             series[pair] = returns
+            used_by_pair[pair] = len(returns)
         matrix: dict[str, dict[str, float]] = {}
         for left in series:
             matrix[left] = {}
             for right in series:
                 common = sorted(set(series[left]).intersection(series[right]))
-                if len(common) < 30:
+                if len(common) < self.minimum_fallback_bars:
                     continue
                 a = [series[left][t] for t in common]
                 b = [series[right][t] for t in common]
@@ -227,6 +248,15 @@ class CorrelationBalancer:
                     continue
                 rho = sum((x-ma)*(y-mb) for x,y in zip(a,b)) / math.sqrt(va*vb)
                 matrix[left][right] = max(-1.0, min(1.0, rho))
+        used = min(used_by_pair.values()) if used_by_pair else 0
+        self.last_matrix_meta = {
+            "state": ("READY_FULL_LOOKBACK" if used >= self.lookback_bars
+                      else "SHORT_SAMPLE_FALLBACK" if used else "INSUFFICIENT_HISTORY"),
+            "requested_lookback_days": self.lookback_days,
+            "requested_lookback_bars": self.lookback_bars,
+            "used_lookback_bars": used,
+            "used_lookback_days_approx": round(used / 96.0, 2),
+        }
         return matrix
 
     def size_multiplier(self, signal: dict[str, Any], active_positions: list[dict[str, Any]],
@@ -297,8 +327,12 @@ class TradeManager:
             return {"action": "MONITOR", "reason": "LIVE_EXIT_SIDE_QUOTE_UNAVAILABLE",
                     "plan": plan, "execution_enabled": False}
 
+        # After TP1 the ledger's TP1/TP2 state implies a break-even stop even
+        # if the original signal stop has not yet been rewritten.
+        effective_stop = max(stop, entry) if direction == "BUY" and hits >= 1 else (
+            min(stop, entry) if direction == "SELL" and hits >= 1 else stop)
         # Stop protection is evaluated before targets (conservative ordering).
-        stop_hit = price <= stop if direction == "BUY" else price >= stop
+        stop_hit = price <= effective_stop if direction == "BUY" else price >= effective_stop
         if stop_hit:
             return {"action": "EXIT_AT_STOP_RECOMMENDATION",
                     "reason": "EXECUTABLE_SIDE_PRICE_REACHED_STOP",
@@ -321,7 +355,7 @@ class TradeManager:
 
         if hits >= 2 and atr is not None and atr > 0:
             candidate = price - self.chandelier_atr*atr if direction == "BUY" else price + self.chandelier_atr*atr
-            tighter = candidate > stop if direction == "BUY" else candidate < stop
+            tighter = candidate > effective_stop if direction == "BUY" else candidate < effective_stop
             if tighter:
                 return {"action": "TRAIL_STOP_RECOMMENDATION", "new_stop": round(candidate, 8),
                         "reason": "CHANDELIER_TIGHTEN_ONLY", "plan": plan, "execution_enabled": False}
@@ -485,7 +519,7 @@ def apply_correlation_and_trade_management(analysis: dict[str, Any],
             sig["portfolio_correlation"] = {
                 **bal,
                 "tracked_open_exposures": len(open_items),
-                "matrix_state": "READY" if matrix else "INSUFFICIENT_ALIGNED_M15_HISTORY",
+                "matrix_state": balancer.last_matrix_meta.get("state"),
             }
             risk = sig.get("risk_governance") if isinstance(sig.get("risk_governance"), dict) else {}
             existing = _num(risk.get("risk_budget_multiplier")) or 1.0
@@ -576,7 +610,8 @@ def apply_correlation_and_trade_management(analysis: dict[str, Any],
                     "TRADE_MANAGEMENT", "ADAPTIVE_KELLY", "VOLATILITY_FILTER"],
         "positions_basis": "OPEN_SIGNAL_LEDGER_PLUS_CURRENT_SCAN_CANDIDATES_NOT_BROKER_POSITIONS",
         "open_tracked_signals": len(open_items),
-        "correlation_matrix_state": "READY" if matrix else "INSUFFICIENT_ALIGNED_M15_HISTORY",
+        "correlation_matrix_state": balancer.last_matrix_meta.get("state"),
+        "correlation_matrix_meta": balancer.last_matrix_meta,
         "kelly_state": "CALIBRATION_AND_EXPLICIT_RISK_LIMITS_REQUIRED",
         "execution_enabled": False,
     }
