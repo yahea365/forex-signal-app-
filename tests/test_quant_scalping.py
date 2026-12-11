@@ -105,6 +105,23 @@ def test_probability_gate_rejects_unverified_or_invalid_artifacts():
     assert _probability_up(invalid) is None
 
 
+
+
+def test_probability_gate_uses_verified_ready_model_even_if_aggregate_state_is_wait():
+    status = {
+        "state": "WAIT",
+        "verified_models": ["cnn_bilstm"],
+        "outputs": {
+            "CNN-BiLSTM": {
+                "state": "READY",
+                "probabilities": {"DOWN": 0.12, "FLAT": 0.18, "UP": 0.70},
+            },
+            "XGBoost": {"state": "NOT_TRAINED_OR_NOT_VALIDATED", "probabilities": None},
+        },
+    }
+    assert _probability_up(status) == 0.70
+
+
 def test_probability_gate_accepts_ready_normalized_ensemble():
     status = {
         "state": "READY",
@@ -139,11 +156,11 @@ def _balanced_scalp_context(probability=0.60):
 
 def test_scalp_gates_are_balanced_without_weakening_data_integrity():
     cfg = ScalpConfig()
-    assert cfg.min_probability == 0.58
-    assert cfg.max_probability == 0.42
+    assert cfg.min_probability == 0.56
+    assert cfg.max_probability == 0.44
     assert cfg.min_confirmations == 1
-    assert cfg.atr_percentile_min == 10.0
-    assert cfg.atr_percentile_max == 90.0
+    assert cfg.atr_percentile_min == 5.0
+    assert cfg.atr_percentile_max == 95.0
     assert cfg.max_spread_pips == 1.5
     assert cfg.min_tp_to_spread_ratio == 4.0
     assert cfg.min_candles_m15 == 200
