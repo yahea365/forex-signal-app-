@@ -160,7 +160,7 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
                 cycle_artifacts = (((artifact_report.get("models") or {}).get(symbol) or {}).get(cycle) or {})
                 verified_models = [name for name, item in (cycle_artifacts.get("models") or {}).items()
                                    if isinstance(item, dict) and item.get("eligible") is True]
-                prediction = ({"state": cycle_artifacts.get("state", "ARTIFACTS_UNAVAILABLE"),
+                prediction = ({"state": cycle_artifacts.get("state") or artifact_report.get("state", "ARTIFACTS_UNAVAILABLE"),
                                "reason": artifact_report.get("reason") or "NO_CHECKSUM_VERIFIED_ELIGIBLE_MODEL",
                                "models": {}, "trade_vote": False}
                               if not model_dir or not verified_models else await asyncio.to_thread(
