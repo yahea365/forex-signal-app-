@@ -339,6 +339,10 @@ def swing(s: MarketSnapshot) -> Optional[Signal]:
     if not ok or not _valid_bars(s.h1) or not _valid_bars(s.h4): return None
     h4_trend=_trend(s.h4)
     if h4_trend==0: return None
+    h1_trend=_trend(s.h1)
+    # H1 is the execution trigger for SWING: a clearly opposite H1 trend
+    # remains a structural conflict. D1 opposition stays advisory only.
+    if h1_trend == -h4_trend: return None
     r4=market_regime(s.h4)
     soft_risks=[]
     if r4["state"]=="RANGE": soft_risks.append("رژیم H4 رنج است؛ اطمینان کاهش یافت")
