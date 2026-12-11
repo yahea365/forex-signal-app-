@@ -103,7 +103,7 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
             signal["soft_vetoes"] = list(dict.fromkeys(soft_vetoes))
             state = "REJECTED" if hard else "REVIEW" if incomplete or effective_warnings else "ACCEPTED"
             if not hard and any(reason in effective_warnings for reason in (
-                "UNRESOLVED_HIGH_IMPACT_RELEASE", "REGIME_ENGINE_MISMATCH",
+                "REGIME_ENGINE_MISMATCH",
                 "VOLATILITY_DEAD_SCALP_REVIEW", "VOLATILITY_EXTREME_MANUAL_REVIEW",
             )):
                 state = "WATCHLIST"
@@ -195,7 +195,7 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                     promotion = promotion_rule.evaluate(signal, {
                         "session_ok": bool(signal.get("session_ok", fx_week_open)),
                         "gates_blocked": any(reason in reasons for reason in (
-                            "UNRESOLVED_HIGH_IMPACT_RELEASE", "REVERSAL_PENDING_50_TP_SAMPLES",
+                            "REVERSAL_PENDING_50_TP_SAMPLES",
                             "REGIME_ENGINE_MISMATCH", "VOLATILITY_DEAD_SCALP_REVIEW",
                             "VOLATILITY_EXTREME_MANUAL_REVIEW",
                         )),
@@ -234,4 +234,4 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                 active.append(signal)
         item["signals"] = active
     theses = [{"thesis_id": key, "rendered_signals": len(rows), "independent_thesis_count": 1, "risk_budget_units": 1, "symbols": sorted({r["symbol"] for r in rows}), "risk_budget_multiplier": min(r["risk_budget_multiplier"] for r in rows)} for key, rows in sorted(thesis_groups.items())]
-    return {"version": "elia-meta-controller-v2", "mode": "GOVERNED_RESEARCH_NO_EXECUTION", "summary": {**summary, "rendered_signal_count": summary["received"], "independent_thesis_count": len(thesis_groups)}, "decisions": decisions, "theses": theses, "hard_veto_codes": sorted(HARD_VETOES), "watchlist_codes": ["UNRESOLVED_HIGH_IMPACT_RELEASE", "ANTI_CHASING_ENTRY"], "execution_enabled": False}
+    return {"version": "elia-meta-controller-v2", "mode": "GOVERNED_RESEARCH_NO_EXECUTION", "summary": {**summary, "rendered_signal_count": summary["received"], "independent_thesis_count": len(thesis_groups)}, "decisions": decisions, "theses": theses, "hard_veto_codes": sorted(HARD_VETOES), "watchlist_codes": ["ANTI_CHASING_ENTRY"], "execution_enabled": False}
