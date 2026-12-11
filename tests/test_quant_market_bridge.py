@@ -197,3 +197,15 @@ def test_dxy_last_verified_chart_survives_temporary_feed_failure(tmp_path, monke
     assert restored["bars"] == fresh["bars"]
     assert restored["value"] == fresh["value"]
     assert restored["reason"] == "ConnectionError"
+
+
+def test_lightweight_scalp_quote_poll_uses_only_fresh_pair_quotes(monkeypatch):
+    monkeypatch.setattr(market_bridge.httpx, "Client", FakeClient)
+    result = market_bridge.fetch_scalp_quotes()
+    assert set(result["quotes"]) == {"EURUSD", "GBPUSD"}
+    for quote in result["quotes"].values():
+        assert quote["bid"] > 0
+        assert quote["ask"] >= quote["bid"]
+        assert quote["ts"] > 0
+        assert quote["source"].startswith("BiQuote:")
+    assert result["execution_enabled"] is False
