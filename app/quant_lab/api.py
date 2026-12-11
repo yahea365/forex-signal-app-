@@ -29,7 +29,8 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 from .engine import forecast_snapshot, MODEL_VERSION
-from .forward_ledger import record_forecast, resolve_forecast, ledger_metrics
+from .forward_ledger import record_forecast, resolve_forecast, ledger_metrics, resolve_due_forecasts
+from .pair_config import pip_size
 from .predictive_models import predict_from_trained_artifacts
 from .market_bridge import build_readonly_snapshot
 from .auto_signal_history import (update_signal_history, list_signal_history, record_scan,
@@ -39,6 +40,7 @@ from .news.news_engine import evaluate_news_intelligence
 # Quality governance remains annotation-only; no execution path is imported here.
 from .quality_governance import (VetoBalancer, DirectionDiagnostic, PairEngineCheck,
     SignalResolver, dedupe_signals, format_score)
+from .cnn_xgb_matrix import cnn_xgb_matrix
 
 app = FastAPI(title="ELIA QUANT Research API", version=MODEL_VERSION,
               description="Independent research forecasts only; no trading or broker execution.")
@@ -131,6 +133,48 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
             from elia_v3_adapter import run_v3
         analysis = await asyncio.to_thread(run_v3, snapshot)
         analysis = _attach_quality_diagnostics(analysis)
+        # Automatically record research forecasts for each symbol/horizon and
+        # resolve matured forecasts using the first fully closed M15 candle.
+        statistical_forecast = await asyncio.to_thread(forecast_snapshot, snapshot)
+        analysis["statistical_forecast"] = statistical_forecast
+        feedback_resolved = await asyncio.to_thread(resolve_due_forecasts, snapshot)
+        recorded_forecasts = []
+        snapshot_now_ms = int(snapshot.get("now_ms") or time.time() * 1000)
+        for symbol, forecast_item in (statistical_forecast.get("symbols") or {}).items():
+            quote = ((snapshot.get("quotes") or {}).get(symbol) or {})
+            try:
+                bid, ask = float(quote["bid"]), float(quote["ask"])
+                if bid <= 0 or ask <= bid:
+                    continue
+                reference_price = (bid + ask) / 2.0
+                spread_pips = (ask - bid) / pip_size(symbol)
+            except (KeyError, TypeError, ValueError, OverflowError):
+                continue
+            horizons = forecast_item.get("horizons") if isinstance(forecast_item, dict) else {}
+            for horizon, horizon_item in (horizons or {}).items():
+                probabilities = (horizon_item or {}).get("probabilities") or {}
+                if set(probabilities) != {"DOWN", "FLAT", "UP"}:
+                    continue
+                cycle = "SCALP" if horizon == "30m" else "SWING" if horizon == "4h" else "MULTI_DAY"
+                recorded = await asyncio.to_thread(record_forecast, {
+                    "symbol": symbol, "cycle": cycle, "horizon": horizon,
+                    "reference_price": reference_price, "probabilities": probabilities,
+                    "spread_pips": spread_pips, "created_ms": snapshot_now_ms,
+                    "model_versions": {
+                        "statistical_model": forecast_item.get("model_version"),
+                        "cost_observability": "spread_observed; slippage_and_commission_not_available_from_quote_feed",
+                    },
+                })
+                if recorded.get("state") in ("RECORDED", "ALREADY_RECORDED"):
+                    recorded_forecasts.append({"symbol": symbol, "horizon": horizon, **recorded})
+        analysis["forward_feedback"] = {
+            "recorded_this_scan": len([x for x in recorded_forecasts if x.get("state") == "RECORDED"]),
+            "resolved_this_scan": feedback_resolved.get("resolved", 0),
+            "resolved_state": feedback_resolved.get("state"),
+            "ledger_metrics": await asyncio.to_thread(ledger_metrics),
+            "items": recorded_forecasts[:30],
+            "execution_enabled": False,
+        }
         # Attach CNN-BiLSTM and XGBoost as independently marked research motors.
         # Missing/untrained models remain WAIT and never veto or rewrite baseline signals.
         model_statuses = {}
@@ -180,6 +224,18 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
                     "trade_vote": False,
                 }
         analysis["quant_predictive_models"] = model_statuses
+        # Explicit CNN-BiLSTM x XGBoost matrix is diagnostic only; it cannot veto
+        # baseline technical signals or authorize any order.
+        analysis["cnn_xgb_matrix"] = {
+            symbol: {
+                cycle: cnn_xgb_matrix(
+                    (model_statuses[symbol][cycle].get("outputs") or {}).get("CNN-BiLSTM", {}).get("state"),
+                    (model_statuses[symbol][cycle].get("outputs") or {}).get("XGBoost", {}).get("state"),
+                )
+                for cycle in ("SCALP", "SWING", "MULTI_DAY")
+            }
+            for symbol in ("EURUSD", "GBPUSD", "USDJPY")
+        }
         # Shadow-only diagnostics: never modify, suppress, or rewrite baseline signals.
         try:
             from .shadow_quality import evaluate_shadow_quality

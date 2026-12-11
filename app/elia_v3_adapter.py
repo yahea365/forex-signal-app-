@@ -42,6 +42,10 @@ try:
 except ImportError:
     from .quant_lab.meta_controller import apply_meta_controller
 try:
+    from quant_lab.math_enrichment import enrich as enrich_math_features
+except ImportError:
+    from .quant_lab.math_enrichment import enrich as enrich_math_features
+try:
     from quant_lab.portfolio_intelligence import (
         apply_regime_and_volatility, apply_correlation_and_trade_management,
     )
@@ -258,6 +262,19 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
             data_age_seconds=age, source=str(q.get("source", "unknown")),
         )
         result = analyze(market)
+        # Numerical features are advisory diagnostics only; they cannot create or veto signals.
+        result["math_enrichment"] = {}
+        for timeframe, timeframe_bars in bars.items():
+            try:
+                result["math_enrichment"][timeframe] = (
+                    enrich_math_features([float(bar.close) for bar in timeframe_bars])
+                    if timeframe_bars else
+                    {"state": "INSUFFICIENT_DATA", "trade_vote": False, "execution_enabled": False}
+                )
+            except (TypeError, ValueError, OverflowError):
+                result["math_enrichment"][timeframe] = {
+                    "state": "UNAVAILABLE", "trade_vote": False, "execution_enabled": False
+                }
         # Scalp exits adapt modestly to closed M5 candle range and ATR.
         # Nearby high-impact releases widen only the scalp volatility buffer.
         for signal in result.get("signals", []):

@@ -12,7 +12,7 @@ from random import Random
 from typing import Any
 
 MODEL_VERSION = "elia-quant-v0.2.0"
-HORIZONS = {"30m": 2, "4h": 16, "24h": 96}
+HORIZONS = {"30m": 2, "4h": 16, "24h": 96, "3d": 288, "7d": 672}
 MIN_BARS = 160
 MAX_GAP_MS = 20 * 60 * 1000
 
