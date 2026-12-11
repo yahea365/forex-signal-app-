@@ -39,6 +39,24 @@ from .news.news_engine import evaluate_news_intelligence
 # Quality governance remains annotation-only; no execution path is imported here.
 from .quality_governance import (VetoBalancer, DirectionDiagnostic, PairEngineCheck,
     SignalResolver, dedupe_signals, format_score)
+from .release_137 import ArtifactRegistry, ReleaseConfig, DecisionTrace, evaluate_candidate
+from .release_137.artifact_sync import sync_latest_release
+from .scalping import (ScalpConfig, ScalpDecisionEngine, ScalpTracker,
+                      ScalpMetrics, ScalpBacktest, ScalpLogger, frame_from_snapshot,
+                      evaluate_scalp_snapshot)
+
+
+_RELEASE_CONFIG = ReleaseConfig()
+_ARTIFACT_REGISTRY = ArtifactRegistry(_RELEASE_CONFIG)
+_DECISION_TRACE = DecisionTrace()
+_SCALP_CONFIG = ScalpConfig()
+_SCALP_ENGINE = ScalpDecisionEngine(_SCALP_CONFIG)
+_SCALP_TRACKER = ScalpTracker(_SCALP_CONFIG)
+_SCALP_LOGGER = ScalpLogger()
+_scalp_latest: dict[str, Any] = {"state":"WAITING_FOR_SCAN","execution_enabled":False}
+
+_artifact_sync_task: asyncio.Task | None = None
+_artifact_sync_state: dict[str, Any] = {"state":"NOT_STARTED","execution_enabled":False}
 
 app = FastAPI(title="ELIA QUANT Research API", version=MODEL_VERSION,
               description="Independent research forecasts only; no trading or broker execution.")
@@ -134,19 +152,27 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
         # Attach CNN-BiLSTM and XGBoost as independently marked research motors.
         # Missing/untrained models remain WAIT and never veto or rewrite baseline signals.
         model_statuses = {}
-        model_dir = os.environ.get("ELIA_QUANT_MODEL_DIR", "").strip()
+        artifact_report = _ARTIFACT_REGISTRY.inspect()
+        model_dir = os.environ.get("ELIA_QUANT_MODEL_DIR", _RELEASE_CONFIG.artifact_dir).strip()
         for symbol in ("EURUSD", "GBPUSD", "USDJPY"):
             model_statuses[symbol] = {}
             for cycle in ("SCALP", "SWING", "MULTI_DAY"):
-                prediction = ({"state": "ARTIFACTS_UNAVAILABLE", "models": {}, "trade_vote": False}
-                              if not model_dir else await asyncio.to_thread(
+                cycle_artifacts = (((artifact_report.get("models") or {}).get(symbol) or {}).get(cycle) or {})
+                verified_models = [name for name, item in (cycle_artifacts.get("models") or {}).items()
+                                   if isinstance(item, dict) and item.get("eligible") is True]
+                prediction = ({"state": cycle_artifacts.get("state", "ARTIFACTS_UNAVAILABLE"),
+                               "reason": artifact_report.get("reason") or "NO_CHECKSUM_VERIFIED_ELIGIBLE_MODEL",
+                               "models": {}, "trade_vote": False}
+                              if not model_dir or not verified_models else await asyncio.to_thread(
                                   predict_from_trained_artifacts, snapshot, symbol, cycle, model_dir))
                 models = prediction.get("models") or {}
                 errors = prediction.get("model_errors") or {}
+                model_artifact_states = cycle_artifacts.get("models") or {}
                 def _research_direction(model_name: str) -> dict[str, Any]:
                     values = models.get(model_name)
                     if not isinstance(values, dict):
-                        state = "ERROR" if model_name in errors else "NOT_TRAINED_OR_NOT_VALIDATED"
+                        artifact_state = (model_artifact_states.get(model_name) or {}).get("state")
+                        state = ("ERROR_" + str(errors[model_name])) if model_name in errors else (artifact_state or "NOT_TRAINED_OR_NOT_VALIDATED")
                         return {"state": state, "direction": "WAIT", "probabilities": None,
                                 "confidence": None, "trade_vote": False}
                     try:
@@ -170,6 +196,9 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
                 xgb_output = _research_direction("xgboost")
                 model_statuses[symbol][cycle] = {
                     "state": prediction.get("state", "WAIT"),
+                    "reason": prediction.get("reason") or artifact_report.get("reason"),
+                    "artifact_cycle_state": cycle_artifacts.get("state", "ARTIFACTS_UNAVAILABLE"),
+                    "verified_models": verified_models,
                     "cnn_bilstm": cnn_output["state"],
                     "xgboost": xgb_output["state"],
                     "outputs": {
@@ -180,6 +209,57 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
                     "trade_vote": False,
                 }
         analysis["quant_predictive_models"] = model_statuses
+        # Independent scalp engine: uses only checksum-approved model probabilities.
+        # Missing models yield an explicit WAIT and never veto the baseline motors.
+        try:
+            global _scalp_latest
+            _scalp_latest = await asyncio.to_thread(
+                evaluate_scalp_snapshot, snapshot, analysis, model_statuses,
+                _SCALP_TRACKER, _SCALP_ENGINE, _SCALP_LOGGER
+            )
+            analysis["scalping"] = _scalp_latest
+        except Exception as scalp_exc:
+            logger.exception("scalping_research_unavailable")
+            _scalp_latest = {"state":"UNAVAILABLE","reason":type(scalp_exc).__name__,
+                             "execution_enabled":False,"broker_orders_enabled":False}
+            analysis["scalping"] = _scalp_latest
+
+        # 1.3.7: explicit artifact readiness, independent from baseline signal eligibility.
+        analysis["artifact_registry"] = artifact_report
+        # Persist an auditable trace for emitted candidates and silent engines.
+        for trace_symbol, trace_item in (analysis.get("symbols") or {}).items():
+            if not isinstance(trace_item, dict):
+                continue
+            bars_by_tf = ((snapshot.get("bars") or {}).get(trace_symbol) or {})
+            for candidate in (trace_item.get("signals") or []):
+                if not isinstance(candidate, dict):
+                    continue
+                cycle = str(candidate.get("cycle") or candidate.get("engine") or "SCALP").upper()
+                tf = _RELEASE_CONFIG.timeframe(cycle) or "M15"
+                cycle_model_status = ((model_statuses.get(trace_symbol) or {}).get(cycle) or {})
+                cycle_artifact_state = "READY" if cycle_model_status.get("verified_models") else artifact_report.get("state", "ARTIFACTS_UNAVAILABLE")
+                trace = evaluate_candidate(candidate, symbol=trace_symbol, cycle=cycle,
+                    candle_count=len(bars_by_tf.get(tf) or []), min_candles=_RELEASE_CONFIG.min_candles,
+                    artifact_state=cycle_artifact_state)
+                _DECISION_TRACE.record({"kind":"SIGNAL_CANDIDATE", **trace,
+                    "engine":candidate.get("engine"), "motor_id":candidate.get("motor_id"),
+                    "entry":candidate.get("entry"), "stop_loss":candidate.get("stop_loss"),
+                    "take_profits":candidate.get("take_profits")})
+            for engine_name, engine_diag in (trace_item.get("engine_diagnostics") or {}).items():
+                if isinstance(engine_diag, dict) and str(engine_diag.get("status", "WAIT")).upper() in {"WAIT","BLOCKED","SILENCE"}:
+                    _DECISION_TRACE.record({"kind":"ENGINE_NON_SIGNAL", "symbol":trace_symbol,
+                        "engine":engine_name, "decision":str(engine_diag.get("status","WAIT")).upper(),
+                        "reason_codes":engine_diag.get("reasons") or [], "research_models_can_veto":False})
+            for core in ((trace_item.get("eight_core") or {}).get("cores") or []):
+                if not isinstance(core, dict):
+                    continue
+                core_status = str(core.get("status", "WAIT")).upper()
+                if core_status in {"WAIT","BLOCKED","SILENCE","NO_DATA"}:
+                    _DECISION_TRACE.record({"kind":"CORE_NON_SIGNAL","symbol":trace_symbol,
+                        "engine":core.get("id") or core.get("name") or "UNKNOWN",
+                        "decision":core_status,
+                        "reason_codes":core.get("reasons") or core.get("reason_codes") or [],
+                        "research_models_can_veto":False})
         # Shadow-only diagnostics: never modify, suppress, or rewrite baseline signals.
         try:
             from .shadow_quality import evaluate_shadow_quality
@@ -356,9 +436,28 @@ async def _market_poll_loop() -> None:
         await asyncio.sleep(max(5, MARKET_POLL_SECONDS - elapsed))
 
 
+async def _artifact_sync_loop() -> None:
+    """Refresh public, checksum-verified model assets into the persistent Railway volume."""
+    try:
+        interval = max(300, int(os.environ.get("ELIA_QUANT_ARTIFACT_SYNC_SECONDS", "300")) )
+    except (TypeError, ValueError, OverflowError):
+        interval = 300
+    global _artifact_sync_state
+    while True:
+        try:
+            result = await asyncio.to_thread(sync_latest_release, _RELEASE_CONFIG.artifact_dir)
+            _artifact_sync_state = {**result, "last_checked_ms": int(time.time() * 1000)}
+            logger.info("model_artifact_sync state=%s tag=%s", result.get("state"), result.get("tag"))
+        except Exception as exc:
+            _artifact_sync_state = {"state":"SYNC_FAILED","reason":type(exc).__name__,
+                                    "last_checked_ms":int(time.time()*1000),"execution_enabled":False}
+            logger.exception("model_artifact_sync_failed")
+        await asyncio.sleep(interval)
+
+
 @app.on_event("startup")
 async def start_market_polling() -> None:
-    global _market_refresh_task, _market_cache
+    global _market_refresh_task, _market_cache, _artifact_sync_task
     global _auto_signal_cache
     try:
         if AUTO_SIGNAL_PATH.is_file():
@@ -382,13 +481,20 @@ async def start_market_polling() -> None:
                 _market_cache = saved
     except (OSError, ValueError, TypeError):
         pass
+    if _artifact_sync_task is None or _artifact_sync_task.done():
+        _artifact_sync_task = asyncio.create_task(_artifact_sync_loop())
     if _market_refresh_task is None or _market_refresh_task.done():
         _market_refresh_task = asyncio.create_task(_market_poll_loop())
 
 
 @app.on_event("shutdown")
 async def stop_market_polling() -> None:
-    global _market_refresh_task
+    global _market_refresh_task, _artifact_sync_task
+    if _artifact_sync_task is not None:
+        _artifact_sync_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await _artifact_sync_task
+        _artifact_sync_task = None
     if _market_refresh_task is not None:
         _market_refresh_task.cancel()
         with suppress(asyncio.CancelledError):
@@ -599,6 +705,60 @@ def health() -> dict[str, Any]:
     return {"status": "ok", "service": "elia-quant", "model_version": MODEL_VERSION,
             "execution_enabled": False}
 
+@app.get("/health/artifacts")
+def health_artifacts() -> dict[str, Any]:
+    """Readiness of reviewed research weights; not used as Railway liveness check."""
+    report = _ARTIFACT_REGISTRY.inspect()
+    if not report.get("ready"):
+        raise HTTPException(status_code=503, detail=report)
+    return report
+
+@app.get("/health/config")
+def health_config() -> dict[str, Any]:
+    """Expose non-secret runtime configuration for release diagnostics."""
+    return {
+        "artifact_dir": _RELEASE_CONFIG.artifact_dir,
+        "log_dir": _RELEASE_CONFIG.log_dir,
+        "min_candles": _RELEASE_CONFIG.min_candles,
+        "symbols": list(_RELEASE_CONFIG.symbols),
+        "cycles": list(_RELEASE_CONFIG.cycles),
+        "timeframe_by_cycle": dict(_RELEASE_CONFIG.timeframe_by_cycle),
+        "model_release_repo": os.environ.get("ELIA_QUANT_MODEL_RELEASE_REPO", "yahea365/forex-signal-app-"),
+        "artifact_sync_state": _artifact_sync_state.get("state", "NOT_STARTED"),
+        "execution_enabled": False,
+    }
+
+
+
+@app.get("/api/quant/scalping/latest")
+def quant_scalping_latest() -> dict[str, Any]:
+    """Latest additive scalp-engine decisions; shadow-only."""
+    return {**_scalp_latest, "execution_enabled": False, "broker_orders_enabled": False}
+
+
+@app.get("/api/quant/scalping/health")
+def quant_scalping_health() -> dict[str, Any]:
+    return ScalpMetrics.health(_SCALP_TRACKER.closed_candidates())
+
+
+@app.get("/api/quant/scalping/open")
+def quant_scalping_open() -> dict[str, Any]:
+    return {"items":[x.to_dict() for x in _SCALP_TRACKER.open_candidates()],
+            "execution_enabled":False}
+
+
+@app.get("/api/quant/scalping/closed")
+def quant_scalping_closed(limit: int = 100) -> dict[str, Any]:
+    limit = max(1, min(int(limit), 2000))
+    return {"items":[x.to_dict() for x in _SCALP_TRACKER.closed_candidates()[-limit:]],
+            "metrics":ScalpMetrics.summary(_SCALP_TRACKER.closed_candidates()),
+            "execution_enabled":False}
+
+
+@app.get("/api/quant/decision-trace/latest")
+def decision_trace_latest(limit: int = 100) -> dict[str, Any]:
+    return {"items": _DECISION_TRACE.tail(limit), "execution_enabled": False}
+
 
 @app.post("/api/quant/forecast")
 def forecast(request: SnapshotRequest) -> dict[str, Any]:
@@ -646,11 +806,16 @@ def ledger_get_metrics(x_elia_ledger_key: str | None = Header(default=None)) -> 
 @app.post("/api/quant/models/predict")
 def trained_model_predict(request: ModelPredictRequest) -> dict[str, Any]:
     """Run reviewed offline model artifacts as research-only probability outputs."""
-    model_dir=os.environ.get("ELIA_QUANT_MODEL_DIR")
-    if not model_dir:
-        raise HTTPException(status_code=503,detail="No reviewed model artifact directory configured")
     if request.symbol not in ("EURUSD","GBPUSD","USDJPY") or request.cycle not in ("SCALP","SWING","MULTI_DAY"):
         raise HTTPException(status_code=422,detail="Unsupported symbol or cycle")
+    model_dir=os.environ.get("ELIA_QUANT_MODEL_DIR", _RELEASE_CONFIG.artifact_dir).strip()
+    registry = _ARTIFACT_REGISTRY.inspect()
+    cycle_report = (((registry.get("models") or {}).get(request.symbol) or {}).get(request.cycle) or {})
+    verified = any(isinstance(item, dict) and item.get("eligible") is True
+                   for item in (cycle_report.get("models") or {}).values())
+    if not verified:
+        raise HTTPException(status_code=503,detail={"state":cycle_report.get("state","ARTIFACTS_UNAVAILABLE"),
+                                                    "artifact_registry":registry})
     result=predict_from_trained_artifacts(request.snapshot,request.symbol,
                                           request.cycle,model_dir)
     if result.get("state") in ("ARTIFACT_READ_FAILED","MODEL_NOT_FOUND"):
@@ -661,9 +826,10 @@ def trained_model_predict(request: ModelPredictRequest) -> dict[str, Any]:
 def quant_diagnostics() -> dict[str, Any]:
     """Expose a non-secret readiness report for the ELIA QUANT dashboard."""
     from .predictive_models import model_readiness
-    model_dir = os.environ.get("ELIA_QUANT_MODEL_DIR", "").strip()
+    model_dir = os.environ.get("ELIA_QUANT_MODEL_DIR", _RELEASE_CONFIG.artifact_dir).strip()
     model_report = Path(model_dir) / "training_report.json" if model_dir else None
-    artifacts_ready = bool(model_report and model_report.is_file())
+    artifact_registry = _ARTIFACT_REGISTRY.inspect()
+    artifacts_ready = bool(artifact_registry.get("ready"))
     training_summary = None
     if artifacts_ready:
         try:
@@ -686,6 +852,8 @@ def quant_diagnostics() -> dict[str, Any]:
         "execution_enabled": False,
         "predictive_models": model_readiness(),
         "reviewed_model_artifacts_configured": artifacts_ready,
+        "artifact_registry": artifact_registry,
+        "artifact_sync": _artifact_sync_state,
         "trained_model_summary": training_summary,
         "ledger_db_configured": bool(os.environ.get("ELIA_QUANT_LEDGER_DB")),
         "elia_trade_readonly_source_configured": bool(os.environ.get("ELIA_TRADE_READONLY_BASE_URL")),

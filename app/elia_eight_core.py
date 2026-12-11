@@ -252,11 +252,21 @@ def attach_eight_core(
         }
         result["predictive_brain"] = composite_brain
 
+    ready_ids = {str(core.get("id") or core.get("name"))
+                  for result in symbols.values()
+                  for core in (result.get("eight_core") or {}).get("cores", [])
+                  if str(core.get("status", "")).upper() in {"SIGNAL", "AVAILABLE", "READY", "CLEAR"}}
+    ready_by_symbol = {symbol: sum(1 for core in (result.get("eight_core") or {}).get("cores", [])
+                                   if str(core.get("status", "")).upper() in {"SIGNAL", "AVAILABLE", "READY", "CLEAR"})
+                       for symbol, result in symbols.items()}
+    ready_observations = sum(ready_by_symbol.values())
     return {
         "version": "elia-eight-core-v1.2",
         "core_count": 8,
         "connected_core_count": 8,
-        "ready_core_count": sum(1 for result in symbols.values() for core in (result.get("eight_core") or {}).get("cores", []) if str(core.get("status", "")).upper() in {"SIGNAL", "AVAILABLE", "READY", "CLEAR"}),
+        "ready_core_count": min(8, len(ready_ids)),
+        "ready_core_count_by_symbol": ready_by_symbol,
+        "ready_core_observations_total": ready_observations,
         "forecast_engines": {
             "probabilistic": statistical.get("state", "WAIT"),
             "predictive_ai": predictive.get("state", "SILENCE"),

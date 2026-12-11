@@ -1,0 +1,76 @@
+from datetime import datetime, timezone
+import numpy as np
+import pandas as pd
+
+from app.quant_lab.scalping import (
+    ScalpConfig, ScalpContext, ScalpDecisionEngine, ScalpTracker,
+    ScalpCandidate, ScalpMetrics, ScalpModelGate, ScalpBacktest,
+    frame_from_snapshot, gate_news,
+)
+
+
+def test_missing_probability_is_wait_not_veto_of_other_engines():
+    idx = pd.date_range("2026-01-05 08:00", periods=240, freq="15min", tz="UTC")
+    close = np.linspace(1.05, 1.08, len(idx))
+    m15 = pd.DataFrame({"open": close, "high": close + .0003,
+                        "low": close - .0003, "close": close}, index=idx)
+    h1idx = pd.date_range("2026-01-01", periods=120, freq="1h", tz="UTC")
+    hclose = np.linspace(1.04, 1.08, len(h1idx))
+    h1 = pd.DataFrame({"open":hclose,"high":hclose+.0004,
+                       "low":hclose-.0004,"close":hclose}, index=h1idx)
+    ctx = ScalpContext("EURUSD", datetime(2026,1,7,9,tzinfo=timezone.utc),
+                       m15, h1, 1.0799, 1.0800)
+    decision = ScalpDecisionEngine(ScalpConfig(atr_percentile_max=100.0)).decide(ctx)
+    assert decision.action == "NO_TRADE"
+    assert "NO_VALIDATED_MODEL_PROBABILITY" in decision.reason_codes
+
+
+def test_news_gate_only_blocks_upcoming_high_impact():
+    cfg = ScalpConfig(news_blackout_minutes=30)
+    now = datetime(2026,1,1,10,tzinfo=timezone.utc)
+    assert gate_news(cfg, now, [{"impact":"high","time_utc":"2026-01-01T10:10:00+00:00"}])[0] is False
+    assert gate_news(cfg, now, [{"impact":"high","time_utc":"2026-01-01T09:55:00+00:00"}])[0] is True
+
+
+def test_tracker_persists_and_resolves_take_profit(tmp_path):
+    cfg = ScalpConfig()
+    path = tmp_path / "scalp-state.json"
+    tracker = ScalpTracker(cfg, path)
+    opened = datetime(2026,1,1,10,tzinfo=timezone.utc)
+    candidate = ScalpCandidate("id1","EURUSD","BUY",1.1000,5,5,1.1005,1.0995,opened)
+    tracker._open.append(candidate)
+    tracker._save()
+    restored = ScalpTracker(cfg, path)
+    assert restored.open_count() == 1
+    restored.update(restored.open_candidates()[0], 1.1006, 1.1007,
+                    datetime(2026,1,1,10,1,tzinfo=timezone.utc))
+    assert restored.closed_candidates()[0].status == "TP"
+    assert restored.closed_candidates()[0].pnl_pips > 0
+
+
+def test_metrics_include_realized_pnl():
+    c = ScalpCandidate("id","EURUSD","BUY",1.1,5,5,1.1005,1.0995,
+                       datetime(2026,1,1,tzinfo=timezone.utc),
+                       status="TP", pnl_pips=5.0)
+    summary = ScalpMetrics.summary([c])
+    assert summary["expectancy_pips"] == 5.0
+    assert summary["tp_rate"] == 1.0
+
+
+def test_model_gate_rejects_small_or_invalid_oos_sample():
+    gate = ScalpModelGate()
+    assert gate.check(np.array([0,1]), np.array([.2,.8]))["approved"] is False
+    assert gate.check(np.array([0,1,0]), np.array([.2,float("nan"),.4]))["approved"] is False
+
+
+def test_frame_from_snapshot_sorts_and_deduplicates():
+    rows = [{"ts":2000,"open":1.1,"high":1.2,"low":1.0,"close":1.15},
+            {"ts":1000,"open":1.0,"high":1.1,"low":.9,"close":1.05},
+            {"ts":1000,"open":1.0,"high":1.1,"low":.9,"close":1.04}]
+    frame = frame_from_snapshot(rows)
+    assert len(frame) == 2
+    assert frame.index.is_monotonic_increasing
+
+
+def test_backtest_is_non_overlapping_and_research_only():
+    assert ScalpBacktest().run("EURUSD", pd.DataFrame(), pd.DataFrame())["execution_enabled"] is False

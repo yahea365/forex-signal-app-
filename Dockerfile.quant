@@ -1,8 +1,11 @@
 FROM python:3.12-slim
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 ELIA_QUANT_MODEL_DIR=/data/models ELIA_QUANT_LOG_DIR=/data/logs
 WORKDIR /srv/elia-quant
 COPY requirements-app.txt ./requirements-app.txt
-RUN pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir -r requirements-app.txt
+RUN pip install --no-cache-dir --upgrade pip \
+    && pip install --no-cache-dir -r requirements-app.txt \
+    && pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu "torch>=2.2,<3" \
+    && pip install --no-cache-dir "scikit-learn>=1.4,<2" "xgboost>=2.0,<3"
 COPY app ./app
 COPY signal_engine_v1.py market_context_gate_v1.py news_signal_context_v1.py biquote_calendar_client.py ./
 EXPOSE 8000

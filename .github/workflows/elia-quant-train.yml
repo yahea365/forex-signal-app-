@@ -2,7 +2,7 @@ name: ELIA QUANT offline model training
 
 on:
   push:
-    branches: [elia-quant-independent]
+    branches: [elia-quant-independent, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.7-artifact-governance]
     paths:
       - "tools/train_quant_models.py"
       - "app/quant_lab/predictive_models.py"
@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: elia-quant-offline-training
@@ -41,5 +41,45 @@ jobs:
         with:
           name: elia-quant-offline-models
           path: quant-training-output/
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 30
+      - name: Verify artifact manifest exists
+        run: test -s quant-training-output/artifact_manifest.json && test -s quant-training-output/training_report.json
+      - name: Publish validated model bundle from the production release branch
+        if: ${{ github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.run_id }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          python - <<'PY'
+          import hashlib, json, zipfile
+          from pathlib import Path
+          root=Path('quant-training-output')
+          report=json.loads((root/'training_report.json').read_text())
+          manifest=json.loads((root/'artifact_manifest.json').read_text())
+          if not report.get('model_version') or report['model_version'] != manifest.get('model_version'):
+              raise SystemExit('Training report/manifest version mismatch')
+          files=manifest.get('files')
+          if not isinstance(files,dict) or not files:
+              raise SystemExit('No trained model files are available to publish')
+          names=['training_report.json','artifact_manifest.json',*files.keys()]
+          with zipfile.ZipFile('elia-quant-models.zip','w',compression=zipfile.ZIP_DEFLATED) as archive:
+              for name in names:
+                  path=root/name
+                  if path.parent != root or not path.is_file():
+                      raise SystemExit(f'Invalid or missing model file: {name}')
+                  if name in files and hashlib.sha256(path.read_bytes()).hexdigest() != files[name]:
+                      raise SystemExit(f'Checksum mismatch: {name}')
+                  archive.write(path,arcname=name)
+          PY
+          tag="elia-quant-models-${RUN_ID}"
+          if gh release view "${tag}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${tag}" elia-quant-models.zip --repo "${GITHUB_REPOSITORY}" --clobber
+          else
+            gh release create "${tag}" elia-quant-models.zip \
+              --repo "${GITHUB_REPOSITORY}" \
+              --target "${HEAD_SHA}" \
+              --title "ELIA QUANT research models ${RUN_ID}" \
+              --notes "Checksummed, research-only model artifacts. No trading execution."
+          fi

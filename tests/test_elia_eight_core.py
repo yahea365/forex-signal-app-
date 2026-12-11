@@ -54,3 +54,35 @@ def test_eight_core_fails_closed_when_forecast_engines_raise(monkeypatch):
     assert panel["cores"][4]["status"] == "WAIT"
     assert panel["cores"][5]["status"] == "SILENCE"
     assert panel["execution_enabled"] is False
+
+
+
+def test_global_ready_core_count_counts_unique_motors_not_symbol_observations(monkeypatch):
+    import probabilistic_forecast_v1
+    import elia_predictive_ai_v1
+
+    monkeypatch.setattr(probabilistic_forecast_v1, "forecast_snapshot", lambda _s: {
+        "state": "AVAILABLE", "symbols": {
+            "EURUSD": {"state": "AVAILABLE", "horizons": {}},
+            "GBPUSD": {"state": "AVAILABLE", "horizons": {}},
+        },
+    })
+    monkeypatch.setattr(elia_predictive_ai_v1, "predictive_ai_snapshot", lambda _s: {
+        "state": "AVAILABLE", "symbols": {
+            "EURUSD": {"state": "AVAILABLE", "horizons": {}},
+            "GBPUSD": {"state": "AVAILABLE", "horizons": {}},
+        },
+    })
+    symbols = {}
+    for pair in ("EURUSD", "GBPUSD"):
+        symbols[pair] = {
+            "signals": [{"engine": name, "direction": "BUY"} for name in ("SCALP", "SWING", "MULTI_DAY", "REVERSAL")],
+            "engine_diagnostics": {},
+        }
+    summary = attach_eight_core(
+        symbols, {"bars": {}},
+        {"ready": True, "trend": "UNKNOWN"},
+        {pair: {"ready": True, "state": {"status": "CLEAR"}} for pair in symbols},
+    )
+    assert summary["ready_core_count"] == 8
+    assert summary["ready_core_observations_total"] == 16
