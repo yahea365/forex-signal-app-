@@ -164,7 +164,8 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
                                "reason": artifact_report.get("reason") or "NO_CHECKSUM_VERIFIED_ELIGIBLE_MODEL",
                                "models": {}, "trade_vote": False}
                               if not model_dir or not verified_models else await asyncio.to_thread(
-                                  predict_from_trained_artifacts, snapshot, symbol, cycle, model_dir))
+                                  predict_from_trained_artifacts, snapshot, symbol, cycle, model_dir,
+                                  verified_models=verified_models))
                 models = prediction.get("models") or {}
                 errors = prediction.get("model_errors") or {}
                 model_artifact_states = cycle_artifacts.get("models") or {}
