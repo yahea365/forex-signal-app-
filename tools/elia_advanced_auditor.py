@@ -162,24 +162,25 @@ def contiguous_rows(symbol, rows):
 
 def forecast_replay(symbol, rows):
     parsed, stamps = contiguous_rows(symbol, rows)
-    # Choose 16 chronologically spaced origins over the last year, each with
-    # enough future data for the longest (30-day) horizon.
-    max_horizon = max(probabilistic.HORIZONS.values())
-    first = max(1200, len(parsed)-16*max_horizon-max_horizon)
-    last = len(parsed)-max_horizon-1
-    if last <= first:
-        return {"probabilistic": {}, "predictive_ai_24h": {"status":"INSUFFICIENT_HISTORY"}}
+    # Use 16 origins over the latest 16-day window. Each origin has at least
+    # 520 past bars and 24h of future outcomes; longer statistical horizons
+    # are scored only where their future outcome is actually present.
+    if len(parsed) < 520 + 96 + 1:
+        return {"probabilistic": {}, "predictive_ai_24h": {"status":"INSUFFICIENT_HISTORY",
+                "contiguous_bars":len(parsed)}}
+    first = max(520, len(parsed)-16*96-96)
+    last = len(parsed)-96-1
     origins = sorted(set(round(first + k*(last-first)/15) for k in range(16)))
     stat_records = {h: [] for h in probabilistic.HORIZONS}
     ai_records = []
     for i in origins:
-        window = parsed[max(0,i-1199):i+1]
+        start = max(0,i-1199)
+        window = parsed[start:i+1]
         stamp = stamps[i]
-        future_closes = {h: parsed[i+h][3] for h in probabilistic.HORIZONS.values()}
         snapshot = {"bars": {symbol: {"M15": [
             {"ts": stamps[j], "open": parsed[j][0], "high": parsed[j][1],
              "low": parsed[j][2], "close": parsed[j][3]}
-            for j in range(max(0,i-1199),i+1)
+            for j in range(start,i+1)
         ]}}}
         # Historical-origin clock override only for the model's freshness guard.
         original_time = time.time
@@ -189,12 +190,14 @@ def forecast_replay(symbol, rows):
         finally:
             time.time = original_time
         if forecast.get("state") == "FORECAST_AVAILABLE":
+            close = parsed[i][3]
+            rs = probabilistic._returns([x[3] for x in window])
+            vol = probabilistic._ewma_vol(rs)
             for horizon, steps in probabilistic.HORIZONS.items():
+                if i+steps >= len(parsed):
+                    continue
                 h = forecast["horizons"][horizon]
-                close = parsed[i][3]
                 future = parsed[i+steps][3]
-                rs = probabilistic._returns([x[3] for x in window])
-                vol = probabilistic._ewma_vol(rs)
                 flat_band = max(vol*math.sqrt(steps)*.10,1e-8)
                 move = math.log(future/close)
                 actual = 2 if move > flat_band else (0 if move < -flat_band else 1)
@@ -217,12 +220,14 @@ def forecast_replay(symbol, rows):
                 "validation_baseline":baseline,"training_samples":train_n,
             })
     return {
+        "contiguous_bars":len(parsed),
         "origin_count":len(origins),
         "probabilistic": {h: summarize_probabilities(v) for h,v in stat_records.items()},
         "predictive_ai_24h": summarize_probabilities(ai_records),
         "notes": [
             "Each forecast origin sees only candles available at that origin; target candles are used only for scoring.",
-            "Only 16 spaced origins are sampled per pair; all forecast metrics are preliminary and underpowered.",
+            "16 origins are sampled over the latest 16-day window; these diagnostics are preliminary and underpowered.",
+            "Longer statistical horizons receive fewer samples when the available future history is shorter.",
             "Probabilistic forecasts are scored against their own volatility-scaled DOWN/FLAT/UP outcome definition.",
             "Predictive AI is evaluated at 24h only in this stage; its reversal-risk heuristic is not a calibrated probability.",
         ],
@@ -324,7 +329,7 @@ def main():
         "- All price tests use executable BID/ASK sides; same-bar stop/target collisions resolve conservatively to stop.",
         "",
     ]
-    (outdir/"elia_advanced_audit.md").write_text("\\n".join(lines),encoding="utf-8")
+    (outdir/"elia_advanced_audit.md").write_text("\n".join(lines),encoding="utf-8")
     print(json.dumps({"report":"reports/elia_advanced_audit.md","pairs":list(report["pairs"])},ensure_ascii=False))
 
 if __name__=="__main__":
