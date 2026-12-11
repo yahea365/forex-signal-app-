@@ -74,6 +74,15 @@ jobs:
       - run: python -m compileall -q app/quant_lab biquote_calendar_client.py app/elia_ai_engine_v3.py app/elia_eight_core.py app/elia_v3_adapter.py market_context_gate_v1.py news_signal_context_v1.py
       - name: Build ELIA QUANT Railway runtime image with CPU model inference dependencies
         run: docker build --pull --file Dockerfile.quant --tag elia-quant:ci .
+      - name: Validate ELIA QUANT workflow YAML
+        run: |
+          python - <<'PY'
+          import yaml
+          from pathlib import Path
+          for path in Path('.github/workflows').glob('elia-quant-*.yml'):
+              yaml.safe_load(path.read_text(encoding='utf-8'))
+          print('ELIA QUANT workflow YAML files parsed successfully')
+          PY
       - name: Check Quant JavaScript syntax
         run: node --check app/quant_lab/mobile/static/quant.js
       - run: python -m pytest -q tests/test_quant_lab_engine.py tests/test_quant_lab_nonlinear.py tests/test_eight_core_quality_overlay.py tests/test_elia_v3_adapter.py tests/test_quant_news_release_policy.py tests/test_quant_adaptive_scalp_levels.py tests/test_quant_ensemble_attractors.py tests/test_quant_predictive_models_ledger.py tests/test_quant_api_ledger.py tests/test_quant_market_bridge.py tests/test_quant_calendar_fallback.py tests/test_quant_economic_impact.py tests/test_quant_auto_signal_history.py tests/test_quant_composite_predictive_brain.py tests/test_quant_shadow_quality.py tests/test_quant_signal_lifecycle.py tests/test_quant_swing_research.py tests/test_quant_fx_moe.py tests/test_quant_news_advisory.py tests/test_quant_mobile_fx_features.py test_quant_swing_reversal_lifecycle.py tests/test_elia_quant_swing_reversal_confirmation.py tests/test_elia_quant_news_event_context.py tests/test_biquote_calendar_client.py tests/test_quant_signal_governance.py tests/test_quant_meta_controller.py tests/test_quant_observer.py tests/test_quant_exit_committee.py tests/test_quant_quality_governance.py tests/test_quant_portfolio_intelligence.py tests/test_news_intelligence.py tests/test_usdjpy_signals.py tests/test_dukascopy_history_provider.py tests/test_release_137_governance.py tests/test_elia_eight_core.py
