@@ -217,6 +217,13 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                         same_side_engines = [str(x.get("motor_id")) for x in (signal.get("motor_observers") or [])
                                              if isinstance(x, dict) and str(x.get("status") or "").upper()
                                              in ("SIGNAL", "ACTIVE", "BUY", "SELL")]
+                    # A quarantined motor remains visible for audit but cannot count as
+                    # independent corroboration for another motor's promotion.
+                    same_side_engines = [
+                        x for x in same_side_engines
+                        if (str(x.get("motor_id") or x.get("engine") or "") if isinstance(x, dict)
+                            else str(x)).upper() != "CORE-SCALP"
+                    ]
                     promotion = promotion_rule.evaluate(signal, {
                         "session_ok": bool(signal.get("session_ok", fx_week_open)),
                         "gates_blocked": any(reason in reasons for reason in (
