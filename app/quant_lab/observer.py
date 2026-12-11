@@ -122,7 +122,8 @@ def _counterfactual_bars(snapshot:dict[str,Any],symbol:str,cycle:str,created_ms:
         if clean:return sorted(clean,key=lambda x:x["ts"])
     return []
 
-def update_counterfactuals(snapshot:dict[str,Any],path:str|None=None)->dict[str,Any]:
+def update_counterfactuals(snapshot:dict[str,Any],path:str|None=None,
+                         max_age_hours:int=48)->dict[str,Any]:
     """Resolve rejected and accepted candidates from post-creation OHLC ranges.
 
     When stop and target occur in the same candle, SL wins conservatively.
@@ -173,7 +174,7 @@ def update_counterfactuals(snapshot:dict[str,Any],path:str|None=None)->dict[str,
                 outcome = "TIMEOUT"
                 outcome_price = mark_price
                 source = source or "EXPIRY_WITHOUT_PRICE"
-            elif outcome is None and age_ms >= 48 * 60 * 60_000:
+            elif outcome is None and age_ms >= max(1, int(max_age_hours)) * 60 * 60_000:
                 # Stale rejected/watchlist candidates must not remain pending forever.
                 # This is counterfactual expiry, never a live-trade close.
                 outcome = "EXPIRED"
