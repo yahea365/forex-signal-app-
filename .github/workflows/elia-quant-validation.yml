@@ -18,6 +18,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+          cache-dependency-path: requirements-app.txt
       - name: Install application dependencies
         run: python -m pip install -r requirements-app.txt
       - name: Compile application modules
