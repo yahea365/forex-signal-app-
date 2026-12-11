@@ -168,9 +168,17 @@ def update_counterfactuals(snapshot:dict[str,Any],path:str|None=None)->dict[str,
                         outcome="SL";outcome_price=stop
                     elif hit:
                         index=max(hit);outcome=f"TP{index}";outcome_price=targets[index-1]
-            if outcome is None and now>=int(r["expiry_ms"]):
-                outcome="TIMEOUT";outcome_price=mark_price
-                source=source or "EXPIRY_WITHOUT_PRICE"
+            age_ms = max(0, now - int(r["created_ms"]))
+            if outcome is None and now >= int(r["expiry_ms"]):
+                outcome = "TIMEOUT"
+                outcome_price = mark_price
+                source = source or "EXPIRY_WITHOUT_PRICE"
+            elif outcome is None and age_ms >= 48 * 60 * 60_000:
+                # Stale rejected/watchlist candidates must not remain pending forever.
+                # This is counterfactual expiry, never a live-trade close.
+                outcome = "EXPIRED"
+                outcome_price = mark_price
+                source = source or "MAX_AGE_EXPIRED"
             try:raw=json.loads(r["raw_json"])
             except (TypeError,ValueError):raw={}
             raw["counterfactual_source"]=source or "WAITING_FOR_POST_ENTRY_MARK"
@@ -246,7 +254,8 @@ def observer_report(path:str|None=None)->dict[str,Any]:
         cal=con.execute("SELECT engine,intercept,slope,sample_count,brier,fitted_ms FROM observer_calibrator ORDER BY engine").fetchall()
         engines=con.execute("""SELECT engine,cycle,decision,COUNT(*) n,
           SUM(outcome IN ('TP1','TP2','TP3')) wins,SUM(outcome='SL') losses,
-          SUM(outcome='TIMEOUT') timeouts,AVG(mfe_pips) mfe,AVG(mae_pips) mae
+          SUM(outcome='TIMEOUT') timeouts,SUM(outcome='EXPIRED') expired,
+          AVG(mfe_pips) mfe,AVG(mae_pips) mae
           FROM observer_candidates GROUP BY engine,cycle,decision ORDER BY engine,cycle,decision""").fetchall()
         recent=con.execute("""SELECT candidate_id,created_ms,symbol,cycle,engine,direction,entry,decision,
           reason_codes_json,score,outcome FROM observer_candidates ORDER BY created_ms DESC LIMIT 50""").fetchall()
@@ -261,6 +270,7 @@ def observer_report(path:str|None=None)->dict[str,Any]:
           "avg_minutes":round(r["elapsed"],1) if r["elapsed"] is not None else None})
     by_engine=[{"engine":r["engine"],"cycle":r["cycle"],"decision":r["decision"],"count":r["n"],
       "tp_first":r["wins"] or 0,"sl_first":r["losses"] or 0,"timeouts":r["timeouts"] or 0,
+      "expired":r["expired"] or 0,
       "avg_mfe_pips":round(r["mfe"],2) if r["mfe"] is not None else None,
       "avg_mae_pips":round(r["mae"],2) if r["mae"] is not None else None} for r in engines]
     calibration={"state":"CALIBRATED_MONITORING_ONLY" if cal else "NOT_CALIBRATED",
