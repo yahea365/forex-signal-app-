@@ -14,13 +14,14 @@ def compute_position_size(*, equity: float, risk_pct: float, entry: float,
     """Require broker/account-specific pip value; never assume USD 10 per pip."""
     symbol = symbol.upper().replace("/", "")
     vals = (equity, risk_pct, entry, stop_loss,
-            pip_value_per_lot_account_ccy, max_leverage)
+            pip_value_per_lot_account_ccy, max_leverage, contract_units)
     if symbol not in PIP_SIZE or any(isinstance(v, bool) or
         not isinstance(v, (int, float)) or not math.isfinite(v) for v in vals):
         return {"state": "INVALID_INPUT", "execution_enabled": False}
     if equity <= 0 or not 0 < risk_pct <= 2 or entry <= 0 or stop_loss <= 0:
         return {"state": "INVALID_INPUT", "execution_enabled": False}
-    if pip_value_per_lot_account_ccy <= 0 or max_leverage <= 0 or contract_units <= 0:
+    if (pip_value_per_lot_account_ccy <= 0 or max_leverage <= 0 or
+            contract_units <= 0 or int(contract_units) != contract_units):
         return {"state": "INVALID_PIP_VALUE_OR_LIMIT", "execution_enabled": False}
     distance = abs(entry - stop_loss)
     if distance <= 0:
