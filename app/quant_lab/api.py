@@ -51,7 +51,8 @@ _ARTIFACT_REGISTRY = ArtifactRegistry(_RELEASE_CONFIG)
 _DECISION_TRACE = DecisionTrace()
 _SCALP_CONFIG = ScalpConfig()
 _SCALP_ENGINE = ScalpDecisionEngine(_SCALP_CONFIG)
-_SCALP_TRACKER = ScalpTracker(_SCALP_CONFIG)\n_SCALP_LOGGER = ScalpLogger()
+_SCALP_TRACKER = ScalpTracker(_SCALP_CONFIG)
+_SCALP_LOGGER = ScalpLogger()
 _scalp_latest: dict[str, Any] = {"state":"WAITING_FOR_SCAN","execution_enabled":False}
 
 _artifact_sync_task: asyncio.Task | None = None
