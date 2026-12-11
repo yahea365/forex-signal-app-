@@ -182,3 +182,25 @@ def test_soft_anti_chasing_veto_does_not_block_promotion(monkeypatch):
     assert kept["meta_decision"]["state"] == "ACTIVE"
     assert kept["risk_governance"]["risk_budget_multiplier"] == 0.5
     assert "ANTI_CHASING_ENTRY" in kept["risk_governance"]["soft_vetoes"]
+
+
+def test_post_release_news_warning_alone_does_not_prevent_active_promotion(monkeypatch):
+    from app.quant_lab.quality_governance import VetoBalancer
+    monkeypatch.setattr(VetoBalancer, "check_veto_health", lambda self, now=None: {})
+    now_ms = int(__import__("time").time() * 1000)
+    signal = _sig()
+    signal.update({
+        "score": 3.8,
+        "uncertainty": 0.1,
+        "contributing_engines": ["CORE-SCALP", "CORE-SWING"],
+        "motor_id": "CORE-SCALP",
+        "governance": {"warnings": ["UNRESOLVED_HIGH_IMPACT_RELEASE"]},
+    })
+    symbols = {"EURUSD": {"signals": [signal]}}
+    result = apply_meta_controller(symbols, {"quotes": {}}, now_ms, prior_signals={})
+    assert result["summary"]["active"] == 1
+    kept = symbols["EURUSD"]["signals"][0]
+    assert kept["meta_decision"]["state"] == "ACTIVE"
+    assert "UNRESOLVED_HIGH_IMPACT_RELEASE" in kept["meta_decision"]["reason_codes"]
+    assert kept["promotion"]["status"] == "ACTIVE"
+    assert result["execution_enabled"] is False
