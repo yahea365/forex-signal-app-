@@ -121,7 +121,8 @@ def test_model_artifacts_without_directional_validation_are_quarantined(tmp_path
         bars.append({"open":close-0.00001,"high":close+0.00006,
                      "low":close-0.00006,"close":close,"volume":0})
     snap={"bars":{"EURUSD":{"M15":bars}}}
-    out=predict_from_trained_artifacts(snap,"EURUSD","SCALP",str(tmp_path))
+    out=predict_from_trained_artifacts(snap,"EURUSD","SCALP",str(tmp_path),
+                                       verified_models=["cnn_bilstm"])
     assert out["state"]=="NO_RESEARCH_MODEL_PASSED_VALIDATION"
     assert out["trade_vote"] is False
     assert out["models"]=={}
