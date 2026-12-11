@@ -209,9 +209,11 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
                     continue
                 cycle = str(candidate.get("cycle") or candidate.get("engine") or "SCALP").upper()
                 tf = _RELEASE_CONFIG.timeframe(cycle) or "M15"
+                cycle_model_status = ((model_statuses.get(trace_symbol) or {}).get(cycle) or {})
+                cycle_artifact_state = "READY" if cycle_model_status.get("verified_models") else artifact_report.get("state", "ARTIFACTS_UNAVAILABLE")
                 trace = evaluate_candidate(candidate, symbol=trace_symbol, cycle=cycle,
                     candle_count=len(bars_by_tf.get(tf) or []), min_candles=_RELEASE_CONFIG.min_candles,
-                    artifact_state=artifact_report.get("state", "ARTIFACTS_UNAVAILABLE"))
+                    artifact_state=cycle_artifact_state)
                 _DECISION_TRACE.record({"kind":"SIGNAL_CANDIDATE", **trace,
                     "engine":candidate.get("engine"), "motor_id":candidate.get("motor_id"),
                     "entry":candidate.get("entry"), "stop_loss":candidate.get("stop_loss"),
