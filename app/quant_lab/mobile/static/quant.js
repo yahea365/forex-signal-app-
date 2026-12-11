@@ -39,14 +39,14 @@ function activeTab(name){
  return true;
 }
 window.eliaQuantNavigate=activeTab;
-const tabBar=document.querySelector('.tabs');
+const tabBar=document.querySelector('.tabs');\nconst scalpRefresh=$('refreshScalping');if(scalpRefresh)scalpRefresh.addEventListener('click',loadScalping);
 if(tabBar){
  tabBar.addEventListener('click',event=>{
   const target=event.target;
   const button=target&&typeof target.closest==='function'?target.closest('button[data-tab]'):null;
   if(!button||!tabBar.contains(button))return;
   event.preventDefault();
-  activeTab(button.dataset.tab);
+  activeTab(button.dataset.tab);\n  if(button.dataset.tab==='scalping')loadScalping();
  });
  tabBar.querySelectorAll('button[data-tab]').forEach(button=>{
   button.type='button';
@@ -60,6 +60,26 @@ document.documentElement.dataset.quantNavigation='ready';
 (()=>{const picker=$('eliaThemeSelect');if(!picker)return;const allowed=['dark-pro','midnight-blue','light-premium'];let saved='dark-pro';try{saved=localStorage.getItem('elia_trade_theme')||saved}catch(_){}const apply=value=>{const theme=allowed.includes(value)?value:'dark-pro';document.body.dataset.theme=theme;picker.value=theme;const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=theme==='light-premium'?'#f1f5fa':theme==='midnight-blue'?'#071426':'#090909';try{localStorage.setItem('elia_trade_theme',theme)}catch(_){}};apply(saved);picker.addEventListener('change',()=>apply(picker.value));})();
 let marketFetchInFlight=false,autoSignalFetchInFlight=false,historyFetchInFlight=false;
 let historyPrimed=false;
+async function loadScalping(){
+ const output=$('scalpingOutput'),history=$('scalpingHistory');
+ if(!output)return;
+ try{
+  const [latest,health,open,closed]=await Promise.all([
+   api('/api/quant/scalping/latest'),api('/api/quant/scalping/health'),
+   api('/api/quant/scalping/open'),api('/api/quant/scalping/closed?limit=30')
+  ]);
+  const symbols=latest.symbols||{};
+  const rows=Object.entries(symbols).map(([pair,item])=>{
+   const d=item.decision||{},t=d.target||{},reason=(d.reason_codes||[]).join(', ')||'بدون دلیل ثبت‌شده';
+   return '<div class="core"><strong>'+escapeHtml(pair)+' · '+escapeHtml(d.action||'WAIT')+'</strong><div class="row"><b>اطمینان: '+(d.confidence==null?'—':(Number(d.confidence)*100).toFixed(1)+'٪')+'</b><span>معاملات باز: '+escapeHtml(item.open_count??0)+'</span></div><div class="small">علت: '+escapeHtml(reason)+'</div><div class="small">TP: '+(t.tp_pips==null?'—':Number(t.tp_pips).toFixed(1)+' pip')+' · SL: '+(t.sl_pips==null?'—':Number(t.sl_pips).toFixed(1)+' pip')+' · اسپرد: '+(d.ctx_snapshot?.spread_pips??'—')+'</div><div class="small">مدل احتمال معتبر: '+(item.model_probability_available?'موجود':'در دسترس نیست؛ رأی اسکالپ صادر نمی‌شود')+'</div></div>';
+  }).join('');
+  const m=health.summary||{};
+  $('scalpingHealth').textContent='نمونه بسته‌شده: '+(m.n||0)+' · Expectancy: '+(m.expectancy_pips??'—')+' pip · وضعیت: '+(health.healthy?'قابل ارزیابی':'نیازمند نمونه بیشتر/اصلاح');
+  output.innerHTML='<div class="small">وضعیت: '+escapeHtml(latest.state||'WAIT')+' · فقط پژوهشی · اجرای خودکار غیرفعال</div>'+(rows||'<div class="empty">هنوز تصمیم اسکالپ ثبت نشده است.</div>');
+  const items=closed.items||[];
+  history.innerHTML='<h3>تاریخچه بسته‌شده</h3>'+(items.length?items.slice().reverse().map(x=>'<div class="core"><b>'+escapeHtml(x.pair)+' · '+escapeHtml(x.direction)+' · '+escapeHtml(x.status)+'</b><div class="small">ورود: '+Number(x.entry).toFixed(x.pair==='USDJPY'?3:5)+' · خروج: '+(x.close_price==null?'—':Number(x.close_price).toFixed(x.pair==='USDJPY'?3:5))+' · سود/زیان: '+(x.pnl_pips??'—')+' pip · MFE/MAE: '+Number(x.mfe_pips||0).toFixed(1)+' / '+Number(x.mae_pips||0).toFixed(1)+'</div></div>').join(''):'<div class="empty">هنوز معامله فرضی بسته‌شده‌ای ثبت نشده است.</div>');
+ }catch(e){output.textContent='داده موتور اسکالپ در دسترس نیست: '+e.message;}
+}
 async function loadNewsIntelligence(){
  try{
   const r=await api('/api/quant/news-intelligence/latest');
