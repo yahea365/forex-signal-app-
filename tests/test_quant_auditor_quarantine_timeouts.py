@@ -45,5 +45,6 @@ def test_auditor_dashboard_shows_independent_meta_and_engine_performance():
     html = (root / "app" / "quant_lab" / "mobile" / "index.html").read_text(encoding="utf-8")
     js = (root / "app" / "quant_lab" / "mobile" / "static" / "quant.js").read_text(encoding="utf-8")
     assert "ELIA SIGNAL AUDITOR" in html
+    assert "تضمین یا دقت اثبات‌شده نیست" in html
     assert "meta_controller_performance" in js
     assert "عملکرد مستقل موتور و چرخه" in js
