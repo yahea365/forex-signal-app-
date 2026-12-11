@@ -96,3 +96,20 @@ def test_eurusd_and_gbpusd_sell_share_one_usd_strength_thesis():
     assert result["summary"]["independent_thesis_count"] == 1
     assert result["theses"][0]["thesis_id"] == "USD_STRENGTH"
     assert result["theses"][0]["risk_budget_units"] == 1
+
+
+def test_meta_controller_preserves_upstream_router_volatility_budget():
+    signal = _sig()
+    signal["risk_governance"] = {
+        "risk_budget_multiplier": 0.35,
+        "regime_weight": 0.7,
+        "volatility_multiplier": 0.5,
+        "execution_enabled": False,
+    }
+    symbols = {"EURUSD": {"signals": [signal]}}
+    apply_meta_controller(symbols, {"quotes": {}}, 1000, prior_signals={})
+    governed = symbols["EURUSD"]["signals"][0]["risk_governance"]
+    assert governed["risk_budget_multiplier"] == 0.35
+    assert governed["regime_weight"] == 0.7
+    assert governed["volatility_multiplier"] == 0.5
+    assert governed["execution_enabled"] is False
