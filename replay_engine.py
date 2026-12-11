@@ -46,9 +46,16 @@ def _closed_visible(rows: list[dict], tf: str, now_ms: int) -> list[dict]:
     step = TF_MS[tf]
     visible = []
     previous_ts = None
-    for row in sorted(rows or [], key=lambda x: int(x.get("ts", -1))):
+    parsed = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
         try:
-            ts = int(row["ts"])
+            parsed.append((int(row["ts"]), row))
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+    for ts, row in sorted(parsed, key=lambda item: item[0]):
+        try:
             if row.get("complete") is not True or ts + step > now_ms:
                 continue
             values = {k: float(row[k]) for k in ("open", "high", "low", "close")}
@@ -107,7 +114,10 @@ def replay_pair_cycle(
             continue
         last_close = float(snapshot_bars[base_tf][-1]["close"])
         half_spread = spread_pips * PIP[symbol] / 2.0
-        context = context_provider(symbol, cycle, now_ms) if context_provider else {}
+        try:
+            context = context_provider(symbol, cycle, now_ms) if context_provider else {}
+        except Exception:
+            context = {}
         if not isinstance(context, dict):
             context = {}
         payload = {
