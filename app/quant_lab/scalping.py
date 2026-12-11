@@ -31,7 +31,8 @@ def pip_size(pair: str) -> float:
 
 @dataclass(frozen=True)
 class ScalpConfig:
-    enabled_pairs: tuple[str, ...] = ("EURUSD", "GBPUSD")\n    timeframes: tuple[str, ...] = ("M15", "H1")\n    log_every_tick: bool = False
+    enabled_pairs: tuple[str, ...] = ("EURUSD", "GBPUSD")
+    timeframes: tuple[str, ...] = ("M15", "H1")\n    log_every_tick: bool = False
     min_candles_m15: int = 200
     min_candles_h1: int = 100
     max_nan_ratio: float = 0.01
@@ -449,7 +450,7 @@ class ScalpLogger:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.path.open("a", encoding="utf-8") as handle:
-                handle.write(json.dumps(record, ensure_ascii=False, default=str) + "\\n")
+                handle.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
             self.last_error = None
         except OSError as exc:
             self.last_error = type(exc).__name__
@@ -585,7 +586,8 @@ def _probability_up(model_status: dict) -> Optional[float]:
 
 
 def evaluate_scalp_snapshot(snapshot: dict, analysis: dict, model_statuses: dict,
-                            tracker: ScalpTracker, engine: ScalpDecisionEngine,\n                            logger: Optional[ScalpLogger] = None) -> dict:
+                            tracker: ScalpTracker, engine: ScalpDecisionEngine,
+                            logger: Optional[ScalpLogger] = None) -> dict:
     """Attach independent scalp observations and update shadow lifecycle from fresh quotes."""
     now_ms = int(snapshot.get("now_ms") or time.time()*1000)
     now = datetime.fromtimestamp(now_ms/1000, tz=UTC)
