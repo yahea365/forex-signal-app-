@@ -91,6 +91,33 @@ def attach_eight_core(
                 "details": (diagnostics.get(name) or {}).get("reasons", []),
             })
 
+        # Attach genuine same-pair, same-direction technical corroboration to
+        # each candidate. Research forecasts and macro context never count as votes.
+        directional = {}
+        for candidate in signals:
+            side = str(candidate.get("direction") or "").upper()
+            motor = str(candidate.get("motor_id") or candidate.get("source") or candidate.get("engine") or "").upper()
+            if side in {"BUY", "SELL"} and motor:
+                directional.setdefault(side, set()).add(motor)
+        directional_total = sum(len(items) for items in directional.values())
+        for candidate in signals:
+            side = str(candidate.get("direction") or "").upper()
+            corroborators = sorted(directional.get(side, set()))
+            candidate["contributing_engines"] = corroborators
+            candidate["motor_observers"] = [
+                {"motor_id": core["name"], "status": core["status"],
+                 "role": "TECHNICAL_SETUP_ENGINE"}
+                for core in technical_cores
+            ]
+            if candidate.get("uncertainty") is None:
+                # A transparent disagreement diagnostic, not a calibrated
+                # probability: zero when all emitted technical setups agree.
+                largest_side = max((len(items) for items in directional.values()), default=0)
+                candidate["uncertainty"] = round(
+                    1.0 - (largest_side / directional_total), 4
+                ) if directional_total else 1.0
+                candidate["uncertainty_basis"] = "TECHNICAL_DIRECTION_DISAGREEMENT_NOT_CALIBRATED"
+
         statistical_core = {
             "id": "probabilistic_forecast", "name": "Probabilistic Forecast",
             "type": "research_forecast", "status": _state(stats_symbol),

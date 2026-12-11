@@ -24,13 +24,13 @@ def test_quant_news_ui_scopes_events_and_schedules_native_pre_release_alerts():
     assert "به‌تنهایی سیگنال را مسدود نمی‌کند" in js
 
 
-def test_quant_bundle_version_is_bumped_for_new_fx_moe_release():
+def test_quant_bundle_version_is_bumped_for_engine_repair_release():
     html = (ROOT / "app" / "quant_lab" / "mobile" / "index.html").read_text(encoding="utf-8")
     workflow = (ROOT / ".github" / "workflows" / "elia-quant-android.yml").read_text(encoding="utf-8")
-    assert "1.3.4" in html
+    assert "1.3.6" in html
     assert "1.3.1" not in html
-    assert "PfxVersionCode=18" in workflow
-    assert "PfxVersionName=1.3.4" in workflow
+    assert "PfxVersionCode=20" in workflow
+    assert "PfxVersionName=1.3.6" in workflow
 
 
 def test_news_ui_includes_thirty_minute_three_color_impact_ribbon():

@@ -337,6 +337,12 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         signal_rows = result.get("signals", [])
         result["signal_independence"] = classify_signal_clusters(signal_rows, spread_pips, pip_size=(0.01 if symbol.endswith("JPY") else 0.0001))
         for sig in signal_rows:
+            # Give each independently generated source a stable motor marker
+            # before corroboration/promotion is evaluated.
+            sig.setdefault("motor_id", (
+                "Q-MOE" if str(sig.get("source") or "").upper() == "QUANT_FX_MOE"
+                else "CORE-" + str(sig.get("cycle") or sig.get("engine") or "SCALP").upper()
+            ))
             sig["governance"] = assess_signal(
                 sig, bars, news, symbol, now_ms, spread_pips,
                 pip_size=(0.01 if symbol.endswith("JPY") else 0.0001)

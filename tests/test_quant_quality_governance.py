@@ -63,7 +63,7 @@ def test_pair_engine_check_reports_missing_pair_without_inventing_signals():
     assert result["USDJPY"]["state"] == "NO_PAIR_OUTPUT"
 
 
-def test_dedupe_preserves_distinct_engines_and_latest_duplicate():
+def test_dedupe_collapses_same_setup_but_preserves_distinct_engine_markers():
     rows = [
         {"symbol": "EURUSD", "direction": "SELL", "entry": 1.1, "pip_size": 0.0001,
          "engine": "A", "created_ms": 1000},
@@ -73,9 +73,9 @@ def test_dedupe_preserves_distinct_engines_and_latest_duplicate():
          "engine": "B", "created_ms": 1500},
     ]
     result = dedupe_signals(rows, 15)
-    assert len(result) == 2
-    assert {x["engine"] for x in result} == {"A", "B"}
-    assert next(x for x in result if x["engine"] == "A")["created_ms"] == 2000
+    assert len(result) == 1
+    assert result[0]["created_ms"] == 2000
+    assert set(result[0]["contributing_engines"]) == {"A", "B"}
 
 
 def test_score_formatter_does_not_call_raw_score_probability():
@@ -127,8 +127,8 @@ def test_dedupe_sliding_window_catches_boundary_and_seconds_timestamp():
          "motor_id": "Q-MOE", "timestamp": 1800000300},
     ]
     result = dedupe_signals(rows, 15)
-    assert len(result) == 2
-    assert {x["motor_id"] for x in result} == {"CORE", "Q-MOE"}
+    assert len(result) == 1
+    assert set(result[0]["contributing_engines"]) == {"CORE", "Q-MOE"}
 
 
 def test_veto_balancer_disables_excessive_soft_veto_but_never_hard_veto(tmp_path):
@@ -156,3 +156,55 @@ def test_pending_resolver_decodes_levels_and_marks_expired(tmp_path, monkeypatch
     assert pending[0]["tps"] == [1.11]
     assert pending[0]["expired"] is True
     assert pending[0]["resolver_state"] == "EXPIRED_PENDING_COUNTERFACTUAL"
+
+
+def test_dedupe_merges_same_setup_across_motors_without_losing_markers():
+    rows = [
+        {"symbol": "EURUSD", "direction": "SELL", "entry": 1.1000,
+         "pip_size": 0.0001, "engine": "CORE-SCALP", "created_ms": 2000, "score": 3.7},
+        {"symbol": "EURUSD", "direction": "SELL", "entry": 1.10015,
+         "pip_size": 0.0001, "engine": "Q-MOE", "created_ms": 3000, "score": 3.8},
+    ]
+    result = dedupe_signals(rows, 15)
+    assert len(result) == 1
+    assert result[0]["engine"] == "Q-MOE"
+    assert set(result[0]["contributing_engines"]) == {"CORE-SCALP", "Q-MOE"}
+    assert result[0]["merged_engine_signals"][0]["engine"] == "CORE-SCALP"
+
+
+def test_pair_engine_check_includes_engine_diagnostics_even_when_waiting():
+    result = PairEngineCheck().verify_all_pairs({"symbols": {
+        "USDJPY": {
+            "signals": [],
+            "engine_diagnostics": {"SCALP": {"status": "BLOCKED", "reasons": ["M5_DATA_MISSING"]}},
+            "usd_jpy_engines": {"state": "PARTIAL", "motors": {
+                "USDJPY-TREND": {"available": False, "reason": "H1_HISTORY_INSUFFICIENT"}
+            }},
+        }
+    }})
+    assert result["USDJPY"]["state"] == "READY"
+    assert result["USDJPY"]["engine_diagnostics"]["SCALP"]["status"] == "BLOCKED"
+    assert result["USDJPY"]["engine_diagnostics"]["USDJPY-TREND"]["status"] == "NO_DATA"
+
+
+def test_resolver_expires_stale_counterfactual_candidate_after_48_hours(tmp_path):
+    from app.quant_lab.observer import record_candidates, update_counterfactuals, observer_report
+    from app.quant_lab.quality_governance import SignalResolver
+
+    db = str(tmp_path / "observer.sqlite3")
+    created = int(time.time() * 1000) - 49 * 60 * 60 * 1000
+    analysis = {"meta_governance": {"decisions": [{
+        "symbol": "EURUSD", "direction": "BUY", "entry": 1.1000,
+        "stop_loss": 1.0980, "take_profits": [1.1020, 1.1040, 1.1060],
+        "decision": "ACCEPTED", "motor_id": "CORE-SCALP",
+        "cycle": "SCALP", "created_ms": created, "expires_minutes": 10080,
+        "reason_codes": [],
+    }]}}
+    assert record_candidates(analysis, "stale-candidate", db)["recorded"] == 1
+    result = SignalResolver(max_age_hours=48, path=db).resolve_batch(
+        {"now_ms": int(time.time() * 1000), "quotes": {}, "bars": {}}
+    )
+    assert result["resolved"] == 1
+    report = observer_report(db)
+    assert report["resolved_count"] == 1
+    assert any(x["outcome"] == "EXPIRED" for x in report["outcomes_by_decision"])

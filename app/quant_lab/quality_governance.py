@@ -251,7 +251,7 @@ class DirectionDiagnostic:
 
 
 class PairEngineCheck:
-    """Inspect actual analysis output for per-pair engine coverage (no synthetic runs)."""
+    """Audit per-pair output, including engine diagnostics when no signal was emitted."""
 
     def verify_all_pairs(self, analysis: dict[str, Any],
                          expected_pairs: Iterable[str] = ("EURUSD", "GBPUSD", "USDJPY")) -> dict[str, Any]:
@@ -261,22 +261,52 @@ class PairEngineCheck:
         for pair in expected_pairs:
             item = symbols.get(pair)
             if not isinstance(item, dict):
-                report[pair] = {"state": "NO_PAIR_OUTPUT", "signals": 0, "engines": {}}
+                report[pair] = {"state": "NO_PAIR_OUTPUT", "signals": 0, "engines": {},
+                                "engine_diagnostics": {}, "data_state": "NO_PAIR_OUTPUT"}
                 continue
             signals = item.get("signals") or []
+            if not isinstance(signals, list):
+                signals = []
             counts: Counter[str] = Counter()
             for signal in signals:
                 if isinstance(signal, dict):
                     engine = str(signal.get("motor_id") or signal.get("engine") or signal.get("source") or "UNKNOWN")
                     counts[engine] += 1
+            diagnostics = item.get("engine_diagnostics") if isinstance(item.get("engine_diagnostics"), dict) else {}
+            core = item.get("eight_core") if isinstance(item.get("eight_core"), dict) else {}
+            core_rows = core.get("cores") if isinstance(core.get("cores"), list) else []
+            core_status = {str(x.get("name") or x.get("id") or "UNKNOWN"): str(x.get("status") or "UNKNOWN").upper()
+                           for x in core_rows if isinstance(x, dict)}
+            usd = item.get("usd_jpy_engines") if isinstance(item.get("usd_jpy_engines"), dict) else {}
+            usd_motors = usd.get("motors") if isinstance(usd.get("motors"), dict) else {}
+            engine_status = {}
+            for name, value in diagnostics.items():
+                if isinstance(value, dict):
+                    engine_status[str(name)] = {
+                        "status": str(value.get("status") or "UNKNOWN").upper(),
+                        "reasons": value.get("reasons") or [],
+                    }
+                else:
+                    engine_status[str(name)] = {"status": str(value).upper(), "reasons": []}
+            for name, value in usd_motors.items():
+                if isinstance(value, dict):
+                    engine_status[str(name)] = {
+                        "status": "AVAILABLE" if value.get("available") else "NO_DATA",
+                        "reason": value.get("reason"),
+                    }
+            for name, status in core_status.items():
+                engine_status.setdefault(name, {"status": status, "reasons": []})
+            data_state = (item.get("data_state") or item.get("status")
+                          or usd.get("state") or item.get("market_status") or "NOT_EXPOSED")
             report[pair] = {
-                "state": "READY" if item else "NO_PAIR_OUTPUT",
-                "signals": len(signals) if isinstance(signals, list) else 0,
+                "state": "READY" if signals or engine_status else "NO_ENGINE_DIAGNOSTICS",
+                "signals": len(signals),
                 "engines": dict(counts),
-                "data_state": (item.get("data_state") or item.get("status") or "NOT_EXPOSED"),
+                "engine_diagnostics": engine_status,
+                "data_state": data_state,
+                "execution_enabled": False,
             }
         return report
-
 
 def _timestamp_ms(value: Any) -> float | None:
     stamp = _finite(value)
@@ -286,10 +316,10 @@ def _timestamp_ms(value: Any) -> float | None:
 
 
 def dedupe_signals(signals: list[dict[str, Any]], time_window_minutes: int = 15) -> list[dict[str, Any]]:
-    """Suppress same-engine same-setup duplicates using a rolling time window.
+    """Collapse same pair/direction/entry setups while preserving every motor marker.
 
-    A sliding comparison catches duplicates across clock-bucket boundaries.
-    Different engines remain independent and are never deduplicated together.
+    The newest row is the visible representative; other motor outputs remain
+    attached in contributing_engines and merged_engine_signals for auditability.
     """
     window_ms = max(1, int(time_window_minutes)) * 60_000
     prepared, passthrough = [], []
@@ -301,38 +331,54 @@ def dedupe_signals(signals: list[dict[str, Any]], time_window_minutes: int = 15)
         entry = _finite(sig.get("entry"))
         pip = _finite(sig.get("pip_size")) or (0.01 if pair.endswith("JPY") else 0.0001)
         raw_stamp = sig.get("timestamp_ms")
-        if raw_stamp is None:
-            raw_stamp = sig.get("created_ms")
-        if raw_stamp is None:
-            raw_stamp = sig.get("ts")
+        if raw_stamp is None: raw_stamp = sig.get("created_ms")
+        if raw_stamp is None: raw_stamp = sig.get("ts")
         stamp = _finite(raw_stamp) if raw_stamp is not None else _timestamp_ms(sig.get("timestamp"))
         if not pair or direction not in ("BUY", "SELL") or entry is None or pip <= 0 or stamp is None:
             passthrough.append((index, sig))
             continue
         engine = str(sig.get("motor_id") or (sig.get("meta_decision") or {}).get("motor_id")
                      or sig.get("engine") or sig.get("source") or "UNKNOWN")
-        prepared.append((stamp, index, (pair, direction, engine), entry, pip, sig))
+        prepared.append((stamp, index, (pair, direction), entry, pip, engine, sig))
 
     kept = []
-    for stamp, index, identity, entry, pip, sig in sorted(prepared, key=lambda x: (x[0], x[1]), reverse=True):
-        duplicate = any(
-            old_identity == identity and abs(stamp-old_stamp) <= window_ms
-            and abs(entry-old_entry) <= max(pip, old_pip) * 1.0
-            for old_stamp, old_identity, old_entry, old_pip, _ in kept
-        )
-        if not duplicate:
-            kept.append((stamp, identity, entry, pip, sig))
-    merged = [(stamp, sig) for stamp, _, _, _, sig in kept]
+    for stamp, index, identity, entry, pip, engine, sig in sorted(
+            prepared, key=lambda x: (x[0], x[1]), reverse=True):
+        match = None
+        for position, (old_stamp, old_identity, old_entry, old_pip, old_sig, old_engines) in enumerate(kept):
+            if (old_identity == identity and abs(stamp - old_stamp) <= window_ms
+                    and abs(entry - old_entry) <= 2.0 * max(pip, old_pip)):
+                match = position
+                break
+        if match is None:
+            engines = list(dict.fromkeys([engine] + list(sig.get("contributing_engines") or [])))
+            sig["contributing_engines"] = engines
+            sig["engine_markers"] = list(dict.fromkeys([engine] + list(sig.get("engine_markers") or [])))
+            kept.append((stamp, identity, entry, pip, sig, engines))
+        else:
+            old_stamp, old_identity, old_entry, old_pip, old_sig, old_engines = kept[match]
+            incoming = list(dict.fromkeys([engine] + list(sig.get("contributing_engines") or [])))
+            merged_engines = list(dict.fromkeys(old_engines + incoming))
+            old_sig["contributing_engines"] = merged_engines
+            old_sig["engine_markers"] = merged_engines
+            details = list(old_sig.get("merged_engine_signals") or [])
+            details.append({
+                "engine": engine, "direction": direction, "entry": entry,
+                "score": sig.get("score"), "score_display": sig.get("score_display"),
+                "created_ms": sig.get("created_ms") or sig.get("timestamp_ms"),
+                "meta_decision": sig.get("meta_decision"),
+            })
+            old_sig["merged_engine_signals"] = details
+            kept[match] = (old_stamp, old_identity, old_entry, old_pip, old_sig, merged_engines)
+
+    merged = [(stamp, sig) for stamp, _, _, _, sig, _ in kept]
     for _, sig in passthrough:
         raw_stamp = sig.get("timestamp_ms")
-        if raw_stamp is None:
-            raw_stamp = sig.get("created_ms")
-        if raw_stamp is None:
-            raw_stamp = sig.get("ts")
+        if raw_stamp is None: raw_stamp = sig.get("created_ms")
+        if raw_stamp is None: raw_stamp = sig.get("ts")
         stamp = _finite(raw_stamp) if raw_stamp is not None else _timestamp_ms(sig.get("timestamp"))
         merged.append((stamp or 0, sig))
     return [sig for _, sig in sorted(merged, key=lambda x: x[0], reverse=True)]
-
 
 def format_score(score: Any, scale_max: float | None = None,
                  active_threshold: float = 3.50) -> dict[str, Any]:
@@ -401,8 +447,11 @@ class SignalResolver:
                 item["age_hours"] = round(age_ms / 3_600_000, 2)
                 item["expired"] = bool(item.get("expiry_ms") and now_ms >= int(item["expiry_ms"]))
                 item["resolver_state"] = "EXPIRED_PENDING_COUNTERFACTUAL" if item["expired"] else "PENDING"
-                if item["age_hours"] <= self.max_age_hours or item["expired"]:
-                    output.append(item)
+                item["expired"] = bool(item["expired"] or item["age_hours"] > self.max_age_hours)
+                item["resolver_state"] = "EXPIRED_PENDING_COUNTERFACTUAL" if item["expired"] else "PENDING"
+                item["needs_resolution"] = True
+                # Never hide an unresolved rejected/watchlist candidate merely because it is old.
+                output.append(item)
             return output
         finally:
             con.close()
@@ -412,7 +461,7 @@ class SignalResolver:
         if now is not None:
             snapshot = dict(snapshot)
             snapshot["now_ms"] = int(now.timestamp() * 1000)
-        return update_counterfactuals(snapshot, self.path)
+        return update_counterfactuals(snapshot, self.path, max_age_hours=self.max_age_hours)
 
     def counterfactual_full_report(self) -> dict[str, Any]:
         con = _connect(self.path)
