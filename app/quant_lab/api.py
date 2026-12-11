@@ -805,6 +805,8 @@ def quant_scalping_health() -> dict[str, Any]:
     return {**ScalpMetrics.health(_SCALP_TRACKER.closed_candidates()),
             "tracker_persistence_error": _SCALP_TRACKER.persistence_error,
             "logger_error": _SCALP_LOGGER.last_error,
+            "quote_poll_interval_seconds": 10,
+            "quote_polling_active": bool(_scalp_quote_refresh_task and not _scalp_quote_refresh_task.done()),
             "execution_enabled": False}
 
 
