@@ -308,6 +308,32 @@ def _fetch_biquote_dxy(client: httpx.Client, now_ms: int) -> dict[str, Any]:
     }
 
 
+def fetch_scalp_quotes() -> dict[str, Any]:
+    """Fetch only fresh EURUSD/GBPUSD quotes for the independent scalp tracker."""
+    now_ms = int(time.time() * 1000)
+    quotes: dict[str, dict[str, Any]] = {}
+    with httpx.Client(timeout=httpx.Timeout(5.0, connect=3.0),
+                      follow_redirects=False) as client:
+        for symbol in ("EURUSD", "GBPUSD"):
+            try:
+                payload = _get_json(client, f"https://biquote.io/api/{symbol}",
+                                    {"allowStale": "false"})
+                ts = _timestamp(payload.get("timestamp") or payload.get("lastQuoteAt"))
+                bid, ask = float(payload.get("bid")), float(payload.get("ask"))
+                source = str(payload.get("source") or "").strip()
+                age_ms = int(time.time() * 1000) - ts if ts is not None else -1
+                if (ts is None or bid <= 0 or ask < bid or payload.get("stale") is True
+                        or payload.get("marketState") != "open" or not 0 <= age_ms <= 20_000
+                        or not source):
+                    continue
+                quotes[symbol] = {"bid": bid, "ask": ask, "ts": ts,
+                                  "source": "BiQuote:" + source}
+            except Exception:
+                # One pair failing must not stop tracking the other pair.
+                continue
+    return {"quotes": quotes, "now_ms": now_ms, "execution_enabled": False}
+
+
 def build_readonly_snapshot() -> dict[str, Any]:
     """Collect timestamped candles/context with read-only GET requests only."""
     base = os.environ.get("ELIA_TRADE_READONLY_BASE_URL", "").strip().rstrip("/")
