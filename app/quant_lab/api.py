@@ -42,7 +42,7 @@ from .quality_governance import (VetoBalancer, DirectionDiagnostic, PairEngineCh
 from .release_137 import ArtifactRegistry, ReleaseConfig, DecisionTrace, evaluate_candidate
 from .release_137.artifact_sync import sync_latest_release
 from .scalping import (ScalpConfig, ScalpDecisionEngine, ScalpTracker,
-                      ScalpMetrics, ScalpBacktest, frame_from_snapshot,
+                      ScalpMetrics, ScalpBacktest, ScalpLogger, frame_from_snapshot,
                       evaluate_scalp_snapshot)
 
 
@@ -51,7 +51,7 @@ _ARTIFACT_REGISTRY = ArtifactRegistry(_RELEASE_CONFIG)
 _DECISION_TRACE = DecisionTrace()
 _SCALP_CONFIG = ScalpConfig()
 _SCALP_ENGINE = ScalpDecisionEngine(_SCALP_CONFIG)
-_SCALP_TRACKER = ScalpTracker(_SCALP_CONFIG)
+_SCALP_TRACKER = ScalpTracker(_SCALP_CONFIG)\n_SCALP_LOGGER = ScalpLogger()
 _scalp_latest: dict[str, Any] = {"state":"WAITING_FOR_SCAN","execution_enabled":False}
 
 _artifact_sync_task: asyncio.Task | None = None
