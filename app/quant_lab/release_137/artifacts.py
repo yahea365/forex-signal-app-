@@ -48,7 +48,10 @@ class ArtifactRegistry:
                     for digest in manifest.values()
                 )
                 version_matches = isinstance(raw, dict) and raw.get("model_version") == report.get("model_version")
-                manifest_state = "VALID" if hashes_valid and version_matches else "INVALID"
+                report_digest = manifest.get("training_report.json") if isinstance(manifest, dict) else None
+                report_matches = (isinstance(report_digest, str) and
+                                  self._sha256(report_path) == report_digest.lower())
+                manifest_state = "VALID" if hashes_valid and version_matches and report_matches else "INVALID"
                 if not isinstance(manifest, dict): manifest = {}
             except Exception:
                 manifest_state = "INVALID"
