@@ -37,3 +37,13 @@ def test_cycle_timeout_normalization_is_independent_for_three_horizons():
     assert _cycle_timeout_for_signal({"cycle": "SCALP"}) == ("SCALP", 90)
     assert _cycle_timeout_for_signal({"engine": "CORE-SWING"}) == ("SWING", 2880)
     assert _cycle_timeout_for_signal({"cycle": "MULTI_DAY"}) == ("MULTI_DAY", 10080)
+
+
+def test_auditor_dashboard_shows_independent_meta_and_engine_performance():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    html = (root / "app" / "quant_lab" / "mobile" / "index.html").read_text(encoding="utf-8")
+    js = (root / "app" / "quant_lab" / "mobile" / "static" / "quant.js").read_text(encoding="utf-8")
+    assert "ELIA SIGNAL AUDITOR" in html
+    assert "meta_controller_performance" in js
+    assert "عملکرد مستقل موتور و چرخه" in js
