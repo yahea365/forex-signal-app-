@@ -522,8 +522,11 @@ class ScalpBacktest:
             end = min(i+1+max_bars, len(m15))
             for j in range(i+1, end):
                 hi, lo = float(m15["high"].iloc[j]), float(m15["low"].iloc[j])
-                hit_sl = lo <= target.sl_price if buy else hi >= target.sl_price
-                hit_tp = hi >= target.tp_price if buy else lo <= target.tp_price
+                # Convert midpoint OHLC into executable bid/ask extremes.
+                bid_high, bid_low = hi - half, lo - half
+                ask_high, ask_low = hi + half, lo + half
+                hit_sl = bid_low <= target.sl_price if buy else ask_high >= target.sl_price
+                hit_tp = bid_high >= target.tp_price if buy else ask_low <= target.tp_price
                 if hit_sl and hit_tp: outcome, exit_price = "SL", target.sl_price if buy else target.sl_price
                 elif hit_sl: outcome, exit_price = "SL", target.sl_price
                 elif hit_tp: outcome, exit_price = "TP", target.tp_price
