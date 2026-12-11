@@ -70,6 +70,65 @@ def resolve_forecast(ident: str, outcome_return: float, path: str|None=None) -> 
             "gross_outcome_return":value,"net_outcome_return":net_value,
             "estimated_cost_return":cost_return}
 
+
+def resolve_due_forecasts(snapshot: dict[str, Any], path: str|None=None) -> dict[str, Any]:
+    """Resolve matured horizons from the first fully closed M15 candle at/after target time."""
+    horizon_ms = {
+        "30m": 30*60_000, "4h": 4*60*60_000, "24h": 24*60*60_000,
+        "3d": 3*24*60*60_000, "7d": 7*24*60*60_000,
+    }
+    try:
+        now_ms = int(snapshot.get("now_ms") or time.time()*1000)
+    except (TypeError, ValueError, OverflowError):
+        return {"state": "INVALID_SNAPSHOT_TIME", "resolved": 0}
+    con = _connect(path)
+    try:
+        pending = con.execute(
+            "SELECT id,symbol,horizon,created_ms,reference_price FROM forecasts WHERE outcome_class IS NULL"
+        ).fetchall()
+    finally:
+        con.close()
+    resolved = []
+    bars_by_pair = snapshot.get("bars") if isinstance(snapshot.get("bars"), dict) else {}
+    for ident, symbol, horizon, created_ms, reference_price in pending:
+        duration = horizon_ms.get(str(horizon))
+        if duration is None or now_ms < int(created_ms) + duration:
+            continue
+        rows = ((bars_by_pair.get(symbol) or {}).get("M15") or [])
+        candidates = []
+        if isinstance(rows, list):
+            for row in rows:
+                if not isinstance(row, dict):
+                    continue
+                try:
+                    ts = int(row.get("ts", row.get("timestamp")))
+                    close = float(row.get("close"))
+                    close_ms = ts + 15*60_000
+                    if (row.get("complete") is True
+                            and close_ms >= int(created_ms)+duration
+                            and close_ms <= now_ms
+                            and math.isfinite(close) and close > 0):
+                        candidates.append((close_ms, close))
+                except (TypeError, ValueError, OverflowError):
+                    continue
+        if not candidates or float(reference_price) <= 0:
+            continue
+        _, observed_close = min(candidates, key=lambda x: x[0])
+        outcome_return = (observed_close-float(reference_price))/float(reference_price)
+        result = resolve_forecast(ident, outcome_return, path=path)
+        if result.get("state") == "RESOLVED":
+            resolved.append({
+                "id": ident, "symbol": symbol, "horizon": horizon,
+                "observed_close": observed_close, **result
+            })
+    return {
+        "state": "RESOLVED" if resolved else "NO_MATURED_FORECASTS",
+        "resolved": len(resolved), "items": resolved,
+        "method": "FIRST_FULLY_CLOSED_M15_AFTER_HORIZON",
+        "execution_enabled": False,
+    }
+
+
 def ledger_metrics(path: str|None=None) -> dict[str,Any]:
     con=_connect(path)
     try:
