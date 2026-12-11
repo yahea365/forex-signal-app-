@@ -17,7 +17,7 @@ from typing import Any, Iterable
 DB_ENV = "ELIA_QUANT_SIGNAL_DB"
 HARD_VETOES = {
     "INVALID_DIRECTION", "INVALID_ENTRY", "INVALID_STOP", "INVALID_TARGETS",
-    "HIDDEN_SELF_HEDGE_WITHIN_SPREAD", "INVALID_PRICE_DATA", "HIGH_MODEL_UNCERTAINTY",
+    "INVALID_PRICE_DATA", "HIGH_MODEL_UNCERTAINTY",
 }
 
 
@@ -33,6 +33,16 @@ def _connect(path: str | None = None):
     con = sqlite3.connect(db)
     con.row_factory = sqlite3.Row
     return con
+
+
+def _wilson_interval(wins: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    if n <= 0:
+        return (0.0, 1.0)
+    p = wins / n
+    denom = 1.0 + z * z / n
+    center = (p + z * z / (2.0 * n)) / denom
+    margin = z * math.sqrt(p * (1.0 - p) / n + z * z / (4.0 * n * n)) / denom
+    return (max(0.0, center - margin), min(1.0, center + margin))
 
 
 class VetoBalancer:
@@ -51,6 +61,7 @@ class VetoBalancer:
         self.path = path
 
     def check_veto_health(self, now: datetime | None = None) -> dict[str, dict[str, Any]]:
+        """Classify veto evidence by resolved counterfactual outcomes, never by frequency alone."""
         now = now or datetime.now(timezone.utc)
         if now.tzinfo is None:
             now = now.replace(tzinfo=timezone.utc)
@@ -63,46 +74,65 @@ class VetoBalancer:
             if not exists:
                 return {}
             rows = con.execute(
-                """SELECT decision,reason_codes_json FROM observer_candidates
+                """SELECT decision,reason_codes_json,outcome FROM observer_candidates
                    WHERE created_ms >= ?""", (since_ms,)
             ).fetchall()
         finally:
             con.close()
-        total = len(rows)
-        if not total:
-            return {}
-        counts: Counter[str] = Counter()
+        buckets: dict[str, dict[str, int]] = {}
         for row in rows:
             try:
                 reasons = json.loads(row["reason_codes_json"] or "[]")
             except (TypeError, ValueError):
                 reasons = []
-            for reason in set(str(x) for x in reasons):
-                counts[reason] += 1
+            outcome = str(row["outcome"] or "").upper()
+            decision = str(row["decision"] or "").upper()
+            for name in set(str(x) for x in reasons if x):
+                item = buckets.setdefault(name, {"candidates": 0, "blocked": 0,
+                    "tp": 0, "sl": 0, "timeout": 0, "expired": 0})
+                item["candidates"] += 1
+                if decision in ("REJECTED", "BLOCKED", "WATCHLIST", "REVIEW"):
+                    item["blocked"] += 1
+                if outcome in ("TP1", "TP2", "TP3"):
+                    item["tp"] += 1
+                elif outcome == "SL":
+                    item["sl"] += 1
+                elif outcome == "TIMEOUT":
+                    item["timeout"] += 1
+                elif outcome in ("EXPIRED", "CANCELLED"):
+                    item["expired"] += 1
         health: dict[str, dict[str, Any]] = {}
-        for name, count in counts.items():
-            pct = count / total
+        total = len(rows)
+        for name, item in buckets.items():
+            resolved = item["tp"] + item["sl"]
+            win_rate = item["tp"] / resolved if resolved else None
+            lo, hi = _wilson_interval(item["tp"], resolved)
             if name in HARD_VETOES:
                 status = "HARD_VETO"
-            elif pct > min(0.95, self.max_reject_pct * 1.5):
-                status = "DISABLED"
-            elif pct > self.max_reject_pct:
-                status = "SOFT_MODE"
+            elif resolved >= 20 and win_rate is not None and win_rate > 0.55 and lo > 0.45:
+                status = "REVIEW_SOFTEN"
+            elif resolved >= 20 and win_rate is not None and win_rate < 0.40 and hi < 0.55:
+                status = "SUPPORTED_BY_OUTCOMES"
             else:
-                status = "OK"
+                status = "INSUFFICIENT_EVIDENCE"
             health[name] = {
-                "count": count, "total_candidates": total,
-                "pct": round(pct, 4), "cap_pct": self.max_reject_pct,
+                "count": item["candidates"], "blocked_candidates": item["blocked"],
+                "total_candidates": total, "resolved": resolved,
+                "tp_first": item["tp"], "sl_first": item["sl"],
+                "timeouts": item["timeout"], "expired": item["expired"],
+                "win_rate": round(win_rate, 4) if win_rate is not None else None,
+                "wilson_ci_95": [round(lo, 4), round(hi, 4)] if resolved else None,
                 "status": status,
                 "policy": ("NEVER_SOFTEN_DATA_OR_PRICE_INTEGRITY" if status == "HARD_VETO"
-                           else "ANNOTATE_AND_REDUCE_RISK_NOT_REJECT" if status in ("SOFT_MODE", "DISABLED")
-                           else "NORMAL"),
+                           else "COUNTERFACTUAL_EVIDENCE_SUPPORTS_KEEP" if status == "SUPPORTED_BY_OUTCOMES"
+                           else "REVIEW_SOFTEN_WITHOUT_AUTOMATIC_DISABLE" if status == "REVIEW_SOFTEN"
+                           else "KEEP_CURRENT_POLICY_UNTIL_MORE_RESOLVED_DATA"),
                 "execution_enabled": False,
             }
         return health
 
     def apply_soft_mode(self, veto_name: str, signal: dict[str, Any],
-                        multiplier: float = 0.5, disabled: bool = False) -> dict[str, Any]:
+                        multiplier: float = 0.75, disabled: bool = False) -> dict[str, Any]:
         meta = signal.get("risk_governance")
         if not isinstance(meta, dict):
             meta = {}
