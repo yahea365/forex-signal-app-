@@ -9,6 +9,9 @@ import json, math, os, sqlite3, time, hashlib
 from pathlib import Path
 from typing import Any
 
+_CYCLE_TTL_MINUTES = {"SCALP": 90, "SWING": 2880, "MULTI_DAY": 10080, "REVERSAL": 240}
+_TF_MS = {"M5": 300_000, "M15": 900_000, "H1": 3_600_000, "H4": 14_400_000, "D1": 86_400_000}
+
 def _db_path(path: str | None = None) -> str:
     return path or os.environ.get("ELIA_QUANT_SIGNAL_DB", "/data/elia_quant_signal_history.sqlite3")
 
@@ -56,10 +59,8 @@ def record_candidates(analysis: dict[str,Any], scan_signature: str, path: str|No
             engine=str(d.get("motor_id") or d.get("engine") or "UNKNOWN")
             cycle=str(d.get("cycle") or "UNKNOWN").upper()
             ident=hashlib.sha256(f"{scan_signature}|{symbol}|{i}|{engine}|{direction}|{entry:.8f}".encode()).hexdigest()[:32]
-            ttl=max(1,min(10080,int(d.get("expires_minutes") or 1440)))
-            # Rejected and watchlist candidates are counterfactuals, not open-ended records.
-            if str(d.get("decision") or "REVIEW").upper() in ("REJECTED", "WATCHLIST", "VETOED"):
-                ttl=min(ttl, 1440)
+            ttl=max(1,min(10080,int(d.get("expires_minutes") or _CYCLE_TTL_MINUTES.get(cycle, 1440))))
+            # Counterfactual candidates retain the same cycle-aligned horizon as accepted ones.
             def finite(v):
                 try:
                     x=float(v); return x if math.isfinite(x) else None
@@ -101,18 +102,21 @@ def _bar_timestamp(row:dict[str,Any])->int|None:
         return number*1000 if number<10_000_000_000 else number
     except (TypeError,ValueError,OverflowError,OSError):return None
 
-def _counterfactual_bars(snapshot:dict[str,Any],symbol:str,cycle:str,created_ms:int)->list[dict[str,float]]:
+def _counterfactual_bars(snapshot:dict[str,Any],symbol:str,cycle:str,created_ms:int,now_ms:int)->list[dict[str,float]]:
     root=((snapshot.get("bars") or {}).get(symbol) or {})
-    preferred={"SCALP":["M5","M15","H1"],"SWING":["M15","M5","H1","H4"],
-               "MULTI_DAY":["H1","M15","H4","D1","M5"]}.get(str(cycle).upper(),["M5","M15","H1","H4","D1"])
+    preferred={"SCALP":["M5","M15","H1"],"SWING":["H1","M15","H4"],
+               "MULTI_DAY":["H4","H1","D1","M15"]}.get(str(cycle).upper(),["M15","H1","H4","D1"])
     for tf in preferred:
         rows=root.get(tf)
-        if not isinstance(rows,list):continue
+        duration=_TF_MS.get(tf)
+        if not isinstance(rows,list) or duration is None:continue
         clean=[]
         for row in rows:
-            if not isinstance(row,dict) or row.get("complete") is False:continue
+            # Only explicitly completed candles whose close time is at/before now
+            # are valid; missing completion metadata is not evidence of closure.
+            if not isinstance(row,dict) or row.get("complete") is not True:continue
             ts=_bar_timestamp(row)
-            if ts is None or ts<created_ms:continue
+            if ts is None or ts<created_ms or ts+duration>now_ms:continue
             try:
                 o,h,l,cl=(float(row[k]) for k in ("open","high","low","close"))
                 if not all(math.isfinite(x) and x>0 for x in (o,h,l,cl)):continue
@@ -123,7 +127,7 @@ def _counterfactual_bars(snapshot:dict[str,Any],symbol:str,cycle:str,created_ms:
     return []
 
 def update_counterfactuals(snapshot:dict[str,Any],path:str|None=None,
-                         max_age_hours:int=48)->dict[str,Any]:
+                         max_age_hours:int=168)->dict[str,Any]:
     """Resolve rejected and accepted candidates from post-creation OHLC ranges.
 
     When stop and target occur in the same candle, SL wins conservatively.
@@ -141,7 +145,7 @@ def update_counterfactuals(snapshot:dict[str,Any],path:str|None=None,
             except (TypeError,ValueError):targets=[]
             mfe=float(r["mfe_pips"] or 0);mae=float(r["mae_pips"] or 0)
             outcome=None;outcome_price=None;mark_price=None;source=None
-            bars=_counterfactual_bars(snapshot,symbol,str(r["cycle"]),int(r["created_ms"]))
+            bars=_counterfactual_bars(snapshot,symbol,str(r["cycle"]),int(r["created_ms"]),now)
             if bars:
                 source="OHLC_CANDLE_RANGE"
                 for bar in bars:
@@ -246,6 +250,14 @@ def recalibrate(path:str|None=None)->dict[str,Any]:
         con.commit()
         return {'state':'CALIBRATION_UPDATED' if any(x['state']=='CALIBRATED_MONITORING_ONLY' for x in results) else 'COLLECTING','engines':results,'execution_enabled':False}
     finally: con.close()
+def _wilson_ci(wins:int,n:int,z:float=1.96)->tuple[float,float]:
+    if n<=0:return (0.0,1.0)
+    p=wins/n;denom=1+z*z/n
+    center=(p+z*z/(2*n))/denom
+    margin=z*math.sqrt(p*(1-p)/n+z*z/(4*n*n))/denom
+    return (max(0.0,center-margin),min(1.0,center+margin))
+
+
 def observer_report(path:str|None=None)->dict[str,Any]:
     con=_connect(path)
     try:
@@ -260,12 +272,14 @@ def observer_report(path:str|None=None)->dict[str,Any]:
           FROM observer_candidates GROUP BY engine,cycle,decision ORDER BY engine,cycle,decision""").fetchall()
         recent=con.execute("""SELECT candidate_id,created_ms,symbol,cycle,engine,direction,entry,decision,
           reason_codes_json,score,outcome FROM observer_candidates ORDER BY created_ms DESC LIMIT 50""").fetchall()
-        veto_rows=con.execute("""SELECT reason_codes_json,outcome,mfe_pips,mae_pips FROM observer_candidates
-          WHERE decision IN ('REJECTED','BLOCKED','WATCHLIST','REVIEW')""").fetchall()
-    finally: con.close()
+        # Include every candidate carrying a reason code, even if later accepted;
+        # this measures the counterfactual quality of the reason, not just its label.
+        veto_rows=con.execute("""SELECT reason_codes_json,outcome,mfe_pips,mae_pips,decision
+          FROM observer_candidates""").fetchall()
+    finally:con.close()
     groups=[]
     for r in rows:
-        n=int(r["n"]); groups.append({"decision":r["decision"],"outcome":r["outcome"],"count":n,
+        n=int(r["n"]);groups.append({"decision":r["decision"],"outcome":r["outcome"],"count":n,
           "avg_mfe_pips":round(r["mfe"],2) if r["mfe"] is not None else None,
           "avg_mae_pips":round(r["mae"],2) if r["mae"] is not None else None,
           "avg_minutes":round(r["elapsed"],1) if r["elapsed"] is not None else None})
@@ -280,41 +294,65 @@ def observer_report(path:str|None=None)->dict[str,Any]:
       "holdout_brier":r["brier"],"fitted_ms":r["fitted_ms"]} for r in cal],"execution_enabled":False}
     veto_map={}
     for row in veto_rows:
-        try: reasons=json.loads(row["reason_codes_json"])
-        except (TypeError,ValueError): reasons=[]
-        for reason in reasons:
-            item=veto_map.setdefault(str(reason),{"reason":str(reason),"candidates":0,"tp_first":0,"sl_first":0,
-                "timeouts":0,"avg_mfe":0.0,"avg_mae":0.0,"resolved_mfe":0.0,"resolved_mae":0.0})
+        try:reasons=json.loads(row["reason_codes_json"])
+        except (TypeError,ValueError):reasons=[]
+        for reason in set(str(x) for x in reasons if x):
+            item=veto_map.setdefault(reason,{"reason":reason,"candidates":0,"blocked_candidates":0,
+                "tp_first":0,"sl_first":0,"timeouts":0,"expired":0,"pending":0,
+                "mfe_sum":0.0,"mae_sum":0.0})
             item["candidates"]+=1
-            if row["outcome"] in ("TP1","TP2","TP3"): item["tp_first"]+=1
-            elif row["outcome"]=="SL": item["sl_first"]+=1
-            elif row["outcome"]=="TIMEOUT": item["timeouts"]+=1
-            item["avg_mfe"]+=float(row["mfe_pips"] or 0)
-            item["avg_mae"]+=float(row["mae_pips"] or 0)
+            if str(row["decision"]).upper() in ("REJECTED","BLOCKED","WATCHLIST","REVIEW"):
+                item["blocked_candidates"]+=1
+            outcome=str(row["outcome"] or "").upper()
+            if outcome in ("TP1","TP2","TP3"):item["tp_first"]+=1
+            elif outcome=="SL":item["sl_first"]+=1
+            elif outcome=="TIMEOUT":item["timeouts"]+=1
+            elif outcome in ("EXPIRED","CANCELLED"):item["expired"]+=1
+            else:item["pending"]+=1
+            item["mfe_sum"]+=float(row["mfe_pips"] or 0)
+            item["mae_sum"]+=float(row["mae_pips"] or 0)
     veto_effectiveness=[]
     for item in veto_map.values():
-        n=max(1,item["candidates"])
-        veto_effectiveness.append({"reason":item["reason"],"candidates":item["candidates"],
-          "tp_first":item["tp_first"],"sl_first":item["sl_first"],"timeouts":item["timeouts"],
-          "tp_first_rate_pct":round(100*item["tp_first"]/max(1,item["tp_first"]+item["sl_first"]),1) if item["tp_first"]+item["sl_first"] else None,
-          "avg_mfe_pips":round(item["avg_mfe"]/n,2),"avg_mae_pips":round(item["avg_mae"]/n,2)})
+        n=max(1,item["candidates"]);resolved=item["tp_first"]+item["sl_first"]
+        wr=item["tp_first"]/resolved if resolved else None
+        lo,hi=_wilson_ci(item["tp_first"],resolved)
+        if resolved>=20 and wr is not None and wr>0.55 and lo>0.45:
+            recommendation="REVIEW_SOFTEN"
+        elif resolved>=20 and wr is not None and wr<0.40 and hi<0.55:
+            recommendation="KEEP_FILTER"
+        else:
+            recommendation="INSUFFICIENT_EVIDENCE"
+        veto_effectiveness.append({
+            "reason":item["reason"],"candidates":item["candidates"],
+            "blocked_candidates":item["blocked_candidates"],"resolved":resolved,
+            "tp_first":item["tp_first"],"sl_first":item["sl_first"],
+            "timeouts":item["timeouts"],"expired":item["expired"],"pending":item["pending"],
+            "tp_first_rate_pct":round(100*wr,1) if wr is not None else None,
+            "wilson_ci_95":[round(lo,3),round(hi,3)] if resolved else None,
+            "recommendation":recommendation,
+            "avg_mfe_pips":round(item["mfe_sum"]/n,2),
+            "avg_mae_pips":round(item["mae_sum"]/n,2),
+        })
     veto_effectiveness.sort(key=lambda x:x["candidates"],reverse=True)
     calibrators={r["engine"]:(float(r["intercept"]),float(r["slope"])) for r in cal}
     recent_items=[]
     for r in recent:
-        params=calibrators.get(r["engine"]); probability=None
+        params=calibrators.get(r["engine"]);probability=None
         if params is not None and r["score"] is not None:
             z=max(-30.,min(30.,params[0]+params[1]*float(r["score"])))
             probability=round(1/(1+math.exp(-z)),4)
+        try:reason_codes=json.loads(r["reason_codes_json"])
+        except (TypeError,ValueError):reason_codes=[]
         recent_items.append({"candidate_id":r["candidate_id"],"created_ms":r["created_ms"],
           "symbol":r["symbol"],"cycle":r["cycle"],"engine":r["engine"],"direction":r["direction"],
-          "entry":r["entry"],"decision":r["decision"],"reason_codes":json.loads(r["reason_codes_json"]),
+          "entry":r["entry"],"decision":r["decision"],"reason_codes":reason_codes,
           "score":r["score"],"outcome":r["outcome"],"calibrated_p_win":probability})
     return {"state":"READY" if totals[0] else "COLLECTING","candidate_count":totals[0],
       "resolved_count":totals[1] or 0,"unresolved_count":totals[0]-(totals[1] or 0),
       "outcomes_by_decision":groups,"engine_breakdown":by_engine,"veto_effectiveness":veto_effectiveness,
       "calibrator":calibration,"recent_candidates":recent_items,
-      "counterfactual_policy":"POST_ENTRY_OHLC_AND_EXECUTABLE_SIDE_QUOTES; SL_WINS_IF_BARRIERS_SHARE_A_CANDLE",
+      "counterfactual_policy":"POST_ENTRY_CLOSED_OHLC_AND_EXECUTABLE_SIDE_QUOTES; SL_WINS_IF_BARRIERS_SHARE_A_CANDLE",
+      "deduplication_policy":"ONE_CANDIDATE_ID_PER_SCAN_SIGNATURE_SYMBOL_INDEX_ENGINE_DIRECTION_ENTRY",
       "sizing_enabled":False,"execution_enabled":False}
 
 
@@ -335,7 +373,7 @@ def feedback_for_engine(engine:str, score:Any=None, path:str|None=None)->dict[st
           SUM(outcome='TIMEOUT') timeouts FROM observer_candidates
           WHERE engine=? GROUP BY decision""",(str(engine),)).fetchall()
         veto_rows=con.execute("""SELECT reason_codes_json,outcome FROM observer_candidates
-          WHERE engine=? AND decision IN ('REJECTED','BLOCKED','WATCHLIST')""",(str(engine),)).fetchall()
+          WHERE engine=?""",(str(engine),)).fetchall()
     finally: con.close()
     by_decision=[{"decision":r["decision"],"resolved_tp_first":r["wins"] or 0,
       "resolved_sl_first":r["losses"] or 0,"timeouts":r["timeouts"] or 0,
