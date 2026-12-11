@@ -121,7 +121,7 @@ jobs:
         run: |
           python scripts/audit_android_apk.py \
             android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk \
-            --app-id app.elia.quant.debug --sdk "$ANDROID_SDK_ROOT"
+            --app-id app.elia.quant --sdk "$ANDROID_SDK_ROOT"
           sha256sum android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk \
             > android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk.sha256
 
@@ -189,7 +189,7 @@ jobs:
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal'  }}
         run: |
           python scripts/audit_android_apk.py \
-            android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk \
+            android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk \
             --app-id app.elia.quant.debug --sdk "$ANDROID_SDK_ROOT"
           sha256sum android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk \
             > android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk.sha256
