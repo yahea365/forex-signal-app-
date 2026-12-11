@@ -73,9 +73,13 @@ jobs:
                       raise SystemExit(f'Checksum mismatch: {name}')
                   archive.write(path,arcname=name)
           PY
-          tag='elia-quant-models-${RUN_ID}'
-          gh release create "${tag}" elia-quant-models.zip \
-            --repo "${GITHUB_REPOSITORY}" \
-            --target "${HEAD_SHA}" \
-            --title "ELIA QUANT research models ${RUN_ID}" \
-            --notes "Checksummed, research-only model artifacts. No trading execution."
+          tag="elia-quant-models-${RUN_ID}"
+          if gh release view "${tag}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${tag}" elia-quant-models.zip --repo "${GITHUB_REPOSITORY}" --clobber
+          else
+            gh release create "${tag}" elia-quant-models.zip \
+              --repo "${GITHUB_REPOSITORY}" \
+              --target "${HEAD_SHA}" \
+              --title "ELIA QUANT research models ${RUN_ID}" \
+              --notes "Checksummed, research-only model artifacts. No trading execution."
+          fi
