@@ -2,7 +2,7 @@ name: ELIA QUANT offline model training
 
 on:
   push:
-    branches: [elia-quant-independent, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.7-artifact-governance]
+    branches: [elia-quant-independent, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.7-artifact-governance, elia-quant-1.3.7-audit-repairs]
     paths:
       - "tools/train_quant_models.py"
       - "app/quant_lab/predictive_models.py"
