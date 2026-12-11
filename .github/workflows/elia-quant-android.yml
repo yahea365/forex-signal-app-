@@ -137,7 +137,7 @@ jobs:
           retention-days: 30
 
       - name: Generate online web assets
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/repair/elia-quant-engine-quality-2026-12-11'  }}
+        if: ${{ github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
         env:
           FX_NATIVE_API_BASE_URL: ${{ env.ELIA_QUANT_ANDROID_API_BASE_URL }}
           FX_NATIVE_OFFLINE_SHELL: "false"
@@ -177,7 +177,7 @@ jobs:
           PY
 
       - name: Build online APK only with configured Quant HTTPS backend
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/repair/elia-quant-engine-quality-2026-12-11'  }}
+        if: ${{ github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
         working-directory: android-offline-shell
         run: |
           gradle --no-daemon assembleOnlineDebug \
@@ -187,7 +187,7 @@ jobs:
             -PfxApiBaseUrl="$ELIA_QUANT_ANDROID_API_BASE_URL"
 
       - name: Audit online APK and checksum
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/repair/elia-quant-engine-quality-2026-12-11'  }}
+        if: ${{ github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
         run: |
           python scripts/audit_android_apk.py \
             android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk \
@@ -196,7 +196,7 @@ jobs:
             > android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk.sha256
 
       - name: Upload ELIA QUANT online APK
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/repair/elia-quant-engine-quality-2026-12-11'  }}
+        if: ${{ github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
         uses: actions/upload-artifact@v4
         with:
           name: elia-quant-android-online-apk
