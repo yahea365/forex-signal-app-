@@ -263,10 +263,18 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         )
         result = analyze(market)
         # Numerical features are advisory diagnostics only; they cannot create or veto signals.
-        try:
-            result["math_enrichment"] = enrich_math_features([float(bar.close) for bar in bars["M15"]])
-        except (TypeError, ValueError, OverflowError):
-            result["math_enrichment"] = {"state": "UNAVAILABLE", "trade_vote": False, "execution_enabled": False}
+        result["math_enrichment"] = {}
+        for timeframe, timeframe_bars in bars.items():
+            try:
+                result["math_enrichment"][timeframe] = (
+                    enrich_math_features([float(bar.close) for bar in timeframe_bars])
+                    if timeframe_bars else
+                    {"state": "INSUFFICIENT_DATA", "trade_vote": False, "execution_enabled": False}
+                )
+            except (TypeError, ValueError, OverflowError):
+                result["math_enrichment"][timeframe] = {
+                    "state": "UNAVAILABLE", "trade_vote": False, "execution_enabled": False
+                }
         # Scalp exits adapt modestly to closed M5 candle range and ATR.
         # Nearby high-impact releases widen only the scalp volatility buffer.
         for signal in result.get("signals", []):
