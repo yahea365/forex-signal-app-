@@ -8,6 +8,8 @@ from app.quant_lab.release_137.config import ReleaseConfig
 from app.quant_lab.release_137.gates import evaluate_candidate
 from app.quant_lab.release_137.trace import DecisionTrace
 from app.quant_lab.release_137.calibration import calibrate_chronologically
+from app.quant_lab.release_137.artifact_sync import validate_bundle, _extract_safe
+import zipfile
 
 
 def _config(path):
@@ -72,3 +74,31 @@ def test_mobile_ui_displays_release_137_not_136():
     html = (Path(__file__).resolve().parents[1] / "app/quant_lab/mobile/index.html").read_text(encoding="utf-8")
     assert "نسخه 1.3.7" in html
     assert "1.3.6" not in html
+
+
+
+def test_release_bundle_requires_matching_report_manifest_and_hashes(tmp_path):
+    model = tmp_path / "model.pt"
+    model.write_bytes(b"research-model")
+    digest = hashlib.sha256(model.read_bytes()).hexdigest()
+    (tmp_path / "training_report.json").write_text(json.dumps({
+        "model_version": "release-v1", "results": []
+    }), encoding="utf-8")
+    (tmp_path / "artifact_manifest.json").write_text(json.dumps({
+        "model_version": "release-v1", "files": {"model.pt": digest}
+    }), encoding="utf-8")
+    assert validate_bundle(tmp_path)["ok"] is True
+    model.write_bytes(b"tampered-model")
+    assert validate_bundle(tmp_path)["reason"] == "ARTIFACT_CHECKSUM_MISMATCH"
+
+
+def test_release_bundle_rejects_zip_path_traversal(tmp_path):
+    archive = tmp_path / "bad.zip"
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr("../outside.txt", "unsafe")
+    try:
+        _extract_safe(archive, tmp_path / "out")
+    except ValueError as exc:
+        assert "unsafe" in str(exc)
+    else:
+        raise AssertionError("path traversal archive member was accepted")
