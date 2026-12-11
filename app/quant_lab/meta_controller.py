@@ -6,7 +6,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 from .quality_governance import VetoBalancer, PromotionRule
-HARD_VETOES = {"INVALID_DIRECTION", "INVALID_ENTRY", "INVALID_STOP", "INVALID_TARGETS", "HIDDEN_SELF_HEDGE_WITHIN_SPREAD", "HIGH_MODEL_UNCERTAINTY"}
+HARD_VETOES = {"INVALID_DIRECTION", "INVALID_ENTRY", "INVALID_STOP", "INVALID_TARGETS", "HIDDEN_SELF_HEDGE_WITHIN_SPREAD", "INVALID_PRICE_DATA", "HIGH_MODEL_UNCERTAINTY"}
 def _number(value: Any) -> float | None:
     try:
         result = float(value)
@@ -76,9 +76,33 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
             summary["received"] += 1
             hard, incomplete = _validate_candidate(signal)
             warnings = list((signal.get("governance") or {}).get("warnings") or [])
-            reasons = list(hard) + list(incomplete) + warnings
-            state = "REJECTED" if hard else "REVIEW" if incomplete or warnings else "ACCEPTED"
-            if not hard and any(reason in warnings for reason in (
+            effective_warnings = []
+            soft_vetoes = list(signal.get("soft_vetoes") or [])
+            reasons = list(hard) + list(incomplete)
+            for warning in warnings:
+                if str(warning) in HARD_VETOES:
+                    if str(warning) not in hard:
+                        hard.append(str(warning))
+                    reasons.append(str(warning))
+                    continue
+                health = veto_health.get(str(warning), {})
+                veto_status = str(health.get("status") or "OK").upper()
+                # Non-integrity vetoes above the 40% cap become annotations,
+                # not candidate rejection/watchlist gates. Hard vetoes never soften.
+                if str(warning) not in HARD_VETOES and veto_status in ("SOFT_MODE", "DISABLED"):
+                    veto_balancer.apply_soft_mode(
+                        str(warning), signal, multiplier=0.5,
+                        disabled=(veto_status == "DISABLED")
+                    )
+                    if str(warning) not in soft_vetoes:
+                        soft_vetoes.append(str(warning))
+                    reasons.append(str(warning) + "_" + veto_status)
+                else:
+                    effective_warnings.append(str(warning))
+                    reasons.append(str(warning))
+            signal["soft_vetoes"] = list(dict.fromkeys(soft_vetoes))
+            state = "REJECTED" if hard else "REVIEW" if incomplete or effective_warnings else "ACCEPTED"
+            if not hard and any(reason in effective_warnings for reason in (
                 "UNRESOLVED_HIGH_IMPACT_RELEASE", "REGIME_ENGINE_MISMATCH",
                 "VOLATILITY_DEAD_SCALP_REVIEW", "VOLATILITY_EXTREME_MANUAL_REVIEW",
             )):
@@ -100,8 +124,12 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                         signal["anti_chasing"] = {"previous_entry": old, "new_entry": entry,
                             "adverse_entry_move_pips": round(abs(move), 1), "lookback_minutes": 60,
                             "veto_health": anti_health.get("status", "OK")}
-                        if anti_health.get("status") == "SOFT_MODE":
-                            reasons.append("ANTI_CHASING_ENTRY_SOFT_MODE")
+                        if anti_health.get("status") in ("SOFT_MODE", "DISABLED"):
+                            disabled = anti_health.get("status") == "DISABLED"
+                            veto_balancer.apply_soft_mode(
+                                "ANTI_CHASING_ENTRY", signal, multiplier=0.5, disabled=disabled
+                            )
+                            reasons.append("ANTI_CHASING_ENTRY_" + anti_health.get("status"))
                             signal.setdefault("soft_vetoes", []).append("ANTI_CHASING_ENTRY")
                         else:
                             reasons.append("ANTI_CHASING_ENTRY")

@@ -113,3 +113,24 @@ def test_meta_controller_preserves_upstream_router_volatility_budget():
     assert governed["regime_weight"] == 0.7
     assert governed["volatility_multiplier"] == 0.5
     assert governed["execution_enabled"] is False
+
+
+def test_excessive_non_hard_veto_becomes_soft_annotation(monkeypatch):
+    from app.quant_lab.quality_governance import VetoBalancer
+    monkeypatch.setattr(VetoBalancer, "check_veto_health", lambda self, now=None: {
+        "UNRESOLVED_HIGH_IMPACT_RELEASE": {
+            "status": "DISABLED", "pct": 0.75, "cap_pct": 0.40,
+        }
+    })
+    signal = _sig()
+    signal["governance"] = {"warnings": ["UNRESOLVED_HIGH_IMPACT_RELEASE"]}
+    symbols = {"EURUSD": {"signals": [signal]}}
+    result = apply_meta_controller(symbols, {"quotes": {}}, 1000, prior_signals={})
+    assert result["summary"]["watchlist"] == 0
+    assert result["summary"]["accepted"] == 1
+    kept = symbols["EURUSD"]["signals"][0]
+    assert kept["risk_governance"]["risk_budget_multiplier"] == 0.5
+    assert kept["risk_governance"]["veto_policy"] == "DISABLED"
+    assert "UNRESOLVED_HIGH_IMPACT_RELEASE_DISABLED" in kept["meta_decision"]["reason_codes"]
+    assert kept["meta_decision"]["state"] == "ACCEPTED"
+    assert result["execution_enabled"] is False

@@ -84,8 +84,8 @@ class VetoBalancer:
             pct = count / total
             if name in HARD_VETOES:
                 status = "HARD_VETO"
-            elif pct > self.max_reject_pct * 1.5:
-                status = "SOFT_MODE"
+            elif pct > min(0.95, self.max_reject_pct * 1.5):
+                status = "DISABLED"
             elif pct > self.max_reject_pct:
                 status = "SOFT_MODE"
             else:
@@ -94,17 +94,28 @@ class VetoBalancer:
                 "count": count, "total_candidates": total,
                 "pct": round(pct, 4), "cap_pct": self.max_reject_pct,
                 "status": status,
+                "policy": ("NEVER_SOFTEN_DATA_OR_PRICE_INTEGRITY" if status == "HARD_VETO"
+                           else "ANNOTATE_AND_REDUCE_RISK_NOT_REJECT" if status in ("SOFT_MODE", "DISABLED")
+                           else "NORMAL"),
+                "execution_enabled": False,
             }
         return health
 
-    def apply_soft_mode(self, veto_name: str, signal: dict[str, Any]) -> dict[str, Any]:
-        meta = signal.setdefault("risk_governance", {})
-        meta.setdefault("soft_vetoes", []).append(veto_name)
-        # Annotation only. No order size is computed or sent.
-        meta["risk_budget_multiplier"] = min(
-            float(meta.get("risk_budget_multiplier", 1.0)), 0.5
-        )
+    def apply_soft_mode(self, veto_name: str, signal: dict[str, Any],
+                        multiplier: float = 0.5, disabled: bool = False) -> dict[str, Any]:
+        meta = signal.get("risk_governance")
+        if not isinstance(meta, dict):
+            meta = {}
+        soft = list(meta.get("soft_vetoes") or [])
+        if veto_name not in soft:
+            soft.append(veto_name)
+        bounded = max(0.0, min(1.0, float(multiplier)))
+        previous = _finite(meta.get("risk_budget_multiplier"))
+        meta["risk_budget_multiplier"] = min(previous if previous is not None else 1.0, bounded)
+        meta["soft_vetoes"] = soft
+        meta["veto_policy"] = "DISABLED" if disabled else "SOFT_MODE"
         meta["execution_enabled"] = False
+        signal["risk_governance"] = meta
         return signal
 
 
@@ -122,16 +133,36 @@ class PromotionRule:
         context = context or {}
         score = _finite(signal.get("score"))
         uncertainty = _finite(signal.get("uncertainty"))
-        engines = signal.get("contributing_engines") or signal.get("motor_observers") or []
+        engines = signal.get("contributing_engines")
+        if engines is None:
+            engines = signal.get("motor_observers") or []
+        confirmed_engines: list[str] = []
         if isinstance(engines, dict):
-            engines = [k for k, v in engines.items() if v not in (False, None, "WAIT", "UNAVAILABLE")]
-        engines = list(dict.fromkeys(str(x) for x in engines)) if isinstance(engines, (list, tuple, set)) else []
+            for name, value in engines.items():
+                if value in (False, None, "WAIT", "UNAVAILABLE", "NOT_TRAINED_OR_NOT_VALIDATED"):
+                    continue
+                if isinstance(value, dict):
+                    status = str(value.get("status") or value.get("state") or "").upper()
+                    if status not in ("SIGNAL", "ACTIVE", "BUY", "SELL", "READY", "AVAILABLE", "CLEAR"):
+                        continue
+                confirmed_engines.append(str(name))
+        elif isinstance(engines, (list, tuple, set)):
+            for value in engines:
+                if isinstance(value, dict):
+                    name = str(value.get("motor_id") or value.get("engine") or "").strip()
+                    status = str(value.get("status") or value.get("state") or "").upper()
+                    if name and status in ("SIGNAL", "ACTIVE", "BUY", "SELL", "READY", "AVAILABLE", "CLEAR"):
+                        confirmed_engines.append(name)
+                elif str(value).upper() not in ("", "WAIT", "UNAVAILABLE", "NOT_TRAINED_OR_NOT_VALIDATED"):
+                    confirmed_engines.append(str(value))
+        confirmed_engines = list(dict.fromkeys(confirmed_engines))
         checks = {
-            "score_ok": score is not None and score >= self.score_threshold,
+            # SELL scores are directional and may be negative.
+            "score_ok": score is not None and abs(score) >= self.score_threshold,
             "uncertainty_ok": uncertainty is not None and uncertainty <= self.uncertainty_max,
             "session_ok": bool(context.get("session_ok", signal.get("session_ok", False))),
             "gates_passed": not bool(context.get("gates_blocked", signal.get("gates_blocked", False))),
-            "corroboration_ok": (len(engines) >= 2) if self.require_corroboration else True,
+            "corroboration_ok": (len(confirmed_engines) >= 2) if self.require_corroboration else True,
         }
         passed = all(checks.values())
         return {
@@ -140,6 +171,7 @@ class PromotionRule:
             "failed": [key for key, value in checks.items() if not value],
             "score_threshold": self.score_threshold,
             "uncertainty_max": self.uncertainty_max,
+            "confirmed_engines": confirmed_engines,
             "execution_enabled": False,
         }
 
@@ -194,6 +226,11 @@ class DirectionDiagnostic:
         since = int((time.time() - 24 * 3600) * 1000)
         con = _connect(self.path)
         try:
+            exists = con.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='observer_candidates'"
+            ).fetchone()
+            if not exists:
+                return {"suspicious_engines": [], "detail": {}, "state": "NO_OBSERVER_DATA"}
             rows = con.execute(
                 """SELECT engine,direction,COUNT(*) n FROM observer_candidates
                    WHERE created_ms >= ? GROUP BY engine,direction""", (since,)
@@ -241,35 +278,60 @@ class PairEngineCheck:
         return report
 
 
+def _timestamp_ms(value: Any) -> float | None:
+    stamp = _finite(value)
+    if stamp is None:
+        return None
+    return stamp * 1000.0 if abs(stamp) < 100_000_000_000 else stamp
+
+
 def dedupe_signals(signals: list[dict[str, Any]], time_window_minutes: int = 15) -> list[dict[str, Any]]:
-    """Deduplicate repeated same-engine setup rows while preserving independent motors."""
+    """Suppress same-engine same-setup duplicates using a rolling time window.
+
+    A sliding comparison catches duplicates across clock-bucket boundaries.
+    Different engines remain independent and are never deduplicated together.
+    """
     window_ms = max(1, int(time_window_minutes)) * 60_000
-    chosen: dict[tuple[Any, ...], dict[str, Any]] = {}
-    for sig in signals or []:
+    prepared, passthrough = [], []
+    for index, sig in enumerate(signals or []):
         if not isinstance(sig, dict):
             continue
         pair = str(sig.get("symbol") or sig.get("pair") or "").upper()
         direction = str(sig.get("direction") or "").upper()
         entry = _finite(sig.get("entry"))
         pip = _finite(sig.get("pip_size")) or (0.01 if pair.endswith("JPY") else 0.0001)
-        stamp = _finite(sig.get("timestamp_ms") or sig.get("created_ms") or sig.get("ts"))
-        if stamp is None:
-            stamp = _finite(sig.get("timestamp"))
+        raw_stamp = sig.get("timestamp_ms")
+        if raw_stamp is None:
+            raw_stamp = sig.get("created_ms")
+        if raw_stamp is None:
+            raw_stamp = sig.get("ts")
+        stamp = _finite(raw_stamp) if raw_stamp is not None else _timestamp_ms(sig.get("timestamp"))
         if not pair or direction not in ("BUY", "SELL") or entry is None or pip <= 0 or stamp is None:
-            # Unknown identity/time: retain instead of accidentally hiding a valid signal.
-            chosen[(id(sig),)] = sig
+            passthrough.append((index, sig))
             continue
-        engine = str(sig.get("motor_id") or (sig.get("meta_decision") or {}).get("motor_id") or sig.get("engine") or sig.get("source") or "UNKNOWN")
-        bucket = int(stamp // window_ms)
-        key = (pair, direction, engine, round(entry / (2 * pip)), bucket)
-        old = chosen.get(key)
-        if old is None:
-            chosen[key] = sig
-        else:
-            old_stamp = _finite(old.get("timestamp_ms") or old.get("created_ms") or old.get("ts") or old.get("timestamp")) or 0
-            if stamp >= old_stamp:
-                chosen[key] = sig
-    return sorted(chosen.values(), key=lambda s: _finite(s.get("timestamp_ms") or s.get("created_ms") or s.get("ts") or s.get("timestamp")) or 0, reverse=True)
+        engine = str(sig.get("motor_id") or (sig.get("meta_decision") or {}).get("motor_id")
+                     or sig.get("engine") or sig.get("source") or "UNKNOWN")
+        prepared.append((stamp, index, (pair, direction, engine), entry, pip, sig))
+
+    kept = []
+    for stamp, index, identity, entry, pip, sig in sorted(prepared, key=lambda x: (x[0], x[1]), reverse=True):
+        duplicate = any(
+            old_identity == identity and abs(stamp-old_stamp) <= window_ms
+            and abs(entry-old_entry) <= max(pip, old_pip) * 1.0
+            for old_stamp, old_identity, old_entry, old_pip, _ in kept
+        )
+        if not duplicate:
+            kept.append((stamp, identity, entry, pip, sig))
+    merged = [(stamp, sig) for stamp, _, _, _, sig in kept]
+    for _, sig in passthrough:
+        raw_stamp = sig.get("timestamp_ms")
+        if raw_stamp is None:
+            raw_stamp = sig.get("created_ms")
+        if raw_stamp is None:
+            raw_stamp = sig.get("ts")
+        stamp = _finite(raw_stamp) if raw_stamp is not None else _timestamp_ms(sig.get("timestamp"))
+        merged.append((stamp or 0, sig))
+    return [sig for _, sig in sorted(merged, key=lambda x: x[0], reverse=True)]
 
 
 def format_score(score: Any, scale_max: float | None = None,
@@ -319,10 +381,29 @@ class SignalResolver:
                 return []
             rows = con.execute(
                 """SELECT candidate_id AS id,symbol AS pair,direction,entry,stop_loss AS sl,
-                          take_profits_json AS tps,created_ms,decision AS status,expiry_ms
+                          take_profits_json AS tps,created_ms,decision AS status,expiry_ms,
+                          engine,cycle,reason_codes_json
                    FROM observer_candidates WHERE outcome IS NULL ORDER BY created_ms"""
             ).fetchall()
-            return [dict(row) for row in rows]
+            now_ms = int(time.time() * 1000)
+            output = []
+            for row in rows:
+                item = dict(row)
+                try:
+                    item["tps"] = json.loads(item.get("tps") or "[]")
+                except (TypeError, ValueError):
+                    item["tps"] = []
+                try:
+                    item["reason_codes"] = json.loads(item.pop("reason_codes_json", "[]") or "[]")
+                except (TypeError, ValueError):
+                    item["reason_codes"] = []
+                age_ms = max(0, now_ms - int(item.get("created_ms") or now_ms))
+                item["age_hours"] = round(age_ms / 3_600_000, 2)
+                item["expired"] = bool(item.get("expiry_ms") and now_ms >= int(item["expiry_ms"]))
+                item["resolver_state"] = "EXPIRED_PENDING_COUNTERFACTUAL" if item["expired"] else "PENDING"
+                if item["age_hours"] <= self.max_age_hours or item["expired"]:
+                    output.append(item)
+            return output
         finally:
             con.close()
 

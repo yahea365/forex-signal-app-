@@ -91,10 +91,21 @@ def _attach_quality_diagnostics(analysis: dict[str, Any]) -> dict[str, Any]:
     try:
         analysis["quality_diagnostics"] = {
             "direction": DirectionDiagnostic().check(),
+            "engine_direction_diagnostics": DirectionDiagnostic().diagnose_engines(),
             "veto_health": VetoBalancer().check_veto_health(),
             "pair_engine_coverage": PairEngineCheck().verify_all_pairs(analysis),
+            "promotion": {
+                "active": sum(1 for item in (analysis.get("meta_governance") or {}).get("decisions", [])
+                              if item.get("decision") == "ACTIVE"),
+                "watchlist": sum(1 for item in (analysis.get("meta_governance") or {}).get("decisions", [])
+                                 if item.get("decision") == "WATCHLIST"),
+                "rejected": sum(1 for item in (analysis.get("meta_governance") or {}).get("decisions", [])
+                                if item.get("decision") == "REJECTED"),
+                "execution_enabled": False,
+            },
             "counterfactual": SignalResolver(max_age_hours=48).counterfactual_full_report(),
             "pending_counterfactuals": len(SignalResolver(max_age_hours=48).get_pending_signals()),
+            "pending_items": SignalResolver(max_age_hours=48).get_pending_signals()[:100],
             "execution_enabled": False,
         }
     except Exception as quality_exc:
@@ -491,10 +502,21 @@ def quant_quality_diagnostics() -> dict[str, Any]:
     analysis = _auto_signal_cache.get("analysis") or {}
     return {
         "direction": DirectionDiagnostic().check(),
+        "engine_direction_diagnostics": DirectionDiagnostic().diagnose_engines(),
         "veto_health": VetoBalancer().check_veto_health(),
         "pair_engine_coverage": PairEngineCheck().verify_all_pairs(analysis),
+        "promotion": {
+            "active": sum(1 for item in (analysis.get("meta_governance") or {}).get("decisions", [])
+                          if item.get("decision") == "ACTIVE"),
+            "watchlist": sum(1 for item in (analysis.get("meta_governance") or {}).get("decisions", [])
+                             if item.get("decision") == "WATCHLIST"),
+            "rejected": sum(1 for item in (analysis.get("meta_governance") or {}).get("decisions", [])
+                            if item.get("decision") == "REJECTED"),
+            "execution_enabled": False,
+        },
         "counterfactual": SignalResolver(max_age_hours=48).counterfactual_full_report(),
         "pending_counterfactuals": len(SignalResolver(max_age_hours=48).get_pending_signals()),
+        "pending_items": SignalResolver(max_age_hours=48).get_pending_signals()[:100],
         "execution_enabled": False,
     }
 
