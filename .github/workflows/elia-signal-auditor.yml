@@ -6,6 +6,7 @@ on:
       - elia-signal-auditor-ci
     paths:
       - "tools/elia_signal_auditor.py"
+      - "tools/elia_advanced_auditor.py"
       - "signal_auditor/**"
       - ".github/workflows/elia-signal-auditor.yml"
   pull_request:
@@ -31,12 +32,18 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Install audit-only numerical dependencies
+        run: |
+          python -m pip install --disable-pip-version-check numpy pandas
       - name: Compile pinned engine and auditor
         run: |
-          python -m py_compile signal_auditor/engine_snapshot.py tools/elia_signal_auditor.py
+          python -m py_compile signal_auditor/engine_snapshot.py tools/elia_signal_auditor.py tools/elia_advanced_auditor.py
       - name: Run independent BID/ASK walk-forward audit
         run: |
           python tools/elia_signal_auditor.py --output-dir reports
+      - name: Run stage-two Q-MOE, forecast and scalp-readiness audit
+        run: |
+          python tools/elia_advanced_auditor.py
       - name: Publish audit reports
         uses: actions/upload-artifact@v4
         with:
@@ -44,4 +51,6 @@ jobs:
           path: |
             reports/elia_signal_auditor.md
             reports/elia_signal_auditor.json
+            reports/elia_advanced_audit.md
+            reports/elia_advanced_audit.json
           retention-days: 30
