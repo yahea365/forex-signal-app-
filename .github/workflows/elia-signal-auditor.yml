@@ -14,6 +14,7 @@ on:
       - main
     paths:
       - "tools/elia_signal_auditor.py"
+      - "tools/elia_advanced_auditor.py"
       - "signal_auditor/**"
       - ".github/workflows/elia-signal-auditor.yml"
   workflow_dispatch:
