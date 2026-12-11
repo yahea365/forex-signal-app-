@@ -286,20 +286,27 @@ def evaluate_walk_forward(X: Any, y: Any, trainer: Any,
     """Evaluate a caller-supplied trainer/predictor on repeated chronological folds."""
     folds=walk_forward_indices(len(X),min_train,validation_size,test_size,step,purge_gap)
     if not folds: return {"state":"INSUFFICIENT_FOLDS","folds":0}
-    scores=[]
+    scores=[]; majority_scores=[]
     for fold in folds:
         a,b=fold["train"]; c,d=fold["validation"]; e,g=fold["test"]
         try:
             model=trainer(X[a:b],y[a:b],X[c:d],y[c:d])
             pred=model.predict(X[e:g]); actual=y[e:g]
             scores.append(sum(int(p)==int(t) for p,t in zip(pred,actual))/len(actual))
+            majority=max(set(int(value) for value in y[a:b]),
+                         key=lambda label:sum(int(value)==label for value in y[a:b]))
+            majority_scores.append(sum(int(value)==majority for value in actual)/len(actual))
         except Exception as exc:
             return {"state":"FOLD_FAILED","fold":len(scores),"reason":type(exc).__name__}
     mean=sum(scores)/len(scores)
     std=(sum((x-mean)**2 for x in scores)/len(scores))**0.5
+    mean_majority=sum(majority_scores)/len(majority_scores)
     return {"state":"WALK_FORWARD_COMPLETE","folds":len(scores),
             "fold_accuracies":[round(x,4) for x in scores],
+            "fold_majority_baselines":[round(x,4) for x in majority_scores],
             "mean_accuracy":round(mean,4),"std_accuracy":round(std,4),
+            "mean_majority_baseline":round(mean_majority,4),
+            "accuracy_lift_over_majority":round(mean-mean_majority,4),
             "purge_gap":purge_gap,"shuffle":False}
 
 
