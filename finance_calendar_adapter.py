@@ -22,8 +22,13 @@ COUNTRY_CURRENCIES = {
     "FR": {"EUR"},
     "IT": {"EUR"},
     "ES": {"EUR"},
+    "JP": {"JPY"},
 }
-SUPPORTED_PAIRS = {"EURUSD": {"EUR", "USD"}, "GBPUSD": {"GBP", "USD"}}
+SUPPORTED_PAIRS = {
+    "EURUSD": {"EUR", "USD"},
+    "GBPUSD": {"GBP", "USD"},
+    "USDJPY": {"USD", "JPY"},
+}
 
 
 def _parse_iso_date(value: Any) -> date | None:
