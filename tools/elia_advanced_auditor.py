@@ -162,74 +162,100 @@ def contiguous_rows(symbol, rows):
 
 def forecast_replay(symbol, rows):
     parsed, stamps = contiguous_rows(symbol, rows)
-    # Use 16 origins over the latest 16-day window. Each origin has at least
-    # 520 past bars and 24h of future outcomes; longer statistical horizons
-    # are scored only where their future outcome is actually present.
-    if len(parsed) < 520 + 96 + 1:
-        return {"probabilistic": {}, "predictive_ai_24h": {"status":"INSUFFICIENT_HISTORY",
-                "contiguous_bars":len(parsed)}}
-    first = max(520, len(parsed)-16*96-96)
-    last = len(parsed)-96-1
-    origins = sorted(set(round(first + k*(last-first)/15) for k in range(16)))
+    # The forecast engine can calculate with 160 bars; the predictive AI needs
+    # 520 past bars. Score only horizons with real future bars in the same
+    # uninterrupted segment; never bridge an intraday/weekend data gap.
+    weekend_hours = []
+    for left, right in zip(rows, rows[1:]):
+        gap = right["ts"] - left["ts"]
+        old_dt = datetime.fromtimestamp(left["ts"]/1000,timezone.utc)
+        new_dt = datetime.fromtimestamp(right["ts"]/1000,timezone.utc)
+        if old_dt.weekday() == 4 and new_dt.weekday() == 6 and gap > M15_MS:
+            weekend_hours.append(round(gap/3_600_000,2))
+    parser_gap = {
+        "engine_weekend_gap_acceptance_hours":[36,72],
+        "observed_source_weekend_gap_hours":sorted(set(weekend_hours)),
+        "latest_contiguous_bars_under_engine_parser":len(parsed),
+        "status":"WEEKEND_GAP_POLICY_MISMATCH" if any(x < 36 for x in weekend_hours) else "NO_MISMATCH_DETECTED",
+        "note":"Production AI parser accepts Friday-to-Sunday gaps only from 36 to 72 hours; the supplied BID/ASK history has shorter weekend closures, so the parser starts a new history segment."
+    }
+    if len(parsed) < 160 + 24 + 1:
+        return {"probabilistic": {}, "predictive_ai": {},
+                "parser_gap_diagnostic":parser_gap,
+                "status":"INSUFFICIENT_CONTIGUOUS_HISTORY"}
+    def spaced(first,last,count=16):
+        if last < first:
+            return []
+        if count == 1 or last == first:
+            return [first]
+        return sorted(set(round(first+k*(last-first)/(count-1)) for k in range(count)))
+    stat_origins = spaced(160,len(parsed)-97,16)
     stat_records = {h: [] for h in probabilistic.HORIZONS}
-    ai_records = []
-    for i in origins:
-        start = max(0,i-1199)
-        window = parsed[start:i+1]
-        stamp = stamps[i]
-        snapshot = {"bars": {symbol: {"M15": [
-            {"ts": stamps[j], "open": parsed[j][0], "high": parsed[j][1],
-             "low": parsed[j][2], "close": parsed[j][3]}
+    for i in stat_origins:
+        start=max(0,i-1199)
+        window=parsed[start:i+1]
+        stamp=stamps[i]
+        snapshot={"bars":{symbol:{"M15":[
+            {"ts":stamps[j],"open":parsed[j][0],"high":parsed[j][1],
+             "low":parsed[j][2],"close":parsed[j][3]}
             for j in range(start,i+1)
         ]}}}
-        # Historical-origin clock override only for the model's freshness guard.
-        original_time = time.time
+        original_time=time.time
         try:
-            time.time = lambda: (stamp+60_000)/1000.0
-            forecast = probabilistic.forecast_symbol(snapshot, symbol)
+            time.time=lambda:(stamp+60_000)/1000.0
+            forecast=probabilistic.forecast_symbol(snapshot,symbol)
         finally:
-            time.time = original_time
-        if forecast.get("state") == "FORECAST_AVAILABLE":
-            close = parsed[i][3]
-            rs = probabilistic._returns([x[3] for x in window])
-            vol = probabilistic._ewma_vol(rs)
-            for horizon, steps in probabilistic.HORIZONS.items():
-                if i+steps >= len(parsed):
-                    continue
-                h = forecast["horizons"][horizon]
-                future = parsed[i+steps][3]
-                flat_band = max(vol*math.sqrt(steps)*.10,1e-8)
-                move = math.log(future/close)
-                actual = 2 if move > flat_band else (0 if move < -flat_band else 1)
-                p = [h["model_probability_down_pct"]/100,
-                     h["model_probability_flat_pct"]/100,
-                     h["model_probability_up_pct"]/100]
-                stat_records[horizon].append({"actual":actual,"probabilities":p})
-        # Exact predictive-AI 24h model path: train/validate on history through i only.
-        ai_window = window[-900:]
-        fitted = predictive._direction_model(ai_window, 96)
-        if fitted:
-            model, val_acc, baseline, train_n = fitted
-            p = predictive._predict(model, predictive._features(ai_window,len(ai_window)-1))
-            actual = predictive._label(parsed, i, 96)
-            order = sorted(range(3),key=lambda k:p[k],reverse=True)
-            emitted = max(p) >= .48 and val_acc >= baseline+.015
-            ai_records.append({
+            time.time=original_time
+        if forecast.get("state")!="FORECAST_AVAILABLE":
+            continue
+        close=parsed[i][3]
+        rs=probabilistic._returns([x[3] for x in window])
+        vol=probabilistic._ewma_vol(rs)
+        for horizon,steps in probabilistic.HORIZONS.items():
+            if i+steps>=len(parsed):
+                continue
+            h=forecast["horizons"][horizon]
+            move=math.log(parsed[i+steps][3]/close)
+            flat_band=max(vol*math.sqrt(steps)*.10,1e-8)
+            actual=2 if move>flat_band else (0 if move < -flat_band else 1)
+            p=[h["model_probability_down_pct"]/100,
+               h["model_probability_flat_pct"]/100,
+               h["model_probability_up_pct"]/100]
+            stat_records[horizon].append({"actual":actual,"probabilities":p})
+    ai_horizons={"30m":2,"4h":16,"24h":96}
+    ai_records={h:[] for h in ai_horizons}
+    ai_origins=spaced(520,len(parsed)-17,16) if len(parsed)>=537 else []
+    for i in ai_origins:
+        ai_window=parsed[max(0,i-899):i+1]
+        for horizon,steps in ai_horizons.items():
+            if i+steps>=len(parsed):
+                continue
+            fitted=predictive._direction_model(ai_window,steps)
+            if not fitted:
+                continue
+            model,val_acc,baseline,train_n=fitted
+            p=predictive._predict(model,predictive._features(ai_window,len(ai_window)-1))
+            actual=predictive._label(parsed,i,steps)
+            order=sorted(range(3),key=lambda k:p[k],reverse=True)
+            emitted=max(p)>=.48 and val_acc>=baseline+.015
+            ai_records[horizon].append({
                 "actual":actual,"probabilities":p,"predicted":order[0],
                 "emitted":emitted,"validation_accuracy":val_acc,
                 "validation_baseline":baseline,"training_samples":train_n,
             })
     return {
         "contiguous_bars":len(parsed),
-        "origin_count":len(origins),
-        "probabilistic": {h: summarize_probabilities(v) for h,v in stat_records.items()},
-        "predictive_ai_24h": summarize_probabilities(ai_records),
-        "notes": [
+        "statistical_origin_count":len(stat_origins),
+        "predictive_ai_origin_count":len(ai_origins),
+        "probabilistic":{h:summarize_probabilities(v) for h,v in stat_records.items()},
+        "predictive_ai":{h:summarize_probabilities(v) for h,v in ai_records.items()},
+        "parser_gap_diagnostic":parser_gap,
+        "notes":[
             "Each forecast origin sees only candles available at that origin; target candles are used only for scoring.",
-            "16 origins are sampled over the latest 16-day window; these diagnostics are preliminary and underpowered.",
-            "Longer statistical horizons receive fewer samples when the available future history is shorter.",
-            "Probabilistic forecasts are scored against their own volatility-scaled DOWN/FLAT/UP outcome definition.",
-            "Predictive AI is evaluated at 24h only in this stage; its reversal-risk heuristic is not a calibrated probability.",
+            "Only uninterrupted price segments are used; no missing candle is forward-filled or synthesized.",
+            "The supplied BID/ASK history's weekend gap is shorter than the predictive AI parser's 36-hour minimum; this materially truncates the continuous history.",
+            "Predictive AI is scored at 30m and 4h where future bars exist; 24h is left unscored when the segment has insufficient future bars.",
+            "All forecast metrics are preliminary, low-sample diagnostics, not calibration certification.",
         ],
     }
 
@@ -310,8 +336,8 @@ def main():
         fm=data["forecast_models"]
         for h,m in fm["probabilistic"].items():
             lines.append(f"| {symbol} | Statistical {h} | {m.get('samples',0)} | {m.get('accuracy_pct')} | {m.get('balanced_accuracy_pct')} | {m.get('multiclass_brier')} | — | {m.get('status')} |")
-        m=fm["predictive_ai_24h"]
-        lines.append(f"| {symbol} | Predictive AI 24h | {m.get('samples',0)} | {m.get('accuracy_pct')} | {m.get('balanced_accuracy_pct')} | {m.get('multiclass_brier')} | {m.get('emission_coverage_pct')}% | {m.get('status')} |")
+        for h,m in fm["predictive_ai"].items():
+            lines.append(f"| {symbol} | Predictive AI {h} | {m.get('samples',0)} | {m.get('accuracy_pct')} | {m.get('balanced_accuracy_pct')} | {m.get('multiclass_brier')} | {m.get('emission_coverage_pct')}% | {m.get('status')} |")
     lines += ["","## Scalp readiness (not trade performance)","","| Pair | Samples | Top blocker / status |",
               "|---|---:|---|"]
     for symbol,data in report["pairs"].items():
@@ -324,7 +350,8 @@ def main():
         "- Q-MOE weights are transparent regime priors, not trained outcome weights.",
         "- Scalp trade performance is NOT EVALUABLE until a checksum-verified chronological OOS model artifact and historical news inputs are available. Gate counts only diagnose structural readiness.",
         "- Forecast samples are deliberately small (16 spaced origins per pair) and are preliminary diagnostics, not calibration certification.",
-        "- Statistical forecast probabilities use the model's volatility-scaled outcome threshold. Predictive AI is evaluated at 24h; its reversal-risk heuristic remains uncalibrated.",
+        "- Statistical forecast probabilities use the model's volatility-scaled outcome threshold. Predictive AI is evaluated at 30m/4h when future bars exist; its reversal-risk heuristic remains uncalibrated.",
+        "- The source BID/ASK history has Friday-to-Sunday gaps of 26.25-27.25 hours, while the production predictive-AI parser accepts only 36-72 hours. The latest continuous run is therefore truncated; this is a data-parser compatibility issue to review separately, not silently patched in the audit.",
         "- A low sample, missing expert, or uncalibrated output is never labelled a pass.",
         "- All price tests use executable BID/ASK sides; same-bar stop/target collisions resolve conservatively to stop.",
         "",
