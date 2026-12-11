@@ -11,6 +11,7 @@ import json
 import math
 import os
 import time
+import threading
 import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, time as dtime, timedelta, timezone
@@ -372,6 +373,7 @@ class ScalpTracker:
         self._open: list[ScalpCandidate] = []
         self._closed: list[ScalpCandidate] = []
         self.persistence_error: Optional[str] = None
+        self._lock = threading.RLock()
         self._load()
 
     def _load(self) -> None:
@@ -399,55 +401,60 @@ class ScalpTracker:
             self.persistence_error = "STATE_WRITE_FAILED:" + type(exc).__name__
 
     def open_count(self) -> int:
-        return len(self._open)
+        with self._lock:
+            return len(self._open)
 
     def open_candidates(self) -> list[ScalpCandidate]:
-        return list(self._open)
+        with self._lock:
+            return list(self._open)
 
     def closed_candidates(self) -> list[ScalpCandidate]:
-        return list(self._closed)
+        with self._lock:
+            return list(self._closed)
 
     def open(self, decision: ScalpDecision, ctx: ScalpContext) -> Optional[ScalpCandidate]:
-        if decision.action not in ("BUY", "SELL") or decision.target is None:
-            return None
-        if any(c.pair == decision.pair and c.direction == decision.action for c in self._open):
-            return None
-        if self.open_count() >= self.cfg.max_concurrent:
-            return None
-        t = decision.target
-        candidate = ScalpCandidate(decision.decision_id, decision.pair, decision.action,
-            t.entry, t.tp_pips, t.sl_pips, t.tp_price, t.sl_price, _datetime(ctx.now_utc),
-            confidence=decision.confidence, reasons=list(decision.reason_codes))
-        self._open.append(candidate); self._save()
-        return candidate
+        with self._lock:
+            if decision.action not in ("BUY", "SELL") or decision.target is None:
+                return None
+            if any(c.pair == decision.pair and c.direction == decision.action for c in self._open):
+                return None
+            if len(self._open) >= self.cfg.max_concurrent:
+                return None
+            t = decision.target
+            candidate = ScalpCandidate(decision.decision_id, decision.pair, decision.action,
+                t.entry, t.tp_pips, t.sl_pips, t.tp_price, t.sl_price, _datetime(ctx.now_utc),
+                confidence=decision.confidence, reasons=list(decision.reason_codes))
+            self._open.append(candidate); self._save()
+            return candidate
 
     def update(self, candidate: ScalpCandidate, bid: float, ask: float, now: datetime) -> None:
-        if candidate.status != "OPEN" or not (0 < bid <= ask): return
-        now = _datetime(now)
-        # Ignore duplicate/out-of-order quotes so repeated snapshots cannot
-        # fabricate extra tracker observations or advance timeout state.
-        if candidate.last_quote_at is not None and now <= candidate.last_quote_at:
-            return
-        candidate.last_quote_at = now
-        ps = pip_size(candidate.pair); buy = candidate.direction == "BUY"
-        exit_px = bid if buy else ask
-        pnl = ((exit_px - candidate.entry) if buy else (candidate.entry - exit_px)) / ps
-        candidate.mfe_pips = max(candidate.mfe_pips, pnl)
-        candidate.mae_pips = max(candidate.mae_pips, -pnl)
-        if not candidate.breakeven_armed and candidate.mfe_pips >= self.cfg.breakeven_at_mfe_pips:
-            candidate.breakeven_armed = True
-            candidate.sl_price = max(candidate.sl_price, candidate.entry) if buy else min(candidate.sl_price, candidate.entry)
-        if candidate.mfe_pips >= self.cfg.trail_at_mfe_pips:
-            candidate.trailing_active = True
-            new_sl = candidate.entry + (candidate.mfe_pips - self.cfg.trail_gap_pips) * ps * (1 if buy else -1)
-            candidate.sl_price = max(candidate.sl_price, new_sl) if buy else min(candidate.sl_price, new_sl)
-        if buy and bid >= candidate.tp_price: self._close(candidate, "TP", bid, now)
-        elif not buy and ask <= candidate.tp_price: self._close(candidate, "TP", ask, now)
-        elif buy and bid <= candidate.sl_price: self._close(candidate, "BREAKEVEN" if candidate.breakeven_armed and candidate.sl_price >= candidate.entry else "SL", bid, now)
-        elif not buy and ask >= candidate.sl_price: self._close(candidate, "BREAKEVEN" if candidate.breakeven_armed and candidate.sl_price <= candidate.entry else "SL", ask, now)
-        elif (now - candidate.opened_at).total_seconds() >= self.cfg.timeout_minutes * 60:
-            self._close(candidate, "TIMEOUT", exit_px, now)
-        else: self._save()
+        with self._lock:
+            if candidate.status != "OPEN" or not (0 < bid <= ask): return
+            now = _datetime(now)
+            # Ignore duplicate/out-of-order quotes so repeated snapshots cannot
+            # fabricate extra tracker observations or advance timeout state.
+            if candidate.last_quote_at is not None and now <= candidate.last_quote_at:
+                return
+            candidate.last_quote_at = now
+            ps = pip_size(candidate.pair); buy = candidate.direction == "BUY"
+            exit_px = bid if buy else ask
+            pnl = ((exit_px - candidate.entry) if buy else (candidate.entry - exit_px)) / ps
+            candidate.mfe_pips = max(candidate.mfe_pips, pnl)
+            candidate.mae_pips = max(candidate.mae_pips, -pnl)
+            if not candidate.breakeven_armed and candidate.mfe_pips >= self.cfg.breakeven_at_mfe_pips:
+                candidate.breakeven_armed = True
+                candidate.sl_price = max(candidate.sl_price, candidate.entry) if buy else min(candidate.sl_price, candidate.entry)
+            if candidate.mfe_pips >= self.cfg.trail_at_mfe_pips:
+                candidate.trailing_active = True
+                new_sl = candidate.entry + (candidate.mfe_pips - self.cfg.trail_gap_pips) * ps * (1 if buy else -1)
+                candidate.sl_price = max(candidate.sl_price, new_sl) if buy else min(candidate.sl_price, new_sl)
+            if buy and bid >= candidate.tp_price: self._close(candidate, "TP", bid, now)
+            elif not buy and ask <= candidate.tp_price: self._close(candidate, "TP", ask, now)
+            elif buy and bid <= candidate.sl_price: self._close(candidate, "BREAKEVEN" if candidate.breakeven_armed and candidate.sl_price >= candidate.entry else "SL", bid, now)
+            elif not buy and ask >= candidate.sl_price: self._close(candidate, "BREAKEVEN" if candidate.breakeven_armed and candidate.sl_price <= candidate.entry else "SL", ask, now)
+            elif (now - candidate.opened_at).total_seconds() >= self.cfg.timeout_minutes * 60:
+                self._close(candidate, "TIMEOUT", exit_px, now)
+            else: self._save()
 
     def _close(self, candidate: ScalpCandidate, status: str, price: float, now: datetime) -> None:
         candidate.status, candidate.close_price, candidate.closed_at = status, float(price), now
