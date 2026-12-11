@@ -59,7 +59,7 @@ def _refresh_predictive_m15_history(snapshot: dict[str, Any], now_ms: int) -> di
                 from app.dukascopy_history_provider import fetch_dukascopy_m15
             except ImportError:
                 from ..dukascopy_history_provider import fetch_dukascopy_m15
-            downloaded = fetch_dukascopy_m15(days=60, now_ms=now_ms)
+            downloaded = fetch_dukascopy_m15(days=45, now_ms=now_ms)
             accepted = {
                 symbol: rows[-3000:]
                 for symbol, rows in downloaded.items()
