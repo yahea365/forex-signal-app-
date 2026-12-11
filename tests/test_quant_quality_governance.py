@@ -63,7 +63,7 @@ def test_pair_engine_check_reports_missing_pair_without_inventing_signals():
     assert result["USDJPY"]["state"] == "NO_PAIR_OUTPUT"
 
 
-def test_dedupe_preserves_distinct_engines_and_latest_duplicate():
+def test_dedupe_collapses_same_setup_but_preserves_distinct_engine_markers():
     rows = [
         {"symbol": "EURUSD", "direction": "SELL", "entry": 1.1, "pip_size": 0.0001,
          "engine": "A", "created_ms": 1000},
@@ -73,9 +73,9 @@ def test_dedupe_preserves_distinct_engines_and_latest_duplicate():
          "engine": "B", "created_ms": 1500},
     ]
     result = dedupe_signals(rows, 15)
-    assert len(result) == 2
-    assert {x["engine"] for x in result} == {"A", "B"}
-    assert next(x for x in result if x["engine"] == "A")["created_ms"] == 2000
+    assert len(result) == 1
+    assert result[0]["created_ms"] == 2000
+    assert set(result[0]["contributing_engines"]) == {"A", "B"}
 
 
 def test_score_formatter_does_not_call_raw_score_probability():
@@ -127,8 +127,8 @@ def test_dedupe_sliding_window_catches_boundary_and_seconds_timestamp():
          "motor_id": "Q-MOE", "timestamp": 1800000300},
     ]
     result = dedupe_signals(rows, 15)
-    assert len(result) == 2
-    assert {x["motor_id"] for x in result} == {"CORE", "Q-MOE"}
+    assert len(result) == 1
+    assert set(result[0]["contributing_engines"]) == {"CORE", "Q-MOE"}
 
 
 def test_veto_balancer_disables_excessive_soft_veto_but_never_hard_veto(tmp_path):
