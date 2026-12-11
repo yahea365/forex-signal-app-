@@ -193,7 +193,7 @@ def analyze_usdjpy(market: Any, snapshot: dict[str,Any] | None=None) -> dict[str
             "direction":direction,"entry":round(entry,PRICE_DECIMALS),
             "stop_loss":round(entry-sign*stop_distance,PRICE_DECIMALS),
             "take_profits":[round(entry+sign*target_distance*k,PRICE_DECIMALS) for k in (1,1.7,2.4)],
-            "expires_minutes":1440 if motor_id in ("USDJPY-TREND","USDJPY-CARRY") else 240,
+            "expires_minutes":2880 if motor_id in ("USDJPY-TREND","USDJPY-CARRY") else 90,
             "score":round(2+3*abs(score),2),"confidence_label":"امتیاز پژوهشی مستقل؛ احتمال برد کالیبره‌شده نیست",
             "cost_pips":round(pip_spread,2),"status":"ACTIVE","source":"USDJPY_SIX_MOTOR_RESEARCH",
             "rationale":[item.get("reason",""),f"امتیاز مستقل موتور: {score:+.2f}","pip=0.01؛ قیمت سه‌رقم اعشار"],
