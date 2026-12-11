@@ -29,6 +29,7 @@ FILES={
   "D1":["history/gbpusd-d1-bid-2025-09-01-2026-09-01.csv","history/gbpusd-d1-bid-2026-09-01-2026-12-03T21-08.csv"]},
 }
 CYCLE_TF={"SCALP":"M15","SWING":"H1","MULTI_DAY":"D1"}
+CYCLE_HORIZON={"SCALP":3,"SWING":8,"MULTI_DAY":5}
 STRIDE={"SCALP":5,"SWING":1,"MULTI_DAY":1}
 
 
@@ -105,11 +106,18 @@ def main():
             # Scale fold sizes with sample count to cap repeated fitting cost.
             wf_window=max(40,len(X)//20)
             wf_step=max(40,len(X)//12)
+            # Purge the full future-label horizon at every chronological boundary.
+            # Gap is expressed in dataset samples, accounting for the sampling stride.
+            purge_gap=max(1,(CYCLE_HORIZON[cycle]+STRIDE[cycle]-1)//STRIDE[cycle])
+            item["purge_gap_samples"]=purge_gap
+            item["purge_gap_raw_bars"]=CYCLE_HORIZON[cycle]
             wf=evaluate_walk_forward(X,y,xgb_fold_trainer,
                 min_train=160,validation_size=wf_window,test_size=wf_window,
-                step=wf_step,purge_gap=3)
+                step=wf_step,purge_gap=purge_gap)
             item["xgboost_walk_forward"]=wf
-            xgb=train_xgboost_chronological(X,y,purge_gap=3)
+            majority_baseline=max(item["class_counts"].values())/max(1,len(y))
+            item["majority_class_baseline"]=round(majority_baseline,4)
+            xgb=train_xgboost_chronological(X,y,purge_gap=purge_gap)
             if xgb.get("trained"):
                 name=f"{symbol.lower()}_{cycle.lower()}_xgb.json"
                 xgb["model"].get_booster().save_model(str(OUT/name))
@@ -120,10 +128,26 @@ def main():
                 classes=met.get("per_class") or {}
                 eligible=(met.get("balanced_accuracy",0)>=0.38 and
                           classes.get("0",{}).get("recall",0)>=0.08 and
-                          classes.get("2",{}).get("recall",0)>=0.08)
+                          classes.get("2",{}).get("recall",0)>=0.08 and
+                          (wf.get("state")=="WALK_FORWARD_COMPLETE") and
+                          wf.get("folds",0)>=5 and
+                          wf.get("mean_accuracy",0)>majority_baseline+0.02 and
+                          (met.get("multiclass_brier") is not None) and
+                          met.get("multiclass_brier",2.0)<=0.90)
                 item["xgboost"]["inference_eligible"]=bool(eligible)
+                item["xgboost"]["eligibility_reasons"]=[
+                    reason for condition,reason in (
+                        (wf.get("state")!="WALK_FORWARD_COMPLETE","WALK_FORWARD_NOT_COMPLETE"),
+                        (wf.get("folds",0)<5,"TOO_FEW_WALK_FORWARD_FOLDS"),
+                        (wf.get("mean_accuracy",0)<=majority_baseline+0.02,"WALK_FORWARD_NOT_ABOVE_MAJORITY_BASELINE"),
+                        (met.get("multiclass_brier") is None or met.get("multiclass_brier",2.0)>0.90,"MULTICLASS_BRIER_HIGH"),
+                        (met.get("balanced_accuracy",0)<0.38,"BALANCED_ACCURACY_LOW"),
+                        (classes.get("0",{}).get("recall",0)<0.08,"DOWN_RECALL_LOW"),
+                        (classes.get("2",{}).get("recall",0)<0.08,"UP_RECALL_LOW"))
+                    if condition]
             else: item["xgboost"]=xgb
-            cnn=train_cnn_bilstm_chronological(X,y,epochs=30,patience=6)
+            cnn=train_cnn_bilstm_chronological(X,y,epochs=30,patience=6,
+                                                    purge_gap=purge_gap)
             if cnn.get("trained"):
                 name=f"{symbol.lower()}_{cycle.lower()}_cnn_bilstm.pt"
                 import torch
@@ -137,10 +161,11 @@ def main():
                 item["cnn_bilstm"]["artifact"]=name
                 met=cnn.get("metrics") or {}
                 classes=met.get("per_class") or {}
-                eligible=(met.get("balanced_accuracy",0)>=0.38 and
-                          classes.get("0",{}).get("recall",0)>=0.08 and
-                          classes.get("2",{}).get("recall",0)>=0.08)
-                item["cnn_bilstm"]["inference_eligible"]=bool(eligible)
+                # CNN has no independent walk-forward report in this pipeline.
+                # Do not silently borrow XGBoost's walk-forward score for CNN approval.
+                eligible=False
+                item["cnn_bilstm"]["inference_eligible"]=False
+                item["cnn_bilstm"]["eligibility_reasons"]=["CNN_WALK_FORWARD_NOT_MEASURED"]
             else: item["cnn_bilstm"]=cnn
             item["status"]="RESEARCH_INFERENCE_ELIGIBLE_NOT_TRADE_VALIDATED" if (
                 item["xgboost"].get("inference_eligible") or item["cnn_bilstm"].get("inference_eligible")) else "NO_MODEL_PASSED_RESEARCH_GATE"
