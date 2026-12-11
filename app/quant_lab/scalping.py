@@ -542,14 +542,17 @@ class ScalpBacktest:
 
     def run(self, pair: str, m15: pd.DataFrame, h1: pd.DataFrame,
             proba_series: Optional[pd.DataFrame] = None, spread_pips: float = 0.8,
-            commission_pips: float = 0.0, slippage_pips: float = 0.0) -> dict:
+            commission_pips: Optional[float] = None,
+            slippage_pips: Optional[float] = None) -> dict:
         """Research backtest requiring timestamped DOWN/FLAT/UP probabilities.
 
         Commission and slippage are round-trip pip costs supplied by the caller.
         Scalar UP-only probabilities are intentionally rejected because they
         cannot distinguish DOWN from FLAT.
         """
-        costs = (float(commission_pips), float(slippage_pips), float(spread_pips))
+        commission_cost = 0.0 if commission_pips is None else float(commission_pips)
+        slippage_cost = 0.0 if slippage_pips is None else float(slippage_pips)
+        costs = (commission_cost, slippage_cost, float(spread_pips))
         if not all(math.isfinite(value) and value >= 0 for value in costs):
             return {"n": 0, "reason": "INVALID_COST_INPUT", "execution_enabled": False}
         required = {"DOWN", "FLAT", "UP"}
@@ -604,7 +607,7 @@ class ScalpBacktest:
                 exit_index = end-1
                 exit_price = float(m15["close"].iloc[exit_index]) - (half if buy else -half)
             gross_pnl = ((exit_price-target.entry) if buy else (target.entry-exit_price))/pip_size(pair)
-            total_cost = commission_pips + slippage_pips
+            total_cost = commission_cost + slippage_cost
             net_pnl = gross_pnl - total_cost
             trades.append({"outcome": outcome, "gross_pnl_pips": round(gross_pnl, 3),
                            "cost_pips": round(total_cost, 3), "pnl_pips": round(net_pnl, 3),
@@ -614,7 +617,7 @@ class ScalpBacktest:
             return {"n": 0, "reason": "NO_QUALIFIED_TRADES", "execution_enabled": False,
                     "cost_model": "bid_ask_spread_plus_round_trip_commission_and_slippage"}
         frame = pd.DataFrame(trades)
-        costs_complete = commission_pips > 0 and slippage_pips > 0
+        costs_complete = commission_pips is not None and slippage_pips is not None
         return {"n": len(frame), "tp_rate": round(float((frame.outcome=="TP").mean()),4),
                 "sl_rate": round(float((frame.outcome=="SL").mean()),4),
                 "timeout_rate": round(float((frame.outcome=="TIMEOUT").mean()),4),
