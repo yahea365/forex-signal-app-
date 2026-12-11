@@ -5,7 +5,7 @@ import pandas as pd
 from app.quant_lab.scalping import (
     ScalpConfig, ScalpContext, ScalpDecisionEngine, ScalpTracker,
     ScalpCandidate, ScalpMetrics, ScalpModelGate, ScalpBacktest,
-    frame_from_snapshot, gate_news, _probability_up,
+    frame_from_snapshot, gate_news, gate_data, _probability_up,
 )
 
 
@@ -235,3 +235,21 @@ def test_scalp_model_gate_reports_standard_multiclass_brier_scale():
     from app.quant_lab.predictive_models import classification_metrics
     metrics = classification_metrics([0], [0], [[0.0, 1.0, 0.0]])
     assert metrics["multiclass_brier"] == 2.0
+
+
+def test_scalp_data_gate_checks_h1_nan_and_invalid_ohlc():
+    idx = pd.date_range("2026-01-05 08:00", periods=240, freq="15min", tz="UTC")
+    close = np.linspace(1.05, 1.08, len(idx))
+    m15 = pd.DataFrame({"open": close, "high": close + .0003,
+                        "low": close - .0003, "close": close}, index=idx)
+    hidx = pd.date_range("2026-01-01", periods=120, freq="1h", tz="UTC")
+    hclose = np.linspace(1.04, 1.08, len(hidx))
+    h1 = pd.DataFrame({"open":hclose,"high":hclose+.0004,
+                       "low":hclose-.0004,"close":hclose}, index=hidx)
+    h1.iloc[-1, h1.columns.get_loc("close")] = np.nan
+    ok, reason = gate_data(ScalpConfig(), m15, h1)
+    assert not ok and reason == "H1_NAN_RATIO_HIGH"
+    h1.iloc[-1, h1.columns.get_loc("close")] = h1.iloc[-1]["open"]
+    h1.iloc[-1, h1.columns.get_loc("high")] = h1.iloc[-1]["low"] - .0001
+    ok, reason = gate_data(ScalpConfig(), m15, h1)
+    assert not ok and reason == "H1_INVALID_OHLC_RANGE"
