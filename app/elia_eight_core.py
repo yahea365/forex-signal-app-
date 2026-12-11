@@ -96,7 +96,7 @@ def attach_eight_core(
         directional = {}
         for candidate in signals:
             side = str(candidate.get("direction") or "").upper()
-            motor = str(candidate.get("motor_id") or candidate.get("engine") or "").upper()
+            motor = str(candidate.get("motor_id") or candidate.get("source") or candidate.get("engine") or "").upper()
             if side in {"BUY", "SELL"} and motor:
                 directional.setdefault(side, set()).add(motor)
         directional_total = sum(len(items) for items in directional.values())
