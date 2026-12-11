@@ -688,6 +688,21 @@ def health_artifacts() -> dict[str, Any]:
         raise HTTPException(status_code=503, detail=report)
     return report
 
+@app.get("/health/config")
+def health_config() -> dict[str, Any]:
+    """Expose non-secret runtime configuration for release diagnostics."""
+    return {
+        "artifact_dir": _RELEASE_CONFIG.artifact_dir,
+        "log_dir": _RELEASE_CONFIG.log_dir,
+        "min_candles": _RELEASE_CONFIG.min_candles,
+        "symbols": list(_RELEASE_CONFIG.symbols),
+        "cycles": list(_RELEASE_CONFIG.cycles),
+        "timeframe_by_cycle": dict(_RELEASE_CONFIG.timeframe_by_cycle),
+        "model_release_repo": os.environ.get("ELIA_QUANT_MODEL_RELEASE_REPO", "yahea365/forex-signal-app-"),
+        "artifact_sync_state": _artifact_sync_state.get("state", "NOT_STARTED"),
+        "execution_enabled": False,
+    }
+
 
 @app.get("/api/quant/decision-trace/latest")
 def decision_trace_latest(limit: int = 100) -> dict[str, Any]:
