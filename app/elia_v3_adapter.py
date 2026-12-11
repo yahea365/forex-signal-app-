@@ -42,11 +42,11 @@ try:
 except ImportError:
     from .quant_lab.meta_controller import apply_meta_controller
 try:
-    try:
     from quant_lab.math_enrichment import enrich as enrich_math_features
 except ImportError:
     from .quant_lab.math_enrichment import enrich as enrich_math_features
-from quant_lab.portfolio_intelligence import (
+try:
+    from quant_lab.portfolio_intelligence import (
         apply_regime_and_volatility, apply_correlation_and_trade_management,
     )
 except ImportError:
