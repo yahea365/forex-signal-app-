@@ -23,7 +23,8 @@
 </section>
 <nav class="tabs" role="tablist" aria-label="صفحه‌های ELIA QUANT">
  <button type="button" class="active" data-tab="analysis" role="tab" aria-selected="true">خانه</button>
- <button type="button" data-tab="signals" role="tab" aria-selected="false">سیگنال‌ها</button>\n <button type="button" data-tab="scalping" role="tab" aria-selected="false">موتور اسکالپ</button>
+ <button type="button" data-tab="signals" role="tab" aria-selected="false">سیگنال‌ها</button>
+ <button type="button" data-tab="scalping" role="tab" aria-selected="false">موتور اسکالپ</button>
  <button type="button" data-tab="forecast" role="tab" aria-selected="false">پیش‌بینی آماری</button>
  <button type="button" data-tab="models" role="tab" aria-selected="false">هوش پیش‌بینی</button>
  <button type="button" data-tab="charts" role="tab" aria-selected="false">نمودارها</button>
@@ -55,7 +56,10 @@
 <section id="panel-signals" role="tabpanel" data-panel="signals" hidden>
  <div class="panel"><h2>سیگنال‌های زنده و خودکار</h2><p class="muted">سیگنال‌های هشت هسته، ورود، حد ضرر، اهداف و دلایل تصمیم. این خروجی پژوهشی است.</p><div class="row"><button id="scanMarketNow" class="btn primary">بررسی بازار و سیگنال‌یابی</button><span id="scanNowStatus" class="small">اسکن خودکار فعال است</span></div><div id="signalsPageOutput" class="empty">در انتظار تحلیل خودکار سرور…</div></div>
 </section>
-<section id="panel-scalping" role="tabpanel" data-panel="scalping" hidden>\n <div class="panel"><h2>موتور مستقل اسکالپ · ELIA QUANT</h2><p class="muted">تحلیل M15/H1، فیلتر اسپرد و سشن و خبر، اهداف پویا، رهگیری فرضی TP/SL، MFE/MAE و Expectancy. این موتور پژوهشی است و سفارش واقعی ارسال نمی‌کند.</p><div class="row"><button id="refreshScalping" class="btn primary">به‌روزرسانی موتور اسکالپ</button><span id="scalpingHealth" class="small">در انتظار اسکن</span></div><div id="scalpingOutput" class="empty">پس از اسکن خودکار سرور، تصمیم و علت WAIT/NO_TRADE نمایش داده می‌شود.</div><div id="scalpingHistory" class="empty">تاریخچه معاملات فرضی اسکالپ</div></div>\n</section>\n<section id="panel-forecast" role="tabpanel" data-panel="forecast" hidden>
+<section id="panel-scalping" role="tabpanel" data-panel="scalping" hidden>
+ <div class="panel"><h2>موتور مستقل اسکالپ · ELIA QUANT</h2><p class="muted">تحلیل M15/H1، فیلتر اسپرد و سشن و خبر، اهداف پویا، رهگیری فرضی TP/SL، MFE/MAE و Expectancy. این موتور پژوهشی است و سفارش واقعی ارسال نمی‌کند.</p><div class="row"><button id="refreshScalping" class="btn primary">به‌روزرسانی موتور اسکالپ</button><span id="scalpingHealth" class="small">در انتظار اسکن</span></div><div id="scalpingOutput" class="empty">پس از اسکن خودکار سرور، تصمیم و علت WAIT/NO_TRADE نمایش داده می‌شود.</div><div id="scalpingHistory" class="empty">تاریخچه معاملات فرضی اسکالپ</div></div>
+</section>
+<section id="panel-forecast" role="tabpanel" data-panel="forecast" hidden>
  <div class="panel"><h2>پیش‌بینی آماری چندافقی</h2><p class="muted">جهت، احتمال‌های مدل، عدم‌قطعیت و رژیم بازار؛ درصدها احتمال برد معامله نیستند.</p><div id="forecastPageOutput" class="empty">در انتظار داده کافی…</div></div>
 </section>
 <section id="panel-charts" role="tabpanel" data-panel="charts" hidden>
