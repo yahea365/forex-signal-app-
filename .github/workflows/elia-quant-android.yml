@@ -14,6 +14,18 @@ on:
       - "app/quant_lab/predictive_models.py"
       - "app/quant_lab/usdjpy_signals.py"
       - "app/quant_lab/observer.py"
+      - "app/quant_lab/quality_governance.py"
+      - "app/quant_lab/meta_controller.py"
+      - "app/quant_lab/portfolio_intelligence.py"
+      - "app/quant_lab/auto_signal_history.py"
+      - "app/quant_lab/signal_governance.py"
+      - "app/quant_lab/ensemble_overlay.py"
+      - "app/quant_lab/price_attractors.py"
+      - "app/quant_lab/fx_moe_signals.py"
+      - "app/quant_lab/swing_research.py"
+      - "app/quant_lab/exit_committee.py"
+      - "app/elia_eight_core.py"
+      - "app/elia_v3_adapter.py"
       - "app/quant_lab/signal_governance.py"
       - "app/dukascopy_history_provider.py"
       - "app/quant_lab/mobile/**"
@@ -103,7 +115,7 @@ jobs:
           gradle --no-daemon assembleOfflineDebug \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=18 -PfxVersionName=1.3.4
+            -PfxVersionCode=19 -PfxVersionName=1.3.5
 
       - name: Audit offline APK and checksum
         run: |
