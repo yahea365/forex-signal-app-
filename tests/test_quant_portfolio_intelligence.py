@@ -99,3 +99,33 @@ def test_regime_mismatch_is_annotation_not_candidate_deletion():
     assert "regime_routing" in signal
     assert signal["regime_routing"]["execution_enabled"] is False
     assert len(result["signals"]) == 1
+
+
+def test_unknown_regime_does_not_watchlist_every_known_motor():
+    router = RegimeEngineRouter()
+    result = router.evaluate("CORE-SWING", "UNKNOWN")
+    assert result["eligible"] is True
+    assert result["state"] == "UNKNOWN_REGIME_FAIL_OPEN"
+
+
+def test_trade_manager_recommends_tp3_full_exit():
+    manager = TradeManager()
+    result = manager.manage(
+        {"direction": "BUY", "entry": 1.1, "sl": 1.1,
+         "tps": [1.11, 1.12, 1.13], "tp_hits": 2},
+        current_price=1.131, atr_current=0.001, regime="TREND_UP"
+    )
+    assert result["action"] == "CLOSE_REMAINING_RECOMMENDATION"
+    assert result["reason"] == "TP3_FULL_EXIT"
+    assert result["execution_enabled"] is False
+
+
+def test_trade_manager_prioritizes_stop_protection():
+    manager = TradeManager()
+    result = manager.manage(
+        {"direction": "BUY", "entry": 1.1, "sl": 1.09,
+         "tps": [1.11, 1.12, 1.13], "tp_hits": 0},
+        current_price=1.089, atr_current=0.001, regime="TREND_UP"
+    )
+    assert result["action"] == "EXIT_AT_STOP_RECOMMENDATION"
+    assert result["execution_enabled"] is False

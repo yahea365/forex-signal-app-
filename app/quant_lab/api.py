@@ -523,6 +523,7 @@ def quant_portfolio_diagnostics() -> dict[str, Any]:
         "state": "READY" if per_symbol else "WAITING_FOR_ANALYSIS",
         "modules": analysis.get("portfolio_intelligence") or {},
         "correlation_matrix": analysis.get("portfolio_correlation_matrix") or {},
+        "open_position_management": analysis.get("open_position_management") or [],
         "symbols": per_symbol,
         "execution_enabled": False,
         "broker_orders_enabled": False,
