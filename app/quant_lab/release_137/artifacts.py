@@ -31,6 +31,11 @@ class ArtifactRegistry:
                 raise ValueError("invalid training report schema")
         except Exception as exc:
             return {"state":"ARTIFACTS_INVALID","reason":"TRAINING_REPORT_INVALID","detail":type(exc).__name__,"ready":False,"models":{}}
+        policy_version = report.get("training_policy_version")
+        if policy_version != "horizon-purged-wf-v2":
+            return {"state":"ARTIFACTS_OUTDATED","reason":"TRAINING_POLICY_OUTDATED",
+                    "training_policy_version":policy_version,"required_training_policy_version":"horizon-purged-wf-v2",
+                    "artifact_dir":str(self.root),"ready":False,"models":{},"execution_enabled":False}
         manifest = {}
         manifest_state = "MISSING"
         if manifest_path.is_file():
