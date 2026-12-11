@@ -178,3 +178,22 @@ def test_dxy_h1_accepts_numeric_provider_timestamps():
     assert result["history_bars"] == 80
     assert len(result["bars"]) == 80
     assert result["status"] == "FRESH"
+
+
+def test_dxy_last_verified_chart_survives_temporary_feed_failure(tmp_path, monkeypatch):
+    monkeypatch.setattr(market_bridge, "DXY_HISTORY_CACHE_PATH", tmp_path / "dxy.json")
+    monkeypatch.setattr(market_bridge, "_dxy_history_cache", None)
+    fresh = {
+        "status": "FRESH", "value": 104.7, "trend": "BUY",
+        "source": "BiQuote:test", "ts": 1_800_000_000_000,
+        "timeframe": "H1", "history_bars": 60,
+        "bars": [{"ts": 1_799_000_000_000, "open": 104.1,
+                  "high": 104.2, "low": 104.0, "close": 104.15}],
+    }
+    assert market_bridge._dxy_with_cache(fresh)["status"] == "FRESH"
+    restored = market_bridge._dxy_with_cache(error="ConnectionError")
+    assert restored["status"] == "STALE"
+    assert restored["is_stale"] is True
+    assert restored["bars"] == fresh["bars"]
+    assert restored["value"] == fresh["value"]
+    assert restored["reason"] == "ConnectionError"
