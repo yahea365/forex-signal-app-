@@ -612,14 +612,22 @@ def evaluate_scalp_snapshot(snapshot: dict, analysis: dict, model_statuses: dict
             if direction in ("BUY","SELL"): score = 1.0 if direction == "BUY" else -1.0
         ctx = ScalpContext(pair, now, m15, h1, bid, ask, news, p_up, score)
         decision = engine.decide(ctx)
+        if logger:
+            logger.log_decision(decision)
         if decision.action in ("BUY","SELL"):
-            tracker.open(decision, ctx)
+            opened = tracker.open(decision, ctx)
+            if opened and logger:
+                logger.log_candidate(opened, "opened")
         if bid > 0 and ask >= bid:
             for candidate in tracker.open_candidates():
-                if candidate.pair == pair: tracker.update(candidate, bid, ask, now)
+                if candidate.pair == pair:
+                    before = candidate.status
+                    tracker.update(candidate, bid, ask, now)
+                    if logger and before != candidate.status:
+                        logger.log_candidate(candidate, "closed")
         results[pair] = {"decision": decision.to_dict(), "model_probability_available": p_up is not None,
                          "open_count": sum(c.pair == pair for c in tracker.open_candidates())}
     return {"state": "READY", "symbols": results,
             "metrics": ScalpMetrics.summary(tracker.closed_candidates()),
             "health": ScalpMetrics.health(tracker.closed_candidates()),
-            "execution_enabled": False, "broker_orders_enabled": False}
+            "execution_enabled": False, "broker_orders_enabled": False,\n            "log_error": logger.last_error if logger else None}
