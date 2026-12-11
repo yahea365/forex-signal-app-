@@ -1,0 +1,36 @@
+name: ELIA SIGNAL AUDITOR
+
+on:
+  push:
+    branches:
+      - elia-signal-auditor-v1
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout isolated auditor branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile audited engine and auditor
+        run: |
+          python -m py_compile app/elia_ai_engine_v3.py tools/elia_signal_auditor.py
+      - name: Run independent BID/ASK walk-forward audit
+        run: |
+          python tools/elia_signal_auditor.py --output-dir reports
+      - name: Publish audit reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: elia-signal-auditor-report
+          path: |
+            reports/elia_signal_auditor.md
+            reports/elia_signal_auditor.json
+          retention-days: 30
