@@ -156,3 +156,55 @@ def test_pending_resolver_decodes_levels_and_marks_expired(tmp_path, monkeypatch
     assert pending[0]["tps"] == [1.11]
     assert pending[0]["expired"] is True
     assert pending[0]["resolver_state"] == "EXPIRED_PENDING_COUNTERFACTUAL"
+
+
+def test_dedupe_merges_same_setup_across_motors_without_losing_markers():
+    rows = [
+        {"symbol": "EURUSD", "direction": "SELL", "entry": 1.1000,
+         "pip_size": 0.0001, "engine": "CORE-SCALP", "created_ms": 2000, "score": 3.7},
+        {"symbol": "EURUSD", "direction": "SELL", "entry": 1.10015,
+         "pip_size": 0.0001, "engine": "Q-MOE", "created_ms": 3000, "score": 3.8},
+    ]
+    result = dedupe_signals(rows, 15)
+    assert len(result) == 1
+    assert result[0]["engine"] == "Q-MOE"
+    assert set(result[0]["contributing_engines"]) == {"CORE-SCALP", "Q-MOE"}
+    assert result[0]["merged_engine_signals"][0]["engine"] == "CORE-SCALP"
+
+
+def test_pair_engine_check_includes_engine_diagnostics_even_when_waiting():
+    result = PairEngineCheck().verify_all_pairs({"symbols": {
+        "USDJPY": {
+            "signals": [],
+            "engine_diagnostics": {"SCALP": {"status": "BLOCKED", "reasons": ["M5_DATA_MISSING"]}},
+            "usd_jpy_engines": {"state": "PARTIAL", "motors": {
+                "USDJPY-TREND": {"available": False, "reason": "H1_HISTORY_INSUFFICIENT"}
+            }},
+        }
+    }})
+    assert result["USDJPY"]["state"] == "READY"
+    assert result["USDJPY"]["engine_diagnostics"]["SCALP"]["status"] == "BLOCKED"
+    assert result["USDJPY"]["engine_diagnostics"]["USDJPY-TREND"]["status"] == "NO_DATA"
+
+
+def test_resolver_expires_stale_counterfactual_candidate_after_48_hours(tmp_path):
+    from app.quant_lab.observer import record_candidates, update_counterfactuals, observer_report
+    from app.quant_lab.quality_governance import SignalResolver
+
+    db = str(tmp_path / "observer.sqlite3")
+    created = int(time.time() * 1000) - 49 * 60 * 60 * 1000
+    analysis = {"meta_governance": {"decisions": [{
+        "symbol": "EURUSD", "direction": "BUY", "entry": 1.1000,
+        "stop_loss": 1.0980, "take_profits": [1.1020, 1.1040, 1.1060],
+        "decision": "ACCEPTED", "motor_id": "CORE-SCALP",
+        "cycle": "SCALP", "created_ms": created, "expires_minutes": 10080,
+        "reason_codes": [],
+    }]}}
+    assert record_candidates(analysis, "stale-candidate", db)["recorded"] == 1
+    result = SignalResolver(max_age_hours=48, path=db).resolve_batch(
+        {"now_ms": int(time.time() * 1000), "quotes": {}, "bars": {}}
+    )
+    assert result["resolved"] == 1
+    report = observer_report(db)
+    assert report["resolved_count"] == 1
+    assert any(x["outcome"] == "EXPIRED" for x in report["outcomes_by_decision"])
