@@ -94,3 +94,64 @@ def test_counterfactual_resolver_reports_rejected_and_watchlist_separately(tmp_p
     _observer_db(db, rows)
     report = SignalResolver(path=db).counterfactual_full_report()
     assert report == {}
+
+
+def test_promotion_accepts_directional_negative_sell_score():
+    rule = PromotionRule(score_threshold=3.5, uncertainty_max=0.5)
+    signal = {"direction": "SELL", "score": -3.8, "uncertainty": 0.2,
+              "contributing_engines": ["MOTOR_A", "MOTOR_B"]}
+    result = rule.evaluate(signal, {"session_ok": True, "gates_blocked": False})
+    assert result["status"] == "ACTIVE"
+    assert result["checks"]["score_ok"] is True
+
+
+def test_promotion_does_not_count_waiting_observers_as_corroboration():
+    rule = PromotionRule()
+    signal = {"score": 4.0, "uncertainty": 0.2, "motor_observers": [
+        {"motor_id": "CORE", "status": "SIGNAL"},
+        {"motor_id": "CNN-BiLSTM", "status": "WAIT"},
+        {"motor_id": "XGBoost", "status": "NOT_TRAINED_OR_NOT_VALIDATED"},
+    ]}
+    result = rule.evaluate(signal, {"session_ok": True, "gates_blocked": False})
+    assert result["status"] == "WATCHLIST"
+    assert result["checks"]["corroboration_ok"] is False
+
+
+def test_dedupe_sliding_window_catches_boundary_and_seconds_timestamp():
+    rows = [
+        {"symbol": "EURUSD", "direction": "BUY", "entry": 1.1,
+         "motor_id": "CORE", "timestamp": 1800000000},
+        {"symbol": "EURUSD", "direction": "BUY", "entry": 1.10002,
+         "motor_id": "CORE", "timestamp": 1800000840},
+        {"symbol": "EURUSD", "direction": "BUY", "entry": 1.1,
+         "motor_id": "Q-MOE", "timestamp": 1800000300},
+    ]
+    result = dedupe_signals(rows, 15)
+    assert len(result) == 2
+    assert {x["motor_id"] for x in result} == {"CORE", "Q-MOE"}
+
+
+def test_veto_balancer_disables_excessive_soft_veto_but_never_hard_veto(tmp_path):
+    db = str(tmp_path / "observer.sqlite3")
+    rows = [(i, "WATCHLIST", ["LOW_LIQUIDITY_SESSION"], "BUY", "CORE") for i in range(7)]
+    rows += [(i + 20, "ACCEPTED", [], "SELL", "CORE") for i in range(3)]
+    rows += [(i + 40, "REJECTED", ["INVALID_PRICE_DATA"], "BUY", "CORE") for i in range(10)]
+    _observer_db(db, rows)
+    health = VetoBalancer(path=db).check_veto_health()
+    assert health["LOW_LIQUIDITY_SESSION"]["status"] == "DISABLED"
+    assert health["INVALID_PRICE_DATA"]["status"] == "HARD_VETO"
+
+
+def test_pending_resolver_decodes_levels_and_marks_expired(tmp_path, monkeypatch):
+    db = str(tmp_path / "observer.sqlite3")
+    now = int(time.time() * 1000)
+    con = sqlite3.connect(db)
+    con.execute("ALTER TABLE observer_candidates ADD COLUMN expiry_ms INTEGER")
+    con.execute("UPDATE observer_candidates SET expiry_ms=?", (now - 1000,))
+    con.commit()
+    con.close()
+    pending = SignalResolver(path=db).get_pending_signals()
+    assert pending
+    assert pending[0]["tps"] == [1.11]
+    assert pending[0]["expired"] is True
+    assert pending[0]["resolver_state"] == "EXPIRED_PENDING_COUNTERFACTUAL"
