@@ -121,9 +121,9 @@ def _attach_quality_diagnostics(analysis: dict[str, Any]) -> dict[str, Any]:
                                 if item.get("decision") == "REJECTED"),
                 "execution_enabled": False,
             },
-            "counterfactual": SignalResolver(max_age_hours=48).counterfactual_full_report(),
-            "pending_counterfactuals": len(SignalResolver(max_age_hours=48).get_pending_signals()),
-            "pending_items": SignalResolver(max_age_hours=48).get_pending_signals()[:100],
+            "counterfactual": SignalResolver(max_age_hours=168).counterfactual_full_report(),
+            "pending_counterfactuals": len(SignalResolver(max_age_hours=168).get_pending_signals()),
+            "pending_items": SignalResolver(max_age_hours=168).get_pending_signals()[:100],
             "execution_enabled": False,
         }
     except Exception as quality_exc:
@@ -159,7 +159,7 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
                 "execution_enabled": False,
             }
         try:
-            analysis["counterfactual_update"] = SignalResolver(max_age_hours=48).resolve_batch(snapshot)
+            analysis["counterfactual_update"] = SignalResolver(max_age_hours=168).resolve_batch(snapshot)
         except Exception as resolver_exc:
             analysis["counterfactual_update"] = {
                 "state": "RESOLUTION_FAILED", "reason": type(resolver_exc).__name__,
@@ -376,7 +376,7 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
         lifecycle = await asyncio.to_thread(update_signal_history, analysis, snapshot)
         try:
             observer_record = await asyncio.to_thread(observer_record_candidates, analysis, signature)
-            observer_snapshot = await asyncio.to_thread(SignalResolver(max_age_hours=48).resolve_batch, snapshot)
+            observer_snapshot = await asyncio.to_thread(SignalResolver(max_age_hours=168).resolve_batch, snapshot)
             observer_state = await asyncio.to_thread(observer_report)
         except Exception as observer_exc:
             logger.exception("observer_feedback_unavailable")
@@ -433,7 +433,7 @@ async def _market_poll_loop() -> None:
                 except Exception:
                     logger.exception("signal_lifecycle_quote_check_failed")
                 try:
-                    observer_check = await asyncio.to_thread(SignalResolver(max_age_hours=48).resolve_batch, _market_cache["snapshot"])
+                    observer_check = await asyncio.to_thread(SignalResolver(max_age_hours=168).resolve_batch, _market_cache["snapshot"])
                     global _observer_last_fit_ms
                     if observer_check.get("resolved") and int(time.time() * 1000) - _observer_last_fit_ms >= 6 * 60 * 60 * 1000:
                         await asyncio.to_thread(observer_recalibrate)
@@ -613,7 +613,7 @@ def quant_news_intelligence_latest() -> dict[str, Any]:
 def quant_observer_report() -> dict[str, Any]:
     """Return OBSERVER candidate, counterfactual and calibration diagnostics."""
     report = observer_report()
-    resolver = SignalResolver(max_age_hours=48)
+    resolver = SignalResolver(max_age_hours=168)
     report["counterfactual_full_report"] = resolver.counterfactual_full_report()
     report["pending_counterfactuals"] = len(resolver.get_pending_signals())
     report["execution_enabled"] = False
@@ -637,9 +637,9 @@ def quant_quality_diagnostics() -> dict[str, Any]:
                             if item.get("decision") == "REJECTED"),
             "execution_enabled": False,
         },
-        "counterfactual": SignalResolver(max_age_hours=48).counterfactual_full_report(),
-        "pending_counterfactuals": len(SignalResolver(max_age_hours=48).get_pending_signals()),
-        "pending_items": SignalResolver(max_age_hours=48).get_pending_signals()[:100],
+        "counterfactual": SignalResolver(max_age_hours=168).counterfactual_full_report(),
+        "pending_counterfactuals": len(SignalResolver(max_age_hours=168).get_pending_signals()),
+        "pending_items": SignalResolver(max_age_hours=168).get_pending_signals()[:100],
         "execution_enabled": False,
     }
 
