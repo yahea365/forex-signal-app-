@@ -39,6 +39,7 @@ from .news.news_engine import evaluate_news_intelligence
 # Quality governance remains annotation-only; no execution path is imported here.
 from .quality_governance import (VetoBalancer, DirectionDiagnostic, PairEngineCheck,
     SignalResolver, dedupe_signals, format_score)
+from .cnn_xgb_matrix import cnn_xgb_matrix
 
 app = FastAPI(title="ELIA QUANT Research API", version=MODEL_VERSION,
               description="Independent research forecasts only; no trading or broker execution.")
@@ -180,6 +181,18 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
                     "trade_vote": False,
                 }
         analysis["quant_predictive_models"] = model_statuses
+        # Explicit CNN-BiLSTM x XGBoost matrix is diagnostic only; it cannot veto
+        # baseline technical signals or authorize any order.
+        analysis["cnn_xgb_matrix"] = {
+            symbol: {
+                cycle: cnn_xgb_matrix(
+                    (model_statuses[symbol][cycle].get("outputs") or {}).get("CNN-BiLSTM", {}).get("state"),
+                    (model_statuses[symbol][cycle].get("outputs") or {}).get("XGBoost", {}).get("state"),
+                )
+                for cycle in ("SCALP", "SWING", "MULTI_DAY")
+            }
+            for symbol in ("EURUSD", "GBPUSD", "USDJPY")
+        }
         # Shadow-only diagnostics: never modify, suppress, or rewrite baseline signals.
         try:
             from .shadow_quality import evaluate_shadow_quality
