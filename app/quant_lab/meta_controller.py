@@ -224,6 +224,9 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                         if (str(x.get("motor_id") or x.get("engine") or "") if isinstance(x, dict)
                             else str(x)).upper() != "CORE-SCALP"
                     ]
+                    # PromotionRule reads this field directly; persist the filtered
+                    # corroboration set so quarantined motors cannot be counted again.
+                    signal["contributing_engines"] = list(same_side_engines)
                     promotion = promotion_rule.evaluate(signal, {
                         "session_ok": bool(signal.get("session_ok", fx_week_open)),
                         "gates_blocked": any(reason in reasons for reason in (
