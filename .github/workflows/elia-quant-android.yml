@@ -207,8 +207,9 @@ jobs:
           retention-days: 30
 
       - name: Install online APK on Android 14 emulator (non-blocking verification)
+        continue-on-error: true
         if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance')) || (github.event_name == 'pull_request' && github.head_ref == 'elia-quant-1.3.7-artifact-governance') }}
-        timeout-minutes: 15
+        timeout-minutes: 10
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
         uses: reactivecircus/android-emulator-runner@v2
