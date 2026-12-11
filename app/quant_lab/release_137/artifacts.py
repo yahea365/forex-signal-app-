@@ -75,8 +75,9 @@ class ArtifactRegistry:
                                     ready_count += 1
                         cycle_result["models"][model_name] = item
                 models[symbol][cycle] = cycle_result
-        ready = ready_count > 0
-        return {"state":"READY" if ready else "ARTIFACTS_UNAVAILABLE","reason":None if ready else "NO_CHECKSUM_VERIFIED_ELIGIBLE_MODEL",
+        ready = ready_count == expected_count and expected_count > 0
+        state = "READY" if ready else "PARTIAL" if ready_count else "ARTIFACTS_UNAVAILABLE"
+        return {"state":state,"reason":None if ready else "MODEL_COVERAGE_INCOMPLETE" if ready_count else "NO_CHECKSUM_VERIFIED_ELIGIBLE_MODEL",
                 "ready_model_count":ready_count,"expected_model_count":expected_count,
                 "manifest_state":manifest_state,"artifact_dir":str(self.root),"models":models,
                 "training_report_version":report.get("model_version"),"execution_enabled":False}
