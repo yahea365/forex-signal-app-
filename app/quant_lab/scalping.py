@@ -225,19 +225,28 @@ def gate_data(cfg: ScalpConfig, m15: pd.DataFrame, h1: pd.DataFrame) -> tuple[bo
     if not isinstance(h1, pd.DataFrame) or len(h1) < cfg.min_candles_h1:
         return False, f"INSUFFICIENT_H1({len(h1) if isinstance(h1, pd.DataFrame) else 0}/{cfg.min_candles_h1})"
     required = {"open", "high", "low", "close"}
-    if not required.issubset(m15.columns) or not required.issubset(h1.columns):
-        return False, "OHLC_COLUMNS_MISSING"
-    if m15[list(required)].isna().to_numpy().mean() > cfg.max_nan_ratio:
-        return False, "NAN_RATIO_HIGH"
-    if not m15.index.is_monotonic_increasing or not h1.index.is_monotonic_increasing:
-        return False, "DATA_NOT_SORTED"
-    if m15.index.has_duplicates or h1.index.has_duplicates:
-        return False, "DUPLICATE_CANDLE_TIMESTAMPS"
-    gaps = m15.index.to_series().diff().dropna()
-    # Ignore long weekend/market-closure gaps, but reject suspicious intraday holes.
-    intraday_gaps = gaps[gaps <= timedelta(hours=12)]
-    if len(intraday_gaps) and intraday_gaps.max() > timedelta(minutes=cfg.max_gap_minutes):
-        return False, f"DATA_GAP>{cfg.max_gap_minutes}min"
+    for label, frame in (("M15", m15), ("H1", h1)):
+        if not required.issubset(frame.columns):
+            return False, f"{label}_OHLC_COLUMNS_MISSING"
+        if not frame.index.is_monotonic_increasing:
+            return False, f"{label}_DATA_NOT_SORTED"
+        if frame.index.has_duplicates:
+            return False, f"{label}_DUPLICATE_CANDLE_TIMESTAMPS"
+        numeric = frame[list(required)].apply(pd.to_numeric, errors="coerce")
+        if numeric.isna().to_numpy().mean() > cfg.max_nan_ratio:
+            return False, f"{label}_NAN_RATIO_HIGH"
+        if (numeric <= 0).to_numpy().any():
+            return False, f"{label}_NON_POSITIVE_OHLC"
+        invalid = ((numeric["high"] < numeric[["open", "low", "close"]].max(axis=1)) |
+                   (numeric["low"] > numeric[["open", "high", "close"]].min(axis=1)))
+        if invalid.any():
+            return False, f"{label}_INVALID_OHLC_RANGE"
+        gaps = frame.index.to_series().diff().dropna()
+        # Ignore weekend/market closures; intraday gaps use timeframe-aware limits.
+        intraday_gaps = gaps[gaps <= timedelta(hours=12)]
+        gap_limit = cfg.max_gap_minutes if label == "M15" else max(120, cfg.max_gap_minutes * 4)
+        if len(intraday_gaps) and intraday_gaps.max() > timedelta(minutes=gap_limit):
+            return False, f"{label}_DATA_GAP>{gap_limit}min"
     return True, ""
 
 
