@@ -6,7 +6,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 from .quality_governance import VetoBalancer, PromotionRule
-HARD_VETOES = {"INVALID_DIRECTION", "INVALID_ENTRY", "INVALID_STOP", "INVALID_TARGETS", "HIDDEN_SELF_HEDGE_WITHIN_SPREAD", "HIGH_MODEL_UNCERTAINTY"}
+HARD_VETOES = {"INVALID_DIRECTION", "INVALID_ENTRY", "INVALID_STOP", "INVALID_TARGETS", "HIDDEN_SELF_HEDGE_WITHIN_SPREAD", "INVALID_PRICE_DATA", "HIGH_MODEL_UNCERTAINTY"}
 def _number(value: Any) -> float | None:
     try:
         result = float(value)
@@ -80,6 +80,11 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
             soft_vetoes = list(signal.get("soft_vetoes") or [])
             reasons = list(hard) + list(incomplete)
             for warning in warnings:
+                if str(warning) in HARD_VETOES:
+                    if str(warning) not in hard:
+                        hard.append(str(warning))
+                    reasons.append(str(warning))
+                    continue
                 health = veto_health.get(str(warning), {})
                 veto_status = str(health.get("status") or "OK").upper()
                 # Non-integrity vetoes above the 40% cap become annotations,
