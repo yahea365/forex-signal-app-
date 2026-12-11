@@ -139,6 +139,7 @@ class ScalpCandidate:
     trailing_active: bool = False
     confidence: float = 0.0
     reasons: list[str] = field(default_factory=list)
+    last_quote_at: Optional[datetime] = None
 
     def to_dict(self) -> dict:
         row = asdict(self)
@@ -151,6 +152,7 @@ class ScalpCandidate:
         data = dict(row)
         data["opened_at"] = _datetime(data["opened_at"])
         data["closed_at"] = _datetime(data["closed_at"]) if data.get("closed_at") else None
+        data["last_quote_at"] = _datetime(data["last_quote_at"]) if data.get("last_quote_at") else None
         return cls(**data)
 
 
@@ -420,7 +422,13 @@ class ScalpTracker:
 
     def update(self, candidate: ScalpCandidate, bid: float, ask: float, now: datetime) -> None:
         if candidate.status != "OPEN" or not (0 < bid <= ask): return
-        now = _datetime(now); ps = pip_size(candidate.pair); buy = candidate.direction == "BUY"
+        now = _datetime(now)
+        # Ignore duplicate/out-of-order quotes so repeated snapshots cannot
+        # fabricate extra tracker observations or advance timeout state.
+        if candidate.last_quote_at is not None and now <= candidate.last_quote_at:
+            return
+        candidate.last_quote_at = now
+        ps = pip_size(candidate.pair); buy = candidate.direction == "BUY"
         exit_px = bid if buy else ask
         pnl = ((exit_px - candidate.entry) if buy else (candidate.entry - exit_px)) / ps
         candidate.mfe_pips = max(candidate.mfe_pips, pnl)
@@ -672,10 +680,15 @@ def evaluate_scalp_snapshot(snapshot: dict, analysis: dict, model_statuses: dict
             if opened and logger:
                 logger.log_candidate(opened, "opened")
         if bid > 0 and ask >= bid:
+            quote_ts = quote.get("ts")
+            try:
+                quote_time = datetime.fromtimestamp(float(quote_ts) / 1000.0, tz=UTC) if quote_ts else now
+            except (TypeError, ValueError, OverflowError, OSError):
+                quote_time = now
             for candidate in tracker.open_candidates():
                 if candidate.pair == pair:
                     before = candidate.status
-                    tracker.update(candidate, bid, ask, now)
+                    tracker.update(candidate, bid, ask, quote_time)
                     if logger and before != candidate.status:
                         logger.log_candidate(candidate, "closed")
         results[pair] = {"decision": decision.to_dict(), "model_probability_available": p_up is not None,
