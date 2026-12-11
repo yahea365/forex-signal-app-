@@ -32,7 +32,7 @@ def test_artifact_registry_requires_eligible_file_and_matching_checksum(tmp_path
         }]
     }), encoding="utf-8")
     digest = hashlib.sha256((tmp_path / "model.json").read_bytes()).hexdigest()
-    (tmp_path / "artifact_manifest.json").write_text(json.dumps({"files":{"model.json":digest}}), encoding="utf-8")
+    (tmp_path / "artifact_manifest.json").write_text(json.dumps({"model_version":"test-v1","files":{"model.json":digest}}), encoding="utf-8")
     report = ArtifactRegistry(ReleaseConfig(artifact_dir=str(tmp_path), log_dir=str(tmp_path), min_candles=20, symbols=("EURUSD",), cycles=("SCALP",), models=("xgboost",))).inspect()
     assert report["ready"] is True
     assert report["ready_model_count"] == 1
