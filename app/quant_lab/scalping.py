@@ -201,7 +201,7 @@ def gate_news(cfg: ScalpConfig, now: datetime, events: list) -> tuple[bool, str]
     for event in events or []:
         if not isinstance(event, dict) or str(event.get("impact", "")).lower() != "high":
             continue
-        raw = event.get("time_utc") or event.get("timestamp") or event.get("ts")
+        raw = event.get("time_utc") or event.get("timestamp") or event.get("ts") or event.get("time")
         if raw is None:
             continue
         try:
@@ -231,7 +231,9 @@ def gate_data(cfg: ScalpConfig, m15: pd.DataFrame, h1: pd.DataFrame) -> tuple[bo
     if m15.index.has_duplicates or h1.index.has_duplicates:
         return False, "DUPLICATE_CANDLE_TIMESTAMPS"
     gaps = m15.index.to_series().diff().dropna()
-    if len(gaps) and gaps.max() > timedelta(minutes=cfg.max_gap_minutes):
+    # Ignore long weekend/market-closure gaps, but reject suspicious intraday holes.
+    intraday_gaps = gaps[gaps <= timedelta(hours=12)]
+    if len(intraday_gaps) and intraday_gaps.max() > timedelta(minutes=cfg.max_gap_minutes):
         return False, f"DATA_GAP>{cfg.max_gap_minutes}min"
     return True, ""
 
