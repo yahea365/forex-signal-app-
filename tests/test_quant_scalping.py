@@ -198,7 +198,7 @@ def test_low_confidence_wait_keeps_actual_probability_visible():
     engine = ScalpDecisionEngine(ScalpConfig(atr_percentile_min=0.0, atr_percentile_max=100.0))
     decision = engine.decide(_balanced_scalp_context(probability=0.55))
     assert decision.action == "NO_TRADE"
-    assert decision.reason_codes == ["LOW_CONFIDENCE"]
+    assert decision.reason_codes == ["LOW_DIRECTIONAL_PROBABILITY"]
     assert decision.confidence == 0.55
     assert decision.ctx_snapshot["probability_is_signal"] is False
 
@@ -233,5 +233,5 @@ def test_binary_probability_without_down_and_flat_is_not_enough_for_sell():
 
 def test_scalp_model_gate_reports_standard_multiclass_brier_scale():
     from app.quant_lab.predictive_models import classification_metrics
-    metrics = classification_metrics([0], [0], [[1.0, 0.0, 0.0]])
-    assert metrics["multiclass_brier"] == 0.0
+    metrics = classification_metrics([0], [0], [[0.0, 1.0, 0.0]])
+    assert metrics["multiclass_brier"] == 2.0
