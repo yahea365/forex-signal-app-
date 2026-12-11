@@ -22,7 +22,7 @@ def test_missing_probability_is_wait_not_veto_of_other_engines():
                        m15, h1, 1.0799, 1.0800)
     decision = ScalpDecisionEngine(ScalpConfig(atr_percentile_max=100.0)).decide(ctx)
     assert decision.action == "NO_TRADE"
-    assert "NO_VALIDATED_MODEL_PROBABILITY" in decision.reason_codes
+    assert "NO_VALIDATED_THREE_CLASS_PROBABILITY" in decision.reason_codes
 
 
 def test_news_gate_only_blocks_upcoming_high_impact():
