@@ -38,7 +38,7 @@ jobs:
           python -m pip install --disable-pip-version-check numpy pandas
       - name: Compile pinned engine and auditor
         run: |
-          python -m py_compile signal_auditor/engine_snapshot.py tools/elia_signal_auditor.py tools/elia_advanced_auditor.py
+          python -m compileall -q signal_auditor/engine_snapshot.py signal_auditor/engine_modules tools/elia_signal_auditor.py tools/elia_advanced_auditor.py
       - name: Run independent BID/ASK walk-forward audit
         run: |
           python tools/elia_signal_auditor.py --output-dir reports
