@@ -12,7 +12,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "app"))
+sys.path.insert(0, str(ROOT / "signal_auditor" / "engine_modules"))
 sys.path.insert(0, str(ROOT / "tools"))
 from elia_signal_auditor import (
     FILES, HISTORY, M15_MS, PIP, aggregate, load_pair, metrics,
@@ -269,6 +269,12 @@ def main():
         "scope":"read-only; no production, Railway, database or broker changes",
         "engine_source_ref":"elia-quant-1.3.2-full-motors-reversal",
         "engine_source_commit":"fcef4455d9032816a221fc28424ff7877c30342a",
+        "module_source_blobs":{
+            "fx_moe_signals.py":"c3747c219f95354e8b4489ecb845fa2a2019e196",
+            "scalping.py":"7bb3cc68d79cfacec8ae44c5e35b4a01b0861dce",
+            "elia_predictive_ai_v1.py":"df10f1162981e6c1b85051b698eec438ad89a852",
+            "probabilistic_forecast_v1.py":"b2a36ef2f0c45f4ad5c14191d3551d7691eda39e",
+        },
         "pairs":{},
     }
     for symbol in ("EURUSD","GBPUSD"):
