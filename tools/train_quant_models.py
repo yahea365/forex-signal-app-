@@ -173,11 +173,11 @@ def main():
             report["results"].append(item)
             (OUT/"training_report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False))
     (OUT/"training_report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False))
-    # Emit a checksum manifest for every trained model. The report itself is
-    # deliberately excluded because it contains the manifest-referenced names.
+    # Emit checksums for every model and the training report. The manifest itself
+    # is excluded; report integrity is required before any model can be approved.
     files={}
     for path in sorted(OUT.iterdir()):
-        if path.is_file() and path.name not in {"artifact_manifest.json","training_report.json"}:
+        if path.is_file() and path.name != "artifact_manifest.json":
             digest=hashlib.sha256(path.read_bytes()).hexdigest()
             files[path.name]=digest
     manifest={"schema_version":1,"model_version":report["model_version"],
