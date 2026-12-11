@@ -12,15 +12,16 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "app"))
 sys.path.insert(0, str(ROOT / "tools"))
 from elia_signal_auditor import (
     FILES, HISTORY, M15_MS, PIP, aggregate, load_pair, metrics,
     resolve_trade, weekend_gap,
 )
-from app.quant_lab.fx_moe_signals import enrich_fx_moe
-from app import elia_predictive_ai_v1 as predictive
-from app import probabilistic_forecast_v1 as probabilistic
-from app.quant_lab.scalping import ScalpConfig, ScalpContext, ScalpDecisionEngine
+from quant_lab.fx_moe_signals import enrich_fx_moe
+import elia_predictive_ai_v1 as predictive
+import probabilistic_forecast_v1 as probabilistic
+from quant_lab.scalping import ScalpConfig, ScalpContext, ScalpDecisionEngine
 
 class MoeBar:
     def __init__(self, ts, bar):
