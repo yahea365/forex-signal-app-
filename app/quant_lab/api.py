@@ -402,9 +402,9 @@ async def _market_poll_loop() -> None:
 async def _artifact_sync_loop() -> None:
     """Refresh public, checksum-verified model assets into the persistent Railway volume."""
     try:
-        interval = max(900, int(os.environ.get("ELIA_QUANT_ARTIFACT_SYNC_SECONDS", "1800")))
+        interval = max(300, int(os.environ.get("ELIA_QUANT_ARTIFACT_SYNC_SECONDS", "300")) )
     except (TypeError, ValueError, OverflowError):
-        interval = 1800
+        interval = 300
     global _artifact_sync_state
     while True:
         try:
