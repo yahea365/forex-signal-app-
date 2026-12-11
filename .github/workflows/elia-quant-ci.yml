@@ -1,5 +1,6 @@
 name: ELIA QUANT isolated CI
 # ELIA QUANT 1.3.2 release validation
+# Re-run full audit suite after 1.3.7 OBSERVER/Meta quarantine fixes.
 
 on:
   push:
