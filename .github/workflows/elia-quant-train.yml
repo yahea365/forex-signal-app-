@@ -63,7 +63,7 @@ jobs:
           files=manifest.get('files')
           if not isinstance(files,dict) or not files:
               raise SystemExit('No trained model files are available to publish')
-          names=['training_report.json','artifact_manifest.json',*files.keys()]
+          names=list(dict.fromkeys(['artifact_manifest.json',*files.keys()]))
           with zipfile.ZipFile('elia-quant-models.zip','w',compression=zipfile.ZIP_DEFLATED) as archive:
               for name in names:
                   path=root/name
