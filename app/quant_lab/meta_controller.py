@@ -123,11 +123,16 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
             reasons = list(dict.fromkeys(candidate["reasons"]))
             beta = _number(signal.get("beta"))
             if beta is None: beta = _number((signal.get("governance") or {}).get("beta"))
-            multiplier = 0.5 if beta is not None and abs(beta) >= 0.95 else 1.0
-            if multiplier < 1: reasons.append("REGIME_EXTREME")
+            beta_multiplier = 0.5 if beta is not None and abs(beta) >= 0.95 else 1.0
+            if beta_multiplier < 1: reasons.append("REGIME_EXTREME")
             soft_vetoes = list(dict.fromkeys(signal.get("soft_vetoes") or []))
-            if soft_vetoes: multiplier = min(multiplier, 0.5)
-            signal["risk_governance"] = {"regime_extreme": multiplier < 1, "risk_budget_multiplier": multiplier,
+            if soft_vetoes: beta_multiplier = min(beta_multiplier, 0.5)
+            # Preserve regime-router and volatility reductions attached upstream.
+            existing_risk = signal.get("risk_governance") if isinstance(signal.get("risk_governance"), dict) else {}
+            upstream_multiplier = _number(existing_risk.get("risk_budget_multiplier")) or 1.0
+            multiplier = min(upstream_multiplier, beta_multiplier)
+            signal["risk_governance"] = {**existing_risk,
+                "regime_extreme": beta_multiplier < 1, "risk_budget_multiplier": multiplier,
                 "beta": beta, "soft_vetoes": soft_vetoes, "execution_enabled": False}
             # REVERSAL candidates remain shadow-only until at least 50 resolved TP outcomes.
             engine_name = str(signal.get("motor_id") or signal.get("engine") or signal.get("source") or "").upper()
