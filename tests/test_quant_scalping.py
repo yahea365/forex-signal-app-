@@ -247,7 +247,7 @@ def test_scalp_data_gate_checks_h1_nan_and_invalid_ohlc():
     h1 = pd.DataFrame({"open":hclose,"high":hclose+.0004,
                        "low":hclose-.0004,"close":hclose}, index=hidx)
     h1.iloc[-1, h1.columns.get_loc("close")] = np.nan
-    ok, reason = gate_data(ScalpConfig(), m15, h1)
+    ok, reason = gate_data(ScalpConfig(max_nan_ratio=0.001), m15, h1)
     assert not ok and reason == "H1_NAN_RATIO_HIGH"
     h1.iloc[-1, h1.columns.get_loc("close")] = h1.iloc[-1]["open"]
     h1.iloc[-1, h1.columns.get_loc("high")] = h1.iloc[-1]["low"] - .0001
