@@ -146,7 +146,7 @@ def test_excessive_non_hard_veto_becomes_soft_annotation(monkeypatch):
     assert result["execution_enabled"] is False
 
 
-def test_two_correlated_technical_engines_promote_candidate_to_active(monkeypatch):
+def test_quarantined_core_scalp_cannot_promote_swing_candidate(monkeypatch):
     from app.quant_lab.quality_governance import VetoBalancer
     monkeypatch.setattr(VetoBalancer, "check_veto_health", lambda self, now=None: {})
     now_ms = int(__import__("time").time() * 1000)
@@ -158,8 +158,11 @@ def test_two_correlated_technical_engines_promote_candidate_to_active(monkeypatc
                        "motor_id": engine})
     symbols = {"EURUSD": {"signals": [scalp, swing]}}
     result = apply_meta_controller(symbols, {"quotes": {}}, now_ms, prior_signals={})
-    assert result["summary"]["active"] == 2
-    assert all(x["meta_decision"]["state"] == "ACTIVE" for x in symbols["EURUSD"]["signals"])
+    assert result["summary"]["active"] == 0
+    by_motor = {x["motor_id"]: x for x in result["decisions"]}
+    assert by_motor["CORE-SCALP"]["decision"] == "WATCHLIST"
+    assert by_motor["CORE-SWING"]["decision"] == "ACCEPTED"
+    assert "CORE-SCALP" not in by_motor["CORE-SWING"]["promotion"]["confirmed_engines"]
     assert result["execution_enabled"] is False
 
 
@@ -171,8 +174,8 @@ def test_soft_anti_chasing_veto_does_not_block_promotion(monkeypatch):
     now_ms = int(__import__("time").time() * 1000)
     signal = _sig("BUY", 1.1020, 1.1000, [1.1040, 1.1060, 1.1080])
     signal.update({"score": 3.8, "uncertainty": 0.1,
-                   "contributing_engines": ["CORE-SCALP", "CORE-SWING"],
-                   "motor_id": "CORE-SCALP"})
+                   "contributing_engines": ["CORE-SWING", "CORE-MULTI_DAY"],
+                   "motor_id": "CORE-SWING"})
     prior = {"EURUSD": [{"direction": "BUY", "entry": 1.1000,
                          "created_ms": now_ms - 60_000}]}
     symbols = {"EURUSD": {"signals": [signal]}}
@@ -192,8 +195,8 @@ def test_post_release_news_warning_alone_does_not_prevent_active_promotion(monke
     signal.update({
         "score": 3.8,
         "uncertainty": 0.1,
-        "contributing_engines": ["CORE-SCALP", "CORE-SWING"],
-        "motor_id": "CORE-SCALP",
+        "contributing_engines": ["CORE-SWING", "CORE-MULTI_DAY"],
+        "motor_id": "CORE-SWING",
         "governance": {"warnings": ["UNRESOLVED_HIGH_IMPACT_RELEASE"]},
     })
     symbols = {"EURUSD": {"signals": [signal]}}
