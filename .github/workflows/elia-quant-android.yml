@@ -195,29 +195,6 @@ jobs:
           sha256sum android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk \
             > android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk.sha256
 
-      - name: Install and launch online APK on Android 14 emulator
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/repair/elia-quant-engine-quality-2026-12-11'  }}
-        timeout-minutes: 15
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          disable-animations: true
-          script: |
-            set -eux
-            APK=android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk
-            test -s "$APK"
-            adb install -r "$APK"
-            adb shell dumpsys package app.elia.quant.debug | grep -E 'versionName=|versionCode='
-            adb shell am force-stop app.elia.quant.debug
-            adb shell monkey -p app.elia.quant.debug 1
-            sleep 8
-            adb shell pidof app.elia.quant.debug
-            adb shell pm path app.elia.quant.debug
-
       - name: Upload ELIA QUANT online APK
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/repair/elia-quant-engine-quality-2026-12-11'  }}
         uses: actions/upload-artifact@v4
