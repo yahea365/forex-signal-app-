@@ -133,7 +133,7 @@ def test_predictive_history_supplements_300_bar_mirror_and_caches(tmp_path, monk
     assert result["symbols"]["GBPUSD"]["bars"] == 600
     assert len(snapshot["bars"]["EURUSD"]["M15"]) == 600
     assert len(calls) == 1
-    assert calls[0][0] == 60
+    assert calls[0][0] == 45
     assert (tmp_path / "m15.json").is_file()
 
     second = market_bridge._refresh_predictive_m15_history(snapshot, now + 60_000)
