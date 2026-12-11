@@ -134,3 +134,41 @@ def test_excessive_non_hard_veto_becomes_soft_annotation(monkeypatch):
     assert "UNRESOLVED_HIGH_IMPACT_RELEASE_DISABLED" in kept["meta_decision"]["reason_codes"]
     assert kept["meta_decision"]["state"] == "ACCEPTED"
     assert result["execution_enabled"] is False
+
+
+def test_two_correlated_technical_engines_promote_candidate_to_active(monkeypatch):
+    from app.quant_lab.quality_governance import VetoBalancer
+    monkeypatch.setattr(VetoBalancer, "check_veto_health", lambda self, now=None: {})
+    now_ms = int(__import__("time").time() * 1000)
+    scalp = _sig("BUY", 1.1000, 1.0980, [1.1020, 1.1040, 1.1060])
+    swing = _sig("BUY", 1.1001, 1.0970, [1.1040, 1.1080, 1.1120])
+    for signal, engine in ((scalp, "CORE-SCALP"), (swing, "CORE-SWING")):
+        signal.update({"score": 3.8, "uncertainty": 0.1,
+                       "contributing_engines": ["CORE-SCALP", "CORE-SWING"],
+                       "motor_id": engine})
+    symbols = {"EURUSD": {"signals": [scalp, swing]}}
+    result = apply_meta_controller(symbols, {"quotes": {}}, now_ms, prior_signals={})
+    assert result["summary"]["active"] == 2
+    assert all(x["meta_decision"]["state"] == "ACTIVE" for x in symbols["EURUSD"]["signals"])
+    assert result["execution_enabled"] is False
+
+
+def test_soft_anti_chasing_veto_does_not_block_promotion(monkeypatch):
+    from app.quant_lab.quality_governance import VetoBalancer
+    monkeypatch.setattr(VetoBalancer, "check_veto_health", lambda self, now=None: {
+        "ANTI_CHASING_ENTRY": {"status": "DISABLED", "pct": 0.92}
+    })
+    now_ms = int(__import__("time").time() * 1000)
+    signal = _sig("BUY", 1.1020, 1.1000, [1.1040, 1.1060, 1.1080])
+    signal.update({"score": 3.8, "uncertainty": 0.1,
+                   "contributing_engines": ["CORE-SCALP", "CORE-SWING"],
+                   "motor_id": "CORE-SCALP"})
+    prior = {"EURUSD": [{"direction": "BUY", "entry": 1.1000,
+                         "created_ms": now_ms - 60_000}]}
+    symbols = {"EURUSD": {"signals": [signal]}}
+    result = apply_meta_controller(symbols, {"quotes": {}}, now_ms, prior_signals=prior)
+    assert result["summary"]["active"] == 1
+    kept = symbols["EURUSD"]["signals"][0]
+    assert kept["meta_decision"]["state"] == "ACTIVE"
+    assert kept["risk_governance"]["risk_budget_multiplier"] == 0.5
+    assert "ANTI_CHASING_ENTRY" in kept["risk_governance"]["soft_vetoes"]
