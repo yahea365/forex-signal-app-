@@ -53,7 +53,8 @@ def _compact_committee_payload(value: Any) -> dict[str, Any]:
         key: value[key] for key in (
             "version", "state", "action", "action_label_fa", "score", "severity",
             "news_priority", "manual_execution_required", "can_close_position",
-            "execution_enabled", "broker_order_sent",
+            "execution_enabled", "broker_order_sent", "symbol", "motor_id",
+            "decision", "reason_codes", "candidate_available", "direction", "entry",
         ) if key in value
     }
     components = value.get("components")
