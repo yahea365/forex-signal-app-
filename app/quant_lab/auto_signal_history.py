@@ -45,6 +45,34 @@ def _price(snapshot: dict[str, Any], symbol: str, direction: str) -> float | Non
     except (KeyError, TypeError, ValueError):
         return None
 
+def _compact_committee_payload(value: Any) -> dict[str, Any]:
+    """Keep only fields consumed by history cards; never rewrite persisted detail."""
+    if not isinstance(value, dict):
+        return {}
+    result = {
+        key: value[key] for key in (
+            "version", "state", "action", "action_label_fa", "score", "severity",
+            "news_priority", "manual_execution_required", "can_close_position",
+            "execution_enabled", "broker_order_sent",
+        ) if key in value
+    }
+    components = value.get("components")
+    if isinstance(components, dict):
+        compact = {}
+        for name, keys in {
+            "hurst": ("value", "state"),
+            "ou": ("z_score", "state"),
+            "divergence": ("confirmed_timeframes", "state"),
+            "atr_chandelier": ("candidate_stop", "state"),
+        }.items():
+            part = components.get(name)
+            if isinstance(part, dict):
+                compact[name] = {key: part[key] for key in keys if key in part}
+        if compact:
+            result["components"] = compact
+    return result
+
+
 def _finite_price(value: Any) -> float | None:
     try:
         number = float(value)
@@ -300,7 +328,7 @@ def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = 
               "model_version": raw.get("model_version"), "motor_observers": raw.get("motor_observers") or [],
               "entry": r["entry"], "stop_loss": r["stop_loss"], "take_profits": json.loads(r["take_profits_json"]),
               "current_target": r["current_target"], "status": r["status"], "outcome_price": r["outcome_price"],
-              "reason": r["reason"], "exit_committee": raw.get("exit_committee") or {}})
+              "reason": r["reason"], "exit_committee": _compact_committee_payload(raw.get("exit_committee"))})
     finally:
         con.close()
     return {"total": total, "open": open_count, "items": items,
@@ -309,7 +337,7 @@ def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = 
               "signal_id": e["signal_id"], "event": e["event_type"],
               "previous_direction": e["previous_direction"], "proposed_direction": e["proposed_direction"],
               "price": e["price"], "message": e["message"],
-              "details": json.loads(e["details_json"])} for e in events],
+              "details": _compact_committee_payload(json.loads(e["details_json"]))} for e in events],
             "execution_enabled": False}
 
 def record_scan(analysis: dict[str, Any], snapshot: dict[str, Any],
