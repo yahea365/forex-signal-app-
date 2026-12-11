@@ -74,11 +74,20 @@ def test_readonly_bridge_builds_two_pair_multiframe_snapshot(monkeypatch):
                        "https://elia-trade-production.example")
     monkeypatch.setenv("ELIA_QUANT_READONLY_TOKEN", "test-readonly-token")
     monkeypatch.setattr(market_bridge.httpx, "Client", FakeClient)
+    def fake_predictive_history(snapshot, now_ms):
+        for timeframe in ("M15", "H1", "H4", "D1"):
+            snapshot["bars"]["USDJPY"][timeframe] = [{"ts": now_ms - 60_000,
+                "open": 150.0, "high": 150.1, "low": 149.9, "close": 150.0,
+                "complete": True}]
+        return {"symbols": {}, "cache_refreshed": False, "refresh_error": None}
+    monkeypatch.setattr(market_bridge, "_refresh_predictive_m15_history", fake_predictive_history)
     result = market_bridge.build_readonly_snapshot()
     assert result["state"] == "READY"
     assert result["report"]["read_only"] is True
     assert result["report"]["write_requests"] == 0
-    assert result["report"]["ready_timeframes"] == 15
+    assert result["report"]["ready_timeframes"] == 14
+    assert result["report"]["total_timeframes"] == 14
+    assert result["report"]["optional_timeframes"] == ["USDJPY:M5"]
     assert result["report"]["fresh_quotes"] == 3
     assert set(result["snapshot"]["bars"]) == {"EURUSD", "GBPUSD", "USDJPY"}
     assert result["snapshot"]["quotes"]["EURUSD"]["source"].startswith("BiQuote:")
@@ -124,6 +133,7 @@ def test_predictive_history_supplements_300_bar_mirror_and_caches(tmp_path, monk
     assert result["symbols"]["GBPUSD"]["bars"] == 600
     assert len(snapshot["bars"]["EURUSD"]["M15"]) == 600
     assert len(calls) == 1
+    assert calls[0][0] == 60
     assert (tmp_path / "m15.json").is_file()
 
     second = market_bridge._refresh_predictive_m15_history(snapshot, now + 60_000)
