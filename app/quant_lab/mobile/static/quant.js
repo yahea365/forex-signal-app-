@@ -39,14 +39,16 @@ function activeTab(name){
  return true;
 }
 window.eliaQuantNavigate=activeTab;
-const tabBar=document.querySelector('.tabs');\nconst scalpRefresh=$('refreshScalping');if(scalpRefresh)scalpRefresh.addEventListener('click',loadScalping);
+const tabBar=document.querySelector('.tabs');
+const scalpRefresh=$('refreshScalping');if(scalpRefresh)scalpRefresh.addEventListener('click',loadScalping);
 if(tabBar){
  tabBar.addEventListener('click',event=>{
   const target=event.target;
   const button=target&&typeof target.closest==='function'?target.closest('button[data-tab]'):null;
   if(!button||!tabBar.contains(button))return;
   event.preventDefault();
-  activeTab(button.dataset.tab);\n  if(button.dataset.tab==='scalping')loadScalping();
+  activeTab(button.dataset.tab);
+  if(button.dataset.tab==='scalping')loadScalping();
  });
  tabBar.querySelectorAll('button[data-tab]').forEach(button=>{
   button.type='button';
