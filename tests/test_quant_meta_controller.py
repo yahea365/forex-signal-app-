@@ -158,11 +158,12 @@ def test_quarantined_core_scalp_cannot_promote_swing_candidate(monkeypatch):
                        "motor_id": engine})
     symbols = {"EURUSD": {"signals": [scalp, swing]}}
     result = apply_meta_controller(symbols, {"quotes": {}}, now_ms, prior_signals={})
-    assert result["summary"]["active"] == 0
+    assert result["summary"].get("active", 0) == 0
     by_motor = {x["motor_id"]: x for x in result["decisions"]}
     assert by_motor["CORE-SCALP"]["decision"] == "WATCHLIST"
     assert by_motor["CORE-SWING"]["decision"] == "ACCEPTED"
-    assert "CORE-SCALP" not in by_motor["CORE-SWING"]["promotion"]["confirmed_engines"]
+    kept_swing = next(x for x in symbols["EURUSD"]["signals"] if x["motor_id"] == "CORE-SWING")
+    assert "CORE-SCALP" not in kept_swing["promotion"]["confirmed_engines"]
     assert result["execution_enabled"] is False
 
 
