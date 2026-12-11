@@ -63,6 +63,10 @@ class ArtifactRegistry:
                         meta = entry.get(model_name) or {}
                         filename = meta.get("artifact") if isinstance(meta,dict) else None
                         item = {"state":"NOT_TRAINED_OR_NOT_VALIDATED","eligible":False,"artifact":filename}
+                        if isinstance(meta, dict):
+                            item["state"] = str(meta.get("state") or ("MODEL_NOT_APPROVED_FOR_INFERENCE" if meta.get("trained") else "NOT_TRAINED_OR_NOT_VALIDATED"))
+                            if meta.get("warning"):
+                                item["reason"] = str(meta.get("warning"))
                         if isinstance(meta,dict) and meta.get("inference_eligible") is True and filename:
                             candidate = (self.root / str(filename)).resolve()
                             if self.root not in candidate.parents:
