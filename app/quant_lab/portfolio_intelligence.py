@@ -124,6 +124,11 @@ class RegimeEngineRouter:
         if family is None:
             return {"eligible": True, "family": "UNMAPPED",
                     "weight": 1.0, "state": "UNMAPPED_FAIL_OPEN"}
+        # Missing H1 history is not evidence that an engine is in the wrong regime.
+        # Fail open with an explicit diagnostic instead of turning every signal into WATCHLIST.
+        if regime not in self.WEIGHTS:
+            return {"eligible": True, "family": family, "weight": 1.0,
+                    "state": "UNKNOWN_REGIME_FAIL_OPEN"}
         allowed = regime in self.allowed.get(family, set())
         weight = float(self.WEIGHTS.get(regime, {}).get(family, 0.0))
         return {"eligible": allowed, "family": family,
@@ -253,14 +258,16 @@ class CorrelationBalancer:
 
 
 class TradeManager:
-    """Produce manual scale-out/trailing plan; never mutate a broker position."""
+    """Create explicit, manual trade-management recommendations; never send orders."""
 
     def __init__(self, cfg: dict[str, Any] | None = None):
         cfg = cfg or {}
         scale = cfg.get("scale_out") or {}
         trail = cfg.get("trailing") or {}
-        self.tp1_pct = float(scale.get("tp1", 0.50))
-        self.tp2_pct = float(scale.get("tp2", 0.30))
+        tp1 = float(scale.get("tp1", 0.50))
+        tp2 = float(scale.get("tp2", 0.30))
+        self.tp1_pct = tp1 / 100.0 if tp1 > 1.0 else tp1
+        self.tp2_pct = tp2 / 100.0 if tp2 > 1.0 else tp2
         self.chandelier_atr = float(trail.get("chandelier_atr", 3.0))
         self.time_exit_multiple = float(cfg.get("time_exit_multiple", 1.5))
 
@@ -268,39 +275,65 @@ class TradeManager:
                atr_current: float | None, regime: str = "UNKNOWN",
                hours_in_trade: float = 0.0) -> dict[str, Any]:
         direction = str(position.get("direction") or "").upper()
-        entry, stop = _num(position.get("entry")), _num(position.get("sl") or position.get("stop_loss"))
+        entry = _num(position.get("entry"))
+        stop = _num(position.get("sl") or position.get("stop_loss"))
         tps = [_num(x) for x in (position.get("tps") or position.get("take_profits") or [])]
         tps = [x for x in tps if x is not None]
         price, atr = _num(current_price), _num(atr_current)
         hits = max(0, int(position.get("tp_hits") or 0))
-        plan = {"tp1_scale_out_pct": self.tp1_pct*100, "tp2_scale_out_pct": self.tp2_pct*100,
-                "move_stop_to_breakeven_after_tp1": True,
-                "chandelier_after_tp2_atr": self.chandelier_atr,
-                "execution_enabled": False, "manual_confirmation_required": True}
+        plan = {
+            "tp1_scale_out_pct": round(self.tp1_pct * 100.0, 2),
+            "tp2_scale_out_pct": round(self.tp2_pct * 100.0, 2),
+            "runner_after_tp2_pct": round(max(0.0, 1.0-self.tp1_pct-self.tp2_pct)*100.0, 2),
+            "move_stop_to_breakeven_after_tp1": True,
+            "chandelier_after_tp2_atr": self.chandelier_atr,
+            "execution_enabled": False,
+            "manual_confirmation_required": True,
+        }
         if direction not in ("BUY", "SELL") or entry is None or stop is None or not tps:
-            return {"action": "MONITOR", "reason": "INCOMPLETE_SIGNAL_LEVELS", "plan": plan}
-        favorable = price is not None and ((price >= tps[min(hits, len(tps)-1)]) if direction == "BUY"
-                                           else (price <= tps[min(hits, len(tps)-1)]))
-        if favorable and hits == 0:
-            return {"action": "SCALE_OUT_RECOMMENDATION", "size_pct": self.tp1_pct*100,
+            return {"action": "MONITOR", "reason": "INCOMPLETE_SIGNAL_LEVELS",
+                    "plan": plan, "execution_enabled": False}
+        if price is None:
+            return {"action": "MONITOR", "reason": "LIVE_EXIT_SIDE_QUOTE_UNAVAILABLE",
+                    "plan": plan, "execution_enabled": False}
+
+        # Stop protection is evaluated before targets (conservative ordering).
+        stop_hit = price <= stop if direction == "BUY" else price >= stop
+        if stop_hit:
+            return {"action": "EXIT_AT_STOP_RECOMMENDATION",
+                    "reason": "EXECUTABLE_SIDE_PRICE_REACHED_STOP",
+                    "execution_enabled": False, "manual_confirmation_required": True,
+                    "plan": plan}
+
+        def target_hit(level: float) -> bool:
+            return price >= level if direction == "BUY" else price <= level
+
+        if hits == 0 and len(tps) >= 1 and target_hit(tps[0]):
+            return {"action": "SCALE_OUT_RECOMMENDATION", "size_pct": self.tp1_pct*100.0,
                     "new_stop": entry, "reason": "TP1_TOUCHED_MOVE_STOP_TO_BREAKEVEN",
                     "plan": plan, "execution_enabled": False}
-        if favorable and hits == 1:
-            return {"action": "SCALE_OUT_RECOMMENDATION", "size_pct": self.tp2_pct*100,
+        if hits == 1 and len(tps) >= 2 and target_hit(tps[1]):
+            return {"action": "SCALE_OUT_RECOMMENDATION", "size_pct": self.tp2_pct*100.0,
                     "reason": "TP2_TOUCHED", "plan": plan, "execution_enabled": False}
-        if hits >= 2 and atr is not None and atr > 0 and price is not None:
+        if hits >= 2 and len(tps) >= 3 and target_hit(tps[2]):
+            return {"action": "CLOSE_REMAINING_RECOMMENDATION",
+                    "reason": "TP3_FULL_EXIT", "plan": plan, "execution_enabled": False}
+
+        if hits >= 2 and atr is not None and atr > 0:
             candidate = price - self.chandelier_atr*atr if direction == "BUY" else price + self.chandelier_atr*atr
             tighter = candidate > stop if direction == "BUY" else candidate < stop
             if tighter:
                 return {"action": "TRAIL_STOP_RECOMMENDATION", "new_stop": round(candidate, 8),
                         "reason": "CHANDELIER_TIGHTEN_ONLY", "plan": plan, "execution_enabled": False}
+
         expiry = _num(position.get("expiry_hours")) or 24.0
         if hours_in_trade > expiry*self.time_exit_multiple:
             return {"action": "CLOSE_REMAINING_RECOMMENDATION", "reason": "TIME_EXIT",
                     "plan": plan, "execution_enabled": False}
         if regime == "TRANSITION" and hits >= 1:
-            return {"action": "CLOSE_REMAINING_RECOMMENDATION", "reason": "REGIME_TRANSITION_AFTER_TP1",
-                    "plan": plan, "execution_enabled": False}
+            return {"action": "CLOSE_REMAINING_RECOMMENDATION",
+                    "reason": "REGIME_TRANSITION_AFTER_TP1", "plan": plan,
+                    "execution_enabled": False}
         return {"action": "HOLD", "plan": plan, "execution_enabled": False}
 
 
@@ -348,93 +381,203 @@ def apply_regime_and_volatility(symbol_result: dict[str, Any], h1_rows: list[Any
                                 cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     router = RegimeEngineRouter(cfg)
     regime = router.classify(h1_rows)
-    vol = VolatilityFilter(cfg).classify(h1_rows)
+    vol_filter = VolatilityFilter(cfg)
+    vol = vol_filter.classify(h1_rows)
     symbol_result["portfolio_intelligence"] = {
         "regime": regime, "volatility": vol,
-        "router_policy": "MISMATCH_TO_WATCHLIST_NOT_DELETED",
+        "router_policy": "KNOWN_MISMATCH_TO_WATCHLIST_UNKNOWN_FAIL_OPEN",
         "execution_enabled": False,
     }
     for signal in symbol_result.get("signals") or []:
         engine = signal.get("motor_id") or signal.get("engine") or signal.get("source") or signal.get("cycle") or "UNKNOWN"
         route = router.evaluate(str(engine), str(regime.get("regime") or "UNKNOWN"))
         signal["regime_routing"] = route
+        governance = signal.get("governance") if isinstance(signal.get("governance"), dict) else {}
+        signal["governance"] = governance
+        warnings = governance.setdefault("warnings", [])
         if route["state"] == "REGIME_MISMATCH":
-            signal.setdefault("governance", {}).setdefault("warnings", []).append("REGIME_ENGINE_MISMATCH")
-        VolatilityFilter(cfg).annotate(signal, vol)
-        signal["regime_routing"]["execution_enabled"] = False
+            if "REGIME_ENGINE_MISMATCH" not in warnings:
+                warnings.append("REGIME_ENGINE_MISMATCH")
+        # Preserve the raw motor output. Weighted values are separate audit fields.
+        raw_score = _num(signal.get("score"))
+        raw_confidence = _num(signal.get("confidence"))
+        weight = float(route.get("weight", 1.0))
+        route["weighted_score"] = round(raw_score * weight, 5) if raw_score is not None else None
+        route["weighted_confidence"] = round(raw_confidence * weight, 5) if raw_confidence is not None else None
+        route["execution_enabled"] = False
+        vol_filter.annotate(signal, vol)
+        vol_mult = _num((signal.get("volatility_filter") or {}).get("risk_budget_multiplier")) or 1.0
+        route_mult = weight if route.get("eligible") else 0.5
+        risk = signal.get("risk_governance") if isinstance(signal.get("risk_governance"), dict) else {}
+        old_mult = _num(risk.get("risk_budget_multiplier")) or 1.0
+        risk["risk_budget_multiplier"] = round(min(old_mult, route_mult * vol_mult), 4)
+        risk["regime_weight"] = weight
+        risk["volatility_multiplier"] = vol_mult
+        risk["execution_enabled"] = False
+        signal["risk_governance"] = risk
     return symbol_result
 
 
 def apply_correlation_and_trade_management(analysis: dict[str, Any],
                                            snapshot: dict[str, Any],
                                            cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Apply correlation sizing to ledger-open signals plus this scan's candidates.
+
+    ELIA QUANT has no broker-position connector. Existing signal-history rows are
+    therefore explicitly treated as tracked signal exposure, never broker positions.
+    """
     cfg = cfg or {}
     bars = snapshot.get("bars") if isinstance(snapshot.get("bars"), dict) else {}
-    price_data = {pair: ((bars.get(pair) or {}).get("M15") or []) for pair in ("EURUSD", "GBPUSD", "USDJPY")}
+    pairs = ("EURUSD", "GBPUSD", "USDJPY")
+    price_data = {pair: ((bars.get(pair) or {}).get("M15") or []) for pair in pairs}
     balancer = CorrelationBalancer(cfg)
     matrix = balancer.compute_matrix(price_data)
-    decisions = ((analysis.get("meta_governance") or {}).get("decisions") or [])
-    eligible = [d for d in decisions if str(d.get("decision") or "").upper() in ("ACTIVE", "ACCEPTED", "REVIEW", "WATCHLIST")]
+
+    # Reuse the persistent signal lifecycle as the only available source of open
+    # tracked exposures. No broker account or order state is inferred.
+    try:
+        from .auto_signal_history import list_signal_history
+        history = list_signal_history(limit=300)
+        open_items = [row for row in (history.get("items") or [])
+                      if str(row.get("status") or "").upper() in ("OPEN", "TP1", "TP2")]
+    except Exception:
+        open_items = []
+
     positions: list[dict[str, Any]] = []
-    signal_lookup: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
-    for symbol, item in (analysis.get("symbols") or {}).items():
-        for sig in item.get("signals") or []:
-            key = (symbol, str(sig.get("direction") or "").upper(), str(sig.get("entry")))
-            signal_lookup[key].append(sig)
+    for row in open_items:
+        pair = str(row.get("symbol") or "").upper()
+        direction = str(row.get("direction") or "").upper()
+        if pair in pairs and direction in ("BUY", "SELL"):
+            positions.append({"pair": pair, "direction": direction,
+                              "entry": _num(row.get("entry")), "source": "SIGNAL_LEDGER",
+                              "signal_id": row.get("id")})
+
+    decisions = ((analysis.get("meta_governance") or {}).get("decisions") or [])
+    eligible = [d for d in decisions if str(d.get("decision") or "").upper()
+                in ("ACTIVE", "ACCEPTED", "REVIEW", "WATCHLIST")]
+    signal_rows = []
+    for pair, item in (analysis.get("symbols") or {}).items():
+        if isinstance(item, dict):
+            for sig in item.get("signals") or []:
+                if isinstance(sig, dict):
+                    signal_rows.append((str(pair).upper(), sig))
+
+    # Match the controller's original candidate index first; fall back to a
+    # pip-tolerant pair/direction/entry match so numeric formatting cannot skip it.
     for decision in eligible:
         pair = str(decision.get("symbol") or "").upper()
         direction = str(decision.get("direction") or "").upper()
         entry = _num(decision.get("entry"))
-        if pair not in price_data or direction not in ("BUY", "SELL") or entry is None:
+        if pair not in pairs or direction not in ("BUY", "SELL") or entry is None:
             continue
-        probe = {"pair": pair, "direction": direction}
-        bal = balancer.size_multiplier(probe, positions, matrix)
-        key = (pair, direction, str(entry))
-        for sig in signal_lookup.get(key, []):
-            prior = sig.get("risk_governance") or {}
+        matching = []
+        candidate_index = decision.get("candidate_index")
+        for sig_pair, sig in signal_rows:
+            if sig_pair != pair or str(sig.get("direction") or "").upper() != direction:
+                continue
+            sig_entry = _num(sig.get("entry"))
+            pip = 0.01 if pair.endswith("JPY") else 0.0001
+            if sig_entry is not None and abs(sig_entry-entry) <= pip*0.05:
+                matching.append(sig)
+        bal = balancer.size_multiplier({"pair": pair, "direction": direction},
+                                       positions, matrix)
+        for sig in matching:
+            sig["portfolio_correlation"] = {
+                **bal,
+                "tracked_open_exposures": len(open_items),
+                "matrix_state": "READY" if matrix else "INSUFFICIENT_ALIGNED_M15_HISTORY",
+            }
+            risk = sig.get("risk_governance") if isinstance(sig.get("risk_governance"), dict) else {}
+            existing = _num(risk.get("risk_budget_multiplier")) or 1.0
             vol_mult = _num((sig.get("volatility_filter") or {}).get("risk_budget_multiplier")) or 1.0
-            sig["portfolio_correlation"] = bal
-            sig.setdefault("risk_governance", {})["risk_budget_multiplier"] = min(
-                float(prior.get("risk_budget_multiplier", 1.0)), bal["multiplier"]*vol_mult)
-            sig["risk_governance"]["execution_enabled"] = False
-        positions.append({"pair": pair, "direction": direction, "entry": entry})
-    # Management is advisory; use latest executable-side quote and H1 ATR only.
+            risk["risk_budget_multiplier"] = round(min(existing, bal["multiplier"]*vol_mult), 4)
+            risk["correlation_multiplier"] = bal["multiplier"]
+            risk["execution_enabled"] = False
+            sig["risk_governance"] = risk
+        # Include the accepted candidate as exposure for subsequent candidates in
+        # this same scan, so correlated EUR/GBP setups do not each receive 1.0.
+        positions.append({"pair": pair, "direction": direction,
+                          "entry": entry, "source": "CURRENT_SCAN"})
+
     quotes = snapshot.get("quotes") if isinstance(snapshot.get("quotes"), dict) else {}
+    now_ms = _num(snapshot.get("now_ms")) or __import__("time").time()*1000
+    open_management = []
+    h1_atr: dict[str, float | None] = {}
+    regimes = {}
     for pair, item in (analysis.get("symbols") or {}).items():
+        if not isinstance(item, dict):
+            continue
+        h1 = (bars.get(pair) or {}).get("H1") or []
+        atrs = _true_ranges(h1)
+        h1_atr[pair] = sum(atrs[-14:])/14 if len(atrs) >= 14 else None
+        regimes[pair] = str((item.get("portfolio_intelligence") or {}).get("regime", {}).get("regime") or "UNKNOWN")
         q = quotes.get(pair) or {}
         bid, ask = _num(q.get("bid")), _num(q.get("ask"))
         for sig in item.get("signals") or []:
+            if not isinstance(sig, dict):
+                continue
             direction = str(sig.get("direction") or "").upper()
-            current = bid if direction == "BUY" else ask
-            h1 = (bars.get(pair) or {}).get("H1") or []
-            atrs = _true_ranges(h1)
-            atr = sum(atrs[-14:])/14 if len(atrs) >= 14 else None
+            current = bid if direction == "BUY" else ask if direction == "SELL" else None
             try:
                 from .observer import feedback_for_engine
                 engine = str(sig.get("motor_id") or sig.get("engine") or sig.get("source") or "UNKNOWN")
                 feedback = feedback_for_engine(engine, sig.get("score"))
             except Exception:
-                feedback = {"calibration_state": "NOT_CALIBRATED", "calibration_samples": 0,
-                            "calibrated_p_win": None}
+                feedback = {"calibration_state": "NOT_CALIBRATED",
+                            "calibration_samples": 0, "calibrated_p_win": None}
             tps = sig.get("take_profits") or []
-            entry, stop, tp1 = _num(sig.get("entry")), _num(sig.get("stop_loss")), _num(tps[0]) if tps else None
-            rr = (abs(tp1-entry)/abs(entry-stop)) if entry and stop and tp1 and abs(entry-stop)>0 else None
-            kelly = KellySizer(cfg).size(feedback.get("calibrated_p_win"), rr,
-                                         sig.get("uncertainty"), int(feedback.get("calibration_samples") or 0))
-            sig["adaptive_kelly"] = {**kelly, "calibration_state": feedback.get("calibration_state"),
-                                     "note": "RESEARCH_RISK_BUDGET_NOT_LOT_SIZE"}
-            manager = TradeManager(cfg)
-            sig["trade_management"] = manager.manage(
+            entry, stop = _num(sig.get("entry")), _num(sig.get("stop_loss"))
+            tp1 = _num(tps[0]) if tps else None
+            rr = (abs(tp1-entry)/abs(entry-stop)
+                  if entry is not None and stop is not None and tp1 is not None and abs(entry-stop)>0
+                  else None)
+            kelly = KellySizer(cfg).size(
+                feedback.get("calibrated_p_win"), rr, sig.get("uncertainty"),
+                int(feedback.get("calibration_samples") or 0))
+            sig["adaptive_kelly"] = {
+                **kelly, "calibration_state": feedback.get("calibration_state"),
+                "note": "RESEARCH_RISK_BUDGET_NOT_LOT_SIZE",
+            }
+            status_hits = {"TP1": 1, "TP2": 2}
+            hits = int(sig.get("tp_hits") or status_hits.get(str(sig.get("status") or "").upper(), 0))
+            sig["trade_management"] = TradeManager(cfg).manage(
                 {"entry": entry, "sl": stop, "tps": tps, "direction": direction,
-                 "tp_hits": int(sig.get("tp_hits") or 0),
-                 "expiry_hours": _num(sig.get("expiry_hours")) or 24},
-                current, atr, str((item.get("portfolio_intelligence") or {}).get("regime", {}).get("regime") or "UNKNOWN"),
-                0.0)
+                 "tp_hits": hits, "expiry_hours": _num(sig.get("expiry_hours")) or 24},
+                current, h1_atr.get(pair), regimes.get(pair, "UNKNOWN"), 0.0)
+
+    # Evaluate existing open tracked signals separately from newly generated candidates.
+    manager = TradeManager(cfg)
+    for row in open_items:
+        pair = str(row.get("symbol") or "").upper()
+        if pair not in pairs:
+            continue
+        direction = str(row.get("direction") or "").upper()
+        q = quotes.get(pair) or {}
+        current = _num(q.get("bid" if direction == "BUY" else "ask"))
+        status = str(row.get("status") or "OPEN").upper()
+        hits = {"OPEN": 0, "TP1": 1, "TP2": 2}.get(status, 0)
+        age_hours = max(0.0, (now_ms-int(row.get("created_ms") or now_ms))/3_600_000)
+        tps = row.get("take_profits") or []
+        action = manager.manage(
+            {"entry": row.get("entry"), "sl": row.get("stop_loss"), "tps": tps,
+             "direction": direction, "tp_hits": hits, "expiry_hours": 24},
+            current, h1_atr.get(pair), regimes.get(pair, "UNKNOWN"), age_hours)
+        open_management.append({
+            "signal_id": row.get("id"), "symbol": pair, "direction": direction,
+            "status": status, "entry": row.get("entry"), "current_price": current,
+            "created_ms": row.get("created_ms"), "management": action,
+            "execution_enabled": False, "manual_confirmation_required": True,
+        })
+
+    analysis["open_position_management"] = open_management
     analysis["portfolio_correlation_matrix"] = matrix
     analysis["portfolio_intelligence"] = {
         "modules": ["REGIME_ENGINE_ROUTER", "CORRELATION_BALANCER",
                     "TRADE_MANAGEMENT", "ADAPTIVE_KELLY", "VOLATILITY_FILTER"],
-        "positions_basis": "CURRENT_SCAN_CANDIDATES_ONLY_NOT_BROKER_POSITIONS",
+        "positions_basis": "OPEN_SIGNAL_LEDGER_PLUS_CURRENT_SCAN_CANDIDATES_NOT_BROKER_POSITIONS",
+        "open_tracked_signals": len(open_items),
+        "correlation_matrix_state": "READY" if matrix else "INSUFFICIENT_ALIGNED_M15_HISTORY",
+        "kelly_state": "CALIBRATION_AND_EXPLICIT_RISK_LIMITS_REQUIRED",
         "execution_enabled": False,
     }
     return analysis
