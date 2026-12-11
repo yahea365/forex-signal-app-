@@ -338,9 +338,9 @@ class ScalpDecisionEngine:
         rsi_now = float(rsi_series.iloc[-1]) if pd.notna(rsi_series.iloc[-1]) else None
         rsi_prev = float(rsi_series.iloc[-2]) if len(rsi_series) > 1 and pd.notna(rsi_series.iloc[-2]) else None
         if rsi_now is not None and rsi_prev is not None:
-            if direction == "BUY" and 50.0 < rsi_now < 75.0 and rsi_now >= rsi_prev:
+            if direction == "BUY" and rsi_now > 50.0 and rsi_now >= rsi_prev:
                 confirmations += 1; notes.append("RSI_MOMENTUM_UP")
-            elif direction == "SELL" and 25.0 < rsi_now < 50.0 and rsi_now <= rsi_prev:
+            elif direction == "SELL" and rsi_now < 50.0 and rsi_now <= rsi_prev:
                 confirmations += 1; notes.append("RSI_MOMENTUM_DOWN")
         if ctx.scalp_score is not None and math.isfinite(float(ctx.scalp_score)):
             if (direction == "BUY" and ctx.scalp_score > 0) or (direction == "SELL" and ctx.scalp_score < 0):
