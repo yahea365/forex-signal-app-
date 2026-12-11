@@ -84,8 +84,8 @@ class VetoBalancer:
             pct = count / total
             if name in HARD_VETOES:
                 status = "HARD_VETO"
-            elif pct > self.max_reject_pct * 1.5:
-                status = "SOFT_MODE"
+            elif pct > min(0.95, self.max_reject_pct * 1.5):
+                status = "DISABLED"
             elif pct > self.max_reject_pct:
                 status = "SOFT_MODE"
             else:
@@ -94,17 +94,28 @@ class VetoBalancer:
                 "count": count, "total_candidates": total,
                 "pct": round(pct, 4), "cap_pct": self.max_reject_pct,
                 "status": status,
+                "policy": ("NEVER_SOFTEN_DATA_OR_PRICE_INTEGRITY" if status == "HARD_VETO"
+                           else "ANNOTATE_AND_REDUCE_RISK_NOT_REJECT" if status in ("SOFT_MODE", "DISABLED")
+                           else "NORMAL"),
+                "execution_enabled": False,
             }
         return health
 
-    def apply_soft_mode(self, veto_name: str, signal: dict[str, Any]) -> dict[str, Any]:
-        meta = signal.setdefault("risk_governance", {})
-        meta.setdefault("soft_vetoes", []).append(veto_name)
-        # Annotation only. No order size is computed or sent.
-        meta["risk_budget_multiplier"] = min(
-            float(meta.get("risk_budget_multiplier", 1.0)), 0.5
-        )
+    def apply_soft_mode(self, veto_name: str, signal: dict[str, Any],
+                        multiplier: float = 0.5, disabled: bool = False) -> dict[str, Any]:
+        meta = signal.get("risk_governance")
+        if not isinstance(meta, dict):
+            meta = {}
+        soft = list(meta.get("soft_vetoes") or [])
+        if veto_name not in soft:
+            soft.append(veto_name)
+        bounded = max(0.0, min(1.0, float(multiplier)))
+        previous = _finite(meta.get("risk_budget_multiplier"))
+        meta["risk_budget_multiplier"] = min(previous if previous is not None else 1.0, bounded)
+        meta["soft_vetoes"] = soft
+        meta["veto_policy"] = "DISABLED" if disabled else "SOFT_MODE"
         meta["execution_enabled"] = False
+        signal["risk_governance"] = meta
         return signal
 
 
