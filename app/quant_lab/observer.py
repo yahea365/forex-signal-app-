@@ -9,6 +9,9 @@ import json, math, os, sqlite3, time, hashlib
 from pathlib import Path
 from typing import Any
 
+CYCLE_TIMEOUT_MINUTES = {"SCALP": 90, "SWING": 2 * 24 * 60,
+                         "MULTI_DAY": 7 * 24 * 60, "REVERSAL": 240}
+
 def _db_path(path: str | None = None) -> str:
     return path or os.environ.get("ELIA_QUANT_SIGNAL_DB", "/data/elia_quant_signal_history.sqlite3")
 
@@ -56,10 +59,14 @@ def record_candidates(analysis: dict[str,Any], scan_signature: str, path: str|No
             engine=str(d.get("motor_id") or d.get("engine") or "UNKNOWN")
             cycle=str(d.get("cycle") or "UNKNOWN").upper()
             ident=hashlib.sha256(f"{scan_signature}|{symbol}|{i}|{engine}|{direction}|{entry:.8f}".encode()).hexdigest()[:32]
-            ttl=max(1,min(10080,int(d.get("expires_minutes") or 1440)))
-            # Rejected and watchlist candidates are counterfactuals, not open-ended records.
-            if str(d.get("decision") or "REVIEW").upper() in ("REJECTED", "WATCHLIST", "VETOED"):
-                ttl=min(ttl, 1440)
+            requested_ttl = d.get("expires_minutes")
+            try:
+                requested_ttl = int(requested_ttl) if requested_ttl is not None else CYCLE_TIMEOUT_MINUTES.get(cycle, 1440)
+            except (TypeError, ValueError, OverflowError):
+                requested_ttl = CYCLE_TIMEOUT_MINUTES.get(cycle, 1440)
+            # Counterfactual candidates use the same cycle horizon as live signal lifecycle.
+            # WATCHLIST/REJECTED status must not silently shorten SWING/MULTI_DAY evaluation.
+            ttl = max(1, min(10080, requested_ttl))
             def finite(v):
                 try:
                     x=float(v); return x if math.isfinite(x) else None
@@ -123,7 +130,7 @@ def _counterfactual_bars(snapshot:dict[str,Any],symbol:str,cycle:str,created_ms:
     return []
 
 def update_counterfactuals(snapshot:dict[str,Any],path:str|None=None,
-                         max_age_hours:int=48)->dict[str,Any]:
+                         max_age_hours:int=192)->dict[str,Any]:
     """Resolve rejected and accepted candidates from post-creation OHLC ranges.
 
     When stop and target occur in the same candle, SL wins conservatively.
