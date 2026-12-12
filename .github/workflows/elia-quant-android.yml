@@ -52,7 +52,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: elia-quant-android-${{ github.event.pull_request.head.ref || github.ref_name }}
+  group: elia-quant-android-${{ github.event_name }}-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -137,7 +137,7 @@ jobs:
             > android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk.sha256
 
       - name: Upload ELIA QUANT offline APK
-        if: ${{ github.ref != 'refs/heads/repair/usdjpy-calculation-audit-20261212' && github.head_ref != 'repair/usdjpy-calculation-audit-20261212' && github.ref != 'refs/heads/design/elia-quant-account-polish' && github.head_ref != 'design/elia-quant-account-polish' }}
+        if: ${{ github.ref != 'refs/heads/repair/usdjpy-calculation-audit-20261212' && github.head_ref != 'repair/usdjpy-calculation-audit-20261212' && github.ref != 'refs/heads/design/elia-quant-account-polish' && github.head_ref != 'design/elia-quant-account-polish' && github.ref != 'refs/heads/release/elia-quant-android14-staging-20261212' && github.head_ref != 'release/elia-quant-android14-staging-20261212' }}
         uses: actions/upload-artifact@v4
         with:
           name: elia-quant-android-offline-apk
