@@ -147,7 +147,7 @@ def fetch_dukascopy_m5(*, days: int=3, symbols: tuple[str, ...]=("USDJPY",),
         raise ValueError("unsupported symbol")
     now_ms=int(time.time()*1000) if now_ms is None else int(now_ms)
     end=datetime.fromtimestamp(now_ms/1000,tz=timezone.utc).date()
-    start=end-timedelta(days=days)
+    start=end-timedelta(days=days-1)
     owns=client is None
     http=client or httpx.Client(timeout=20.0,follow_redirects=True)
     result={}
