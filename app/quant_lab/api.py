@@ -365,7 +365,11 @@ async def _run_automatic_analysis_unlocked(snapshot: dict[str, Any], force: bool
         }
         # Signal Ledger records accepted, review and vetoed candidates independently.
         decision_ledger = await asyncio.to_thread(record_signal_decisions, analysis, signature)
-        lifecycle = await asyncio.to_thread(update_signal_history, analysis, snapshot)\n        mt4_queue_state = await asyncio.to_thread(enqueue_active_signals, analysis)
+        lifecycle = await asyncio.to_thread(update_signal_history, analysis, snapshot)\n        try:
+            mt4_queue_state = await asyncio.to_thread(enqueue_active_signals, analysis)
+        except Exception as mt4_exc:
+            logger.exception("mt4_signal_queue_failed")
+            mt4_queue_state = {"state":"ERROR","queued":0,"reason":type(mt4_exc).__name__}
         try:
             observer_record = await asyncio.to_thread(observer_record_candidates, analysis, signature)
             # Resolve the independent Auditor ledger itself, including REJECTED/WATCHLIST candidates.
