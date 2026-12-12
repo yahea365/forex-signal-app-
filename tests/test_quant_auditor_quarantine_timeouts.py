@@ -48,3 +48,49 @@ def test_auditor_dashboard_shows_independent_meta_and_engine_performance():
     assert "تضمین یا دقت اثبات‌شده نیست" in html
     assert "meta_controller_performance" in js
     assert "عملکرد مستقل موتور و چرخه" in js
+
+
+
+def test_valid_usdjpy_quote_and_three_decimal_levels_pass_calculation_audit():
+    signal = _candidate()
+    now_ms = 1_800_000_000_000
+    quote = {
+        "bid": 155.123, "ask": 155.133, "ts": now_ms - 1_000,
+        "source": "BiQuote:test-provider",
+    }
+    _apply_pair_eligibility_guard(signal, "USDJPY", quote, now_ms)
+    assert signal["usd_jpy_calculation_audit"]["state"] == "PASSED"
+    assert signal["usd_jpy_calculation_audit"]["pip_size"] == 0.01
+    assert signal["usd_jpy_calculation_audit"]["price_decimals"] == 3
+    assert signal["usd_jpy_eligibility"]["state"] == "ELIGIBLE_FOR_META_REVIEW"
+    assert signal["usd_jpy_eligibility"]["accepted_for_signal_history"] is True
+    assert "USDJPY_CALCULATION_QUARANTINE" not in signal["governance"]["warnings"]
+
+    result = apply_meta_controller(
+        {"USDJPY": {"signals": [signal]}}, {"quotes": {"USDJPY": quote}},
+        now_ms, prior_signals={},
+    )
+    decision = result["decisions"][0]
+    assert decision["decision"] != "REJECTED"
+    assert "USDJPY_CALCULATION_QUARANTINE" not in decision["reason_codes"]
+    assert result["execution_enabled"] is False
+
+
+def test_usdjpy_calculation_audit_rejects_stale_quote_and_wrong_price_order():
+    now_ms = 1_800_000_000_000
+    stale = _candidate()
+    _apply_pair_eligibility_guard(stale, "USDJPY", {
+        "bid": 155.123, "ask": 155.133, "ts": now_ms - 91_000,
+        "source": "BiQuote:test-provider",
+    }, now_ms)
+    assert stale["usd_jpy_calculation_audit"]["state"] == "FAILED"
+    assert "STALE_OR_FUTURE_QUOTE" in stale["usd_jpy_calculation_audit"]["errors"]
+
+    inverted = _candidate()
+    inverted["take_profits"] = [155.023, 155.323, 155.423]
+    _apply_pair_eligibility_guard(inverted, "USDJPY", {
+        "bid": 155.123, "ask": 155.133, "ts": now_ms - 1_000,
+        "source": "BiQuote:test-provider",
+    }, now_ms)
+    assert inverted["usd_jpy_calculation_audit"]["state"] == "FAILED"
+    assert "USDJPY_CALCULATION_QUARANTINE" in inverted["governance"]["warnings"]
