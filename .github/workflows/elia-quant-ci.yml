@@ -10,6 +10,8 @@ on:
     paths:
       - "Dockerfile.quant"
       - "app/quant_lab/**"
+      - "app/request_throttle.py"
+      - "tests/test_quant_api_rate_limit.py"
       - "tests/test_quant_scalping.py"
       - "app/quant_lab/release_137/**"
       - "tests/test_release_137_governance.py"
@@ -59,7 +61,7 @@ on:
       - ".github/workflows/elia-quant-train.yml"
       - ".github/workflows/elia-quant-ci.yml"
   pull_request:
-    branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.7-audit-repairs]
+    branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.7-audit-repairs, elia-quant-1.3.7-audit-fixes]
   workflow_dispatch:
 
 permissions:
