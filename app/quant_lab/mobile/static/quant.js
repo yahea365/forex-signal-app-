@@ -517,7 +517,7 @@ function renderGlobalCurrencyImpact(data){
  const target=$('globalCurrencyImpactBanner');if(!target)return;
  const now=Date.now(),storeKey='elia_quant_currency_impact_v1';
  let state={};try{state=JSON.parse(localStorage.getItem(storeKey)||'{}')||{};}catch(_){}
- const events=((((data||{}).news||{}).events)||[]).filter(e=>['USD','EUR','GBP','JPY'].includes(String(e.currency||e.country||'').toUpperCase()));
+ const events=((((data||{}).news||{}).events)||[]).filter(e=>['USD','EUR','GBP','JPY'].includes(String(e.currency||e.country||'').toUpperCase())).filter(e=>newsImpact(e)==='high');
  for(const event of events){
   const currency=String(event.currency||event.country||'').toUpperCase(),at=eventTimeMs(event);
   if(!at||now<at||now-at>30*60_000)continue;
