@@ -39,7 +39,7 @@ string JsonValue(string json,string key){
    return Trim(StringSubstr(json,p,e-p));
 }
 double JNum(string j,string k){ return StrToDouble(JsonValue(j,k)); }
-bool JBool(string j,string k){ string v=StringToLower(JsonValue(j,k)); return(v=="true" || v=="1"); }
+bool JBool(string j,string k){ string v=JsonValue(j,k); StringToLower(v); return(v=="true" || v=="1"); }
 string Url(string path){ string b=ELIA_API_BASE; while(StringLen(b)>0 && StringSubstr(b,StringLen(b)-1,1)=="/")b=StringSubstr(b,0,StringLen(b)-1); return b+path; }
 
 bool Http(string method,string path,string body,string &out){
@@ -69,7 +69,7 @@ double LotsForRisk(double entry,double sl){
    return NormalizeDouble(lots,2);
 }
 bool ModeEnabled(string mode){
-   mode=StringToLower(mode);
+   StringToLower(mode);
    if(mode=="scalp")return EnableScalp;
    if(mode=="swing")return EnableSwing;
    if(mode=="multiday" || mode=="multi_day" || mode=="multi-day")return EnableMultiDay;
@@ -88,7 +88,7 @@ void PollSignals(){
    if(id=="" || id==g_lastSignalId || JsonValue(response,"status")!="queued")return;
    if(JsonValue(response,"source")!="elia_quant")return;
    if(!ModeEnabled(JsonValue(response,"mode")))return;
-   string side=StringToUpper(JsonValue(response,"side"));
+   string side=JsonValue(response,"side"); StringToUpper(side);
    double sl=JNum(response,"sl"), tp=JNum(response,"tp");
    if(sl<=0 || tp<=0 || (side!="BUY" && side!="SELL"))return;
    RefreshRates(); double price=(side=="BUY"?Ask:Bid);
