@@ -215,7 +215,7 @@ void PollSignals() {
    if(ticket>0) {
       g_lastSignalId=id;
       string ack="{\"signal_id\":\""+id+"\",\"ticket\":"+IntegerToString(ticket)+
-                 ",\"status\":\"executed\",\"account\":"+IntegerToString(AccountNumber())+"}";
+                 ",\"status\":\"executed\",\"account\":"+IntegerToString(AccountNumber())+",\"server\":\""+AccountServer()+"\"}";
       string ignored;
       Http("POST","/mt4/ack",ack,ignored);
       Print("ELIA signal executed id=",id," ticket=",ticket);
