@@ -750,7 +750,7 @@ def health_config() -> dict[str, Any]:
 
 @app.get("/api/quant/scalping/latest")
 def quant_scalping_latest() -> dict[str, Any]:
-    """Latest additive scalp-engine decisions; shadow-only."""
+    """Latest additive scalp-engine decisions; probationary advisory only."""
     return {**_scalp_latest,
             "tracker_persistence_error": _SCALP_TRACKER.persistence_error,
             "logger_error": _SCALP_LOGGER.last_error,
