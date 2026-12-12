@@ -60,9 +60,13 @@ def test_validated_dxy_softly_adjusts_usdjpy_trend_only():
 
 def test_all_six_usdjpy_motors_activate_only_with_validated_inputs():
     from app.quant_lab.usdjpy_signals import MOTOR_IDS
+    h1 = _bars(100)
+    # Force a completed H1 close above the prior 20-bar high for breakout.
+    h1[-1].close = h1[-2].high + 0.01
+    h1[-1].high = h1[-1].close + 0.02
     m = SimpleNamespace(
         symbol="USDJPY", bid=151.123, ask=151.133, data_age_seconds=2,
-        h1=_bars(100), h4=_bars(100, frame=4*3600000),
+        h1=h1, h4=_bars(100, frame=4*3600000),
         m15=_bars(100, frame=900000), d1=[],
     )
     now = 1_800_000_000_000
