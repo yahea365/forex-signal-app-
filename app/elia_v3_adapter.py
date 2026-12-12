@@ -182,22 +182,113 @@ def _cycle_timeout_for_signal(signal: dict[str, Any]) -> tuple[str, int]:
     return "SCALP", 90
 
 
-def _apply_pair_eligibility_guard(signal: dict[str, Any], symbol: str) -> dict[str, Any]:
-    """Quarantine USDJPY candidates from Meta acceptance until its math audit passes."""
+def _apply_pair_eligibility_guard(
+    signal: dict[str, Any], symbol: str, quote: dict[str, Any] | None = None,
+    now_ms: int | None = None,
+) -> dict[str, Any]:
+    """Run a per-candidate USDJPY price/quote integrity audit before Meta review.
+
+    A valid calculation is eligible for signal history and Meta review only;
+    this function never authorizes broker execution.
+    """
     if str(symbol).upper().replace("/", "") != "USDJPY":
         return signal
+
+    import math
+
+    errors: list[str] = []
+    quote = quote if isinstance(quote, dict) else {}
+    try:
+        bid, ask = float(quote.get("bid")), float(quote.get("ask"))
+        quote_ts = int(quote.get("ts"))
+        source = str(quote.get("source") or "").strip()
+        age_ms = int(now_ms or 0) - quote_ts
+        if not (math.isfinite(bid) and math.isfinite(ask) and 0 < bid < ask):
+            errors.append("INVALID_BID_ASK")
+        if not source or source.lower() == "unknown":
+            errors.append("UNATTRIBUTED_QUOTE")
+        if not now_ms or age_ms < 0 or age_ms > 90_000:
+            errors.append("STALE_OR_FUTURE_QUOTE")
+    except (TypeError, ValueError, OverflowError):
+        bid, ask, age_ms = 0.0, 0.0, None
+        errors.append("INVALID_BID_ASK_METADATA")
+
+    # JPY quote convention: one pip is 0.01 and prices are normalized to 3 decimals.
+    for field in ("entry", "stop_loss"):
+        try:
+            value = float(signal.get(field))
+            if not math.isfinite(value) or value <= 0:
+                raise ValueError(field)
+            signal[field] = round(value, 3)
+        except (TypeError, ValueError, OverflowError):
+            errors.append("INVALID_" + field.upper())
+
+    try:
+        targets = signal.get("take_profits")
+        if not isinstance(targets, list) or not 1 <= len(targets) <= 3:
+            raise ValueError("targets")
+        normalized_targets = [round(float(value), 3) for value in targets]
+        if any(not math.isfinite(value) or value <= 0 for value in normalized_targets):
+            raise ValueError("target values")
+        signal["take_profits"] = normalized_targets
+    except (TypeError, ValueError, OverflowError):
+        errors.append("INVALID_TAKE_PROFITS")
+
+    direction = str(signal.get("direction") or "").upper()
+    entry = signal.get("entry")
+    stop = signal.get("stop_loss")
+    targets = signal.get("take_profits")
+    if direction not in ("BUY", "SELL"):
+        errors.append("INVALID_DIRECTION")
+    elif isinstance(entry, (int, float)) and isinstance(stop, (int, float)) and isinstance(targets, list):
+        if (direction == "BUY" and (stop >= entry or any(x <= entry for x in targets)
+                                    or targets != sorted(targets))):
+            errors.append("INVALID_BUY_LEVEL_ORDER")
+        if (direction == "SELL" and (stop <= entry or any(x >= entry for x in targets)
+                                     or targets != sorted(targets, reverse=True))):
+            errors.append("INVALID_SELL_LEVEL_ORDER")
+        if abs(entry - stop) < 0.01:
+            errors.append("STOP_DISTANCE_BELOW_ONE_PIP")
+
+    for field, expected in (("pip_size", 0.01), ("price_decimals", 3)):
+        if signal.get(field) is not None and signal.get(field) != expected:
+            errors.append("INVALID_" + field.upper())
+    risk_model = signal.get("risk_model")
+    if isinstance(risk_model, dict) and risk_model.get("pip_size") is not None:
+        try:
+            if abs(float(risk_model["pip_size"]) - 0.01) > 1e-12:
+                errors.append("INVALID_RISK_MODEL_PIP_SIZE")
+        except (TypeError, ValueError, OverflowError):
+            errors.append("INVALID_RISK_MODEL_PIP_SIZE")
+
     governance = signal.get("governance")
     if not isinstance(governance, dict):
         governance = {}
         signal["governance"] = governance
-    warnings = list(governance.get("warnings") or [])
-    if "USDJPY_CALCULATION_QUARANTINE" not in warnings:
+    warnings = [str(x) for x in (governance.get("warnings") or [])
+                if str(x) != "USDJPY_CALCULATION_QUARANTINE"]
+    if errors:
         warnings.append("USDJPY_CALCULATION_QUARANTINE")
-    governance["warnings"] = warnings
+    governance["warnings"] = list(dict.fromkeys(warnings))
+
+    pip_size = 0.01
+    spread_pips = round((ask - bid) / pip_size, 3) if bid > 0 and ask > bid else None
+    signal["pip_size"] = pip_size
+    signal["price_decimals"] = 3
+    signal["usd_jpy_calculation_audit"] = {
+        "state": "FAILED" if errors else "PASSED",
+        "errors": list(dict.fromkeys(errors)),
+        "pip_size": pip_size,
+        "price_decimals": 3,
+        "spread_pips": spread_pips,
+        "quote_age_ms": age_ms,
+        "quote_source": source if source else None,
+        "execution_enabled": False,
+    }
     signal["usd_jpy_eligibility"] = {
-        "state": "QUARANTINED",
-        "accepted_for_signal_history": False,
-        "reason": "USDJPY calculation audit and independent validation are pending",
+        "state": "QUARANTINED" if errors else "ELIGIBLE_FOR_META_REVIEW",
+        "accepted_for_signal_history": not errors,
+        "reason": ";".join(dict.fromkeys(errors)) if errors else "PRICE_MATH_AND_FRESH_QUOTE_VALIDATED",
         "execution_enabled": False,
     }
     return signal
@@ -420,7 +511,7 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         # Enforce the USDJPY quarantine after all advisory overlays have run.
         if symbol == "USDJPY":
             for candidate in result.get("signals", []):
-                _apply_pair_eligibility_guard(candidate, symbol)
+                _apply_pair_eligibility_guard(candidate, symbol, q, now_ms)
         out[symbol] = result
 
     # Quant-only diagnostics and signal overlays are added before the eight-core
