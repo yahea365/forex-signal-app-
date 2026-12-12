@@ -549,3 +549,10 @@ button:disabled,.btn:disabled{opacity:.48;cursor:not-allowed;transform:none;filt
 .chart-overview .qd-signals{margin-top:10px}
 @media(max-width:760px){.chart-overview .qd-chart-grid{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
+
+/* Quant Draw premium theme activation: Persian typography, glass panels and luminous controls. */
+body[data-theme="quant-draw"],body[data-theme="quant-draw"] :is(button,input,select,textarea){font-family:"Vazirmatn",Tahoma,Arial,sans-serif}
+body[data-theme="quant-draw"] .panel,body[data-theme="quant-draw"] .hero,body[data-theme="quant-draw"] .card,body[data-theme="quant-draw"] .at-card,body[data-theme="quant-draw"] .setting{backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);background:linear-gradient(145deg,rgba(18,34,62,.82),rgba(7,15,31,.88));border-color:rgba(103,157,220,.28);box-shadow:0 12px 32px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.045)}
+body[data-theme="quant-draw"] .tabs button,body[data-theme="quant-draw"] .btn,body[data-theme="quant-draw"] #panel-autotrade button{background:linear-gradient(135deg,rgba(35,67,103,.95),rgba(14,32,58,.98));border:1px solid rgba(104,171,235,.42);box-shadow:0 7px 20px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.1)}
+body[data-theme="quant-draw"] .tabs button.active,body[data-theme="quant-draw"] .btn.primary{background:linear-gradient(115deg,#25c99a,#579aff);border-color:#65e8c1;color:#041522;box-shadow:0 0 22px rgba(56,224,160,.2)}
+body[data-theme="quant-draw"] .theme-picker,body[data-theme="quant-draw"] .pill{background:rgba(10,22,42,.78);border-color:rgba(105,165,226,.32);backdrop-filter:blur(12px)}
