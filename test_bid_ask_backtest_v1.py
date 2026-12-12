@@ -75,8 +75,8 @@ class BidAskMetadataAndCostTests(unittest.TestCase):
         for i in range(4):
             rows.append({
                 'ts': i * 900000,
-                'b_open': 150.10, 'b_high': 150.20, 'b_low': 150.05, 'b_close': 150.15,
-                'a_open': 150.11, 'a_high': 150.21, 'a_low': 150.06, 'a_close': 150.16,
+                'b_open': 150.10, 'b_high': 150.20, 'b_low': 150.10, 'b_close': 150.15,
+                'a_open': 150.11, 'a_high': 150.21, 'a_low': 150.11, 'a_close': 150.16,
             })
         signals = [{'strategy': 'SCALP', 'entry_i': 0, 'i': 0, 'side': 'BUY', 'atr': 0.01}]
         trades = run_bidask(rows, signals, 'SCALP', 0, 4, pip_size=0.01)
