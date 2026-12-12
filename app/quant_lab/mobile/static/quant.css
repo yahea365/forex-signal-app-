@@ -278,3 +278,19 @@ html,body{height:auto!important;min-height:100%!important;overflow-x:hidden!impo
 .exit-action.HIGH{color:#ffbd75;border:1px solid rgba(255,170,70,.4)}
 .exit-action.WARNING{color:#f6dc75;border:1px solid rgba(246,220,117,.35)}
 .exit-action.INFO{color:#8edfc8;border:1px solid rgba(110,220,185,.3)}
+
+/* ELIA QUANT MT4 settings access and premium form refresh */
+.settings-entry{display:grid;gap:7px;margin-top:12px;padding:12px;border:1px solid rgba(93,220,174,.34);border-radius:16px;background:linear-gradient(120deg,rgba(23,75,61,.45),rgba(18,39,62,.72));}
+.settings-entry .settings-jump{width:100%;min-height:50px;background:linear-gradient(110deg,#17684f,#244c69);border:1px solid rgba(111,231,194,.5);font-weight:800;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.24),0 0 20px rgba(66,224,161,.08)}
+.settings-entry span{font-size:10px;color:var(--muted);text-align:center;line-height:1.8}
+#panel-settings>.panel:first-child{border-color:rgba(111,231,194,.32);background:linear-gradient(145deg,rgba(20,43,57,.98),rgba(12,25,42,.98));}
+#panel-settings h2{color:#f4dfad}
+#panel-settings h3{margin:19px 0 10px;padding-bottom:8px;border-bottom:1px solid rgba(255,208,120,.2);color:#72dfbd}
+#panel-settings label{min-width:0;line-height:1.8}
+#panel-settings input,#panel-settings select{min-height:43px;font-size:13px;border-color:rgba(143,181,214,.32);background:#071522}
+#panel-settings .row{align-items:flex-start}
+.settings-banner{display:grid;gap:5px;margin-bottom:14px;padding:14px;border:1px solid rgba(111,231,194,.3);border-radius:14px;background:linear-gradient(110deg,rgba(28,92,69,.42),rgba(20,49,76,.55))}
+.settings-banner b{font-size:15px;color:#ffe1a3}
+.settings-banner span{font-size:11px;color:var(--muted);line-height:1.9}
+#saveMt4Settings,#exportMt4Set{min-height:48px;font-weight:800}
+@media(max-width:520px){#panel-settings .row>*{flex:1 1 100%}.settings-entry{margin-top:10px}}
