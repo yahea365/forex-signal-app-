@@ -709,3 +709,4 @@ window.testNativeNotification=function(){const b=window.FXAndroidBridge;if(!b){a
 if(cfg.offlineMode){status('پیش‌نمایش آفلاین',false);$('buildMode').textContent='نسخه پیش‌نمایش آفلاین · برای داده زنده باید نسخه آنلاین و سرور مستقل فعال باشد.';$('modelReadiness').textContent='اتصال سرور تنظیم نشده است.';$('systemInfo').textContent='بدون اتصال سرور، هیچ پیش‌بینی زنده یا سیگنال معاملاتی تولید نمی‌شود.';$('apiOrigin').textContent='API: پیکربندی نشده';}
 else {diagnostics();loadLatestMarketData();loadLatestAutomaticSignals();loadSignalHistory();loadScanHistory();loadObserverReport();}
 })();
+// ELIA QUANT 1.3.8: market history timestamps are normalized before chart labels.
