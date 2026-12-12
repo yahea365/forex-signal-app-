@@ -7,6 +7,7 @@ from __future__ import annotations
 from math import isfinite
 from statistics import mean
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from typing import Any, Sequence
 
 MODEL_VERSION = "elia-quant-usdjpy-v1.0"
@@ -117,35 +118,52 @@ def _score_motors(h1: list[dict], h4: list[dict], m15: list[dict],
 
 
 def _derive_session_context(market: Any, now_ms: int | None) -> dict[str,Any]:
+    """Build session range using local exchange clocks, including DST changes."""
     if not now_ms:
         return {"state":"UNAVAILABLE","reason":"UTC_REFERENCE_TIME_UNAVAILABLE"}
     try:
-        now=datetime.fromtimestamp(now_ms/1000,timezone.utc)
-        hour=now.hour
-        sessions=[("NEW_YORK",12,21),("LONDON",7,16),("TOKYO",0,9)]
-        active=next((x for x in sessions if x[1] <= hour < x[2]),None)
-        if not active:return {"state":"UNAVAILABLE","reason":"OUTSIDE_DEFINED_FX_SESSIONS"}
-        name,start,end=active
+        now_utc=datetime.fromtimestamp(now_ms/1000,timezone.utc)
+        sessions=[
+            ("NEW_YORK","America/New_York",8,17),
+            ("LONDON","Europe/London",8,17),
+            ("TOKYO","Asia/Tokyo",9,18),
+        ]
+        active=None
+        for name, zone_name, start_hour, end_hour in sessions:
+            zone=ZoneInfo(zone_name)
+            local_now=now_utc.astimezone(zone)
+            if start_hour <= local_now.hour < end_hour:
+                active=(name,zone,start_hour,end_hour,local_now.date())
+                break
+        if not active:
+            return {"state":"UNAVAILABLE","reason":"OUTSIDE_DEFINED_FX_SESSIONS"}
+        name,zone,start_hour,end_hour,session_date=active
         rows=[]
         for bar in getattr(market,"m15",()) or ():
             raw=getattr(bar,"time",None)
             try:
                 stamp=int(float(raw))
-                if stamp < 100_000_000_000: stamp*=1000
-                dt=datetime.fromtimestamp(stamp/1000,timezone.utc)
-                if dt.date()==now.date() and start <= dt.hour < end and stamp+15*60_000 <= now_ms:
-                    rows.append((stamp,float(bar.high),float(bar.low),float(bar.close)))
-            except (TypeError,ValueError,OverflowError,OSError):
+                if stamp < 100_000_000_000:
+                    stamp*=1000
+                bar_utc=datetime.fromtimestamp(stamp/1000,timezone.utc)
+                local_bar=bar_utc.astimezone(zone)
+                if (local_bar.date()==session_date
+                        and start_hour <= local_bar.hour < end_hour
+                        and stamp+15*60_000 <= now_ms):
+                    high,low,close=float(bar.high),float(bar.low),float(bar.close)
+                    if all(isfinite(x) and x>0 for x in (high,low,close)) and low<=close<=high:
+                        rows.append((stamp,high,low,close))
+            except (TypeError,ValueError,OverflowError,OSError,AttributeError):
                 continue
         rows.sort()
         prior=rows[:-1]
-        if len(prior)<8:return {"state":"UNAVAILABLE","reason":"INSUFFICIENT_CLOSED_SESSION_M15","session":name}
+        if len(prior)<8:
+            return {"state":"UNAVAILABLE","reason":"INSUFFICIENT_CLOSED_SESSION_M15","session":name}
         return {"state":"VALIDATED","session":name,"session_high":max(x[1] for x in prior),
-                "session_low":min(x[2] for x in prior),"source":"closed_M15_UTC_session_range",
-                "bars":len(prior)}
+                "session_low":min(x[2] for x in prior),"source":"closed_M15_LOCAL_SESSION_RANGE",
+                "timezone":zone.key,"bars":len(prior)}
     except Exception:
         return {"state":"UNAVAILABLE","reason":"SESSION_RANGE_CALCULATION_FAILED"}
-
 
 def analyze_usdjpy(market: Any, snapshot: dict[str,Any] | None=None) -> dict[str,Any]:
     snapshot=snapshot if isinstance(snapshot,dict) else {}
