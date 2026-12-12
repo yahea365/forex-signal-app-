@@ -325,29 +325,35 @@ function newsImpact(event){
 function scheduleQuantNewsAlerts(events){
  const bridge=window.FXAndroidBridge;
  if(!bridge||typeof bridge.scheduleNotification!=='function')return;
- try{if(!bridge.hasNotificationPermission())return;}catch(_){return;}
+ try{if(!bridge.hasNotificationPermission()){bridge.requestNotificationPermission();return;}}catch(_){return;}
  let saved={};try{saved=JSON.parse(localStorage.getItem('elia_quant_news_alert_keys')||'{}')||{};}catch(_){}
- const now=Date.now(),windows=[480,60,30,5,2];
+ const now=Date.now(),windows=[480,60,30,5,2],desired={};
  for(const event of events){
   if(newsImpact(event)!=='high')continue;
   const currency=String(event.currency||event.country||'').toUpperCase();
   if(!['USD','EUR','GBP'].includes(currency))continue;
   if(event.all_day===true||String(event.time_mode||event.time_precision||'').toLowerCase()==='date')continue;
-  const at=eventTimeMs(event);if(!at||at<=now)continue;
+  const at=eventTimeMs(event);if(!at)continue;
   const name=String(event.name||event.title||'خبر مهم').slice(0,100);
   const identity=String(event.id||event.event_id||currency+':'+name+':'+at);
   for(const minutes of windows){
    const fireAt=at-minutes*60_000,key='quant-news:'+identity+':'+minutes;
-   if(fireAt<=now+1000||saved[key])continue;
+   if(fireAt<=now+1000)continue;
+   desired[key]=fireAt;
+   if(Number(saved[key])===fireAt)continue;
+   if(saved[key]){try{bridge.cancelScheduledNotification(key);}catch(_){}}
    try{
     const accepted=bridge.scheduleNotification(fireAt,'ELIA QUANT · هشدار خبر مهم',
       currency+' · '+name+' · '+minutes+' دقیقه تا انتشار',key);
-    if(accepted)saved[key]=now;
+    if(accepted)saved[key]=fireAt;
    }catch(_){}
   }
  }
+ for(const key of Object.keys(saved)){
+  if(!(key in desired)){try{bridge.cancelScheduledNotification(key);}catch(_){}delete saved[key];}
+ }
  const keys=Object.keys(saved);
- if(keys.length>500){keys.sort((a,b)=>saved[a]-saved[b]);for(const key of keys.slice(0,keys.length-500))delete saved[key];}
+ if(keys.length>500){keys.sort((a,b)=>Number(saved[a])-Number(saved[b]));for(const key of keys.slice(0,keys.length-500)){try{bridge.cancelScheduledNotification(key);}catch(_){}delete saved[key];}}
  try{localStorage.setItem('elia_quant_news_alert_keys',JSON.stringify(saved));}catch(_){}
 }
 function renderGlobalNewsImpact(data){
