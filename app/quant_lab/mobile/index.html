@@ -118,8 +118,8 @@
 
 <section id="panel-settings" role="tabpanel" data-panel="settings" hidden>
  <div class="panel">
-  <h2>مدیریت ریسک و حجم معامله</h2>
-  <p class="muted">این مقادیر برای آماده‌سازی حساب ثبت می‌شوند؛ تا زمان نصب و آزمون پل MT4، هیچ‌کدام به سفارش واقعی اعمال نمی‌شوند.</p>
+  <h2>تنظیمات کامل ترید اتومات و مدیریت ریسک</h2>
+  <p class="muted">این بخش برای ثبت انتخاب‌های خودت است: نوع حساب، اتصال بازار، اجازه اتوترید، حجم و حدود سود و زیان. انتخاب‌ها به‌تنهایی سفارش ارسال نمی‌کنند.</p>
   <div class="settings-grid">
    <label>سرمایه مبنا (واحد ارز حساب)<input id="riskCapital" type="number" min="1" step="any" value="10000"></label>
    <label>هدف سود روزانه (%)<input id="dailyProfitPct" type="number" min="0.01" max="100" step="0.01" placeholder="درصد دلخواه"></label>
@@ -134,6 +134,97 @@
   </div>
   <div class="row"><button id="saveRiskSettings" class="btn primary">ذخیره تنظیمات ریسک</button><span id="riskSettingsStatus" class="small">تنظیمات هنوز ذخیره نشده است.</span></div>
   <div id="riskSettingsSummary" class="info">برای فعال‌سازی معاملات، هدف سود و حد زیان روزانه و روش حجم باید مشخص شوند.</div>
+ </div>
+ <div class="panel">
+  <h2>پارامترهای کامل اجرای معامله (قابل تنظیم توسط کاربر)</h2>
+  <p class="muted">این تنظیمات فقط ذخیره می‌شوند؛ تا زمان ساخت و تأیید پل MT4 هیچ سفارش یا مدیریت پوزیشن اجرا نمی‌شود. مقادیر اولیه خالی/خاموش‌اند تا عدد بروکر یا ترجیح شما حدس زده نشود.</p>
+  <h3>بازارها و استراتژی‌ها</h3>
+  <div class="row wrap-actions">
+   <label class="inline-setting"><input id="symbolEURUSD" type="checkbox" checked> EUR/USD</label>
+   <label class="inline-setting"><input id="symbolGBPUSD" type="checkbox" checked> GBP/USD</label>
+   <label class="inline-setting"><input id="symbolUSDJPY" type="checkbox"> USD/JPY</label>
+  </div>
+  <div class="settings-grid">
+   <label class="inline-setting"><input id="strategyScalp" type="checkbox" checked> اجازه اسکالپ</label>
+   <label class="inline-setting"><input id="strategySwing" type="checkbox" checked> اجازه سوئینگ</label>
+   <label class="inline-setting"><input id="strategyMultiDay" type="checkbox" checked> اجازه چندروزه</label>
+   <label class="inline-setting"><input id="strategyReversal" type="checkbox"> اجازه معاملات برگشتی</label>
+   <label>نوع سفارش<select id="orderType"><option value="MARKET">Market</option><option value="PENDING">Pending</option><option value="BOTH">هر دو</option></select></label>
+   <label>حداکثر معاملات جدید در روز<input id="maxTradesPerDay" type="number" min="1" max="500" step="1"></label>
+   <label>حداکثر معاملات باز برای هر جفت‌ارز<input id="maxTradesPerSymbol" type="number" min="1" max="50" step="1"></label>
+   <label>حداکثر معاملات هم‌جهت/همبسته<input id="maxCorrelatedTrades" type="number" min="1" max="50" step="1"></label>
+   <label>حداکثر اسپرد مجاز (پیپ)<input id="maxSpreadPips" type="number" min="0" step="0.1"></label>
+   <label>حداکثر لغزش مجاز (پیپ)<input id="maxSlippagePips" type="number" min="0" step="0.1"></label>
+   <label>حداکثر انحراف قیمت ورود (پیپ)<input id="maxEntryDeviationPips" type="number" min="0" step="0.1"></label>
+   <label>حداقل مارجین آزاد (%)<input id="minFreeMarginPct" type="number" min="0" max="1000" step="0.1"></label>
+   <label>حداکثر استفاده از مارجین (%)<input id="maxMarginUsagePct" type="number" min="0.1" max="100" step="0.1"></label>
+   <label>حداکثر زیان متوالی<input id="maxConsecutiveLosses" type="number" min="1" max="100" step="1"></label>
+   <label>وقفه پس از زیان متوالی (دقیقه)<input id="lossCooldownMinutes" type="number" min="0" max="10080" step="1"></label>
+   <label>وقفه بین معاملات (ثانیه)<input id="tradeCooldownSeconds" type="number" min="0" max="86400" step="1"></label>
+   <label>حداکثر افت روزانه از سقف اکوییتی (%)<input id="dailyEquityDrawdownPct" type="number" min="0.01" max="100" step="0.01"></label>
+   <label>حداکثر کمیسیون روزانه (ارز حساب)<input id="maxDailyCommission" type="number" min="0" step="any"></label>
+  </div>
+  <h3>ریسک و خروج مستقل هر استراتژی</h3>
+  <div class="settings-grid">
+   <label>ریسک اسکالپ (%)<input id="scalpRiskPct" type="number" min="0.01" max="100" step="0.01"></label>
+   <label>حد ضرر اسکالپ (پیپ)<input id="scalpStopLossPips" type="number" min="0.1" step="0.1"></label>
+   <label>حد سود اسکالپ (پیپ)<input id="scalpTakeProfitPips" type="number" min="0.1" step="0.1"></label>
+   <label>ریسک سوئینگ (%)<input id="swingRiskPct" type="number" min="0.01" max="100" step="0.01"></label>
+   <label>حد ضرر سوئینگ (پیپ)<input id="swingStopLossPips" type="number" min="0.1" step="0.1"></label>
+   <label>حد سود سوئینگ (پیپ)<input id="swingTakeProfitPips" type="number" min="0.1" step="0.1"></label>
+   <label>ریسک چندروزه (%)<input id="multiDayRiskPct" type="number" min="0.01" max="100" step="0.01"></label>
+   <label>حد ضرر چندروزه (پیپ)<input id="multiDayStopLossPips" type="number" min="0.1" step="0.1"></label>
+   <label>حد سود چندروزه (پیپ)<input id="multiDayTakeProfitPips" type="number" min="0.1" step="0.1"></label>
+   <label>ریسک معامله برگشتی (%)<input id="reversalRiskPct" type="number" min="0.01" max="100" step="0.01"></label>
+   <label>حد ضرر برگشتی (پیپ)<input id="reversalStopLossPips" type="number" min="0.1" step="0.1"></label>
+   <label>حد سود برگشتی (پیپ)<input id="reversalTakeProfitPips" type="number" min="0.1" step="0.1"></label>
+   <label>پس از رسیدن به هدف سود روزانه<select id="dailyProfitAction"><option value="STOP_NEW">توقف ورود جدید</option><option value="CLOSE_ALL">بستن همه پوزیشن‌ها</option><option value="ALERT">فقط هشدار</option></select></label>
+   <label>پس از رسیدن به سقف زیان روزانه<select id="dailyLossAction"><option value="STOP_NEW">توقف ورود جدید</option><option value="CLOSE_ALL">بستن همه پوزیشن‌ها</option></select></label>
+   <label>پس از رسیدن به حد سود کل<select id="totalProfitAction"><option value="STOP_NEW">توقف ورود جدید</option><option value="CLOSE_ALL">بستن همه پوزیشن‌ها</option><option value="ALERT">فقط هشدار</option></select></label>
+   <label>پس از رسیدن به سقف زیان کل<select id="totalLossAction"><option value="STOP_NEW">توقف ورود جدید</option><option value="CLOSE_ALL">بستن همه پوزیشن‌ها</option></select></label>
+   <label>مبنای محاسبه سود/زیان<select id="pnlBasis"><option value="EQUITY">Equity</option><option value="BALANCE">Balance</option></select></label>
+   <label>ریست محدودیت روزانه<select id="dailyResetMode"><option value="BROKER">نیمه‌شب سرور بروکر</option><option value="LOCAL">نیمه‌شب منطقه زمانی انتخابی</option></select></label>
+   <label class="inline-setting"><input id="emergencyStopEnabled" type="checkbox"> توقف اضطراری (Kill Switch)</label>
+   <label class="inline-setting"><input id="manualResumeRequired" type="checkbox" checked> پس از توقف ریسک، شروع مجدد فقط با تأیید دستی</label>
+  </div>
+  <h3>حد ضرر، حد سود و مدیریت پوزیشن</h3>
+  <div class="settings-grid">
+   <label>واحد SL/TP<select id="stopTargetUnit"><option value="PIPS">پیپ</option><option value="PRICE">قیمت</option><option value="ATR">ضریب ATR</option></select></label>
+   <label>حد ضرر پایه<input id="defaultStopLoss" type="number" min="0.000001" step="any"></label>
+   <label>هدف سود پایه<input id="defaultTakeProfit" type="number" min="0.000001" step="any"></label>
+   <label>حداقل نسبت سود به زیان<input id="minRewardRisk" type="number" min="0.1" max="20" step="0.1"></label>
+   <label>فعال‌سازی انتقال به سر‌به‌سر <input id="breakEvenEnabled" type="checkbox"></label>
+   <label>آستانه سر‌به‌سر (پیپ سود)<input id="breakEvenTriggerPips" type="number" min="0" step="0.1"></label>
+   <label>قفل سود سر‌به‌سر (پیپ)<input id="breakEvenLockPips" type="number" step="0.1"></label>
+   <label>فعال‌سازی حدضرر متحرک<input id="trailingEnabled" type="checkbox"></label>
+   <label>شروع تریلینگ (پیپ)<input id="trailingStartPips" type="number" min="0" step="0.1"></label>
+   <label>فاصله تریلینگ (پیپ)<input id="trailingDistancePips" type="number" min="0" step="0.1"></label>
+   <label>گام جابه‌جایی تریلینگ (پیپ)<input id="trailingStepPips" type="number" min="0" step="0.1"></label>
+   <label>بستن جزئی در سود (%)<input id="partialClosePct" type="number" min="0" max="100" step="1"></label>
+   <label>آستانه بستن جزئی (پیپ)<input id="partialCloseTriggerPips" type="number" min="0" step="0.1"></label>
+   <label>حداکثر زمان نگهداری اسکالپ (دقیقه)<input id="scalpMaxHoldMinutes" type="number" min="1" step="1"></label>
+   <label>حداکثر زمان نگهداری سوئینگ (ساعت)<input id="swingMaxHoldHours" type="number" min="1" step="1"></label>
+   <label>حداکثر زمان نگهداری چندروزه (روز)<input id="multiDayMaxHoldDays" type="number" min="1" step="1"></label>
+   <label>رفتار در سیگنال معکوس<select id="oppositeSignalAction"><option value="IGNORE">نادیده‌گرفتن</option><option value="ALERT">فقط هشدار</option><option value="CLOSE">بستن پوزیشن</option><option value="CLOSE_REVERSE">بستن و ورود معکوس</option></select></label>
+  </div>
+  <h3>ساعات، خبر و شرایط بازار</h3>
+  <div class="settings-grid">
+   <label>منطقه زمانی برنامه<input id="tradingTimezone" type="text" placeholder="مثلاً Europe/Berlin"></label>
+   <label>شروع ساعت مجاز معامله<input id="tradingStartTime" type="time"></label>
+   <label>پایان ساعت مجاز معامله<input id="tradingEndTime" type="time"></label>
+   <label>روزهای مجاز (مثلاً Mon,Tue,Wed,Thu,Fri)<input id="tradingDays" type="text" placeholder="Mon,Tue,Wed,Thu,Fri"></label>
+   <label>توقف قبل خبر پراثر (دقیقه)<input id="newsPauseBeforeMin" type="number" min="0" max="1440" step="1"></label>
+   <label>توقف بعد خبر پراثر (دقیقه)<input id="newsPauseAfterMin" type="number" min="0" max="1440" step="1"></label>
+   <label>توقف زمان رول‌اور (دقیقه قبل/بعد)<input id="rolloverPauseMin" type="number" min="0" max="360" step="1"></label>
+   <label>توقف پیش از آخر هفته<input id="weekendCloseEnabled" type="checkbox"></label>
+   <label>دقیقه بستن قبل از پایان هفته<input id="weekendCloseMinutes" type="number" min="0" max="1440" step="1"></label>
+   <label>حداکثر عمر داده بازار (ثانیه)<input id="maxMarketDataAgeSec" type="number" min="1" step="1"></label>
+   <label>در صورت قطع اتصال<select id="disconnectAction"><option value="BLOCK_NEW">عدم ورود جدید</option><option value="CANCEL_PENDING">لغو سفارش‌های معلق</option><option value="ALERT_ONLY">فقط هشدار</option></select></label>
+   <label>تلاش مجدد اتصال (ثانیه)<input id="reconnectIntervalSec" type="number" min="1" step="1"></label>
+   <label class="inline-setting"><input id="cancelPendingOnDisconnect" type="checkbox"> لغو سفارش معلق هنگام قطع اتصال</label>
+  </div>
+  <div class="row"><button id="saveExecutionSettings" class="btn primary">ذخیره همه پارامترهای ترید</button><span id="executionSettingsStatus" class="small">پارامترهای تکمیلی ذخیره نشده‌اند.</span></div>
+  <div id="executionSettingsSummary" class="info">این پارامترها تا اتصال به پل MT4 فقط روی همین گوشی ذخیره می‌شوند.</div>
  </div>
  <div class="panel">
   <h2>اتصال حساب معاملاتی · MetaTrader 4</h2>
@@ -159,8 +250,8 @@
    <label>رمز عبور حساب<input id="brokerPassword" type="password" autocomplete="new-password" placeholder="فقط پس از آماده‌شدن پل MT4 وارد شود"></label>
   </div>
   <div class="row"><button id="saveBrokerProfile" class="btn primary">ذخیره مشخصات حساب</button><span id="brokerProfileStatus" class="small">مشخصات حساب ذخیره نشده است.</span></div>
-  <div class="row"><label class="inline-setting"><input id="marketConnectionEnabled" type="checkbox"> درخواست اتصال به بازار</label><label class="inline-setting"><input id="autoTradeEnabled" type="checkbox" disabled> اتوترید دمو</label></div>
-  <div id="mt4BridgeStatus" class="info">پل اجرایی MT4 هنوز در مخزن موجود نیست؛ اتصال و اتوترید قفل هستند. نوع حساب انتخابی فقط به‌عنوان مشخصات حساب ثبت می‌شود و هیچ سفارش واقعی ارسال نمی‌شود.</div>
+  <div class="row"><label class="inline-setting"><input id="marketConnectionEnabled" type="checkbox"> انتخاب اتصال به بازار</label><label class="inline-setting"><input id="autoTradeEnabled" type="checkbox"> انتخاب اجازه ترید اتومات</label></div>
+  <div id="mt4BridgeStatus" class="info">انتخاب اتصال و اجازه اتوترید ذخیره می‌شود؛ اجرای سفارش تا زمان نصب و آزمون پل MT4 فعال نیست. انتخاب دمو/واقعی با خودت است و برنامه نوع حساب را تغییر نمی‌دهد.</div>
   <div class="row"><button id="testMt4Connection" class="btn secondary" disabled>آزمون اتصال MT4 (پس از نصب پل فعال می‌شود)</button><button id="clearBrokerFields" class="btn secondary">پاک‌کردن فیلدهای ورود</button></div>
   <p class="small">رمز عبور در این نسخه ذخیره یا ارسال نمی‌شود. آن را در چت نفرست. مشخصات غیرحساس بروکر، رده حساب و پارامترهای معاملاتی روی همین گوشی ذخیره می‌شوند. مقادیر باید از مشخصات رسمی حساب/MT4 تأیید شوند. برای اتصال امن باید پل MT4 و ذخیره‌سازی امن اعتبارنامه‌ها جداگانه پیاده‌سازی و آزمایش شوند.</p>
  </div>
@@ -176,7 +267,7 @@
  </div>
 </section>
 </main>
-<footer>ELIA QUANT · پژوهش مستقل · بدون اجرای خودکار معامله · احتمال‌ها تا زمان کالیبراسیون، احتمال برد نیستند.</footer>
+<footer>ELIA QUANT · تنظیمات ترید قابل ثبت؛ اجرای سفارش فقط پس از پیاده‌سازی و تأیید مستقل پل MT4 · احتمال‌ها تا زمان کالیبراسیون، احتمال برد نیستند.</footer>
 </div>
 <script src="/static/quant.js?v=1.3.7"></script>
 </body></html>

@@ -575,6 +575,33 @@ $('resolveForecast').onclick=async()=>{
 };
 
 
+
+const EXECUTION_SETTINGS_KEY='elia_quant_execution_settings_v1';
+const EXECUTION_SETTING_IDS=['symbolEURUSD','symbolGBPUSD','symbolUSDJPY','scalpRiskPct','scalpStopLossPips','scalpTakeProfitPips','swingRiskPct','swingStopLossPips','swingTakeProfitPips','multiDayRiskPct','multiDayStopLossPips','multiDayTakeProfitPips','reversalRiskPct','reversalStopLossPips','reversalTakeProfitPips','dailyProfitAction','dailyLossAction','totalProfitAction','totalLossAction','pnlBasis','dailyResetMode','emergencyStopEnabled','manualResumeRequired','strategyScalp','strategySwing','strategyMultiDay','strategyReversal','orderType','maxTradesPerDay','maxTradesPerSymbol','maxCorrelatedTrades','maxSpreadPips','maxSlippagePips','maxEntryDeviationPips','minFreeMarginPct','maxMarginUsagePct','maxConsecutiveLosses','lossCooldownMinutes','tradeCooldownSeconds','dailyEquityDrawdownPct','maxDailyCommission','stopTargetUnit','defaultStopLoss','defaultTakeProfit','minRewardRisk','breakEvenEnabled','breakEvenTriggerPips','breakEvenLockPips','trailingEnabled','trailingStartPips','trailingDistancePips','trailingStepPips','partialClosePct','partialCloseTriggerPips','scalpMaxHoldMinutes','swingMaxHoldHours','multiDayMaxHoldDays','oppositeSignalAction','tradingTimezone','tradingStartTime','tradingEndTime','tradingDays','newsPauseBeforeMin','newsPauseAfterMin','rolloverPauseMin','weekendCloseEnabled','weekendCloseMinutes','maxMarketDataAgeSec','disconnectAction','reconnectIntervalSec','cancelPendingOnDisconnect'];
+function loadExecutionSettings(){
+ try{const v=JSON.parse(localStorage.getItem(EXECUTION_SETTINGS_KEY)||'{}')||{};
+  EXECUTION_SETTING_IDS.forEach(id=>{const el=$(id);if(!el||v[id]===undefined||v[id]===null)return;if(el.type==='checkbox')el.checked=!!v[id];else el.value=String(v[id]);});
+  $('executionSettingsStatus').textContent=v.savedAt?'آخرین ذخیره: '+new Date(v.savedAt).toLocaleString('fa-IR'):'پارامترهای تکمیلی ذخیره نشده‌اند.';
+ }catch(_){$('executionSettingsStatus').textContent='خواندن تنظیمات تکمیلی ممکن نیست.';}
+}
+$('saveExecutionSettings').onclick=()=>{
+ const v={};
+ for(const id of EXECUTION_SETTING_IDS){const el=$(id);if(!el)continue;v[id]=el.type==='checkbox'?el.checked:(el.type==='number'?(el.value.trim()===''?null:Number(el.value)):el.value.trim());}
+ const numericIds=EXECUTION_SETTING_IDS.filter(id=>$(id)?.type==='number');
+ for(const id of numericIds){const value=v[id];if(value!==null&&(!Number.isFinite(value)||value<0)){show('executionSettingsStatus','مقدار '+id+' باید عدد معتبر و غیرمنفی باشد.');return;}}
+ const positiveIds=['maxTradesPerDay','maxTradesPerSymbol','maxCorrelatedTrades','maxMarketDataAgeSec','reconnectIntervalSec','scalpMaxHoldMinutes','swingMaxHoldHours','multiDayMaxHoldDays'];
+ for(const id of positiveIds){if(v[id]!==null&&v[id]<=0){show('executionSettingsStatus','مقدار '+id+' باید بیشتر از صفر باشد.');return;}}
+ if(v.partialClosePct!==null&&v.partialClosePct>100){show('executionSettingsStatus','درصد بستن جزئی نمی‌تواند بیش از ۱۰۰ باشد.');return;}
+ if(v.maxMarginUsagePct!==null&&v.maxMarginUsagePct>100){show('executionSettingsStatus','حداکثر استفاده از مارجین نمی‌تواند بیش از ۱۰۰٪ باشد.');return;}
+ if(v.minRewardRisk!==null&&v.minRewardRisk<0.1){show('executionSettingsStatus','نسبت سود به زیان باید حداقل ۰٫۱ باشد.');return;}
+ if(v.tradingStartTime&&v.tradingEndTime&&v.tradingStartTime===v.tradingEndTime){show('executionSettingsStatus','ساعت شروع و پایان معامله نمی‌توانند یکسان باشند.');return;}
+ if(v.breakEvenEnabled&&!(v.breakEvenTriggerPips>0)){show('executionSettingsStatus','برای سر‌به‌سر، آستانه مثبت وارد کن.');return;}
+ if(v.trailingEnabled&&(!(v.trailingStartPips>0)||!(v.trailingDistancePips>0))){show('executionSettingsStatus','برای تریلینگ، نقطه شروع و فاصله مثبت لازم است.');return;}
+ v.savedAt=new Date().toISOString();
+ try{localStorage.setItem(EXECUTION_SETTINGS_KEY,JSON.stringify(v));$('executionSettingsStatus').textContent='تمام پارامترهای تکمیلی روی همین گوشی ذخیره شد؛ به MT4 متصل نیست.';$('executionSettingsSummary').textContent='بازارها، استراتژی‌ها، نوع سفارش، کنترل اسپرد/لغزش، مارجین، توقف زیان، SL/TP، سر‌به‌سر، تریلینگ، بستن جزئی، زمان نگهداری، ساعات، خبر و قطع اتصال ذخیره شدند.';}
+ catch(e){show('executionSettingsStatus','ذخیره‌سازی ناموفق بود: '+e.message);}
+};
+
 const BROKER_PROFILE_KEY='elia_quant_broker_profile_v1';
 function loadBrokerProfile(){
  try{
@@ -586,11 +613,13 @@ function loadBrokerProfile(){
   if(v.brokerName)$('brokerName').value=v.brokerName;
   if(v.brokerServer)$('brokerServer').value=v.brokerServer;
   if(v.login)$('brokerLogin').value=v.login;
+  $('marketConnectionEnabled').checked=!!v.marketConnectionEnabled;
+  $('autoTradeEnabled').checked=!!v.autoTradeEnabled;
   $('brokerProfileStatus').textContent=v.savedAt?'مشخصات '+(v.accountType==='REAL'?'حساب واقعی':'حساب دمو')+' ذخیره شده است.':'مشخصات حساب ذخیره نشده است.';
  }catch(_){$('brokerProfileStatus').textContent='خواندن مشخصات ذخیره‌شده ممکن نیست.';}
 }
 $('saveBrokerProfile').onclick=()=>{
- const v={accountType:$('brokerAccountType').value,accountClass:$('brokerAccountClass').value,brokerName:$('brokerName').value.trim(),brokerServer:$('brokerServer').value.trim(),login:$('brokerLogin').value.trim(),
+ const v={accountType:$('brokerAccountType').value,accountClass:$('brokerAccountClass').value,brokerName:$('brokerName').value.trim(),brokerServer:$('brokerServer').value.trim(),login:$('brokerLogin').value.trim(),marketConnectionEnabled:$('marketConnectionEnabled').checked,autoTradeEnabled:$('autoTradeEnabled').checked,
   accountCurrency:$('accountCurrency').value.trim().toUpperCase(),accountLeverage:$('accountLeverage').value.trim(),contractSize:riskNumber('contractSize'),minLot:riskNumber('minLot'),brokerMaxLot:riskNumber('brokerMaxLot'),lotStep:riskNumber('lotStep'),executionMode:$('executionMode').value.trim(),commissionSpec:$('commissionSpec').value.trim(),swapSpec:$('swapSpec').value.trim(),marginCallPct:riskNumber('marginCallPct'),stopOutPct:riskNumber('stopOutPct')};
  if(!v.brokerName||!v.brokerServer||!v.login){show('brokerProfileStatus','نام بروکر، سرور و شناسه حساب را کامل کن.');return;}
  v.savedAt=new Date().toISOString();
@@ -637,8 +666,10 @@ $('saveRiskSettings').onclick=()=>{
  catch(e){show('riskSettingsStatus','ذخیره‌سازی در این دستگاه در دسترس نیست: '+e.message);}
 };
 $('marketConnectionEnabled').addEventListener('change',()=>{
- $('marketConnectionEnabled').checked=false;
- show('mt4BridgeStatus','درخواست اتصال ثبت نشد: پل MT4 هنوز نصب و تأیید نشده است. هیچ ارتباطی با بروکر برقرار نشد.');
+ show('mt4BridgeStatus','انتخاب اتصال بازار '+($('marketConnectionEnabled').checked?'روشن':'خاموش')+' شد؛ این فقط یک تنظیم ذخیره‌شونده است و تا آماده‌شدن پل MT4 ارتباطی برقرار نمی‌کند. برای ثبت، «ذخیره مشخصات حساب» را بزن.');
+});
+$('autoTradeEnabled').addEventListener('change',()=>{
+ show('mt4BridgeStatus','انتخاب اجازه ترید اتومات '+($('autoTradeEnabled').checked?'روشن':'خاموش')+' شد؛ این انتخاب فقط ذخیره می‌شود و تا نصب و آزمون پل MT4 هیچ سفارشی اجرا نمی‌کند. برای ثبت، «ذخیره مشخصات حساب» را بزن.');
 });
 $('clearBrokerFields').onclick=()=>{
  ['brokerName','brokerServer','brokerLogin','brokerPassword','accountCurrency','accountLeverage','contractSize','minLot','brokerMaxLot','lotStep','executionMode','commissionSpec','swapSpec','marginCallPct','stopOutPct'].forEach(id=>$(id).value='');
@@ -646,6 +677,7 @@ $('clearBrokerFields').onclick=()=>{
  localStorage.removeItem(BROKER_PROFILE_KEY);
  $('brokerProfileStatus').textContent='مشخصات حساب پاک شد.';
  $('marketConnectionEnabled').checked=false;
+ $('autoTradeEnabled').checked=false;
  show('mt4BridgeStatus','فیلدهای ورود پاک شدند. پل MT4 هنوز آماده نیست.');
 };
 $('lotMode').addEventListener('change',()=>{
@@ -653,6 +685,7 @@ $('lotMode').addEventListener('change',()=>{
  $('fixedLot').disabled=!fixed;
  $('riskPerTradePct').disabled=fixed;
 });
+loadExecutionSettings();
 loadRiskSettings();
 loadBrokerProfile();
 $('fixedLot').disabled=$('lotMode').value!=='fixed';
