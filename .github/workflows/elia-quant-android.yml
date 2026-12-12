@@ -1,6 +1,7 @@
 # Audit repair candidate: online APK steps run on this branch for validation.
 name: Build ELIA QUANT Android APKs
 # ELIA QUANT 1.3.7 USDJPY history and install-validation release candidate
+# Audit candidate: build and emulator-install the online Railway-backed APK for the memory-safe runtime repair.
 
 on:
   push:
