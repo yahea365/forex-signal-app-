@@ -98,7 +98,12 @@ def _aggregate(ticks: list[tuple[int,float]], timeframe_ms: int, now_ms: int) ->
 
 def fetch_dukascopy_m15(*, days: int=14, now_ms: int|None=None,
                          client: Any|None=None) -> dict[str,list[dict[str,Any]]]:
-    """Fetch up to 45 calendar days of ticks and compile real closed M15 bars."""
+    """Fetch up to 45 days of ticks with bounded per-day memory usage.
+
+    Aggregate each downloaded day immediately instead of retaining every tick
+    from the full 45-day window. This keeps the staging API below its 1 GiB
+    runtime memory ceiling while preserving real tick-derived OHLC candles.
+    """
     if days < 7 or days > 45:
         raise ValueError("days must be between 7 and 45")
     now_ms=int(time.time()*1000) if now_ms is None else int(now_ms)
@@ -109,29 +114,37 @@ def fetch_dukascopy_m15(*, days: int=14, now_ms: int|None=None,
     result={}
     try:
         for symbol in SYMBOLS:
-            ticks=[]
+            bars_by_ts: dict[int,dict[str,Any]] = {}
             day=start
             while day<=end:
                 dt=datetime(day.year,day.month,day.day,tzinfo=timezone.utc)
                 try:
                     response=http.get(_daily_url(symbol,dt))
                     if response.status_code==200 and response.content:
-                        ticks.extend(_decode_day(response.content,int(dt.timestamp()*1000), point=1000 if symbol.endswith("JPY") else POINT))
+                        daily_ticks=_decode_day(
+                            response.content,int(dt.timestamp()*1000),
+                            point=1000 if symbol.endswith("JPY") else POINT)
+                        daily_ticks.sort(key=lambda x:x[0])
+                        for bar in _aggregate(daily_ticks,900_000,now_ms):
+                            previous=bars_by_ts.get(bar["ts"])
+                            if previous is None:
+                                bars_by_ts[bar["ts"]]=bar
+                            else:
+                                previous["high"]=max(previous["high"],bar["high"])
+                                previous["low"]=min(previous["low"],bar["low"])
+                                previous["close"]=bar["close"]
                     elif response.status_code not in (404,410):
                         response.raise_for_status()
                 except (httpx.TimeoutException,httpx.NetworkError):
                     # A missing day is not fabricated; remaining days still get a chance.
                     pass
                 day+=timedelta(days=1)
-            ticks.sort(key=lambda x:x[0])
-            bars=_aggregate(ticks,900_000,now_ms)
-            result[symbol] = _continuous_m15_tail(bars)
+            result[symbol] = _continuous_m15_tail(
+                [bars_by_ts[k] for k in sorted(bars_by_ts)])
     finally:
         if owns:
             http.close()
     return result
-
-
 
 def fetch_dukascopy_m5(*, days: int=3, symbols: tuple[str, ...]=("USDJPY",),
                        now_ms: int|None=None, client: Any|None=None) -> dict[str,list[dict[str,Any]]]:
