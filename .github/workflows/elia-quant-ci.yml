@@ -66,6 +66,10 @@ on:
     branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.7-audit-repairs, repair/elia-quant-auditor-usdjpy-timeouts-20261211]
   workflow_dispatch:
 
+concurrency:
+  group: elia-quant-ci-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
