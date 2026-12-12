@@ -7,12 +7,14 @@ on:
     paths:
       - "app/elia_v3_adapter.py"
       - "app/quant_lab/**"
+      - "app/dukascopy_history_provider.py"
       - "tests/test_usdjpy_signals.py"
       - "tests/test_quant_auditor_quarantine_timeouts.py"
       - "tests/test_quant_fx_moe.py"
       - "tests/test_quant_economic_impact.py"
       - "tests/test_quant_predictive_models_ledger.py"
       - "tests/test_quant_market_bridge.py"
+      - "tests/test_dukascopy_history_provider.py"
       - ".github/workflows/usdjpy-audit.yml"
 
 permissions:
@@ -40,4 +42,5 @@ jobs:
           tests/test_quant_economic_impact.py
           tests/test_quant_predictive_models_ledger.py
           tests/test_quant_market_bridge.py
+          tests/test_dukascopy_history_provider.py
           tests/test_elia_v3_adapter.py
