@@ -1,0 +1,246 @@
+# Audit repair candidate: online APK steps run on this branch for validation.
+name: Build ELIA QUANT Android APKs
+# ELIA QUANT 1.3.7 USDJPY history and install-validation release candidate
+# Audit candidate: build and emulator-install the online Railway-backed APK for the memory-safe runtime repair.
+
+on:
+  push:
+    branches: [release/elia-quant-1.3.8-mt4]
+    paths:
+      - "app/quant_lab/api.py"
+      - "app/quant_lab/scalping.py"
+      - "app/elia_ai_engine_v3.py"
+      - "app/elia_v3_adapter.py"
+      - "news_signal_context_v1.py"
+      - "app/quant_lab/market_bridge.py"
+      - "biquote_calendar_client.py"
+      - "app/quant_lab/predictive_models.py"
+      - "tools/train_quant_models.py"
+      - "app/quant_lab/release_137/**"
+      - "app/quant_lab/usdjpy_signals.py"
+      - "app/quant_lab/observer.py"
+      - "app/quant_lab/quality_governance.py"
+      - "app/quant_lab/meta_controller.py"
+      - "app/quant_lab/portfolio_intelligence.py"
+      - "app/quant_lab/auto_signal_history.py"
+      - "app/quant_lab/signal_governance.py"
+      - "app/quant_lab/ensemble_overlay.py"
+      - "app/quant_lab/price_attractors.py"
+      - "app/quant_lab/fx_moe_signals.py"
+      - "app/quant_lab/swing_research.py"
+      - "app/quant_lab/exit_committee.py"
+      - "app/elia_eight_core.py"
+      - "app/elia_v3_adapter.py"
+      - "app/quant_lab/signal_governance.py"
+      - "app/dukascopy_history_provider.py"
+      - "app/quant_lab/mobile/**"
+      - "tests/test_quant_auditor_quarantine_timeouts.py"
+      - "tests/test_quant_market_bridge.py"
+      - "tests/test_dukascopy_history_provider.py"
+      - "tests/test_quant_scalping.py"
+      - "android-offline-shell/**"
+      - "scripts/generate_native_runtime_config.py"
+      - "scripts/audit_native_bundle.py"
+      - "scripts/audit_android_apk.py"
+      - "scripts/audit_android_offline_shell.py"
+      - ".github/workflows/elia-quant-android.yml"
+  pull_request:
+    branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.7-audit-repairs, repair/elia-quant-auditor-usdjpy-timeouts-20261211]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: elia-quant-android-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  build-quant-apks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # Release APK connects to the deployed ELIA QUANT Railway API.
+      ELIA_QUANT_ANDROID_API_BASE_URL: https://elia-quant-1-3-7-staging-production.up.railway.app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android SDK components
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Prepare ELIA QUANT offline assets and audit
+        run: |
+          python - <<'PY'
+          import json, os, shutil, sys
+          from pathlib import Path
+          root=Path.cwd()
+          sys.path.insert(0,str(root/"scripts"))
+          from generate_native_runtime_config import generate
+          from audit_native_bundle import audit_bundle
+          source=root/"app/quant_lab/mobile"
+          staging=root/"build/elia-quant-mobile-src"
+          if staging.exists(): shutil.rmtree(staging)
+          staging.mkdir(parents=True)
+          shutil.copy2(source/"index.html",staging/"index.html")
+          for item in (source/"static").iterdir():
+              if item.is_file(): shutil.copy2(item,staging/item.name)
+          env=dict(os.environ)
+          env.update({"FX_ANDROID_APP_ID":"app.elia.quant",
+                      "FX_ANDROID_APP_NAME":"ELIA QUANT",
+                      "FX_NATIVE_OFFLINE_SHELL":"true",
+                      "FX_NATIVE_API_BASE_URL":"",
+                      "FX_ALLOWED_ORIGINS":"capacitor://localhost"})
+          result=generate(root/"build/native/runtime-config.js",env,source_dir=staging)
+          print(json.dumps(result,ensure_ascii=False,indent=2))
+          if not result.get("written"): raise SystemExit("Quant asset generation failed")
+          audit=audit_bundle(root/"build/native/www",root/"build/native/elia-quant-offline.sha256.json")
+          print(json.dumps(audit,ensure_ascii=False,indent=2))
+          if not audit.get("ok"): raise SystemExit("Quant offline bundle audit failed")
+          destination=root/"android-offline-shell/app/src/main/assets/www"
+          if destination.exists(): shutil.rmtree(destination)
+          shutil.copytree(root/"build/native/www",destination)
+          index=destination/"index.html"
+          html=index.read_text(encoding="utf-8")
+          html=html.replace('href="/static/','href="static/').replace('src="/static/','src="static/')
+          index.write_text(html,encoding="utf-8")
+          PY
+          python scripts/audit_android_offline_shell.py
+
+      - name: Build ELIA QUANT offline preview APK
+        if: ${{ github.ref != 'refs/heads/repair/usdjpy-calculation-audit-20261212' && github.head_ref != 'repair/usdjpy-calculation-audit-20261212' }}
+        working-directory: android-offline-shell
+        run: |
+          gradle --no-daemon assembleOfflineDebug \
+            -PfxApplicationId=app.elia.quant \
+            -PfxAppName="ELIA QUANT" \
+            -PfxVersionCode=25 -PfxVersionName=1.3.8
+
+      - name: Audit offline APK and checksum
+        if: ${{ github.ref != 'refs/heads/repair/usdjpy-calculation-audit-20261212' && github.head_ref != 'repair/usdjpy-calculation-audit-20261212' }}
+        run: |
+          python scripts/audit_android_apk.py \
+            android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk \
+            --app-id app.elia.quant.debug --sdk "$ANDROID_SDK_ROOT"
+          sha256sum android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk \
+            > android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk.sha256
+
+      - name: Upload ELIA QUANT offline APK
+        if: ${{ github.ref != 'refs/heads/repair/usdjpy-calculation-audit-20261212' && github.head_ref != 'repair/usdjpy-calculation-audit-20261212' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: elia-quant-android-offline-apk
+          path: |
+            android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk
+            android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Generate online web assets
+        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || (github.ref == 'refs/heads/repair/usdjpy-calculation-audit-20261212' || github.ref == 'refs/heads/release/elia-quant-1.3.8-mt4')))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || (github.head_ref == 'repair/usdjpy-calculation-audit-20261212' || github.head_ref == 'release/elia-quant-1.3.8-mt4'))))  }}
+        env:
+          FX_NATIVE_API_BASE_URL: ${{ env.ELIA_QUANT_ANDROID_API_BASE_URL }}
+          FX_NATIVE_OFFLINE_SHELL: "false"
+          FX_ALLOWED_ORIGINS: capacitor://localhost
+        run: |
+          python - <<'PY'
+          import json, os, shutil, sys
+          from pathlib import Path
+          root=Path.cwd()
+          sys.path.insert(0,str(root/"scripts"))
+          from generate_native_runtime_config import generate
+          from audit_native_bundle import audit_bundle
+          source=root/"app/quant_lab/mobile"; staging=root/"build/elia-quant-mobile-src"
+          if staging.exists(): shutil.rmtree(staging)
+          staging.mkdir(parents=True)
+          shutil.copy2(source/"index.html",staging/"index.html")
+          for item in (source/"static").iterdir():
+              if item.is_file(): shutil.copy2(item,staging/item.name)
+          env=dict(os.environ)
+          env.update({"FX_ANDROID_APP_ID":"app.elia.quant","FX_ANDROID_APP_NAME":"ELIA QUANT",
+                      "FX_NATIVE_OFFLINE_SHELL":"false","FX_ALLOWED_ORIGINS":"capacitor://localhost"})
+          result=generate(root/"build/native/quant-online-runtime-config.js",env,source_dir=staging)
+          print(json.dumps(result,ensure_ascii=False,indent=2))
+          if not result.get("written"): raise SystemExit("Online Quant runtime config failed")
+          runtime=(root/"build/native/www/static/runtime-config.js").read_text(encoding="utf-8")
+          if '"apiBaseUrl": "https://' not in runtime or '"offlineMode": true' in runtime:
+              raise SystemExit("Online Quant APK must contain a real HTTPS API origin")
+          audit=audit_bundle(root/"build/native/www",root/"build/native/elia-quant-online.sha256.json")
+          if not audit.get("ok"): raise SystemExit(json.dumps(audit,ensure_ascii=False))
+          destination=root/"android-offline-shell/app/src/main/assets/www"
+          if destination.exists(): shutil.rmtree(destination)
+          shutil.copytree(root/"build/native/www",destination)
+          index=destination/"index.html"
+          html=index.read_text(encoding="utf-8")
+          html=html.replace('href="/static/','href="static/').replace('src="/static/','src="static/')
+          index.write_text(html,encoding="utf-8")
+          PY
+
+      - name: Build online APK only with configured Quant HTTPS backend
+        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || (github.ref == 'refs/heads/repair/usdjpy-calculation-audit-20261212' || github.ref == 'refs/heads/release/elia-quant-1.3.8-mt4')))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || (github.head_ref == 'repair/usdjpy-calculation-audit-20261212' || github.head_ref == 'release/elia-quant-1.3.8-mt4'))))  }}
+        working-directory: android-offline-shell
+        run: |
+          gradle --no-daemon assembleOnlineRelease \
+            -PfxApplicationId=app.elia.quant \
+            -PfxAppName="ELIA QUANT" \
+            -PfxVersionCode=25 -PfxVersionName=1.3.8 \
+            -PfxApiBaseUrl="$ELIA_QUANT_ANDROID_API_BASE_URL"
+
+      - name: Audit online APK and checksum
+        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || (github.ref == 'refs/heads/repair/usdjpy-calculation-audit-20261212' || github.ref == 'refs/heads/release/elia-quant-1.3.8-mt4')))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || (github.head_ref == 'repair/usdjpy-calculation-audit-20261212' || github.head_ref == 'release/elia-quant-1.3.8-mt4'))))  }}
+        run: |
+          python scripts/audit_android_apk.py \
+            android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk \
+            --app-id app.elia.quant --sdk "$ANDROID_SDK_ROOT" --require-internet
+          sha256sum android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk \
+            > android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
+
+      - name: Upload ELIA QUANT online APK
+        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || (github.ref == 'refs/heads/repair/usdjpy-calculation-audit-20261212' || github.ref == 'refs/heads/release/elia-quant-1.3.8-mt4')))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || (github.head_ref == 'repair/usdjpy-calculation-audit-20261212' || github.head_ref == 'release/elia-quant-1.3.8-mt4'))))  }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: elia-quant-android-online-apk
+          path: |
+            android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk
+            android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Install online APK on Android 14 emulator (required for audit candidate)
+        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || (github.ref == 'refs/heads/repair/usdjpy-calculation-audit-20261212' || github.ref == 'refs/heads/release/elia-quant-1.3.8-mt4'))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || (github.head_ref == 'repair/usdjpy-calculation-audit-20261212' || github.head_ref == 'release/elia-quant-1.3.8-mt4'))) || (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance')) }}
+        # Candidate branch must prove an actual Android 14 install; production branch
+        # keeps its historical best-effort emulator policy.
+        continue-on-error: ${{ github.ref != 'refs/heads/elia-quant-1.3.7-audit-fixes' && github.head_ref != 'elia-quant-1.3.7-audit-fixes' && github.ref != 'refs/heads/repair/usdjpy-calculation-audit-20261212' && github.head_ref != 'repair/usdjpy-calculation-audit-20261212' }}
+        timeout-minutes: 20
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          force-avd-creation: true
+          disable-animations: true
+          wait-for-boot: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          cores: 4
+          ram-size: 4096M
+          heap-size: 1024M
+          script: |
+            adb install -r android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk
+            adb shell pm path app.elia.quant
+            adb shell am start -W -n app.elia.quant/app.forex.signal.analyst.MainActivity
+            sleep 5
+            adb shell dumpsys activity activities | grep -q 'app.forex.signal.analyst.MainActivity'
