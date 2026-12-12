@@ -294,3 +294,157 @@ html,body{height:auto!important;min-height:100%!important;overflow-x:hidden!impo
 .settings-banner span{font-size:11px;color:var(--muted);line-height:1.9}
 #saveMt4Settings,#exportMt4Set{min-height:48px;font-weight:800}
 @media(max-width:520px){#panel-settings .row>*{flex:1 1 100%}.settings-entry{margin-top:10px}}
+
+
+/* ELIA QUANT — premium account/settings and navigation polish */
+.tabs{gap:8px;padding:8px;border:1px solid rgba(139,179,219,.17);border-radius:20px;background:rgba(7,18,31,.82);box-shadow:0 12px 30px rgba(0,0,0,.24),inset 0 1px rgba(255,255,255,.035);backdrop-filter:blur(16px)}
+.tabs button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:62px;padding:9px 5px;border:1px solid transparent;border-radius:14px;background:linear-gradient(145deg,rgba(23,43,65,.72),rgba(12,27,44,.68));color:#b7c8dc;font-size:11px;font-weight:700;line-height:1.55;white-space:normal;transition:transform .18s ease,border-color .18s ease,background .18s ease,box-shadow .18s ease}
+.tabs button::before{display:block;font-size:19px;line-height:1;filter:drop-shadow(0 3px 7px rgba(0,0,0,.25))}
+.tabs button[data-tab="analysis"]::before{content:"⌂"}
+.tabs button[data-tab="signals"]::before{content:"🎯"}
+.tabs button[data-tab="scalping"]::before{content:"⚡"}
+.tabs button[data-tab="forecast"]::before{content:"📊"}
+.tabs button[data-tab="models"]::before{content:"🧠"}
+.tabs button[data-tab="charts"]::before{content:"📈"}
+.tabs button[data-tab="sr"]::before{content:"📐"}
+.tabs button[data-tab="news"]::before{content:"📰"}
+.tabs button[data-tab="dxy"]::before{content:"💵"}
+.tabs button[data-tab="history"]::before{content:"📚"}
+.tabs button[data-tab="observer"]::before{content:"🛡️"}
+.tabs button[data-tab="scan-history"]::before{content:"🕘"}
+.tabs button[data-tab="status"]::before{content:"📡"}
+.tabs button[data-tab="settings"]::before{content:"⚙️"}
+.tabs button:hover{transform:translateY(-2px);border-color:rgba(130,190,224,.28);background:linear-gradient(145deg,rgba(35,62,88,.88),rgba(15,35,54,.9))}
+.tabs button.active{background:linear-gradient(145deg,rgba(38,119,91,.76),rgba(17,68,61,.86));border-color:rgba(78,225,171,.46);box-shadow:0 7px 19px rgba(16,190,135,.13),inset 0 1px rgba(255,255,255,.09);color:#f3fff9}
+.tabs button[data-tab="settings"].active{background:linear-gradient(145deg,rgba(130,91,36,.48),rgba(74,54,30,.76));border-color:rgba(255,208,120,.5);box-shadow:0 7px 20px rgba(218,162,72,.13),inset 0 1px rgba(255,255,255,.08);color:#fff3d8}
+#panel-settings>.panel:first-child{position:relative;overflow:hidden;padding:clamp(14px,3vw,24px);border-radius:23px;border:1px solid rgba(111,231,194,.29);background:radial-gradient(ellipse at 100% 0%,rgba(54,181,151,.13),transparent 42%),linear-gradient(150deg,rgba(18,39,59,.98),rgba(9,22,37,.99));box-shadow:0 18px 48px rgba(0,0,0,.28),inset 0 1px rgba(255,255,255,.045)}
+#panel-settings>.panel:first-child::after{content:"";position:absolute;left:-65px;top:125px;width:170px;height:170px;border:1px solid rgba(112,223,194,.08);border-radius:50%;box-shadow:0 0 0 18px rgba(112,223,194,.025),0 0 0 38px rgba(112,223,194,.018);pointer-events:none}
+.settings-banner{position:relative;display:grid;gap:7px;min-height:100px;margin:0 0 20px;padding:19px 18px 18px 76px;border:1px solid rgba(255,208,120,.27);border-radius:19px;background:radial-gradient(circle at 8% 50%,rgba(255,204,117,.15),transparent 34%),linear-gradient(115deg,rgba(73,57,34,.5),rgba(21,62,64,.55));box-shadow:inset 0 1px rgba(255,255,255,.05),0 10px 24px rgba(0,0,0,.15)}
+.settings-banner-icon{position:absolute;left:17px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:44px;height:44px;border:1px solid rgba(255,211,133,.4);border-radius:15px;background:linear-gradient(145deg,rgba(255,211,133,.2),rgba(68,147,129,.2));color:#ffe0a2;font-size:24px;box-shadow:0 0 22px rgba(255,205,119,.1)}
+.settings-banner b{font-size:16px;letter-spacing:-.2px;color:#ffe4ae}
+.settings-banner span:last-child{font-size:11px;line-height:1.9;color:#b9c9d8}
+#panel-settings .settings-title{display:flex;align-items:center;gap:10px;margin:19px 0 10px;padding:13px 14px;border:1px solid rgba(115,188,220,.19);border-radius:15px;background:linear-gradient(110deg,rgba(26,64,84,.58),rgba(16,37,57,.44));font-size:15px;color:#eaf5ff}
+#panel-settings .settings-title::before{content:attr(data-icon);display:grid;place-items:center;flex:0 0 36px;width:36px;height:36px;border-radius:12px;background:rgba(102,186,211,.13);font-size:19px}
+#panel-settings .settings-subtitle{display:flex;align-items:center;gap:9px;margin:23px 0 12px;padding:0 2px 10px;border-bottom:1px solid rgba(255,208,120,.18);color:#8ce5c7;font-size:14px;font-weight:800}
+#panel-settings .settings-subtitle::before{content:attr(data-icon);display:grid;place-items:center;width:32px;height:32px;border:1px solid rgba(111,231,194,.23);border-radius:11px;background:rgba(54,160,132,.13);font-size:17px}
+#panel-settings label{position:relative;display:grid;gap:7px;min-width:0;padding:11px 12px;border:1px solid rgba(130,169,205,.14);border-radius:13px;background:linear-gradient(145deg,rgba(19,40,61,.72),rgba(10,26,43,.76));color:#c3d2e3;font-size:11px;line-height:1.8;transition:border-color .16s ease,background .16s ease,box-shadow .16s ease}
+#panel-settings label:focus-within{border-color:rgba(105,220,184,.58);background:linear-gradient(145deg,rgba(22,52,68,.9),rgba(10,31,45,.92));box-shadow:0 0 0 3px rgba(70,210,164,.09)}
+#panel-settings input:not([type="checkbox"]),#panel-settings select{width:100%;min-height:45px;padding:10px 12px;border:1px solid rgba(133,174,211,.24);border-radius:10px;background:rgba(5,17,29,.88);color:#f1f7ff;font-size:13px;outline:none}
+#panel-settings input::placeholder{color:#71869d}
+#panel-settings input:focus,#panel-settings select:focus{border-color:#5bd9b0;box-shadow:0 0 0 3px rgba(76,214,169,.11)}
+#panel-settings label:has(input[type="checkbox"]){display:flex;align-items:center;gap:10px;min-height:50px}
+#panel-settings input[type="checkbox"]{width:19px;height:19px;flex:0 0 19px;accent-color:#4fe0aa}
+#panel-settings .row{gap:9px;margin:12px 0}
+#panel-settings .row>*{flex:1 1 190px}
+#panel-settings .small{line-height:2;color:#a8bdd1}
+#panel-settings .info{border:1px solid rgba(92,211,170,.26);background:linear-gradient(110deg,rgba(19,76,61,.24),rgba(15,36,55,.62));color:#cce9df}
+#panel-settings #saveMt4Settings,#panel-settings #exportMt4Set{min-height:51px;border-radius:14px;font-size:12px;letter-spacing:.1px}
+#panel-settings #saveMt4Settings{background:linear-gradient(110deg,#16845e,#2aa77b);border:1px solid rgba(114,245,190,.48);box-shadow:0 8px 22px rgba(27,176,120,.18)}
+#panel-settings #exportMt4Set{background:linear-gradient(110deg,#263f65,#345b83);border:1px solid rgba(139,189,238,.34)}
+#panel-settings .btn:hover{filter:brightness(1.12);transform:translateY(-1px)}
+#panel-settings>.panel:nth-child(2){border-radius:18px;background:linear-gradient(145deg,rgba(17,35,55,.94),rgba(10,23,39,.96))}
+#panel-settings>.panel:nth-child(2) h2{display:flex;align-items:center;gap:8px;color:#d8eaff}
+#panel-settings>.panel:nth-child(2) h2::before{content:"◈";color:#7edfc2;font-size:18px}
+@media(max-width:700px){.tabs{gap:6px;padding:6px;border-radius:16px}.tabs button{min-height:58px;padding:8px 3px;font-size:10px}.tabs button::before{font-size:18px}#panel-settings .row>*{flex:1 1 100%}.settings-banner{padding:16px 14px 16px 65px}.settings-banner-icon{left:12px;width:40px;height:40px}}
+@media(prefers-reduced-motion:reduce){.tabs button,#panel-settings label{transition:none!important}}
+
+
+/* ELIA QUANT 1.3.9 — premium MT4 account controls */
+#panel-settings .settings-banner{
+ display:grid;grid-template-columns:48px 1fr;gap:4px 13px;align-items:center;
+ padding:17px;border-radius:19px;margin-bottom:20px;
+ background:radial-gradient(circle at 8% 10%,rgba(246,199,102,.2),transparent 42%),linear-gradient(125deg,#172b43,#101d30 72%);
+ border:1px solid rgba(244,197,106,.42);box-shadow:0 12px 30px #0005,inset 0 1px #ffffff12
+}
+#panel-settings .settings-banner-icon{grid-row:span 2;display:grid;place-items:center;width:46px;height:46px;border-radius:15px;
+ color:#ffe0a0;font-size:25px;background:linear-gradient(145deg,#5c4826,#302719);border:1px solid #d6aa5d66;box-shadow:0 0 22px #e6b95a22}
+#panel-settings .settings-banner b{font-size:16px;color:#ffe2a7;letter-spacing:.1px}
+#panel-settings .settings-banner span:last-child{font-size:11px;line-height:1.9;color:#b9c9dc}
+#panel-settings .settings-title,#panel-settings .settings-subtitle{
+ display:flex;align-items:center;gap:10px;margin:22px 0 12px;padding:12px 13px;
+ border:1px solid rgba(244,197,106,.25);border-right:3px solid #e8bd68;border-radius:13px;
+ background:linear-gradient(100deg,rgba(115,84,38,.22),rgba(17,34,53,.72));
+ color:#ffe0a0;font-weight:800
+}
+#panel-settings .settings-title{font-size:15px}
+#panel-settings .settings-subtitle{font-size:13px;border-right-color:#6eddb7;color:#d9f7ec}
+#panel-settings .settings-title:before{content:attr(data-icon);display:grid;place-items:center;width:31px;height:31px;border-radius:10px;background:#d6a94b1c;border:1px solid #d6a94b44;font-size:17px}
+#panel-settings .settings-subtitle:before{content:attr(data-icon);display:grid;place-items:center;width:29px;height:29px;border-radius:9px;background:#54d9ad18;border:1px solid #54d9ad38;font-size:16px}
+#panel-settings .row{align-items:stretch;gap:11px;margin:12px 0}
+#panel-settings label{position:relative;display:flex;flex-direction:column;justify-content:center;gap:9px;min-width:0;padding:12px 12px 13px;
+ border:1px solid rgba(133,169,207,.23);border-radius:14px;background:linear-gradient(145deg,rgba(20,39,61,.9),rgba(9,22,37,.92));
+ color:#c7d8eb;font-size:11px;line-height:1.7;box-shadow:inset 0 1px #ffffff08,0 6px 15px #0002;transition:border-color .18s,box-shadow .18s,transform .18s}
+#panel-settings label:focus-within{border-color:#e3ba68;box-shadow:0 0 0 2px #e3ba6825,0 8px 20px #0003}
+#panel-settings input:not([type=checkbox]),#panel-settings select{
+ width:100%;max-width:100%;min-height:44px;padding:10px 12px;border:1px solid #3c526d;border-radius:10px;
+ background:linear-gradient(180deg,#0b192a,#081321);color:#f3f7ff;font:13px Tahoma,Arial,sans-serif;
+ outline:none;box-shadow:inset 0 2px 6px #0004; accent-color:#e4bb68
+}
+#panel-settings input::placeholder{color:#71869e}
+#panel-settings input:focus,#panel-settings select:focus{border-color:#e7c16f;box-shadow:0 0 0 3px #e7c16f20,inset 0 2px 6px #0004}
+#panel-settings select{appearance:none;padding-left:34px;background-image:linear-gradient(45deg,transparent 50%,#e6c77e 50%),linear-gradient(135deg,#e6c77e 50%,transparent 50%),linear-gradient(180deg,#0b192a,#081321);background-position:17px 19px,11px 19px,0 0;background-size:6px 6px,6px 6px,100% 100%;background-repeat:no-repeat}
+#panel-settings label:has(#mt4Broker):before,
+#panel-settings label:has(#mt4Server):before,
+#panel-settings label:has(#mt4Account):before,
+#panel-settings label:has(#mt4AccountType):before,
+#panel-settings label:has(#mt4Capital):before,
+#panel-settings label:has(#mt4MaxPositions):before,
+#panel-settings label:has(#mt4LotMode):before,
+#panel-settings label:has(#mt4RiskScalp):before,
+#panel-settings label:has(#mt4RiskSwing):before,
+#panel-settings label:has(#mt4RiskMulti):before,
+#panel-settings label:has(#mt4FixedLots):before,
+#panel-settings label:has(#mt4AutoTrading):before,
+#panel-settings label:has(#mt4ProfitTarget):before,
+#panel-settings label:has(#mt4MaxLoss):before,
+#panel-settings label:has(#mt4DailyProfit):before,
+#panel-settings label:has(#mt4DailyLoss):before,
+#panel-settings label:has(#mt4WeeklyProfit):before,
+#panel-settings label:has(#mt4WeeklyLoss):before,
+#panel-settings label:has(#mt4MaxSpread):before,
+#panel-settings label:has(#mt4Slippage):before,
+#panel-settings label:has(#mt4MagicNumber):before{content:"";position:absolute;top:11px;left:11px;width:7px;height:7px;border-radius:50%;background:#e8c16e;box-shadow:0 0 10px #e8c16e88}
+#panel-settings label:has(#mt4Broker),#panel-settings label:has(#mt4Server),
+#panel-settings label:has(#mt4Account),#panel-settings label:has(#mt4AccountType){border-color:#b995573d}
+#panel-settings label:has(#mt4AutoTrading){border-color:#55d9a64d;background:linear-gradient(145deg,#12362f88,#0b1c2d)}
+#panel-settings label:has(#mt4AutoTrading) select{border-color:#4c9f8066}
+#panel-settings label:has(input[type=checkbox]){flex-direction:row;align-items:center;justify-content:flex-start;min-height:54px}
+#panel-settings input[type=checkbox]{width:21px;height:21px;accent-color:#54dba7;flex:0 0 auto}
+#panel-settings .btn{min-height:49px;font-weight:800;letter-spacing:.05px}
+#panel-settings #saveMt4Settings{background:linear-gradient(110deg,#b98b3e,#f0ce7d);color:#1a1b1b;border:1px solid #ffe2a0;box-shadow:0 8px 22px #c79b4930}
+#panel-settings #exportMt4Set{background:linear-gradient(110deg,#174e49,#1e7161);border:1px solid #55d9ad66;color:#eafff6}
+#panel-settings .info{border:1px solid #cba65b55;background:linear-gradient(110deg,#3b3020aa,#14283a);color:#f2dcae;border-radius:13px;padding:13px}
+#panel-settings .small{line-height:2;color:#9fb4ca}
+@media(max-width:520px){
+ #panel-settings .row{gap:8px}
+ #panel-settings .row>label{flex:1 1 calc(50% - 8px)}
+ #panel-settings .settings-banner{padding:14px;grid-template-columns:42px 1fr}
+ #panel-settings .settings-banner-icon{width:40px;height:40px}
+ #panel-settings .settings-banner b{font-size:14px}
+ #panel-settings .settings-title{font-size:14px}
+}
+@media(prefers-reduced-motion:reduce){#panel-settings label{transition:none}}
+
+/* Distinct compact field glyphs for the MT4 account form */
+#panel-settings label:has(#mt4Broker):before{content:"🏦";width:auto;height:auto;top:10px;left:10px;background:none;box-shadow:none;font-size:13px}
+#panel-settings label:has(#mt4Server):before{content:"🖥️";width:auto;height:auto;top:10px;left:10px;background:none;box-shadow:none;font-size:13px}
+#panel-settings label:has(#mt4Account):before{content:"🪪";width:auto;height:auto;top:10px;left:10px;background:none;box-shadow:none;font-size:13px}
+#panel-settings label:has(#mt4AccountType):before{content:"💼";width:auto;height:auto;top:10px;left:10px;background:none;box-shadow:none;font-size:13px}
+#panel-settings label:has(#mt4Capital):before{content:"💰";width:auto;height:auto;top:10px;left:10px;background:none;box-shadow:none;font-size:13px}
+#panel-settings label:has(#mt4MaxPositions):before{content:"📊";width:auto;height:auto;top:10px;left:10px;background:none;box-shadow:none;font-size:13px}
+#panel-settings label:has(#mt4LotMode):before{content:"⚖️";width:auto;height:auto;top:10px;left:10px;background:none;box-shadow:none;font-size:13px}
+#panel-settings label:has(#mt4RiskScalp):before,#panel-settings label:has(#mt4RiskSwing):before,#panel-settings label:has(#mt4RiskMulti):before{content:"🎯";width:auto;height:auto;top:10px;left:10px;background:none;box-shadow:none;font-size:13px}
+#panel-settings label:has(#mt4FixedLots):before{content:"📦";width:auto;height:auto;top:10px;left:10px;background:none;box-shadow:none;font-size:13px}
+#panel-settings label:has(#mt4AutoTrading):before{content:"🤖";width:auto;height:auto;top:10px;left:10px;background:none;box-shadow:none;font-size:13px}
+#panel-settings label:has(#mt4ProfitTarget):before,#panel-settings label:has(#mt4DailyProfit):before,#panel-settings label:has(#mt4WeeklyProfit):before{content:"🟢";width:auto;height:auto;top:10px;left:10px;background:none;box-shadow:none;font-size:12px}
+#panel-settings label:has(#mt4MaxLoss):before,#panel-settings label:has(#mt4DailyLoss):before,#panel-settings label:has(#mt4WeeklyLoss):before{content:"🛡️";width:auto;height:auto;top:10px;left:10px;background:none;box-shadow:none;font-size:12px}
+#panel-settings label:has(#mt4MaxSpread):before{content:"↔️";width:auto;height:auto;top:10px;left:10px;background:none;box-shadow:none;font-size:12px}
+#panel-settings label:has(#mt4Slippage):before{content:"⚡";width:auto;height:auto;top:10px;left:10px;background:none;box-shadow:none;font-size:12px}
+#panel-settings label:has(#mt4MagicNumber):before{content:"🔢";width:auto;height:auto;top:10px;left:10px;background:none;box-shadow:none;font-size:12px}
+#panel-settings label:has(#mt4Broker),#panel-settings label:has(#mt4Server),#panel-settings label:has(#mt4Account),#panel-settings label:has(#mt4AccountType),
+#panel-settings label:has(#mt4Capital),#panel-settings label:has(#mt4MaxPositions),#panel-settings label:has(#mt4LotMode),
+#panel-settings label:has(#mt4RiskScalp),#panel-settings label:has(#mt4RiskSwing),#panel-settings label:has(#mt4RiskMulti),
+#panel-settings label:has(#mt4FixedLots),#panel-settings label:has(#mt4AutoTrading),#panel-settings label:has(#mt4ProfitTarget),
+#panel-settings label:has(#mt4MaxLoss),#panel-settings label:has(#mt4DailyProfit),#panel-settings label:has(#mt4DailyLoss),
+#panel-settings label:has(#mt4WeeklyProfit),#panel-settings label:has(#mt4WeeklyLoss),#panel-settings label:has(#mt4MaxSpread),
+#panel-settings label:has(#mt4Slippage),#panel-settings label:has(#mt4MagicNumber){padding-left:34px}

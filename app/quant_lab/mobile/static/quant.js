@@ -64,6 +64,56 @@ document.documentElement.dataset.quantNavigation='ready';
 (()=>{const picker=$('eliaThemeSelect');if(!picker)return;const allowed=['dark-pro','midnight-blue','light-premium'];let saved='dark-pro';try{saved=localStorage.getItem('elia_trade_theme')||saved}catch(_){}const apply=value=>{const theme=allowed.includes(value)?value:'dark-pro';document.body.dataset.theme=theme;picker.value=theme;const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=theme==='light-premium'?'#f1f5fa':theme==='midnight-blue'?'#071426':'#090909';try{localStorage.setItem('elia_trade_theme',theme)}catch(_){}};apply(saved);picker.addEventListener('change',()=>apply(picker.value));})();
 let marketFetchInFlight=false,autoSignalFetchInFlight=false,historyFetchInFlight=false;
 let historyPrimed=false;
+const MARKET_HISTORY_KEY='elia_quant_market_history_v1';
+function marketBarTime(bar){
+ const raw=bar&&(bar.ts??bar.timestamp_ms??bar.time_ms??bar.time??bar.timestamp);
+ const n=Number(raw);
+ if(Number.isFinite(n)&&n>0)return n<1e11?n*1000:n;
+ const parsed=Date.parse(String(raw??''));
+ return Number.isFinite(parsed)?parsed:0;
+}
+function mergeMarketHistory(previous,incoming){
+ const merged={...(previous||{}),...(incoming||{})};
+ const oldBars=(previous||{}).bars||{},newBars=(incoming||{}).bars||{};
+ merged.bars={...oldBars,...newBars};
+ for(const symbol of new Set([...Object.keys(oldBars),...Object.keys(newBars)])){
+  const oldFrames=oldBars[symbol]||{},newFrames=newBars[symbol]||{};
+  merged.bars[symbol]={...oldFrames,...newFrames};
+  for(const tf of new Set([...Object.keys(oldFrames),...Object.keys(newFrames)])){
+   const combined=[...(Array.isArray(oldFrames[tf])?oldFrames[tf]:[]),...(Array.isArray(newFrames[tf])?newFrames[tf]:[])];
+   const unique=new Map();
+   for(const bar of combined){
+    if(!bar||typeof bar!=='object')continue;
+    const time=marketBarTime(bar);
+    const key=time?String(time):[bar.open,bar.high,bar.low,bar.close].join('|');
+    if(key!=='|||')unique.set(key,bar);
+   }
+   merged.bars[symbol][tf]=Array.from(unique.values()).sort((a,b)=>marketBarTime(a)-marketBarTime(b)).slice(-1200);
+  }
+ }
+ if(previous?.dxy?.bars?.length||incoming?.dxy?.bars?.length){
+  const dxyOld=(previous?.dxy?.bars)||[],dxyNew=(incoming?.dxy?.bars)||[];
+  const byTime=new Map();
+  [...dxyOld,...dxyNew].forEach(bar=>{if(bar&&typeof bar==='object'){const t=marketBarTime(bar);byTime.set(t||JSON.stringify(bar),bar);}});
+  merged.dxy={...(previous?.dxy||{}),...(incoming?.dxy||{}),bars:Array.from(byTime.values()).sort((a,b)=>marketBarTime(a)-marketBarTime(b)).slice(-1200)};
+ }
+ return merged;
+}
+function saveMarketHistory(data){
+ try{
+  const compact={bars:{},dxy:data?.dxy||{},saved_at_ms:Date.now()};
+  for(const [symbol,frames] of Object.entries(data?.bars||{})){
+   compact.bars[symbol]={};
+   for(const [tf,rows] of Object.entries(frames||{}))compact.bars[symbol][tf]=Array.isArray(rows)?rows.slice(-1200):[];
+  }
+  if(compact.dxy?.bars)compact.dxy={...compact.dxy,bars:compact.dxy.bars.slice(-1200)};
+  localStorage.setItem(MARKET_HISTORY_KEY,JSON.stringify(compact));
+ }catch(_){/* Browser storage can be unavailable or full; server history remains authoritative. */}
+}
+function readMarketHistory(){
+ try{const saved=JSON.parse(localStorage.getItem(MARKET_HISTORY_KEY)||'null');return saved&&saved.bars? saved:null;}catch(_){return null;}
+}
+
 async function loadScalping(){
  const output=$('scalpingOutput'),history=$('scalpingHistory');
  if(!output)return;
@@ -216,19 +266,29 @@ async function loadLatestMarketData(){
  try{
   const result=await api('/api/quant/market-data/latest');
   if(!result.snapshot||!result.snapshot.bars)throw new Error('ساختار داده دریافتی معتبر نیست.');
-  snapshot=result.snapshot;
+  const browserHistory=readMarketHistory();
+  snapshot=mergeMarketHistory(browserHistory,result.snapshot);
+  saveMarketHistory(snapshot);
   const report=result.report||{};lastMarketReport=report;renderMarketPages(snapshot);const parts=[];
   for(const sym of ['EURUSD','GBPUSD','USDJPY']){
    const frames=(report.candles||{})[sym]||{};
-   parts.push(sym+': '+['M5','M15','H1','H4','D1'].map(tf=>tf+' '+((frames[tf]||{}).count||0)).join(' · '));
+   parts.push(sym+': '+['M5','M15','H1','H4','D1'].map(tf=>tf+' '+((((snapshot.bars||{})[sym]||{})[tf]||[]).length||((frames[tf]||{}).count||0))).join(' · '));
   }
   const q=report.fresh_quotes||0;
   const updated=result.updated_at_ms?new Date(result.updated_at_ms).toLocaleTimeString('fa-IR'):'نامشخص';
   const age=Math.max(0,Math.round((result.cache_age_ms||0)/1000));
-  $('dataFreshness').innerHTML='<b class="'+(result.state==='READY'?'goodText':'wait')+'">'+(result.state==='READY'?'داده بازار آماده است':'داده بازار ناقص است')+'</b><div class="small">آخرین دریافت: '+escapeHtml(updated)+' · سن داده: '+age+' ثانیه · به‌روزرسانی خودکار هر '+(result.poll_interval_seconds||60)+' ثانیه</div><div class="small">کندل آماده: '+(report.ready_timeframes||0)+'/10 · قیمت تازه: '+q+'/2</div><div class="small">'+escapeHtml(parts.join(' | '))+'</div>';
+  const historical=age>Math.max(180,(Number(result.poll_interval_seconds)||60)*3)||q===0;
+  $('dataFreshness').innerHTML='<b class="'+(historical?'wait':'goodText')+'">'+(historical?'نمایش تاریخچه معتبر بازار · داده زنده فعلاً در دسترس نیست':'داده بازار زنده و آماده است')+'</b><div class="small">آخرین دریافت سرور: '+escapeHtml(updated)+' · سن آخرین دریافت: '+age+' ثانیه · به‌روزرسانی خودکار هر '+(result.poll_interval_seconds||60)+' ثانیه</div><div class="small">کندل‌های تاریخی حفظ شده‌اند؛ قیمت یا کندل مصنوعی ساخته نمی‌شود.</div><div class="small">کندل آماده: '+(report.ready_timeframes||0)+'/10 · قیمت تازه: '+q+'/2</div><div class="small">'+escapeHtml(parts.join(' | '))+'</div>';
   loadLatestAutomaticSignals();
  }catch(e){
-  $('dataFreshness').textContent='دریافت خودکار در انتظار داده سرور است؛ تلاش مجدد انجام می‌شود.';
+  const saved=readMarketHistory();
+  if(saved){
+   snapshot=mergeMarketHistory(snapshot,saved);
+   renderMarketPages(snapshot);
+   $('dataFreshness').innerHTML='<b class="wait">اتصال زنده موقتاً قطع است؛ آخرین تاریخچه ذخیره‌شده نمایش داده می‌شود.</b><div class="small">آخرین ذخیره محلی: '+escapeHtml(new Date(saved.saved_at_ms||Date.now()).toLocaleString('fa-IR'))+' · داده ساختگی تولید نشده است.</div>';
+  }else{
+   $('dataFreshness').textContent='هنوز تاریخچه‌ای روی این دستگاه ذخیره نشده است؛ پس از اولین دریافت معتبر، نمودارها برای تعطیلات و قطع اتصال نگهداری می‌شوند.';
+  }
  }finally{marketFetchInFlight=false;}
 }
 setInterval(loadLatestMarketData,20000);
@@ -280,7 +340,7 @@ function renderProCandleChart(targetId,metaId,rawBars,symbol,tf,windowSize){
  const W=1040,H=570,L=18,R=82,plotW=W-L-R,priceTop=28,priceBottom=330,rsiTop=365,rsiBottom=438,macdTop=465,macdBottom=535;
  const min=Math.min(...lows),max=Math.max(...highs),pad=Math.max((max-min)*.07,symbol==='DXY'?.015:.00012),lo=min-pad,hi=max+pad,span=hi-lo||1;
  const x=i=>L+(i+.5)*plotW/bars.length, y=v=>priceBottom-(v-lo)/span*(priceBottom-priceTop),step=plotW/bars.length,cw=Math.max(2,Math.min(11,step*.62));
- const fmt=v=>Number(v).toFixed(symbol==='DXY'?3:5),date=v=>{const n=Number(v.ts);const d=new Date(n>1e11?n:n*1000);return Number.isFinite(d.getTime())?d.toLocaleString('fa-IR',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):String(v.ts||'—');};
+ const fmt=v=>Number(v).toFixed(symbol==='DXY'?3:5),date=v=>{const ms=marketBarTime(v);const d=new Date(ms);return ms&&Number.isFinite(d.getTime())?d.toLocaleString('fa-IR',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):String(v.ts??v.timestamp??v.time??'—');};
  let svg='<svg class="pro-market-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="نمودار حرفه‌ای '+symbol+' '+tf+'">';
  for(let k=0;k<=5;k++){const yy=priceTop+(priceBottom-priceTop)*k/5,p=hi-(hi-lo)*k/5;svg+='<line class="chart-grid" x1="'+L+'" y1="'+yy+'" x2="'+(W-R)+'" y2="'+yy+'"/><text class="chart-axis" x="'+(W-R+8)+'" y="'+(yy+4)+'">'+fmt(p)+'</text>';}
  for(let k=0;k<=4;k++){const xx=L+plotW*k/4;svg+='<line class="chart-grid chart-grid-vertical" x1="'+xx+'" y1="'+priceTop+'" x2="'+xx+'" y2="'+macdBottom+'"/>';}
@@ -598,7 +658,7 @@ function validateMt4Settings(d){
  if(d.mt4LotMode==='RISK'&&['mt4RiskScalp','mt4RiskSwing','mt4RiskMulti'].some(id=>d[id]===''||Number(d[id])<=0))throw new Error('در روش درصد ریسک، ریسک هر سه سبک را وارد کن.');
  if(d.mt4LotMode==='FIXED'&&(d.mt4FixedLots===''||Number(d.mt4FixedLots)<=0))throw new Error('حجم ثابت لات را وارد کن.');
  if(Number(d.mt4Capital)<=0||Number(d.mt4MaxLoss)<=0||Number(d.mt4MaxPositions)<1||Number(d.mt4PollSeconds)<1||Number(d.mt4MagicNumber)<1||Number(d.mt4MaxSpread)<1)throw new Error('تعداد پوزیشن، فاصله بررسی، Magic Number و اسپرد باید مثبت باشند.');
- if(!/^\\d+$/.test(d.mt4Account))throw new Error('شماره حساب MT4 باید فقط شامل رقم باشد.');
+ if(!/^\d+$/.test(d.mt4Account))throw new Error('شماره حساب MT4 باید فقط شامل رقم باشد.');
  if(['mt4RiskScalp','mt4RiskSwing','mt4RiskMulti'].some(id=>d[id]!==''&&Number(d[id])>100))throw new Error('درصد ریسک هر سبک نمی‌تواند بیش از ۱۰۰ باشد.');
  if(Number(d.mt4MaxLoss)>100||Number(d.mt4DailyLoss)>100||Number(d.mt4WeeklyLoss)>100||Number(d.mt4DailyProfit)>100||Number(d.mt4WeeklyProfit)>100)throw new Error('درصد توقف سود/زیان باید حداکثر ۱۰۰ باشد.');
  if(Number(d.mt4MaxPositions)>50||Number(d.mt4PollSeconds)>60||Number(d.mt4MaxSpread)>1000||Number(d.mt4Slippage)>500)throw new Error('یکی از محدودیت‌های تعداد پوزیشن، فاصله بررسی، اسپرد یا لغزش خارج از محدوده است.');
@@ -649,3 +709,4 @@ window.testNativeNotification=function(){const b=window.FXAndroidBridge;if(!b){a
 if(cfg.offlineMode){status('پیش‌نمایش آفلاین',false);$('buildMode').textContent='نسخه پیش‌نمایش آفلاین · برای داده زنده باید نسخه آنلاین و سرور مستقل فعال باشد.';$('modelReadiness').textContent='اتصال سرور تنظیم نشده است.';$('systemInfo').textContent='بدون اتصال سرور، هیچ پیش‌بینی زنده یا سیگنال معاملاتی تولید نمی‌شود.';$('apiOrigin').textContent='API: پیکربندی نشده';}
 else {diagnostics();loadLatestMarketData();loadLatestAutomaticSignals();loadSignalHistory();loadScanHistory();loadObserverReport();}
 })();
+// ELIA QUANT 1.3.8: market history timestamps are normalized before chart labels.

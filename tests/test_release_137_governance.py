@@ -72,11 +72,11 @@ def test_calibration_refuses_insufficient_or_leaky_random_split_data():
 
 
 
-def test_mobile_ui_displays_release_137_not_136():
+def test_mobile_ui_displays_release_140_not_137():
     from pathlib import Path
     html = (Path(__file__).resolve().parents[1] / "app/quant_lab/mobile/index.html").read_text(encoding="utf-8")
-    assert "نسخه 1.3.7" in html
-    assert "1.3.6" not in html
+    assert "نسخه 1.4.0" in html
+    assert "نسخه 1.3.7" not in html
 
 
 
@@ -110,7 +110,7 @@ def test_release_bundle_rejects_zip_path_traversal(tmp_path):
 
 def test_api_exposes_artifact_readiness_and_decision_trace_routes():
     from app.quant_lab.api import app
-    paths = {route.path for route in app.routes}
+    paths = set(app.openapi()["paths"])
     assert "/health/artifacts" in paths
     assert "/health/config" in paths
     assert "/api/quant/decision-trace/latest" in paths
