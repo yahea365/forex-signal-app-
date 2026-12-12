@@ -18,7 +18,7 @@ def test_quant_dashboard_keeps_three_fx_pairs_and_professional_pair_and_dxy_char
 def test_quant_news_ui_scopes_events_and_schedules_native_pre_release_alerts():
     js = (ROOT / "app" / "quant_lab" / "mobile" / "static" / "quant.js").read_text(encoding="utf-8")
     assert "function renderNewsPage(data)" in js
-    assert "['USD','EUR','GBP']" in js
+    assert "['USD','EUR','GBP','JPY']" in js
     assert "windows=[480,60,30,5,2]" in js
     assert "bridge.scheduleNotification(fireAt" in js
     assert "bridge.requestNotificationPermission()" in js
