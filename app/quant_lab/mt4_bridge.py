@@ -24,7 +24,9 @@ def _db():
       side TEXT NOT NULL, entry REAL NOT NULL DEFAULT 0, sl REAL NOT NULL, tp REAL NOT NULL, created REAL NOT NULL,
       expires REAL NOT NULL, status TEXT NOT NULL DEFAULT 'queued', payload TEXT NOT NULL, lease_until REAL NOT NULL DEFAULT 0)""")
     columns={row[1] for row in c.execute("PRAGMA table_info(signals)").fetchall()}
-    if "entry" not in columns:\n        c.execute("ALTER TABLE signals ADD COLUMN entry REAL NOT NULL DEFAULT 0")\n    if "lease_until" not in columns:
+    if "entry" not in columns:
+        c.execute("ALTER TABLE signals ADD COLUMN entry REAL NOT NULL DEFAULT 0")
+    if "lease_until" not in columns:
         c.execute("ALTER TABLE signals ADD COLUMN lease_until REAL NOT NULL DEFAULT 0")
     c.execute("""CREATE TABLE IF NOT EXISTS accounts(
       account INTEGER NOT NULL, server TEXT NOT NULL, symbol TEXT NOT NULL,
@@ -44,6 +46,7 @@ class SignalIn(BaseModel):
     symbol: str = Field(pattern=r"^(EURUSD|GBPUSD|USDJPY)$")
     mode: Literal["scalp","swing","multiday"]
     side: Literal["BUY","SELL"]
+    entry: float = Field(gt=0)
     sl: float = Field(gt=0)
     tp: float = Field(gt=0)
     ttl_seconds: int = Field(default=90, ge=5, le=86400)
