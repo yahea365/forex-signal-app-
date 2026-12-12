@@ -537,3 +537,49 @@ html,body,button,input,select{font-family:"Vazirmatn",Tahoma,Arial,sans-serif}
 @media(max-width:850px){.elia-entry-screen{grid-template-columns:75px minmax(0,1fr)}.entry-glass-sidebar{margin-left:7px;padding:17px 7px}.entry-side-brand{justify-content:center;margin:0 0 20px}.entry-side-brand b,.entry-side-link span,.entry-side-foot{display:none}.entry-side-link{justify-content:center;padding:11px 5px}.entry-side-link i{font-size:23px}.entry-layout{grid-template-columns:1fr;margin-top:28px}.entry-intro-copy h1{font-size:40px}.entry-mini-stats{margin:17px 0}.entry-visual-column{max-width:650px;width:100%;margin:auto}}
 @media(max-width:520px){.elia-entry-screen{grid-template-columns:54px minmax(0,1fr)}.entry-glass-sidebar{margin:8px 0 8px 5px;padding:12px 4px;border-radius:0 17px 17px 0}.entry-side-brand{font-size:9px}.entry-side-brand span{font-size:23px}.entry-side-link{padding:10px 2px}.entry-main{padding:14px 12px 14px}.entry-chip{font-size:8px;padding:6px 8px}.entry-layout{gap:20px;margin:24px auto}.entry-intro-copy h1{font-size:34px}.entry-intro-copy>p{font-size:12px}.entry-mini-stats{gap:6px}.entry-stat{padding:10px 7px}.entry-stat span{font-size:8px}.entry-stat b{font-size:9px}.entry-chart-card{padding:14px 11px}.entry-market-cards{gap:6px}.entry-market-card{padding:10px 8px}.entry-market-card span,.entry-market-card b{font-size:9px}.entry-market-card small{font-size:8px}.entry-footer{font-size:8px}}
 @media(prefers-reduced-motion:reduce){.elia-entry-screen,.entry-chart-line,.entry-chart-area{animation:none!important}.entry-chart-line{stroke-dashoffset:0}.entry-chart-area{opacity:1}}
+
+/* ELIA QUANT 1.4.2 — dynamic theme and color-coded account controls */
+body{position:relative;background-size:180% 180%;animation:elia-bg-drift 22s ease-in-out infinite alternate}
+body:before{content:"";position:fixed;inset:-18%;z-index:0;pointer-events:none;background:radial-gradient(ellipse at 18% 22%,rgba(72,210,177,.13),transparent 30%),radial-gradient(ellipse at 82% 70%,rgba(102,154,255,.13),transparent 32%),radial-gradient(ellipse at 55% 0%,rgba(231,196,123,.10),transparent 34%);filter:blur(16px);animation:elia-glow-float 17s ease-in-out infinite alternate}
+.shell{position:relative;z-index:1}
+@keyframes elia-bg-drift{0%{background-position:0% 40%}100%{background-position:100% 60%}}
+@keyframes elia-glow-float{0%{transform:translate3d(-1.5%,0,0) scale(.98)}100%{transform:translate3d(1.5%,-1%,0) scale(1.04)}}
+.hero,.panel,.tabs,.entry-glass-sidebar{backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+button,.btn,.tabs button{transition:transform .18s ease,box-shadow .18s ease,filter .18s ease,border-color .18s ease,background .18s ease}
+button:hover,.btn:hover,.tabs button:hover{filter:brightness(1.12);transform:translateY(-2px);box-shadow:0 9px 22px rgba(0,0,0,.26)}
+button:active,.btn:active,.tabs button:active{transform:translateY(1px) scale(.975);filter:brightness(.96);box-shadow:0 2px 7px rgba(0,0,0,.22)}
+button:disabled,.btn:disabled{opacity:.55;cursor:wait;transform:none;filter:none}
+.home-charts-panel{overflow:hidden;background:linear-gradient(145deg,rgba(18,39,58,.92),rgba(9,20,35,.95));border-color:rgba(217,182,111,.28)}
+.home-charts-heading,.home-chart-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.home-charts-heading h2{margin-bottom:3px}
+.live-chart-indicator{font-size:10px;font-weight:900;letter-spacing:1.2px;color:var(--green);border:1px solid rgba(73,223,173,.34);border-radius:30px;padding:6px 10px;background:rgba(30,130,100,.10)}
+.home-chart-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}
+.home-chart-card{min-width:0;padding:12px;border:1px solid rgba(150,174,205,.18);border-radius:15px;background:linear-gradient(145deg,rgba(8,22,38,.78),rgba(17,35,54,.78));box-shadow:inset 0 1px rgba(255,255,255,.04)}
+.home-chart-head h3{margin:0;color:var(--gold);font-size:15px}
+.home-chart-head label{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted)}
+.home-chart-head select{min-width:76px;min-height:34px;padding:5px 8px}
+.home-chart-output{min-height:210px;margin-top:7px;overflow-x:auto;overscroll-behavior-x:contain}
+.home-chart-output svg{min-width:520px}
+#panel-settings>.panel:first-child{background:linear-gradient(145deg,rgba(18,42,61,.97),rgba(12,25,42,.98));border-color:rgba(221,185,112,.35)}
+#panel-settings .settings-banner{background:linear-gradient(110deg,rgba(20,108,83,.36),rgba(34,66,103,.42),rgba(119,82,35,.25));border-color:rgba(111,231,194,.35);box-shadow:inset 0 1px rgba(255,255,255,.05)}
+#panel-settings .settings-banner b{color:#ffe0a2}
+#panel-settings h2{color:#f5dca8}
+#panel-settings h3{margin:19px 0 10px;padding:9px 12px;border-radius:10px;border:1px solid rgba(126,176,220,.2);background:linear-gradient(90deg,rgba(33,82,116,.38),rgba(26,45,68,.25));color:#9edbff}
+#panel-settings label{min-width:0;padding:9px 10px;border:1px solid rgba(140,173,207,.17);border-radius:11px;background:rgba(6,19,33,.42);line-height:1.85}
+#panel-settings input,#panel-settings select{min-height:43px;border-color:rgba(145,180,215,.3);background:#071522;font-family:inherit}
+#panel-settings label:has(#mt4Broker),#panel-settings label:has(#mt4Server),#panel-settings label:has(#mt4Account),#panel-settings label:has(#mt4AccountType),#panel-settings label:has(#mt4Capital),#panel-settings label:has(#mt4MaxPositions){border-color:rgba(69,205,177,.43);background:linear-gradient(145deg,rgba(13,72,67,.26),rgba(7,23,39,.62))}
+#panel-settings label:has(#mt4Broker) input,#panel-settings label:has(#mt4Server) input,#panel-settings label:has(#mt4Account) input,#panel-settings label:has(#mt4AccountType) select,#panel-settings label:has(#mt4Capital) input,#panel-settings label:has(#mt4MaxPositions) input{border-color:rgba(69,205,177,.55)}
+#panel-settings label:has(#mt4LotMode),#panel-settings label:has(#mt4RiskScalp),#panel-settings label:has(#mt4RiskSwing),#panel-settings label:has(#mt4RiskMulti),#panel-settings label:has(#mt4FixedLots){border-color:rgba(104,164,255,.45);background:linear-gradient(145deg,rgba(35,75,137,.28),rgba(7,23,39,.62))}
+#panel-settings label:has(#mt4LotMode) select,#panel-settings label:has(#mt4RiskScalp) input,#panel-settings label:has(#mt4RiskSwing) input,#panel-settings label:has(#mt4RiskMulti) input,#panel-settings label:has(#mt4FixedLots) input{border-color:rgba(104,164,255,.58)}
+#panel-settings label:has(#mt4AutoTrading),#panel-settings label:has(#mt4EnableScalp),#panel-settings label:has(#mt4EnableSwing),#panel-settings label:has(#mt4EnableMulti){border-color:rgba(190,135,255,.5);background:linear-gradient(145deg,rgba(91,53,133,.28),rgba(7,23,39,.62))}
+#panel-settings label:has(#mt4AutoTrading) select,#panel-settings label:has(#mt4EnableScalp) select,#panel-settings label:has(#mt4EnableSwing) select,#panel-settings label:has(#mt4EnableMulti) select{border-color:rgba(190,135,255,.58)}
+#panel-settings label:has(#mt4ProfitTarget),#panel-settings label:has(#mt4DailyProfit),#panel-settings label:has(#mt4WeeklyProfit){border-color:rgba(62,211,148,.48);background:linear-gradient(145deg,rgba(21,101,70,.27),rgba(7,23,39,.62))}
+#panel-settings label:has(#mt4MaxLoss),#panel-settings label:has(#mt4DailyLoss),#panel-settings label:has(#mt4WeeklyLoss){border-color:rgba(255,111,131,.5);background:linear-gradient(145deg,rgba(125,40,58,.28),rgba(7,23,39,.62))}
+#panel-settings label:has(#mt4MaxSpread),#panel-settings label:has(#mt4Slippage){border-color:rgba(245,190,88,.55);background:linear-gradient(145deg,rgba(119,83,27,.27),rgba(7,23,39,.62))}
+#panel-settings label:has(#mt4PollSeconds),#panel-settings label:has(#mt4MagicNumber),#panel-settings label:has(#mt4DeviationScalp),#panel-settings label:has(#mt4DeviationSwing),#panel-settings label:has(#mt4DeviationMulti),#panel-settings label:has(#mt4BreakEven),#panel-settings label:has(#mt4BreakEvenR),#panel-settings label:has(#mt4Trailing),#panel-settings label:has(#mt4TrailAtR),#panel-settings label:has(#mt4TrailDistanceR){border-color:rgba(83,169,255,.38);background:linear-gradient(145deg,rgba(32,75,119,.24),rgba(7,23,39,.62))}
+#panel-settings #saveMt4Settings{background:linear-gradient(110deg,#12734f,#1d8b72);border:1px solid rgba(101,235,184,.65);box-shadow:0 8px 22px rgba(13,131,91,.18)}
+#panel-settings #exportMt4Set{background:linear-gradient(110deg,#72511e,#8b672b);border:1px solid rgba(245,197,106,.62);color:#fff3d4}
+#panel-settings .info{border-color:rgba(105,183,255,.35);background:rgba(17,49,78,.36)}
+@media(max-width:680px){.home-chart-grid{grid-template-columns:minmax(0,1fr)}.home-chart-output{min-height:190px}}
+@media(max-width:520px){#panel-settings .row>*{flex:1 1 100%}}
+@media(prefers-reduced-motion:reduce){body{animation:none}body:before{animation:none}button,.btn,.tabs button{transition:none}}
