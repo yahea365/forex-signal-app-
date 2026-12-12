@@ -174,7 +174,7 @@ def test_soft_anti_chasing_veto_does_not_block_promotion(monkeypatch):
     })
     now_ms = int(__import__("time").time() * 1000)
     signal = _sig("BUY", 1.1020, 1.1000, [1.1040, 1.1060, 1.1080])
-    signal.update({"score": 3.8, "uncertainty": 0.1,
+    signal.update({"score": 3.8, "uncertainty": 0.1, "session_ok": True,
                    "contributing_engines": ["CORE-SWING", "CORE-MULTI_DAY"],
                    "motor_id": "CORE-SWING"})
     prior = {"EURUSD": [{"direction": "BUY", "entry": 1.1000,
@@ -196,6 +196,7 @@ def test_post_release_news_warning_alone_does_not_prevent_active_promotion(monke
     signal.update({
         "score": 3.8,
         "uncertainty": 0.1,
+        "session_ok": True,
         "contributing_engines": ["CORE-SWING", "CORE-MULTI_DAY"],
         "motor_id": "CORE-SWING",
         "governance": {"warnings": ["UNRESOLVED_HIGH_IMPACT_RELEASE"]},
