@@ -203,7 +203,7 @@ def audit_quote_files(broker_csv: str | Path, reference_csv: str | Path,
     reference, reference_diag = load_quote_csv(reference_csv)
     per_symbol = {}
     overall_ok = True
-    for symbol in SUPPORTED:
+    for symbol in sorted(set(broker) | set(reference)):
         result = _audit_symbol(broker.get(symbol, []), reference.get(symbol, []), max_time_diff_ms, SUPPORTED[symbol])
         result["status"] = ("INSUFFICIENT_MATCHES" if result["matched_quotes"] < 2 else
                             "REVIEW_REQUIRED" if result["broker_match_coverage"] < minimum_match_coverage
