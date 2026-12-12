@@ -624,9 +624,15 @@ $('exportMt4Set').onclick=()=>{
  try{
   const d=collectMt4Settings();validateMt4Settings(d);localStorage.setItem(MT4_SETTINGS_KEY,JSON.stringify(d));
   if(d.mt4AccountType==='REAL'&&d.mt4AutoTrading==='true'&&!confirm('حساب REAL و اجرای خودکار را انتخاب کرده‌ای. این فایل اجازه اجرای EA روی حساب واقعی را می‌دهد. ادامه می‌دهی؟'))return;
-  const content=buildMt4Set(d),blob=new Blob([content],{type:'text/plain;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');
-  a.href=url;a.download='ELIA_QUANT_MT4_'+d.mt4AccountType+'.set';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
-  $('mt4SettingsStatus').textContent='فایل تنظیمات MT4 ساخته شد. کلید ELIA_API_TOKEN عمداً خالی است؛ توکن محرمانه را فقط داخل MT4 روی VPS وارد کن.';
+  const content=buildMt4Set(d),filename='ELIA_QUANT_MT4_'+d.mt4AccountType+'.set';
+  const bridge=window.FXAndroidBridge;
+  if(bridge&&typeof bridge.saveTextFile==='function'&&bridge.saveTextFile(filename,content)){
+   $('mt4SettingsStatus').textContent='پنجره ذخیره فایل باز شد. فایل .set را در گوشی ذخیره کن؛ کلید محرمانه API عمداً خالی است.';
+  }else{
+   const blob=new Blob([content],{type:'text/plain;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+   a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+   $('mt4SettingsStatus').textContent='فایل تنظیمات MT4 ساخته شد. کلید ELIA_API_TOKEN عمداً خالی است؛ توکن محرمانه را فقط داخل MT4 روی VPS وارد کن.';
+  }
  }catch(e){$('mt4SettingsStatus').textContent=e.message;}
 };
 loadMt4Settings();
