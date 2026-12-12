@@ -340,7 +340,7 @@ function renderProCandleChart(targetId,metaId,rawBars,symbol,tf,windowSize){
  const W=1040,H=570,L=18,R=82,plotW=W-L-R,priceTop=28,priceBottom=330,rsiTop=365,rsiBottom=438,macdTop=465,macdBottom=535;
  const min=Math.min(...lows),max=Math.max(...highs),pad=Math.max((max-min)*.07,symbol==='DXY'?.015:.00012),lo=min-pad,hi=max+pad,span=hi-lo||1;
  const x=i=>L+(i+.5)*plotW/bars.length, y=v=>priceBottom-(v-lo)/span*(priceBottom-priceTop),step=plotW/bars.length,cw=Math.max(2,Math.min(11,step*.62));
- const fmt=v=>Number(v).toFixed(symbol==='DXY'?3:5),date=v=>{const n=Number(v.ts);const d=new Date(n>1e11?n:n*1000);return Number.isFinite(d.getTime())?d.toLocaleString('fa-IR',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):String(v.ts||'—');};
+ const fmt=v=>Number(v).toFixed(symbol==='DXY'?3:5),date=v=>{const ms=marketBarTime(v);const d=new Date(ms);return ms&&Number.isFinite(d.getTime())?d.toLocaleString('fa-IR',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):String(v.ts??v.timestamp??v.time??'—');};
  let svg='<svg class="pro-market-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="نمودار حرفه‌ای '+symbol+' '+tf+'">';
  for(let k=0;k<=5;k++){const yy=priceTop+(priceBottom-priceTop)*k/5,p=hi-(hi-lo)*k/5;svg+='<line class="chart-grid" x1="'+L+'" y1="'+yy+'" x2="'+(W-R)+'" y2="'+yy+'"/><text class="chart-axis" x="'+(W-R+8)+'" y="'+(yy+4)+'">'+fmt(p)+'</text>';}
  for(let k=0;k<=4;k++){const xx=L+plotW*k/4;svg+='<line class="chart-grid chart-grid-vertical" x1="'+xx+'" y1="'+priceTop+'" x2="'+xx+'" y2="'+macdBottom+'"/>';}
