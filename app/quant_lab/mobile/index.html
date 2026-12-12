@@ -134,19 +134,20 @@
  </div>
  <div class="panel">
   <h2>اتصال حساب معاملاتی · MetaTrader 4</h2>
-  <p class="muted">فعلاً اتصال بازار خاموش است. نوع حساب واقعی در این نسخه قابل انتخاب یا فعال‌سازی نیست.</p>
+  <p class="muted">پس از مشخص‌کردن بروکر و سرور، نوع حساب را خودت انتخاب کن. ثبت حساب واقعی به‌تنهایی مجوز اجرای معامله واقعی نیست.</p>
   <div class="settings-grid">
    <label>پلتفرم<select id="brokerPlatform" disabled><option value="MT4" selected>MetaTrader 4 (MT4)</option></select></label>
-   <label>نوع حساب<select id="brokerAccountType"><option value="DEMO" selected>دمو</option><option value="REAL" disabled>واقعی · غیرفعال</option></select></label>
+   <label>نوع حساب<select id="brokerAccountType"><option value="DEMO" selected>دمو (Demo)</option><option value="REAL">واقعی (Live)</option></select></label>
    <label>بروکر<input id="brokerName" type="text" autocomplete="organization" placeholder="نام بروکر"></label>
-   <label>سرور بروکر<input id="brokerServer" type="text" autocomplete="off" placeholder="نام دقیق سرور دمو"></label>
-   <label>شماره/نام کاربری حساب<input id="brokerLogin" type="text" inputmode="numeric" autocomplete="off" placeholder="شناسه حساب دمو"></label>
+   <label>سرور بروکر<input id="brokerServer" type="text" autocomplete="off" placeholder="نام دقیق سرور بروکر"></label>
+   <label>شماره/نام کاربری حساب<input id="brokerLogin" type="text" inputmode="numeric" autocomplete="off" placeholder="شماره/شناسه حساب"></label>
    <label>رمز عبور حساب<input id="brokerPassword" type="password" autocomplete="new-password" placeholder="فقط پس از آماده‌شدن پل MT4 وارد شود"></label>
   </div>
+  <div class="row"><button id="saveBrokerProfile" class="btn primary">ذخیره مشخصات حساب</button><span id="brokerProfileStatus" class="small">مشخصات حساب ذخیره نشده است.</span></div>
   <div class="row"><label class="inline-setting"><input id="marketConnectionEnabled" type="checkbox"> درخواست اتصال به بازار</label><label class="inline-setting"><input id="autoTradeEnabled" type="checkbox" disabled> اتوترید دمو</label></div>
-  <div id="mt4BridgeStatus" class="info">پل اجرایی MT4 هنوز در مخزن موجود نیست؛ اتصال و اتوترید قفل هستند. واردکردن اطلاعات در این صفحه به‌معنی اتصال نیست.</div>
+  <div id="mt4BridgeStatus" class="info">پل اجرایی MT4 هنوز در مخزن موجود نیست؛ اتصال و اتوترید قفل هستند. نوع حساب انتخابی فقط به‌عنوان مشخصات حساب ثبت می‌شود و هیچ سفارش واقعی ارسال نمی‌شود.</div>
   <div class="row"><button id="testMt4Connection" class="btn secondary" disabled>آزمون اتصال MT4 (پس از نصب پل فعال می‌شود)</button><button id="clearBrokerFields" class="btn secondary">پاک‌کردن فیلدهای ورود</button></div>
-  <p class="small">رمز عبور در این نسخه ذخیره یا ارسال نمی‌شود. آن را در چت نفرست. برای اتصال امن باید پل MT4 و ذخیره‌سازی امن اعتبارنامه‌ها جداگانه پیاده‌سازی و آزمایش شوند.</p>
+  <p class="small">رمز عبور در این نسخه ذخیره یا ارسال نمی‌شود. آن را در چت نفرست. مشخصات غیرحساس بروکر و نوع حساب روی همین گوشی ذخیره می‌شوند. برای اتصال امن باید پل MT4 و ذخیره‌سازی امن اعتبارنامه‌ها جداگانه پیاده‌سازی و آزمایش شوند.</p>
  </div>
  <div class="panel">
   <h2>وضعیت سامانه و سرور</h2>
