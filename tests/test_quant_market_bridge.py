@@ -82,7 +82,7 @@ def test_readonly_bridge_builds_two_pair_multiframe_snapshot(monkeypatch):
         return {"symbols": {}, "cache_refreshed": False, "refresh_error": None}
     monkeypatch.setattr(market_bridge, "_refresh_predictive_m15_history", fake_predictive_history)
     def fake_usdjpy_m5(snapshot, now_ms):
-        rows = [{"ts": now_ms - (40-i) * market_bridge.FRAME_MS["M5"],
+        rows = [{"ts": now_ms - (60-i) * market_bridge.FRAME_MS["M5"],
                  "open": 150.0, "high": 150.1, "low": 149.9, "close": 150.0,
                  "complete": True} for i in range(60)]
         snapshot["bars"]["USDJPY"]["M5"] = rows
@@ -156,7 +156,7 @@ def test_predictive_history_supplements_300_bar_mirror_and_caches(tmp_path, monk
 def test_usdjpy_m5_history_uses_real_provider_and_caches(tmp_path, monkeypatch):
     now = (int(time.time() * 1000) // market_bridge.FRAME_MS["M5"]) * market_bridge.FRAME_MS["M5"]
     rows = [
-        {"ts": now - (40-i) * market_bridge.FRAME_MS["M5"],
+        {"ts": now - (60-i) * market_bridge.FRAME_MS["M5"],
          "open": 155.0 + i * .001, "high": 155.002 + i * .001,
          "low": 154.998 + i * .001, "close": 155.001 + i * .001,
          "complete": True}
