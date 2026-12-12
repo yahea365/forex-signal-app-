@@ -574,6 +574,57 @@ $('resolveForecast').onclick=async()=>{
  }catch(e){show('ledgerOutput','خطا در ثبت نتیجه: '+e.message);}
 };
 
+
+const RISK_SETTINGS_KEY='elia_quant_demo_risk_settings_v1';
+function readRiskSettings(){try{return JSON.parse(localStorage.getItem(RISK_SETTINGS_KEY)||'{}')||{};}catch(_){return {};}}
+function riskNumber(id){const raw=$(id).value.trim();return raw===''?null:Number(raw);}
+function renderRiskSummary(v){
+ const cap=Number(v.capital||0),profit=Number(v.dailyProfitPct||0),loss=Number(v.dailyLossPct||0);
+ const rows=[];
+ if(cap>0&&profit>0)rows.push('هدف سود روزانه: '+(cap*profit/100).toFixed(2)+' ('+profit+'٪)');
+ if(cap>0&&loss>0)rows.push('حد زیان روزانه: '+(cap*loss/100).toFixed(2)+' ('+loss+'٪)');
+ $('riskSettingsSummary').textContent=rows.length?rows.join(' · ')+' . این اعداد فقط تنظیمات ذخیره‌شده‌اند و تا تأیید پل MT4 اجرا نمی‌شوند.':'برای فعال‌سازی معاملات، هدف سود و حد زیان روزانه را وارد کن.';
+}
+function loadRiskSettings(){
+ const v=readRiskSettings();
+ const map={riskCapital:'capital',dailyProfitPct:'dailyProfitPct',dailyLossPct:'dailyLossPct',lotMode:'lotMode',riskPerTradePct:'riskPerTradePct',fixedLot:'fixedLot',maxLot:'maxLot'};
+ Object.entries(map).forEach(([id,key])=>{if(v[key]!==undefined&&v[key]!==null)$(id).value=String(v[key]);});
+ renderRiskSummary(v);
+ $('riskSettingsStatus').textContent=v.savedAt?'آخرین ذخیره: '+new Date(v.savedAt).toLocaleString('fa-IR'):'تنظیمات هنوز ذخیره نشده است.';
+}
+$('saveRiskSettings').onclick=()=>{
+ const v={capital:riskNumber('riskCapital'),dailyProfitPct:riskNumber('dailyProfitPct'),dailyLossPct:riskNumber('dailyLossPct'),lotMode:$('lotMode').value,riskPerTradePct:riskNumber('riskPerTradePct'),fixedLot:riskNumber('fixedLot'),maxLot:riskNumber('maxLot')};
+ const positive=(x)=>x!==null&&Number.isFinite(x)&&x>0;
+ if(!positive(v.capital)){show('riskSettingsStatus','خطا: سرمایه مبنا باید بیشتر از صفر باشد.');return;}
+ if(!positive(v.dailyProfitPct)||v.dailyProfitPct>100){show('riskSettingsStatus','خطا: هدف سود روزانه باید بین ۰٫۰۱ تا ۱۰۰ درصد باشد.');return;}
+ if(!positive(v.dailyLossPct)||v.dailyLossPct>100){show('riskSettingsStatus','خطا: حد زیان روزانه باید بین ۰٫۰۱ تا ۱۰۰ درصد باشد.');return;}
+ if(!positive(v.maxLot)){show('riskSettingsStatus','خطا: حداکثر حجم لات باید بیشتر از صفر باشد.');return;}
+ if(v.lotMode==='risk'&&!positive(v.riskPerTradePct)){show('riskSettingsStatus','خطا: درصد ریسک هر معامله را وارد کن.');return;}
+ if(v.lotMode==='fixed'&&(!positive(v.fixedLot)||v.fixedLot>v.maxLot)){show('riskSettingsStatus','خطا: حجم ثابت باید مثبت و از حداکثر حجم کمتر یا مساوی باشد.');return;}
+ if(v.lotMode==='risk'&&v.riskPerTradePct>100){show('riskSettingsStatus','خطا: درصد ریسک هر معامله نمی‌تواند بیش از ۱۰۰ باشد.');return;}
+ v.savedAt=new Date().toISOString();
+ try{localStorage.setItem(RISK_SETTINGS_KEY,JSON.stringify(v));$('riskSettingsStatus').textContent='تنظیمات روی همین گوشی ذخیره شد؛ هنوز به موتور سفارش متصل نیست.';renderRiskSummary(v);}
+ catch(e){show('riskSettingsStatus','ذخیره‌سازی در این دستگاه در دسترس نیست: '+e.message);}
+};
+$('marketConnectionEnabled').addEventListener('change',()=>{
+ $('marketConnectionEnabled').checked=false;
+ show('mt4BridgeStatus','درخواست اتصال ثبت نشد: پل MT4 هنوز نصب و تأیید نشده است. هیچ ارتباطی با بروکر برقرار نشد.');
+});
+$('clearBrokerFields').onclick=()=>{
+ ['brokerName','brokerServer','brokerLogin','brokerPassword'].forEach(id=>$(id).value='');
+ $('brokerAccountType').value='DEMO';
+ $('marketConnectionEnabled').checked=false;
+ show('mt4BridgeStatus','فیلدهای ورود پاک شدند. پل MT4 هنوز آماده نیست.');
+};
+$('lotMode').addEventListener('change',()=>{
+ const fixed=$('lotMode').value==='fixed';
+ $('fixedLot').disabled=!fixed;
+ $('riskPerTradePct').disabled=fixed;
+});
+loadRiskSettings();
+$('fixedLot').disabled=$('lotMode').value!=='fixed';
+$('riskPerTradePct').disabled=$('lotMode').value==='fixed';
+
 refreshLedgerSelect();
 
 window.testNativeNotification=function(){const b=window.FXAndroidBridge;if(!b){alert('اعلان بومی فقط در برنامه اندروید در دسترس است.');return;}try{if(!b.hasNotificationPermission()){b.requestNotificationPermission();alert('اجازه نمایش اعلان را در پنجره اندروید فعال کن؛ سپس دوباره همین دکمه را بزن.');return;}b.showNotification('ELIA QUANT','اعلان‌ها فعال هستند؛ هشدار سیگنال جدید نیز ارسال می‌شود.');}catch(e){alert('اعلان در دسترس نیست: '+e.message);}};
