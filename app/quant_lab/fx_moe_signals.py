@@ -542,7 +542,7 @@ def _candidate(market: Any, symbol: str, cycle: str, experts: dict[str, dict[str
         "reversal_confirmation": (_swing_reversal_confirmation(market, direction)
                                   if cycle == "SWING" else None),
         "source": "QUANT_FX_MOE",
-        "model_version": MODEL_VERSION,
+        "model_version": MODEL_VERSION, "execution_enabled": False,
         "moe": {"score": score, "raw_score": round(raw_score, 4), "cost_factor": round(cost_factor, 4),
                 "spread_to_atr": round(spread_to_atr, 4), "regime": regime, "active_experts": blend["active"],
                 "coverage": blend["coverage"], "aleatoric_uncertainty": blend["aleatoric_uncertainty"],
