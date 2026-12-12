@@ -11,7 +11,10 @@ def _connect(path: str | None = None):
     db = _path(path)
     if db != ":memory:":
         Path(db).parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(db)
+    con = sqlite3.connect(db, timeout=30)
+    con.execute("PRAGMA busy_timeout=30000")
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("PRAGMA synchronous=NORMAL")
     con.row_factory = sqlite3.Row
     con.execute("""CREATE TABLE IF NOT EXISTS signals(
       id TEXT PRIMARY KEY, created_ms INTEGER NOT NULL, updated_ms INTEGER NOT NULL,
