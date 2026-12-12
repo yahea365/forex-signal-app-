@@ -211,6 +211,8 @@ def _refresh_usdjpy_m5_history(snapshot: dict[str, Any], now_ms: int) -> dict[st
         try:
             ts = int(row["ts"])
             o, h, low, close = (float(row[k]) for k in ("open", "high", "low", "close"))
+            if row.get("complete") is False or ts + FRAME_MS["M5"] > now_ms:
+                continue
             if ts > 0 and 0 < low <= min(o, close) <= max(o, close) <= h:
                 by_ts[ts] = {"ts": ts, "open": o, "high": h, "low": low,
                              "close": close, "complete": True}
