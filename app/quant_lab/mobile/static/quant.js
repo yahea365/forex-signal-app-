@@ -576,6 +576,61 @@ $('resolveForecast').onclick=async()=>{
  }catch(e){show('ledgerOutput','خطا در ثبت نتیجه: '+e.message);}
 };
 
+
+const MT4_SETTINGS_KEY='elia_quant_mt4_settings_v1';
+const mt4Fields=['mt4Broker','mt4Server','mt4Account','mt4AccountType','mt4Capital','mt4MaxPositions','mt4LotMode','mt4RiskScalp','mt4RiskSwing','mt4RiskMulti','mt4FixedLots','mt4AutoTrading','mt4ProfitTarget','mt4MaxLoss','mt4DailyProfit','mt4DailyLoss','mt4WeeklyProfit','mt4WeeklyLoss','mt4EnableScalp','mt4EnableSwing','mt4EnableMulti','mt4MaxSpread','mt4Slippage','mt4PollSeconds','mt4MagicNumber','mt4DeviationScalp','mt4DeviationSwing','mt4DeviationMulti','mt4BreakEven','mt4BreakEvenR','mt4Trailing','mt4TrailAtR','mt4TrailDistanceR'];
+function readMt4Settings(){try{return JSON.parse(localStorage.getItem(MT4_SETTINGS_KEY)||'{}')}catch(_){return {}}}
+function loadMt4Settings(){
+ const data=readMt4Settings();
+ mt4Fields.forEach(id=>{const el=$(id);if(!el)return;if(el.type==='checkbox')el.checked=!!data[id];else if(data[id]!==undefined)el.value=data[id];});
+ if(Object.keys(data).length)$('mt4SettingsStatus').textContent='تنظیمات ذخیره‌شده روی همین گوشی بارگذاری شد.';
+}
+function collectMt4Settings(){
+ const data={schema:1,updatedAt:new Date().toISOString()};
+ mt4Fields.forEach(id=>{const el=$(id);if(el)data[id]=el.type==='checkbox'?el.checked:el.value.trim();});
+ return data;
+}
+function validateMt4Settings(d){
+ const required=['mt4Broker','mt4Server','mt4Account','mt4AccountType','mt4Capital','mt4MaxPositions','mt4LotMode','mt4ProfitTarget','mt4MaxLoss','mt4DailyProfit','mt4DailyLoss','mt4WeeklyProfit','mt4WeeklyLoss','mt4MaxSpread','mt4Slippage','mt4PollSeconds','mt4MagicNumber','mt4DeviationScalp','mt4DeviationSwing','mt4DeviationMulti','mt4BreakEvenR','mt4TrailAtR','mt4TrailDistanceR'];
+ for(const id of required)if(d[id]==='')throw new Error('فیلد الزامی تکمیل نشده: '+id);
+ const nums=['mt4Capital','mt4MaxPositions','mt4RiskScalp','mt4RiskSwing','mt4RiskMulti','mt4FixedLots','mt4ProfitTarget','mt4MaxLoss','mt4DailyProfit','mt4DailyLoss','mt4WeeklyProfit','mt4WeeklyLoss','mt4MaxSpread','mt4Slippage','mt4PollSeconds','mt4MagicNumber','mt4DeviationScalp','mt4DeviationSwing','mt4DeviationMulti','mt4BreakEvenR','mt4TrailAtR','mt4TrailDistanceR'];
+ for(const id of nums)if(d[id]!==''&&(!Number.isFinite(Number(d[id]))||Number(d[id])<0))throw new Error('مقدار عددی نامعتبر: '+id);
+ if(d.mt4LotMode==='RISK'&&['mt4RiskScalp','mt4RiskSwing','mt4RiskMulti'].some(id=>d[id]===''))throw new Error('در روش درصد ریسک، ریسک هر سه سبک را وارد کن.');
+ if(d.mt4LotMode==='FIXED'&&d.mt4FixedLots==='')throw new Error('حجم ثابت لات را وارد کن.');
+ if(Number(d.mt4MaxPositions)<1||Number(d.mt4PollSeconds)<1||Number(d.mt4MagicNumber)<1||Number(d.mt4MaxSpread)<1)throw new Error('تعداد پوزیشن، فاصله بررسی، Magic Number و اسپرد باید مثبت باشند.');
+ if(d.mt4AccountType!=='DEMO'&&d.mt4AccountType!=='REAL')throw new Error('نوع حساب را انتخاب کن.');
+}
+function saveMt4Settings(){
+ try{const d=collectMt4Settings();validateMt4Settings(d);localStorage.setItem(MT4_SETTINGS_KEY,JSON.stringify(d));$('mt4SettingsStatus').textContent='تمام تنظیمات با موفقیت روی همین گوشی ذخیره شد. برای ساخت فایل MT4 از دکمه دریافت فایل استفاده کن.';}
+ catch(e){$('mt4SettingsStatus').textContent=e.message;}
+}
+function buildMt4Set(d){
+ const v={
+  ELIA_API_BASE:(cfg.apiBaseUrl||location.origin),ELIA_API_TOKEN:'',
+  PollSeconds:d.mt4PollSeconds,SlippagePoints:d.mt4Slippage,MaxSpreadPoints:d.mt4MaxSpread,
+  MagicNumber:d.mt4MagicNumber,EnableAutoTrading:d.mt4AutoTrading==='true',
+  EnableScalp:d.mt4EnableScalp==='true',EnableSwing:d.mt4EnableSwing==='true',EnableMultiDay:d.mt4EnableMulti==='true',
+  UseRiskPercent:d.mt4LotMode==='RISK',RiskPercentScalp:d.mt4RiskScalp||0,RiskPercentSwing:d.mt4RiskSwing||0,RiskPercentMultiDay:d.mt4RiskMulti||0,
+  FixedLots:d.mt4FixedLots||0,ReferenceCapital:d.mt4Capital,TotalProfitTargetPercent:d.mt4ProfitTarget,TotalMaxLossPercent:d.mt4MaxLoss,
+  DailyProfitStopPercent:d.mt4DailyProfit,DailyLossStopPercent:d.mt4DailyLoss,WeeklyProfitStopPercent:d.mt4WeeklyProfit,WeeklyLossStopPercent:d.mt4WeeklyLoss,
+  MaxOpenPositions:d.mt4MaxPositions,MaxEntryDeviationScalpPips:d.mt4DeviationScalp,MaxEntryDeviationSwingPips:d.mt4DeviationSwing,MaxEntryDeviationMultiDayPips:d.mt4DeviationMulti,
+  EnableBreakEven:d.mt4BreakEven,BreakEvenAtR:d.mt4BreakEvenR,EnableTrailing:d.mt4Trailing,TrailAtR:d.mt4TrailAtR,TrailDistanceR:d.mt4TrailDistanceR,
+  AllowLiveAccount:d.mt4AccountType==='REAL',AllowDemoAccount:d.mt4AccountType==='DEMO'
+ };
+ return Object.entries(v).map(([k,val])=>k+'='+((typeof val==='boolean')?(val?'true':'false'):String(val))+'||0||0||0||N').join('\r\n')+'\r\n';
+}
+$('saveMt4Settings').onclick=saveMt4Settings;
+$('exportMt4Set').onclick=()=>{
+ try{
+  const d=collectMt4Settings();validateMt4Settings(d);localStorage.setItem(MT4_SETTINGS_KEY,JSON.stringify(d));
+  if(d.mt4AccountType==='REAL'&&d.mt4AutoTrading==='true'&&!confirm('حساب REAL و اجرای خودکار را انتخاب کرده‌ای. این فایل اجازه اجرای EA روی حساب واقعی را می‌دهد. ادامه می‌دهی؟'))return;
+  const content=buildMt4Set(d),blob=new Blob([content],{type:'text/plain;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download='ELIA_QUANT_MT4_'+d.mt4AccountType+'.set';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+  $('mt4SettingsStatus').textContent='فایل تنظیمات MT4 ساخته شد. کلید ELIA_API_TOKEN عمداً خالی است؛ توکن محرمانه را فقط داخل MT4 روی VPS وارد کن.';
+ }catch(e){$('mt4SettingsStatus').textContent=e.message;}
+};
+loadMt4Settings();
+
 refreshLedgerSelect();
 
 window.testNativeNotification=function(){const b=window.FXAndroidBridge;if(!b){alert('اعلان بومی فقط در برنامه اندروید در دسترس است.');return;}try{if(!b.hasNotificationPermission()){b.requestNotificationPermission();alert('اجازه نمایش اعلان را در پنجره اندروید فعال کن؛ سپس دوباره همین دکمه را بزن.');return;}b.showNotification('ELIA QUANT','اعلان‌ها فعال هستند؛ هشدار سیگنال جدید نیز ارسال می‌شود.');}catch(e){alert('اعلان در دسترس نیست: '+e.message);}};
