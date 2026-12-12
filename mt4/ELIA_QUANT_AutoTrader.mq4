@@ -14,8 +14,11 @@ input bool   EnableMultiDay = true;
 input bool   UseRiskPercent = true;
 input double RiskPercentPerTrade = 0.50;
 input double FixedLots = 0.01;
-input double DailyProfitTargetPercent = 20.0;
-input double DailyLossLimitPercent = 15.0;
+input double ReferenceCapital = 10000.0;
+input double TotalProfitTargetPercent = 20.0;
+input double TotalMaxLossPercent = 15.0;
+input double DailyProfitStopPercent = 0.0;
+input double DailyLossStopPercent = 0.0;
 input int    MaxOpenPositions = 3;
 input bool   EnableBreakEven = true;
 input double BreakEvenAtR = 1.0;
@@ -130,9 +133,17 @@ void UpdateDayBaseline(){
    if(d!=g_dayOfYear){g_dayOfYear=d;g_dayStartEquity=AccountEquity();}
 }
 bool DailyGuard(){
-   UpdateDayBaseline(); if(g_dayStartEquity<=0)return false;
-   double change=(AccountEquity()-g_dayStartEquity)/g_dayStartEquity*100.0;
-   return(change<DailyProfitTargetPercent && change>-DailyLossLimitPercent);
+   UpdateDayBaseline();
+   double capital=ReferenceCapital;
+   if(capital<=0)return false;
+   double totalChange=(AccountEquity()-capital)/capital*100.0;
+   if(totalChange>=TotalProfitTargetPercent || totalChange<=-TotalMaxLossPercent)return false;
+   if(g_dayStartEquity>0){
+      double dailyChange=(AccountEquity()-g_dayStartEquity)/g_dayStartEquity*100.0;
+      if(DailyProfitStopPercent>0 && dailyChange>=DailyProfitStopPercent)return false;
+      if(DailyLossStopPercent>0 && dailyChange<=-DailyLossStopPercent)return false;
+   }
+   return true;
 }
 int OnInit(){
    if(StringLen(ELIA_API_TOKEN)<24 || StringFind(ELIA_API_BASE,"https://")!=0){Print("Set ELIA_API_BASE HTTPS and ELIA_API_TOKEN; EA stays idle.");}
