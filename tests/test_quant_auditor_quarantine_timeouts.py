@@ -94,3 +94,41 @@ def test_usdjpy_calculation_audit_rejects_stale_quote_and_wrong_price_order():
     }, now_ms)
     assert inverted["usd_jpy_calculation_audit"]["state"] == "FAILED"
     assert "USDJPY_CALCULATION_QUARANTINE" in inverted["governance"]["warnings"]
+
+
+def test_quant_manual_scan_budget_isolated_from_signal_engines(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.quant_lab import api
+    from app.request_throttle import SlidingWindowLimiter
+
+    now = [1000.0]
+    monkeypatch.setattr(api, "_manual_scan_limiter",
+                        SlidingWindowLimiter(max_keys=8, clock=lambda: now[0]))
+    monkeypatch.setattr(api, "_market_cache", {
+        "snapshot": {"bars": {"EURUSD": {"M5": [{"close": 1.1}]}}},
+    })
+    monkeypatch.setattr(api, "_auto_signal_cache", {"state": "WAITING", "analysis": None})
+
+    async def fake_analysis(snapshot, force=False):
+        api._auto_signal_cache.update({
+            "state": "READY",
+            "analysis": {"symbols": {}, "execution_enabled": False},
+        })
+
+    monkeypatch.setattr(api, "_run_automatic_analysis", fake_analysis)
+    client = TestClient(api.app)
+
+    for _ in range(4):
+        response = client.post("/api/quant/scan-now")
+        assert response.status_code == 200
+        assert response.json()["execution_enabled"] is False
+
+    blocked = client.post("/api/quant/scan-now")
+    assert blocked.status_code == 429
+    assert int(blocked.headers["Retry-After"]) >= 1
+    assert "چرخه خودکار همچنان فعال است" in blocked.json()["detail"]
+
+    now[0] += 61
+    assert client.post("/api/quant/scan-now").status_code == 200
+    assert api._SCALP_ENGINE is not None
+    assert api._SCALP_TRACKER is not None
