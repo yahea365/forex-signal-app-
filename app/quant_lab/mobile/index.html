@@ -132,7 +132,7 @@
    <label>نوع حساب<select id="mt4AccountType"><option value="">انتخاب نوع حساب</option><option value="DEMO">آزمایشی (DEMO)</option><option value="REAL">واقعی (REAL)</option></select></label>
   </div>
   <div class="row">
-   <label>سرمایه مبنا (واحد ارز حساب)<input id="mt4Capital" type="number" min="1" step="any" placeholder="سرمایه حساب"></label>
+   <label>سرمایه مبنا (واحد ارز حساب)<input id="mt4Capital" type="number" min="1" step="any" value="10000" placeholder="سرمایه حساب"></label>
    <label>حداکثر معاملات باز هم‌زمان<input id="mt4MaxPositions" type="number" min="1" max="50" step="1" placeholder="تعداد"></label>
   </div>
   <h3 class="settings-subtitle" data-icon="⚖️">حجم و ریسک هر معامله</h3>
@@ -148,8 +148,8 @@
   <p class="small">نوع حساب DEMO یا REAL که بالاتر انتخاب کرده‌ای، هنگام ساخت فایل MT4 اعمال می‌شود. روشن‌کردن این گزینه برای حساب واقعی به معنی اجازه شما برای EA روی حساب REAL است.</p>
   <h3 class="settings-subtitle" data-icon="🛡️">سقف سود و زیان حساب</h3>
   <div class="row">
-   <label>هدف سود کل حساب (%) — توقف ورود پس از رسیدن به هدف<input id="mt4ProfitTarget" type="number" min="0" max="1000" step="0.1" placeholder="درصد هدف"></label>
-   <label>حداکثر افت کل حساب (%)<input id="mt4MaxLoss" type="number" min="0" max="100" step="0.1" placeholder="درصد حداکثر زیان"></label>
+   <label>هدف سود کل حساب (%) — توقف ورود پس از رسیدن به هدف<input id="mt4ProfitTarget" type="number" min="0" max="1000" step="0.1" value="20" placeholder="درصد هدف"></label>
+   <label>حداکثر افت کل حساب (%)<input id="mt4MaxLoss" type="number" min="0" max="100" step="0.1" value="15" placeholder="درصد حداکثر زیان"></label>
   </div>
   <div class="row">
    <label>توقف سود روزانه (%) — صفر یعنی غیرفعال<input id="mt4DailyProfit" type="number" min="0" max="100" step="0.1" placeholder="درصد؛ صفر=خاموش"></label>
