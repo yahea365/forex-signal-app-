@@ -16,13 +16,23 @@ def test_invalid_stop_is_vetoed_and_preserved_in_decisions():
     assert result["decisions"][0]["reason_codes"] == ["INVALID_STOP"]
 
 
-def test_news_context_does_not_create_blanket_veto():
+def test_news_context_does_not_create_blanket_veto(tmp_path):
+    from app.quant_lab.auto_signal_history import record_signal_decisions, list_signal_history
     signal = _sig()
     signal["governance"] = {"warnings": ["UNRESOLVED_HIGH_IMPACT_RELEASE"]}
     symbols = {"EURUSD": {"signals": [signal]}}
     result = apply_meta_controller(symbols, {"quotes": {}}, 1000)
-    assert result["summary"]["watchlist"] == 1
+    assert result["summary"]["watchlist"] == 0
+    assert result["summary"]["review"] == 1
+    assert result["decisions"][0]["decision"] == "REVIEW"
+    assert "UNRESOLVED_HIGH_IMPACT_RELEASE" in result["decisions"][0]["reason_codes"]
     assert len(symbols["EURUSD"]["signals"]) == 1
+    db = str(tmp_path / "post-release-review.sqlite3")
+    ledger = record_signal_decisions({"meta_governance": result, "symbols": symbols},
+                                     "post-release-scan", db)
+    assert ledger["recorded"] == 1
+    events = list_signal_history(path=db)["events"]
+    assert any(event["event"] == "META_REVIEW" for event in events)
 
 
 def test_hidden_self_hedge_vetoes_both_candidates():
@@ -136,7 +146,7 @@ def test_excessive_non_hard_veto_becomes_soft_annotation(monkeypatch):
     assert result["execution_enabled"] is False
 
 
-def test_two_correlated_technical_engines_promote_candidate_to_active(monkeypatch):
+def test_quarantined_core_scalp_cannot_promote_swing_candidate(monkeypatch):
     from app.quant_lab.quality_governance import VetoBalancer
     monkeypatch.setattr(VetoBalancer, "check_veto_health", lambda self, now=None: {})
     now_ms = int(__import__("time").time() * 1000)
@@ -148,8 +158,12 @@ def test_two_correlated_technical_engines_promote_candidate_to_active(monkeypatc
                        "motor_id": engine})
     symbols = {"EURUSD": {"signals": [scalp, swing]}}
     result = apply_meta_controller(symbols, {"quotes": {}}, now_ms, prior_signals={})
-    assert result["summary"]["active"] == 2
-    assert all(x["meta_decision"]["state"] == "ACTIVE" for x in symbols["EURUSD"]["signals"])
+    assert result["summary"].get("active", 0) == 0
+    by_motor = {x["motor_id"]: x for x in result["decisions"]}
+    assert by_motor["CORE-SCALP"]["decision"] == "WATCHLIST"
+    assert by_motor["CORE-SWING"]["decision"] == "ACCEPTED"
+    kept_swing = next(x for x in symbols["EURUSD"]["signals"] if x["motor_id"] == "CORE-SWING")
+    assert "CORE-SCALP" not in kept_swing["promotion"]["confirmed_engines"]
     assert result["execution_enabled"] is False
 
 
@@ -161,8 +175,8 @@ def test_soft_anti_chasing_veto_does_not_block_promotion(monkeypatch):
     now_ms = int(__import__("time").time() * 1000)
     signal = _sig("BUY", 1.1020, 1.1000, [1.1040, 1.1060, 1.1080])
     signal.update({"score": 3.8, "uncertainty": 0.1,
-                   "contributing_engines": ["CORE-SCALP", "CORE-SWING"],
-                   "motor_id": "CORE-SCALP"})
+                   "contributing_engines": ["CORE-SWING", "CORE-MULTI_DAY"],
+                   "motor_id": "CORE-SWING"})
     prior = {"EURUSD": [{"direction": "BUY", "entry": 1.1000,
                          "created_ms": now_ms - 60_000}]}
     symbols = {"EURUSD": {"signals": [signal]}}
@@ -172,3 +186,51 @@ def test_soft_anti_chasing_veto_does_not_block_promotion(monkeypatch):
     assert kept["meta_decision"]["state"] == "ACTIVE"
     assert kept["risk_governance"]["risk_budget_multiplier"] == 0.5
     assert "ANTI_CHASING_ENTRY" in kept["risk_governance"]["soft_vetoes"]
+
+
+def test_post_release_news_warning_alone_does_not_prevent_active_promotion(monkeypatch):
+    from app.quant_lab.quality_governance import VetoBalancer
+    monkeypatch.setattr(VetoBalancer, "check_veto_health", lambda self, now=None: {})
+    now_ms = int(__import__("time").time() * 1000)
+    signal = _sig()
+    signal.update({
+        "score": 3.8,
+        "uncertainty": 0.1,
+        "contributing_engines": ["CORE-SWING", "CORE-MULTI_DAY"],
+        "motor_id": "CORE-SWING",
+        "governance": {"warnings": ["UNRESOLVED_HIGH_IMPACT_RELEASE"]},
+    })
+    symbols = {"EURUSD": {"signals": [signal]}}
+    result = apply_meta_controller(symbols, {"quotes": {}}, now_ms, prior_signals={})
+    assert result["summary"]["active"] == 1
+    kept = symbols["EURUSD"]["signals"][0]
+    assert kept["meta_decision"]["state"] == "ACTIVE"
+    assert "UNRESOLVED_HIGH_IMPACT_RELEASE" in kept["meta_decision"]["reason_codes"]
+    assert kept["promotion"]["status"] == "ACTIVE"
+    assert result["execution_enabled"] is False
+
+def test_regime_engine_mismatch_is_counterfactual_only_not_a_gate(monkeypatch):
+    from app.quant_lab.quality_governance import VetoBalancer
+    monkeypatch.setattr(VetoBalancer, "check_veto_health", lambda self, now=None: {})
+    signal = _sig()
+    signal["governance"] = {"warnings": ["REGIME_ENGINE_MISMATCH"]}
+    symbols = {"EURUSD": {"signals": [signal]}}
+    result = apply_meta_controller(symbols, {"quotes": {}}, 1000, prior_signals={})
+    decision = result["decisions"][0]
+    assert decision["decision"] == "ACCEPTED"
+    assert "REGIME_ENGINE_MISMATCH_COUNTERFACTUAL_ONLY" in decision["reason_codes"]
+    assert signal["counterfactual_only_vetoes"] == ["REGIME_ENGINE_MISMATCH"]
+    assert signal["risk_governance"]["risk_budget_multiplier"] == 1.0
+
+
+def test_core_scalp_is_quarantined_as_watchlist_and_never_promoted():
+    signal = _sig()
+    signal["motor_id"] = "CORE-SCALP"
+    symbols = {"EURUSD": {"signals": [signal]}}
+    result = apply_meta_controller(symbols, {"quotes": {}}, 1000, prior_signals={})
+    decision = result["decisions"][0]
+    assert decision["decision"] == "WATCHLIST"
+    assert "CORE_SCALP_QUARANTINE" in decision["reason_codes"]
+    assert decision["decision"] != "ACTIVE"
+    assert signal["promotion"]["status"] == "QUARANTINED"
+

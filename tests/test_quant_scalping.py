@@ -5,7 +5,7 @@ import pandas as pd
 from app.quant_lab.scalping import (
     ScalpConfig, ScalpContext, ScalpDecisionEngine, ScalpTracker,
     ScalpCandidate, ScalpMetrics, ScalpModelGate, ScalpBacktest,
-    frame_from_snapshot, gate_news, gate_data, _probability_up,
+    frame_from_snapshot, gate_news, gate_data, gate_session, _probability_up,
 )
 
 
@@ -192,6 +192,14 @@ def test_scalp_gates_are_balanced_without_weakening_data_integrity():
     assert cfg.min_candles_m15 == 200
     assert cfg.min_candles_h1 == 100
     assert cfg.max_nan_ratio == 0.01
+
+
+def test_scalp_session_covers_london_and_new_york_overlap_without_overnight():
+    cfg = ScalpConfig()
+    assert gate_session(cfg, datetime(2026, 1, 7, 18, 0, tzinfo=timezone.utc)) == (True, "")
+    allowed, reason = gate_session(cfg, datetime(2026, 1, 7, 20, 0, tzinfo=timezone.utc))
+    assert allowed is False
+    assert reason == "OUT_OF_SESSION"
 
 
 def test_low_confidence_wait_keeps_actual_probability_visible():
