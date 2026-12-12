@@ -3,7 +3,7 @@
 Ledger routes require X-Elia-Ledger-Key and durable deployments should mount the
 SQLite path configured by ELIA_QUANT_LEDGER_DB.
 """
-# Staging release audit: memory-bounded history ingestion and advisory-only scalp publication.
+# Staging release audit: memory-bounded history ingestion, advisory-only scalp publication, and throttled manual scans.
 from __future__ import annotations
 
 import asyncio
