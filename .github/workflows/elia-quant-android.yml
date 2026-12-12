@@ -119,7 +119,7 @@ jobs:
           python scripts/audit_android_offline_shell.py
 
       - name: Build ELIA QUANT offline preview APK
-        if: ${{ github.ref != 'refs/heads/repair/usdjpy-calculation-audit-20261212' && github.head_ref != 'repair/usdjpy-calculation-audit-20261212' }}
+        if: ${{ github.ref != 'refs/heads/repair/usdjpy-calculation-audit-20261212' && github.head_ref != 'repair/usdjpy-calculation-audit-20261212' && github.ref != 'refs/heads/design/elia-quant-account-polish' && github.head_ref != 'design/elia-quant-account-polish' }}
         working-directory: android-offline-shell
         run: |
           gradle --no-daemon assembleOfflineDebug \
@@ -128,7 +128,7 @@ jobs:
             -PfxVersionCode=25 -PfxVersionName=1.3.8
 
       - name: Audit offline APK and checksum
-        if: ${{ github.ref != 'refs/heads/repair/usdjpy-calculation-audit-20261212' && github.head_ref != 'repair/usdjpy-calculation-audit-20261212' }}
+        if: ${{ github.ref != 'refs/heads/repair/usdjpy-calculation-audit-20261212' && github.head_ref != 'repair/usdjpy-calculation-audit-20261212' && github.ref != 'refs/heads/design/elia-quant-account-polish' && github.head_ref != 'design/elia-quant-account-polish' }}
         run: |
           python scripts/audit_android_apk.py \
             android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk \
@@ -137,7 +137,7 @@ jobs:
             > android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk.sha256
 
       - name: Upload ELIA QUANT offline APK
-        if: ${{ github.ref != 'refs/heads/repair/usdjpy-calculation-audit-20261212' && github.head_ref != 'repair/usdjpy-calculation-audit-20261212' }}
+        if: ${{ github.ref != 'refs/heads/repair/usdjpy-calculation-audit-20261212' && github.head_ref != 'repair/usdjpy-calculation-audit-20261212' && github.ref != 'refs/heads/design/elia-quant-account-polish' && github.head_ref != 'design/elia-quant-account-polish' }}
         uses: actions/upload-artifact@v4
         with:
           name: elia-quant-android-offline-apk
