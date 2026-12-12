@@ -118,8 +118,8 @@
 
 <section id="panel-settings" role="tabpanel" data-panel="settings" hidden>
  <div class="panel">
-  <h2>مدیریت ریسک و حجم معامله</h2>
-  <p class="muted">این مقادیر برای آماده‌سازی حساب ثبت می‌شوند؛ تا زمان نصب و آزمون پل MT4، هیچ‌کدام به سفارش واقعی اعمال نمی‌شوند.</p>
+  <h2>تنظیمات کامل ترید اتومات و مدیریت ریسک</h2>
+  <p class="muted">این بخش برای ثبت انتخاب‌های خودت است: نوع حساب، اتصال بازار، اجازه اتوترید، حجم و حدود سود و زیان. انتخاب‌ها به‌تنهایی سفارش ارسال نمی‌کنند.</p>
   <div class="settings-grid">
    <label>سرمایه مبنا (واحد ارز حساب)<input id="riskCapital" type="number" min="1" step="any" value="10000"></label>
    <label>هدف سود روزانه (%)<input id="dailyProfitPct" type="number" min="0.01" max="100" step="0.01" placeholder="درصد دلخواه"></label>
@@ -159,8 +159,8 @@
    <label>رمز عبور حساب<input id="brokerPassword" type="password" autocomplete="new-password" placeholder="فقط پس از آماده‌شدن پل MT4 وارد شود"></label>
   </div>
   <div class="row"><button id="saveBrokerProfile" class="btn primary">ذخیره مشخصات حساب</button><span id="brokerProfileStatus" class="small">مشخصات حساب ذخیره نشده است.</span></div>
-  <div class="row"><label class="inline-setting"><input id="marketConnectionEnabled" type="checkbox"> درخواست اتصال به بازار</label><label class="inline-setting"><input id="autoTradeEnabled" type="checkbox" disabled> اتوترید دمو</label></div>
-  <div id="mt4BridgeStatus" class="info">پل اجرایی MT4 هنوز در مخزن موجود نیست؛ اتصال و اتوترید قفل هستند. نوع حساب انتخابی فقط به‌عنوان مشخصات حساب ثبت می‌شود و هیچ سفارش واقعی ارسال نمی‌شود.</div>
+  <div class="row"><label class="inline-setting"><input id="marketConnectionEnabled" type="checkbox"> انتخاب اتصال به بازار</label><label class="inline-setting"><input id="autoTradeEnabled" type="checkbox"> انتخاب اجازه ترید اتومات</label></div>
+  <div id="mt4BridgeStatus" class="info">انتخاب اتصال و اجازه اتوترید ذخیره می‌شود؛ اجرای سفارش تا زمان نصب و آزمون پل MT4 فعال نیست. انتخاب دمو/واقعی با خودت است و برنامه نوع حساب را تغییر نمی‌دهد.</div>
   <div class="row"><button id="testMt4Connection" class="btn secondary" disabled>آزمون اتصال MT4 (پس از نصب پل فعال می‌شود)</button><button id="clearBrokerFields" class="btn secondary">پاک‌کردن فیلدهای ورود</button></div>
   <p class="small">رمز عبور در این نسخه ذخیره یا ارسال نمی‌شود. آن را در چت نفرست. مشخصات غیرحساس بروکر، رده حساب و پارامترهای معاملاتی روی همین گوشی ذخیره می‌شوند. مقادیر باید از مشخصات رسمی حساب/MT4 تأیید شوند. برای اتصال امن باید پل MT4 و ذخیره‌سازی امن اعتبارنامه‌ها جداگانه پیاده‌سازی و آزمایش شوند.</p>
  </div>
