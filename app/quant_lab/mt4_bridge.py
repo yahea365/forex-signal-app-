@@ -109,6 +109,68 @@ def acknowledge(body: AckIn, authorization: str | None=Header(default=None)):
         raise HTTPException(409,"duplicate execution")
     finally:c.close()
 
+
+def enqueue_active_signals(analysis: dict) -> dict:
+    """Queue only Meta-Controller ACTIVE technical candidates; research observers never vote."""
+    if len(os.getenv("ELIA_MT4_TOKEN", "")) < 24:
+        return {"state":"DISABLED_NOT_CONFIGURED","queued":0,"reason":"ELIA_MT4_TOKEN_NOT_CONFIGURED"}
+    decisions=((analysis.get("meta_governance") or {}).get("decisions") or [])
+    symbols=analysis.get("symbols") or {}
+    now=time.time()
+    queued=0
+    skipped=0
+    c=_db()
+    try:
+        for decision in decisions:
+            if not isinstance(decision,dict) or str(decision.get("decision","")).upper()!="ACTIVE":
+                skipped+=1
+                continue
+            symbol=str(decision.get("symbol") or "").upper()
+            rows=(symbols.get(symbol) or {}).get("signals") or []
+            try:
+                index=int(decision.get("candidate_index"))
+                signal=rows[index]
+            except (TypeError,ValueError,IndexError):
+                skipped+=1
+                continue
+            if not isinstance(signal,dict):
+                skipped+=1
+                continue
+            if symbol=="USDJPY" and (signal.get("usd_jpy_eligibility") or {}).get("state")!="ELIGIBLE_FOR_META_REVIEW":
+                skipped+=1
+                continue
+            cycle=str(signal.get("cycle") or signal.get("engine") or "").upper()
+            mode="multiday" if "MULTI" in cycle else "swing" if "SWING" in cycle else "scalp"
+            side=str(signal.get("direction") or "").upper()
+            try:
+                entry=float(signal["entry"]); sl=float(signal["stop_loss"])
+                targets=signal.get("take_profits") or []
+                tp=float(targets[0])
+            except (KeyError,TypeError,ValueError,IndexError,OverflowError):
+                skipped+=1
+                continue
+            if side not in ("BUY","SELL") or min(entry,sl,tp)<=0:
+                skipped+=1
+                continue
+            if (side=="BUY" and not sl<entry<tp) or (side=="SELL" and not tp<entry<sl):
+                skipped+=1
+                continue
+            motor=str(signal.get("motor_id") or signal.get("engine") or "ELIA")
+            identity=json.dumps([symbol,mode,motor,side,round(entry,8),round(sl,8),round(tp,8)],separators=(",",":"))
+            sid=__import__("hashlib").sha256(identity.encode()).hexdigest()[:32]
+            ttl=90 if mode=="scalp" else 172800 if mode=="swing" else 604800
+            payload={"source":"elia_quant","symbol":symbol,"mode":mode,"side":side,
+                     "entry":entry,"sl":sl,"tp":tp,"motor_id":motor}
+            cursor=c.execute(
+                "INSERT OR IGNORE INTO signals(id,source,symbol,mode,side,sl,tp,created,expires,status,payload) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (sid,"elia_quant",symbol,mode,side,sl,tp,now,now+ttl,"queued",json.dumps(payload))
+            )
+            queued+=max(0,cursor.rowcount)
+        c.commit()
+        return {"state":"READY","queued":queued,"skipped":skipped}
+    finally:
+        c.close()
+
 @router.get("/health")
 def health():
     c=_db()
