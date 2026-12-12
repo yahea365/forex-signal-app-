@@ -614,17 +614,20 @@ function renderRiskSummary(v){
 }
 function loadRiskSettings(){
  const v=readRiskSettings();
- const map={riskCapital:'capital',dailyProfitPct:'dailyProfitPct',dailyLossPct:'dailyLossPct',lotMode:'lotMode',riskPerTradePct:'riskPerTradePct',fixedLot:'fixedLot',maxLot:'maxLot'};
+ const map={riskCapital:'capital',dailyProfitPct:'dailyProfitPct',dailyLossPct:'dailyLossPct',totalProfitPct:'totalProfitPct',totalLossPct:'totalLossPct',maxOpenTrades:'maxOpenTrades',lotMode:'lotMode',riskPerTradePct:'riskPerTradePct',fixedLot:'fixedLot',maxLot:'maxLot'};
  Object.entries(map).forEach(([id,key])=>{if(v[key]!==undefined&&v[key]!==null)$(id).value=String(v[key]);});
  renderRiskSummary(v);
  $('riskSettingsStatus').textContent=v.savedAt?'آخرین ذخیره: '+new Date(v.savedAt).toLocaleString('fa-IR'):'تنظیمات هنوز ذخیره نشده است.';
 }
 $('saveRiskSettings').onclick=()=>{
- const v={capital:riskNumber('riskCapital'),dailyProfitPct:riskNumber('dailyProfitPct'),dailyLossPct:riskNumber('dailyLossPct'),lotMode:$('lotMode').value,riskPerTradePct:riskNumber('riskPerTradePct'),fixedLot:riskNumber('fixedLot'),maxLot:riskNumber('maxLot')};
+ const v={capital:riskNumber('riskCapital'),dailyProfitPct:riskNumber('dailyProfitPct'),dailyLossPct:riskNumber('dailyLossPct'),totalProfitPct:riskNumber('totalProfitPct'),totalLossPct:riskNumber('totalLossPct'),maxOpenTrades:riskNumber('maxOpenTrades'),lotMode:$('lotMode').value,riskPerTradePct:riskNumber('riskPerTradePct'),fixedLot:riskNumber('fixedLot'),maxLot:riskNumber('maxLot')};
  const positive=(x)=>x!==null&&Number.isFinite(x)&&x>0;
  if(!positive(v.capital)){show('riskSettingsStatus','خطا: سرمایه مبنا باید بیشتر از صفر باشد.');return;}
  if(!positive(v.dailyProfitPct)||v.dailyProfitPct>100){show('riskSettingsStatus','خطا: هدف سود روزانه باید بین ۰٫۰۱ تا ۱۰۰ درصد باشد.');return;}
  if(!positive(v.dailyLossPct)||v.dailyLossPct>100){show('riskSettingsStatus','خطا: حد زیان روزانه باید بین ۰٫۰۱ تا ۱۰۰ درصد باشد.');return;}
+ if(!positive(v.totalProfitPct)||v.totalProfitPct>1000){show('riskSettingsStatus','خطا: هدف سود کل باید بین ۰٫۰۱ تا ۱۰۰۰ درصد باشد.');return;}
+ if(!positive(v.totalLossPct)||v.totalLossPct>100){show('riskSettingsStatus','خطا: سقف زیان کل باید بین ۰٫۰۱ تا ۱۰۰ درصد باشد.');return;}
+ if(!Number.isInteger(v.maxOpenTrades)||v.maxOpenTrades<1||v.maxOpenTrades>100){show('riskSettingsStatus','خطا: تعداد معاملات هم‌زمان باید عدد صحیح بین ۱ تا ۱۰۰ باشد.');return;}
  if(!positive(v.maxLot)){show('riskSettingsStatus','خطا: حداکثر حجم لات باید بیشتر از صفر باشد.');return;}
  if(v.lotMode==='risk'&&!positive(v.riskPerTradePct)){show('riskSettingsStatus','خطا: درصد ریسک هر معامله را وارد کن.');return;}
  if(v.lotMode==='fixed'&&(!positive(v.fixedLot)||v.fixedLot>v.maxLot)){show('riskSettingsStatus','خطا: حجم ثابت باید مثبت و از حداکثر حجم کمتر یا مساوی باشد.');return;}
