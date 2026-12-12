@@ -23,7 +23,10 @@ def _db():
       id TEXT PRIMARY KEY, source TEXT NOT NULL, symbol TEXT NOT NULL, mode TEXT NOT NULL,
       side TEXT NOT NULL, sl REAL NOT NULL, tp REAL NOT NULL, created REAL NOT NULL,
       expires REAL NOT NULL, status TEXT NOT NULL DEFAULT 'queued', payload TEXT NOT NULL, lease_until REAL NOT NULL DEFAULT 0)""")
-    columns={row[1] for row in c.execute("PRAGMA table_info(signals)").fetchall()}\n    if "lease_until" not in columns:\n        c.execute("ALTER TABLE signals ADD COLUMN lease_until REAL NOT NULL DEFAULT 0")\n    c.execute("""CREATE TABLE IF NOT EXISTS accounts(
+    columns={row[1] for row in c.execute("PRAGMA table_info(signals)").fetchall()}
+    if "lease_until" not in columns:
+        c.execute("ALTER TABLE signals ADD COLUMN lease_until REAL NOT NULL DEFAULT 0")
+    c.execute("""CREATE TABLE IF NOT EXISTS accounts(
       account INTEGER NOT NULL, server TEXT NOT NULL, symbol TEXT NOT NULL,
       last_seen REAL NOT NULL, PRIMARY KEY(account,server,symbol))""")
     c.execute("""CREATE TABLE IF NOT EXISTS executions(
