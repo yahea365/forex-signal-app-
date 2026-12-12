@@ -87,3 +87,29 @@ def test_causal_diagnostics_are_labeled_diagnostic_only_not_causality_proof():
     result = causal_diagnostics(pair, dxy)
     assert result["state"] == "DIAGNOSTIC_ONLY"
     assert "اثبات علت واقعی نیست" in result["interpretation"]
+
+
+
+def test_usdjpy_fx_moe_uses_three_decimals_and_jpy_pip_costs():
+    h1 = _bars(140, start=155.0, step=0.012)
+    h4 = _bars(140, start=155.0, step=0.05, frame_ms=4*3_600_000)
+    d1 = _bars(140, start=155.0, step=0.12, frame_ms=24*3_600_000)
+    market = MarketSnapshot(
+        symbol="USDJPY", bid=156.123, ask=156.133,
+        h1=h1, h4=h4, d1=d1, dxy_bias=0.5,
+        data_age_seconds=5, source="test",
+    )
+    result = {"signals": []}
+    diag = enrich_fx_moe(market, result, {"now_ms": 1_800_000_000_000,
+        "dxy": {"bars": []}}, {})
+    assert diag["state"] == "READY"
+    assert "USDJPY" in diag["pair_scope"]
+    assert {item["engine"] for item in result["signals"]} >= {"SWING", "MULTI_DAY"}
+    for signal in result["signals"]:
+        assert signal["pip_size"] == 0.01
+        assert signal["price_decimals"] == 3
+        assert round(signal["entry"], 3) == signal["entry"]
+        assert round(signal["stop_loss"], 3) == signal["stop_loss"]
+        assert all(round(x, 3) == x for x in signal["take_profits"])
+        assert signal["cost_pips"] == 1.0
+        assert signal["execution_enabled"] is False
