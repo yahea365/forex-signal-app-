@@ -164,6 +164,29 @@
    <label>حداکثر افت روزانه از سقف اکوییتی (%)<input id="dailyEquityDrawdownPct" type="number" min="0.01" max="100" step="0.01"></label>
    <label>حداکثر کمیسیون روزانه (ارز حساب)<input id="maxDailyCommission" type="number" min="0" step="any"></label>
   </div>
+  <h3>ریسک و خروج مستقل هر استراتژی</h3>
+  <div class="settings-grid">
+   <label>ریسک اسکالپ (%)<input id="scalpRiskPct" type="number" min="0.01" max="100" step="0.01"></label>
+   <label>حد ضرر اسکالپ (پیپ)<input id="scalpStopLossPips" type="number" min="0.1" step="0.1"></label>
+   <label>حد سود اسکالپ (پیپ)<input id="scalpTakeProfitPips" type="number" min="0.1" step="0.1"></label>
+   <label>ریسک سوئینگ (%)<input id="swingRiskPct" type="number" min="0.01" max="100" step="0.01"></label>
+   <label>حد ضرر سوئینگ (پیپ)<input id="swingStopLossPips" type="number" min="0.1" step="0.1"></label>
+   <label>حد سود سوئینگ (پیپ)<input id="swingTakeProfitPips" type="number" min="0.1" step="0.1"></label>
+   <label>ریسک چندروزه (%)<input id="multiDayRiskPct" type="number" min="0.01" max="100" step="0.01"></label>
+   <label>حد ضرر چندروزه (پیپ)<input id="multiDayStopLossPips" type="number" min="0.1" step="0.1"></label>
+   <label>حد سود چندروزه (پیپ)<input id="multiDayTakeProfitPips" type="number" min="0.1" step="0.1"></label>
+   <label>ریسک معامله برگشتی (%)<input id="reversalRiskPct" type="number" min="0.01" max="100" step="0.01"></label>
+   <label>حد ضرر برگشتی (پیپ)<input id="reversalStopLossPips" type="number" min="0.1" step="0.1"></label>
+   <label>حد سود برگشتی (پیپ)<input id="reversalTakeProfitPips" type="number" min="0.1" step="0.1"></label>
+   <label>پس از رسیدن به هدف سود روزانه<select id="dailyProfitAction"><option value="STOP_NEW">توقف ورود جدید</option><option value="CLOSE_ALL">بستن همه پوزیشن‌ها</option><option value="ALERT">فقط هشدار</option></select></label>
+   <label>پس از رسیدن به سقف زیان روزانه<select id="dailyLossAction"><option value="STOP_NEW">توقف ورود جدید</option><option value="CLOSE_ALL">بستن همه پوزیشن‌ها</option></select></label>
+   <label>پس از رسیدن به حد سود کل<select id="totalProfitAction"><option value="STOP_NEW">توقف ورود جدید</option><option value="CLOSE_ALL">بستن همه پوزیشن‌ها</option><option value="ALERT">فقط هشدار</option></select></label>
+   <label>پس از رسیدن به سقف زیان کل<select id="totalLossAction"><option value="STOP_NEW">توقف ورود جدید</option><option value="CLOSE_ALL">بستن همه پوزیشن‌ها</option></select></label>
+   <label>مبنای محاسبه سود/زیان<select id="pnlBasis"><option value="EQUITY">Equity</option><option value="BALANCE">Balance</option></select></label>
+   <label>ریست محدودیت روزانه<select id="dailyResetMode"><option value="BROKER">نیمه‌شب سرور بروکر</option><option value="LOCAL">نیمه‌شب منطقه زمانی انتخابی</option></select></label>
+   <label class="inline-setting"><input id="emergencyStopEnabled" type="checkbox"> توقف اضطراری (Kill Switch)</label>
+   <label class="inline-setting"><input id="manualResumeRequired" type="checkbox" checked> پس از توقف ریسک، شروع مجدد فقط با تأیید دستی</label>
+  </div>
   <h3>حد ضرر، حد سود و مدیریت پوزیشن</h3>
   <div class="settings-grid">
    <label>واحد SL/TP<select id="stopTargetUnit"><option value="PIPS">پیپ</option><option value="PRICE">قیمت</option><option value="ATR">ضریب ATR</option></select></label>
