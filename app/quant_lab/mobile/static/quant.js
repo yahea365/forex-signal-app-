@@ -575,6 +575,33 @@ $('resolveForecast').onclick=async()=>{
 };
 
 
+
+const EXECUTION_SETTINGS_KEY='elia_quant_execution_settings_v1';
+const EXECUTION_SETTING_IDS=['symbolEURUSD','symbolGBPUSD','symbolUSDJPY','strategyScalp','strategySwing','strategyMultiDay','strategyReversal','orderType','maxTradesPerDay','maxTradesPerSymbol','maxCorrelatedTrades','maxSpreadPips','maxSlippagePips','maxEntryDeviationPips','minFreeMarginPct','maxMarginUsagePct','maxConsecutiveLosses','lossCooldownMinutes','tradeCooldownSeconds','dailyEquityDrawdownPct','maxDailyCommission','stopTargetUnit','defaultStopLoss','defaultTakeProfit','minRewardRisk','breakEvenEnabled','breakEvenTriggerPips','breakEvenLockPips','trailingEnabled','trailingStartPips','trailingDistancePips','trailingStepPips','partialClosePct','partialCloseTriggerPips','scalpMaxHoldMinutes','swingMaxHoldHours','multiDayMaxHoldDays','oppositeSignalAction','tradingTimezone','tradingStartTime','tradingEndTime','tradingDays','newsPauseBeforeMin','newsPauseAfterMin','rolloverPauseMin','weekendCloseEnabled','weekendCloseMinutes','maxMarketDataAgeSec','disconnectAction','reconnectIntervalSec','cancelPendingOnDisconnect'];
+function loadExecutionSettings(){
+ try{const v=JSON.parse(localStorage.getItem(EXECUTION_SETTINGS_KEY)||'{}')||{};
+  EXECUTION_SETTING_IDS.forEach(id=>{const el=$(id);if(!el||v[id]===undefined||v[id]===null)return;if(el.type==='checkbox')el.checked=!!v[id];else el.value=String(v[id]);});
+  $('executionSettingsStatus').textContent=v.savedAt?'آخرین ذخیره: '+new Date(v.savedAt).toLocaleString('fa-IR'):'پارامترهای تکمیلی ذخیره نشده‌اند.';
+ }catch(_){$('executionSettingsStatus').textContent='خواندن تنظیمات تکمیلی ممکن نیست.';}
+}
+$('saveExecutionSettings').onclick=()=>{
+ const v={};
+ for(const id of EXECUTION_SETTING_IDS){const el=$(id);if(!el)continue;v[id]=el.type==='checkbox'?el.checked:(el.type==='number'?(el.value.trim()===''?null:Number(el.value)):el.value.trim());}
+ const numericIds=EXECUTION_SETTING_IDS.filter(id=>$(id)?.type==='number');
+ for(const id of numericIds){const value=v[id];if(value!==null&&(!Number.isFinite(value)||value<0)){show('executionSettingsStatus','مقدار '+id+' باید عدد معتبر و غیرمنفی باشد.');return;}}
+ const positiveIds=['maxTradesPerDay','maxTradesPerSymbol','maxCorrelatedTrades','maxMarketDataAgeSec','reconnectIntervalSec','scalpMaxHoldMinutes','swingMaxHoldHours','multiDayMaxHoldDays'];
+ for(const id of positiveIds){if(v[id]!==null&&v[id]<=0){show('executionSettingsStatus','مقدار '+id+' باید بیشتر از صفر باشد.');return;}}
+ if(v.partialClosePct!==null&&v.partialClosePct>100){show('executionSettingsStatus','درصد بستن جزئی نمی‌تواند بیش از ۱۰۰ باشد.');return;}
+ if(v.maxMarginUsagePct!==null&&v.maxMarginUsagePct>100){show('executionSettingsStatus','حداکثر استفاده از مارجین نمی‌تواند بیش از ۱۰۰٪ باشد.');return;}
+ if(v.minRewardRisk!==null&&v.minRewardRisk<0.1){show('executionSettingsStatus','نسبت سود به زیان باید حداقل ۰٫۱ باشد.');return;}
+ if(v.tradingStartTime&&v.tradingEndTime&&v.tradingStartTime===v.tradingEndTime){show('executionSettingsStatus','ساعت شروع و پایان معامله نمی‌توانند یکسان باشند.');return;}
+ if(v.breakEvenEnabled&&!(v.breakEvenTriggerPips>0)){show('executionSettingsStatus','برای سر‌به‌سر، آستانه مثبت وارد کن.');return;}
+ if(v.trailingEnabled&&(!(v.trailingStartPips>0)||!(v.trailingDistancePips>0))){show('executionSettingsStatus','برای تریلینگ، نقطه شروع و فاصله مثبت لازم است.');return;}
+ v.savedAt=new Date().toISOString();
+ try{localStorage.setItem(EXECUTION_SETTINGS_KEY,JSON.stringify(v));$('executionSettingsStatus').textContent='تمام پارامترهای تکمیلی روی همین گوشی ذخیره شد؛ به MT4 متصل نیست.';$('executionSettingsSummary').textContent='بازارها، استراتژی‌ها، نوع سفارش، کنترل اسپرد/لغزش، مارجین، توقف زیان، SL/TP، سر‌به‌سر، تریلینگ، بستن جزئی، زمان نگهداری، ساعات، خبر و قطع اتصال ذخیره شدند.';}
+ catch(e){show('executionSettingsStatus','ذخیره‌سازی ناموفق بود: '+e.message);}
+};
+
 const BROKER_PROFILE_KEY='elia_quant_broker_profile_v1';
 function loadBrokerProfile(){
  try{
