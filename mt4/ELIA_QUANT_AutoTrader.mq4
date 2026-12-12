@@ -60,6 +60,18 @@ int CountMine(){
       if(OrderMagicNumber()==MagicNumber && OrderSymbol()==Symbol()) n++;
    return n;
 }
+int FindSignalTicket(string id){
+   string tag="ELIA:"+StringSubstr(id,0,20);
+   for(int pool=0;pool<2;pool++){
+      int total=(pool==0?OrdersTotal():OrdersHistoryTotal());
+      for(int i=total-1;i>=0;i--){
+         if(!OrderSelect(i,SELECT_BY_POS,(pool==0?MODE_TRADES:MODE_HISTORY)))continue;
+         if(OrderMagicNumber()==MagicNumber && OrderSymbol()==Symbol() && StringFind(OrderComment(),tag)==0)
+            return OrderTicket();
+      }
+   }
+   return -1;
+}
 double LotsForRisk(double entry,double sl){
    if(!UseRiskPercent)return FixedLots;
    double risk=AccountEquity()*RiskPercentPerTrade/100.0;
@@ -88,7 +100,7 @@ void PollSignals(){
    string path="/mt4/poll?account="+IntegerToString(AccountNumber())+"&server="+AccountServer()+"&symbol="+Symbol();
    if(!Http("GET",path,"",response))return;
    string id=JsonValue(response,"signal_id");
-   if(id=="" || id==g_lastSignalId || JsonValue(response,"status")!="queued")return;
+   if(id=="" || id==g_lastSignalId || JsonValue(response,"status")!="queued")return;\n   int priorTicket=FindSignalTicket(id);\n   if(priorTicket>0){\n      string priorAck="{\\"signal_id\\":\\""+id+"\\",\\"ticket\\":"+IntegerToString(priorTicket)+",\\"status\\":\\"executed\\",\\"account\\":"+IntegerToString(AccountNumber())+"}";\n      string priorIgnored; Http("POST","/ack",priorAck,priorIgnored); g_lastSignalId=id; return;\n   }
    if(JsonValue(response,"source")!="elia_quant")return;
    if(!ModeEnabled(JsonValue(response,"mode")))return;
    string side=JsonValue(response,"side"); StringToUpper(side);
