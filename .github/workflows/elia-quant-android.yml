@@ -1,11 +1,11 @@
 # Audit repair candidate: online APK steps run on this branch for validation.
 name: Build ELIA QUANT Android APKs
-# ELIA QUANT 1.4.0 M5 history, account settings and MT4 configuration release candidate
+# ELIA QUANT 1.4.1 Android 14 staging candidate
 # Audit candidate: build and emulator-install the online Railway-backed APK for the memory-safe runtime repair.
 
 on:
   push:
-    branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.2-news-impact-cnn-xgb-markers, elia-quant-1.3.7-audit-repairs, elia-quant-1.3.7-audit-fixes, repair/usdjpy-calculation-audit-20261212, feature/elia-quant-mt4-auto-execution, feature/elia-quant-home-quant-draw-default, design/elia-quant-account-polish]
+    branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.2-news-impact-cnn-xgb-markers, elia-quant-1.3.7-audit-repairs, elia-quant-1.3.7-audit-fixes, repair/usdjpy-calculation-audit-20261212, feature/elia-quant-mt4-auto-execution, feature/elia-quant-home-quant-draw-default, design/elia-quant-account-polish, release/elia-quant-android14-staging-20261212]
     paths:
       - "app/quant_lab/api.py"
       - "app/quant_lab/scalping.py"
@@ -45,7 +45,7 @@ on:
       - "scripts/audit_android_offline_shell.py"
       - ".github/workflows/elia-quant-android.yml"
   pull_request:
-    branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.7-audit-repairs, repair/elia-quant-auditor-usdjpy-timeouts-20261211]
+    branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.7-audit-repairs, repair/elia-quant-auditor-usdjpy-timeouts-20261211, feature/elia-quant-mt4-auto-execution]
   workflow_dispatch:
 
 permissions:
@@ -125,7 +125,7 @@ jobs:
           gradle --no-daemon assembleOfflineDebug \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=27 -PfxVersionName=1.4.0
+            -PfxVersionCode=28 -PfxVersionName=1.4.1
 
       - name: Audit offline APK and checksum
         if: ${{ github.ref != 'refs/heads/repair/usdjpy-calculation-audit-20261212' && github.head_ref != 'repair/usdjpy-calculation-audit-20261212' && github.ref != 'refs/heads/design/elia-quant-account-polish' && github.head_ref != 'design/elia-quant-account-polish' }}
@@ -148,7 +148,7 @@ jobs:
           retention-days: 30
 
       - name: Generate online web assets
-        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || (github.ref == 'refs/heads/repair/usdjpy-calculation-audit-20261212' || github.ref == 'refs/heads/feature/elia-quant-mt4-auto-execution' || github.ref == 'refs/heads/design/elia-quant-account-polish')))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || (github.head_ref == 'repair/usdjpy-calculation-audit-20261212' || github.head_ref == 'feature/elia-quant-mt4-auto-execution' || github.head_ref == 'design/elia-quant-account-polish'))))  }}
+        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || (github.ref == 'refs/heads/repair/usdjpy-calculation-audit-20261212' || github.ref == 'refs/heads/feature/elia-quant-mt4-auto-execution' || github.ref == 'refs/heads/design/elia-quant-account-polish' || github.ref == 'refs/heads/release/elia-quant-android14-staging-20261212')))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || (github.head_ref == 'repair/usdjpy-calculation-audit-20261212' || github.head_ref == 'feature/elia-quant-mt4-auto-execution' || github.head_ref == 'design/elia-quant-account-polish' || github.head_ref == 'release/elia-quant-android14-staging-20261212'))))  }}
         env:
           FX_NATIVE_API_BASE_URL: ${{ env.ELIA_QUANT_ANDROID_API_BASE_URL }}
           FX_NATIVE_OFFLINE_SHELL: "false"
@@ -188,17 +188,17 @@ jobs:
           PY
 
       - name: Build online APK only with configured Quant HTTPS backend
-        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || (github.ref == 'refs/heads/repair/usdjpy-calculation-audit-20261212' || github.ref == 'refs/heads/feature/elia-quant-mt4-auto-execution' || github.ref == 'refs/heads/design/elia-quant-account-polish')))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || (github.head_ref == 'repair/usdjpy-calculation-audit-20261212' || github.head_ref == 'feature/elia-quant-mt4-auto-execution' || github.head_ref == 'design/elia-quant-account-polish'))))  }}
+        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || (github.ref == 'refs/heads/repair/usdjpy-calculation-audit-20261212' || github.ref == 'refs/heads/feature/elia-quant-mt4-auto-execution' || github.ref == 'refs/heads/design/elia-quant-account-polish' || github.ref == 'refs/heads/release/elia-quant-android14-staging-20261212')))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || (github.head_ref == 'repair/usdjpy-calculation-audit-20261212' || github.head_ref == 'feature/elia-quant-mt4-auto-execution' || github.head_ref == 'design/elia-quant-account-polish' || github.head_ref == 'release/elia-quant-android14-staging-20261212'))))  }}
         working-directory: android-offline-shell
         run: |
           gradle --no-daemon assembleOnlineRelease \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=27 -PfxVersionName=1.4.0 \
+            -PfxVersionCode=28 -PfxVersionName=1.4.1 \
             -PfxApiBaseUrl="$ELIA_QUANT_ANDROID_API_BASE_URL"
 
       - name: Audit online APK and checksum
-        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || (github.ref == 'refs/heads/repair/usdjpy-calculation-audit-20261212' || github.ref == 'refs/heads/feature/elia-quant-mt4-auto-execution' || github.ref == 'refs/heads/design/elia-quant-account-polish')))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || (github.head_ref == 'repair/usdjpy-calculation-audit-20261212' || github.head_ref == 'feature/elia-quant-mt4-auto-execution' || github.head_ref == 'design/elia-quant-account-polish'))))  }}
+        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || (github.ref == 'refs/heads/repair/usdjpy-calculation-audit-20261212' || github.ref == 'refs/heads/feature/elia-quant-mt4-auto-execution' || github.ref == 'refs/heads/design/elia-quant-account-polish' || github.ref == 'refs/heads/release/elia-quant-android14-staging-20261212')))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || (github.head_ref == 'repair/usdjpy-calculation-audit-20261212' || github.head_ref == 'feature/elia-quant-mt4-auto-execution' || github.head_ref == 'design/elia-quant-account-polish' || github.head_ref == 'release/elia-quant-android14-staging-20261212'))))  }}
         run: |
           python scripts/audit_android_apk.py \
             android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk \
@@ -207,7 +207,7 @@ jobs:
             > android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
 
       - name: Upload ELIA QUANT online APK
-        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || (github.ref == 'refs/heads/repair/usdjpy-calculation-audit-20261212' || github.ref == 'refs/heads/feature/elia-quant-mt4-auto-execution' || github.ref == 'refs/heads/design/elia-quant-account-polish')))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || (github.head_ref == 'repair/usdjpy-calculation-audit-20261212' || github.head_ref == 'feature/elia-quant-mt4-auto-execution' || github.head_ref == 'design/elia-quant-account-polish'))))  }}
+        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || (github.ref == 'refs/heads/repair/usdjpy-calculation-audit-20261212' || github.ref == 'refs/heads/feature/elia-quant-mt4-auto-execution' || github.ref == 'refs/heads/design/elia-quant-account-polish' || github.ref == 'refs/heads/release/elia-quant-android14-staging-20261212')))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || (github.head_ref == 'repair/usdjpy-calculation-audit-20261212' || github.head_ref == 'feature/elia-quant-mt4-auto-execution' || github.head_ref == 'design/elia-quant-account-polish' || github.head_ref == 'release/elia-quant-android14-staging-20261212'))))  }}
         uses: actions/upload-artifact@v4
         with:
           name: elia-quant-android-online-apk
@@ -218,7 +218,7 @@ jobs:
           retention-days: 30
 
       - name: Install online APK on Android 14 emulator (required for audit candidate)
-        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || (github.ref == 'refs/heads/repair/usdjpy-calculation-audit-20261212' || github.ref == 'refs/heads/feature/elia-quant-mt4-auto-execution' || github.ref == 'refs/heads/design/elia-quant-account-polish'))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || (github.head_ref == 'repair/usdjpy-calculation-audit-20261212' || github.head_ref == 'feature/elia-quant-mt4-auto-execution' || github.head_ref == 'design/elia-quant-account-polish'))) || (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance')) }}
+        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || (github.ref == 'refs/heads/repair/usdjpy-calculation-audit-20261212' || github.ref == 'refs/heads/feature/elia-quant-mt4-auto-execution' || github.ref == 'refs/heads/design/elia-quant-account-polish' || github.ref == 'refs/heads/release/elia-quant-android14-staging-20261212'))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || (github.head_ref == 'repair/usdjpy-calculation-audit-20261212' || github.head_ref == 'feature/elia-quant-mt4-auto-execution' || github.head_ref == 'design/elia-quant-account-polish' || github.head_ref == 'release/elia-quant-android14-staging-20261212'))) || (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance')) }}
         # Candidate branch must prove an actual Android 14 install; production branch
         # keeps its historical best-effort emulator policy.
         continue-on-error: ${{ github.ref != 'refs/heads/elia-quant-1.3.7-audit-fixes' && github.head_ref != 'elia-quant-1.3.7-audit-fixes' && github.ref != 'refs/heads/repair/usdjpy-calculation-audit-20261212' && github.head_ref != 'repair/usdjpy-calculation-audit-20261212'  && github.ref != 'refs/heads/design/elia-quant-account-polish' && github.head_ref != 'design/elia-quant-account-polish' }}
