@@ -331,7 +331,7 @@ function scheduleQuantNewsAlerts(events){
  for(const event of events){
   if(newsImpact(event)!=='high')continue;
   const currency=String(event.currency||event.country||'').toUpperCase();
-  if(!['USD','EUR','GBP'].includes(currency))continue;
+  if(!['USD','EUR','GBP','JPY'].includes(currency))continue;
   if(event.all_day===true||String(event.time_mode||event.time_precision||'').toLowerCase()==='date')continue;
   const at=eventTimeMs(event);if(!at)continue;
   const name=String(event.name||event.title||'خبر مهم').slice(0,100);
@@ -359,7 +359,7 @@ function scheduleQuantNewsAlerts(events){
 function renderGlobalNewsImpact(data){
   const target=$('globalNewsImpactBanner');if(!target)return;
   const news=(data&&data.news)||{},rows=Array.isArray(news.events)?news.events:[];
-  const events=rows.filter(e=>['USD','EUR','GBP'].includes(String(e.currency||e.country||'').toUpperCase()))
+  const events=rows.filter(e=>['USD','EUR','GBP','JPY'].includes(String(e.currency||e.country||'').toUpperCase()))
     .filter(e=>eventTimeMs(e)>0||/^\d{4}-\d{2}-\d{2}$/.test(String(e.date_utc||'')))
     .sort((a,b)=>eventDisplayMs(a)-eventDisplayMs(b));
   const now=Date.now();
@@ -393,11 +393,11 @@ function renderGlobalNewsImpact(data){
     return;
   }
   const coverage=news.coverage_complete===true&&!news.truncated;
-  target.innerHTML='<div class="news-impact-title">نوار زنده اثر خبر</div><div class="news-impact-ribbon white"><div><b>'+(coverage?'تقویم دریافت شد':'پوشش تقویم تأیید نشده')+'</b><span>'+(events.length?'رویداد زمان‌دار مرتبط فعلاً نزدیک نیست':'رویداد زمان‌دار USD/EUR/GBP در داده فعلی نیست')+'</span></div><small>'+escapeHtml(String(news.source||'منبع تقویم مشخص نشده'))+' · نبود داده به معنی نبود خبر نیست.</small></div>';
+  target.innerHTML='<div class="news-impact-title">نوار زنده اثر خبر</div><div class="news-impact-ribbon white"><div><b>'+(coverage?'تقویم دریافت شد':'پوشش تقویم تأیید نشده')+'</b><span>'+(events.length?'رویداد زمان‌دار مرتبط فعلاً نزدیک نیست':'رویداد زمان‌دار USD/EUR/GBP/JPY در داده فعلی نیست')+'</span></div><small>'+escapeHtml(String(news.source||'منبع تقویم مشخص نشده'))+' · نبود داده به معنی نبود خبر نیست.</small></div>';
 }
 function renderNewsPage(data){
  const news=(data&&data.news)||{},all=Array.isArray(news.events)?news.events:[];
- const events=all.filter(e=>['USD','EUR','GBP'].includes(String(e.currency||e.country||'').toUpperCase()))
+ const events=all.filter(e=>['USD','EUR','GBP','JPY'].includes(String(e.currency||e.country||'').toUpperCase()))
   .filter(e=>eventTimeMs(e)>0||/^\d{4}-\d{2}-\d{2}$/.test(String(e.date_utc||'')))
   .sort((a,b)=>eventDisplayMs(a)-eventDisplayMs(b));
  scheduleQuantNewsAlerts(events);
