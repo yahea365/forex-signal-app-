@@ -13,6 +13,7 @@ on:
       - "tests/test_quant_fx_moe.py"
       - "tests/test_quant_economic_impact.py"
       - "tests/test_quant_predictive_models_ledger.py"
+      - "tests/test_quant_scalping.py"
       - ".github/workflows/usdjpy-audit.yml"
   pull_request:
     branches:
@@ -53,5 +54,6 @@ jobs:
           tests/test_quant_fx_moe.py
           tests/test_quant_economic_impact.py
           tests/test_quant_predictive_models_ledger.py
+          tests/test_quant_scalping.py
           tests/test_quant_market_bridge.py
           tests/test_elia_v3_adapter.py
