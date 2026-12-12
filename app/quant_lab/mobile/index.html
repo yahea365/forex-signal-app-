@@ -1,17 +1,67 @@
 <!doctype html>
 <!-- account-settings-navigation-hotfix -->
-<!-- ELIA QUANT 1.4.0 audited Android bundle rebuild trigger; no trading execution. -->
+<!-- ELIA QUANT 1.4.1 audited Android bundle rebuild trigger; no trading execution. -->
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#081523"><title>ELIA QUANT</title>
-<link rel="stylesheet" href="/static/quant.css?v=1.4.0">
-<script src="/static/runtime-config.js?v=1.4.0"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800;900&display=swap" rel="stylesheet"><link rel="stylesheet" href="/static/quant.css?v=1.4.1">
+<script src="/static/runtime-config.js?v=1.4.1"></script>
 </head>
 <body>
 <div class="shell">
+<section id="eliaEntryScreen" class="elia-entry-screen" aria-label="صفحه ورود به محیط ELIA QUANT">
+ <div class="entry-orb entry-orb-a"></div><div class="entry-orb entry-orb-b"></div>
+ <aside class="entry-glass-sidebar">
+  <div class="entry-side-brand"><span>✦</span><b>ELIA<br>QUANT</b></div>
+  <div class="entry-side-link active"><i>⌂</i><span>خانه</span></div>
+  <div class="entry-side-link"><i>⌁</i><span>سیگنال‌ها</span></div>
+  <div class="entry-side-link"><i>◈</i><span>هوش پیش‌بینی</span></div>
+  <div class="entry-side-link"><i>▥</i><span>نمودارها</span></div>
+  <div class="entry-side-link"><i>◇</i><span>حمایت و مقاومت</span></div>
+  <div class="entry-side-link"><i>⚙</i><span>تنظیمات</span></div>
+  <div class="entry-side-foot"><span class="entry-live-dot"></span> محیط تحلیل آنلاین</div>
+ </aside>
+ <div class="entry-main">
+  <div class="entry-topline"><span class="entry-chip">نسخه 1.4.1 · ELIA QUANT</span><span class="entry-chip"><span class="entry-live-dot"></span> اتصال امن به سرور</span></div>
+  <div class="entry-layout">
+   <div class="entry-intro-copy">
+    <div class="entry-eyebrow">SMART FOREX INTELLIGENCE</div>
+    <h1>تحلیل هوشمند،<br><em>معامله آگاهانه</em></h1>
+    <p>هشت هسته تحلیل، پیش‌بینی چندافقی و پایش بازار در یک محیط حرفه‌ای.</p>
+    <div class="entry-mini-stats">
+     <div class="entry-stat"><span>جفت‌ارزهای تحت پایش</span><b>EUR · GBP · JPY</b></div>
+     <div class="entry-stat"><span>موتورهای تحلیلی</span><b>۸ هسته مستقل</b></div>
+     <div class="entry-stat"><span>وضعیت بازار</span><b>داده زنده از سرور</b></div>
+    </div>
+    <button id="eliaEnterDashboard" class="entry-enter-button" type="button">ورود به محیط تحلیل <span>←</span></button>
+    <div class="entry-note">این صفحه دروازه ورود به داشبورد است؛ ورود حساب کاربری مستقل تا اتصال سامانه احراز هویت فعال نمی‌شود.</div>
+   </div>
+   <div class="entry-visual-column">
+    <div class="entry-chart-card">
+     <div class="entry-chart-head"><div><b>MARKET PULSE</b><span>نمای گرافیکی بازار</span></div><span class="entry-live-pill">LIVE UI</span></div>
+     <svg class="entry-chart-svg" viewBox="0 0 620 230" role="img" aria-label="نمودار گرافیکی با انیمیشن رسم">
+      <defs><linearGradient id="entryLine" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#35d8ff"/><stop offset="1" stop-color="#f2c66d"/></linearGradient><linearGradient id="entryArea" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#28c8ed" stop-opacity=".28"/><stop offset="1" stop-color="#28c8ed" stop-opacity="0"/></linearGradient></defs>
+      <g class="entry-chart-grid"><path d="M12 35H608M12 85H608M12 135H608M12 185H608"/></g>
+      <path class="entry-chart-area" d="M12 176 L58 158 L103 166 L148 126 L194 139 L239 95 L285 112 L330 72 L376 92 L421 48 L467 67 L512 28 L558 48 L608 14 L608 210 L12 210Z"/>
+      <path class="entry-chart-line" d="M12 176 L58 158 L103 166 L148 126 L194 139 L239 95 L285 112 L330 72 L376 92 L421 48 L467 67 L512 28 L558 48 L608 14"/>
+     </g></svg>
+     <div class="entry-chart-caption"><span>رابط گرافیکی داشبورد</span><span>قیمت و کندل واقعی در صفحه نمودارها</span></div>
+    </div>
+    <div class="entry-market-cards">
+     <div class="entry-market-card eur"><span>EUR / USD</span><b>یورو / دلار</b><small>تحلیل و نمودار زنده</small></div>
+     <div class="entry-market-card gbp"><span>GBP / USD</span><b>پوند / دلار</b><small>تحلیل و نمودار زنده</small></div>
+     <div class="entry-market-card jpy"><span>USD / JPY</span><b>دلار / ین</b><small>پایش بازار</small></div>
+    </div>
+    <div class="entry-signal-strip"><b>وضعیت سیگنال‌ها</b><span class="entry-state buy">خرید</span><span class="entry-state sell">فروش</span><span class="entry-state wait">انتظار</span><small>وضعیت واقعی پس از ورود و دریافت داده نمایش داده می‌شود.</small></div>
+   </div>
+  </div>
+  <div class="entry-footer"><span>ELIA QUANT · DARK PRO</span><span>طراحی واکنش‌گرا · فونت وزیرمتن</span><span>تحلیل پژوهشی؛ بدون اجرای سفارش از این صفحه</span></div>
+ </div>
+</section>
+
 <header class="top">
- <div class="brand-lockup"><span class="brand-emblem" aria-hidden="true"><svg viewBox="0 0 48 48"><defs><linearGradient id="eliaMark" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#70e7c2"/><stop offset="1" stop-color="#65aaff"/></linearGradient></defs><path d="M24 3 43 14v20L24 45 5 34V14z" fill="#102b40" stroke="url(#eliaMark)" stroke-width="1.8"/><path d="M13 29V19l7-5 7 4v11m-14-6 7 4 14-9M20 14v16m7-12v12" fill="none" stroke="url(#eliaMark)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div><div class="brand">ELIA <span>QUANT</span></div><div class="sub">نسخه 1.4.0 · تحلیل EUR/USD، GBP/USD و USD/JPY</div></div></div>
+ <div class="brand-lockup"><span class="brand-emblem" aria-hidden="true"><svg viewBox="0 0 48 48"><defs><linearGradient id="eliaMark" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#70e7c2"/><stop offset="1" stop-color="#65aaff"/></linearGradient></defs><path d="M24 3 43 14v20L24 45 5 34V14z" fill="#102b40" stroke="url(#eliaMark)" stroke-width="1.8"/><path d="M13 29V19l7-5 7 4v11m-14-6 7 4 14-9M20 14v16m7-12v12" fill="none" stroke="url(#eliaMark)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div><div class="brand">ELIA <span>QUANT</span></div><div class="sub">نسخه 1.4.1 · تحلیل EUR/USD، GBP/USD و USD/JPY</div></div></div>
  <div id="connection" class="pill bad">در حال بررسی اتصال…</div>
  <label class="theme-picker" for="eliaThemeSelect"><span>🎨 تم</span><select id="eliaThemeSelect" aria-label="انتخاب پوسته"><option value="dark-pro">Dark Pro · مشکی طلایی</option><option value="midnight-blue">Midnight Blue · آبی نئونی</option><option value="light-premium">Light Premium · روشن</option></select></label>
 </header>
@@ -20,7 +70,6 @@
  <h1>موتور پژوهشی هشت‌هسته‌ای</h1>
  <p>اسکالپ، سوئینگ، چندروزه، برگشت روند، آمار و احتمال، هوش مصنوعی، DXY و اخبار اقتصادی. خروجی‌ها پژوهشی‌اند و هیچ معامله‌ای به‌صورت خودکار اجرا نمی‌شود.</p>
  <div class="row wrap-actions"><button id="checkServer" class="btn secondary">بررسی سرور</button><button id="testNotification" class="btn secondary" onclick="testNativeNotification()">فعال‌سازی اعلان‌ها</button></div>
- <div class="settings-entry"><button type="button" class="btn settings-jump" onclick="window.eliaQuantNavigate&&window.eliaQuantNavigate('settings');document.getElementById('panel-settings')?.scrollIntoView({behavior:'smooth',block:'start'});">⚙️ تنظیمات حساب، بروکر و مدیریت ریسک MT4</button><span>سرمایه · نوع حساب · حجم · حد سود و زیان روزانه/هفتگی/کل</span></div>
  <div class="small" id="buildMode">حالت برنامه: در حال خواندن تنظیمات</div>
 </section>
 <nav class="tabs" role="tablist" aria-label="صفحه‌های ELIA QUANT">
@@ -65,7 +114,7 @@
  <div class="panel"><h2>پیش‌بینی آماری چندافقی</h2><p class="muted">جهت، احتمال‌های مدل، عدم‌قطعیت و رژیم بازار؛ درصدها احتمال برد معامله نیستند.</p><div id="forecastPageOutput" class="empty">در انتظار داده کافی…</div></div>
 </section>
 <section id="panel-charts" role="tabpanel" data-panel="charts" hidden>
- <div class="panel"><h2>نمودار حرفه‌ای بازار · EUR/USD، GBP/USD و USD/JPY</h2><p class="muted">نمای شمعی پیشرفته با محور قیمت و زمان، میانگین‌های متحرک SMA20/SMA50، شاخص RSI و MACD؛ داده‌ها فقط از کندل‌های واقعی دریافتی ساخته می‌شوند.</p><div class="row"><label>جفت‌ارز<select id="chartSymbol"><option value="EURUSD">EUR/USD</option><option value="GBPUSD">GBP/USD</option><option value="USDJPY">USD/JPY</option></select></label><label>بازه زمانی<select id="chartTimeframe"><option>M5</option><option>M15</option><option>H1</option><option>H4</option><option>D1</option></select></label><label>تعداد کندل<select id="chartWindow"><option value="30">۳۰</option><option value="60" selected>۶۰</option><option value="100">۱۰۰</option><option value="200">۲۰۰</option><option value="300">۳۰۰</option></select></label></div><div id="chartMeta" class="small">در انتظار کندل معتبر…</div><div id="chartPageOutput" class="pro-chart-scroll empty">نمودار پس از دریافت داده نمایش داده می‌شود.</div></div>
+ <div class="panel"><h2>نمودار حرفه‌ای بازار · EUR/USD، GBP/USD و USD/JPY</h2><p class="muted">نمای شمعی پیشرفته با محور قیمت و زمان، میانگین‌های متحرک SMA20/SMA50، شاخص RSI و MACD؛ داده‌ها فقط از کندل‌های واقعی دریافتی ساخته می‌شوند.</p><div class="row"><label>بازه زمانی مشترک<select id="chartTimeframe"><option>M5</option><option selected>M15</option><option>H1</option><option>H4</option><option>D1</option></select></label><label>تعداد کندل<select id="chartWindow"><option value="30">۳۰</option><option value="60" selected>۶۰</option><option value="100">۱۰۰</option><option value="200">۲۰۰</option><option value="300">۳۰۰</option></select></label><button id="refreshPairCharts" class="btn secondary" type="button">به‌روزرسانی نمودارها</button></div><div class="grid two"><article class="panel chart-pair-panel"><h3>EUR/USD · یورو / دلار</h3><div id="eurChartMeta" class="small">در انتظار کندل معتبر…</div><div id="eurChartOutput" class="pro-chart-scroll empty">در حال دریافت داده واقعی یورو…</div></article><article class="panel chart-pair-panel"><h3>GBP/USD · پوند / دلار</h3><div id="gbpChartMeta" class="small">در انتظار کندل معتبر…</div><div id="gbpChartOutput" class="pro-chart-scroll empty">در حال دریافت داده واقعی پوند…</div></article></div><div id="chartMeta" class="small" aria-live="polite">نمودارهای یورو و پوند به‌صورت هم‌زمان نمایش داده می‌شوند.</div></div>
 </section>
 <section id="panel-sr" role="tabpanel" data-panel="sr" hidden>
  <div class="panel"><h2>حمایت و مقاومت</h2><p class="muted">سطوح محاسبه‌شده از کندل‌های دریافتی؛ در صورت ناکافی‌بودن داده، سطح ساختگی نمایش داده نمی‌شود.</p><div id="srPageOutput" class="empty">در انتظار کندل معتبر…</div></div>
@@ -212,7 +261,8 @@
 </main>
 <footer>ELIA QUANT · اتصال اجرای خودکار MT4 · اجرای سفارش از طریق EA روی ترمینال MT4 ویندوز/VPS پس از تکمیل اتصال و آزمون دمو · احتمال‌ها تا زمان کالیبراسیون، احتمال برد نیستند.</footer>
 </div>
-<script src="/static/quant.js?v=1.4.0"></script>
+<script src="/static/quant.js?v=1.4.1"></script>
+<script>(function(){const b=document.getElementById("eliaEnterDashboard"),s=document.getElementById("eliaEntryScreen");if(b&&s)b.addEventListener("click",()=>{s.classList.add("entry-dismissed");document.body.classList.add("elia-dashboard-entered");setTimeout(()=>s.remove(),650);});})();</script>
 <script>
 (function(){
  const ids=["mt4Broker","mt4Server","mt4Account","mt4AccountType","mt4AutoTrading","mt4Capital","mt4MaxPositions","mt4LotMode","mt4RiskScalp","mt4RiskSwing","mt4RiskMulti","mt4FixedLots","mt4ProfitTarget","mt4MaxLoss","mt4DailyProfit","mt4DailyLoss","mt4WeeklyProfit","mt4WeeklyLoss","mt4EnableScalp","mt4EnableSwing","mt4EnableMulti","mt4MaxSpread","mt4Slippage"];
