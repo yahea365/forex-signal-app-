@@ -1,10 +1,11 @@
 # Audit repair candidate: online APK steps run on this branch for validation.
 name: Build ELIA QUANT Android APKs
 # ELIA QUANT 1.3.7 USDJPY history and install-validation release candidate
+# Audit candidate: build and emulator-install the online Railway-backed APK for the memory-safe runtime repair.
 
 on:
   push:
-    branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.2-news-impact-cnn-xgb-markers, elia-quant-1.3.7-audit-repairs]
+    branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.2-news-impact-cnn-xgb-markers, elia-quant-1.3.7-audit-repairs, elia-quant-1.3.7-audit-fixes, repair/elia-quant-auditor-usdjpy-timeouts-20261211]
     paths:
       - "app/quant_lab/api.py"
       - "app/quant_lab/scalping.py"
@@ -33,6 +34,7 @@ on:
       - "app/quant_lab/signal_governance.py"
       - "app/dukascopy_history_provider.py"
       - "app/quant_lab/mobile/**"
+      - "tests/test_quant_auditor_quarantine_timeouts.py"
       - "android-offline-shell/**"
       - "scripts/generate_native_runtime_config.py"
       - "scripts/audit_native_bundle.py"
@@ -40,7 +42,7 @@ on:
       - "scripts/audit_android_offline_shell.py"
       - ".github/workflows/elia-quant-android.yml"
   pull_request:
-    branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal]
+    branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.7-audit-repairs]
   workflow_dispatch:
 
 permissions:
@@ -56,7 +58,7 @@ jobs:
     timeout-minutes: 45
     env:
       # Release APK connects to the deployed ELIA QUANT Railway API.
-      ELIA_QUANT_ANDROID_API_BASE_URL: https://elia-quant-production.up.railway.app
+      ELIA_QUANT_ANDROID_API_BASE_URL: https://elia-quant-1-3-7-staging-production.up.railway.app
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -119,7 +121,7 @@ jobs:
           gradle --no-daemon assembleOfflineDebug \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=22 -PfxVersionName=1.3.7
+            -PfxVersionCode=24 -PfxVersionName=1.3.7
 
       - name: Audit offline APK and checksum
         run: |
@@ -140,7 +142,7 @@ jobs:
           retention-days: 30
 
       - name: Generate online web assets
-        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance')) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs'))  }}
+        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || github.ref == 'refs/heads/repair/elia-quant-auditor-usdjpy-timeouts-20261211'))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || github.head_ref == 'repair/elia-quant-auditor-usdjpy-timeouts-20261211')))  }}
         env:
           FX_NATIVE_API_BASE_URL: ${{ env.ELIA_QUANT_ANDROID_API_BASE_URL }}
           FX_NATIVE_OFFLINE_SHELL: "false"
@@ -180,17 +182,17 @@ jobs:
           PY
 
       - name: Build online APK only with configured Quant HTTPS backend
-        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance')) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs'))  }}
+        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || github.ref == 'refs/heads/repair/elia-quant-auditor-usdjpy-timeouts-20261211'))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || github.head_ref == 'repair/elia-quant-auditor-usdjpy-timeouts-20261211')))  }}
         working-directory: android-offline-shell
         run: |
           gradle --no-daemon assembleOnlineRelease \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=22 -PfxVersionName=1.3.7 \
+            -PfxVersionCode=24 -PfxVersionName=1.3.7 \
             -PfxApiBaseUrl="$ELIA_QUANT_ANDROID_API_BASE_URL"
 
       - name: Audit online APK and checksum
-        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance')) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs'))  }}
+        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || github.ref == 'refs/heads/repair/elia-quant-auditor-usdjpy-timeouts-20261211'))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || github.head_ref == 'repair/elia-quant-auditor-usdjpy-timeouts-20261211')))  }}
         run: |
           python scripts/audit_android_apk.py \
             android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk \
@@ -199,7 +201,7 @@ jobs:
             > android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
 
       - name: Upload ELIA QUANT online APK
-        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance')) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs'))  }}
+        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || github.ref == 'refs/heads/repair/elia-quant-auditor-usdjpy-timeouts-20261211'))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || github.head_ref == 'repair/elia-quant-auditor-usdjpy-timeouts-20261211')))  }}
         uses: actions/upload-artifact@v4
         with:
           name: elia-quant-android-online-apk
@@ -209,12 +211,12 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Install online APK on Android 14 emulator (best-effort validation)
-        if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance') }}
-        # Emulator boot can stall on hosted runners. APK build, audit, checksum and upload
-        # are completed above; keep emulator validation bounded and non-blocking.
-        continue-on-error: true
-        timeout-minutes: 5
+      - name: Install online APK on Android 14 emulator (required for audit candidate)
+        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || github.ref == 'refs/heads/repair/elia-quant-auditor-usdjpy-timeouts-20261211')) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || github.head_ref == 'repair/elia-quant-auditor-usdjpy-timeouts-20261211')) || (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance')) }}
+        # Candidate branch must prove an actual Android 14 install; production branch
+        # keeps its historical best-effort emulator policy.
+        continue-on-error: ${{ github.ref != 'refs/heads/elia-quant-1.3.7-audit-fixes' && github.head_ref != 'elia-quant-1.3.7-audit-fixes' && github.ref != 'refs/heads/repair/elia-quant-auditor-usdjpy-timeouts-20261211' && github.head_ref != 'repair/elia-quant-auditor-usdjpy-timeouts-20261211' }}
+        timeout-minutes: 10
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
         uses: reactivecircus/android-emulator-runner@v2

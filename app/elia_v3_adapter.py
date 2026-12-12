@@ -170,6 +170,39 @@ def _adaptive_scalp_levels(signal: dict[str, Any], bars: list[Bar],
     return result
 
 
+def _cycle_timeout_for_signal(signal: dict[str, Any]) -> tuple[str, int]:
+    """Normalize engine aliases to independent SCALP/SWING/MULTI_DAY lifetimes."""
+    raw_cycle = str(signal.get("cycle") or signal.get("engine") or "SCALP").upper()
+    if "MULTI" in raw_cycle or "POSITION" in raw_cycle:
+        return "MULTI_DAY", 7 * 24 * 60
+    if "SWING" in raw_cycle:
+        return "SWING", 2 * 24 * 60
+    if "REVERSAL" in raw_cycle:
+        return "REVERSAL", 240
+    return "SCALP", 90
+
+
+def _apply_pair_eligibility_guard(signal: dict[str, Any], symbol: str) -> dict[str, Any]:
+    """Quarantine USDJPY candidates from Meta acceptance until its math audit passes."""
+    if str(symbol).upper().replace("/", "") != "USDJPY":
+        return signal
+    governance = signal.get("governance")
+    if not isinstance(governance, dict):
+        governance = {}
+        signal["governance"] = governance
+    warnings = list(governance.get("warnings") or [])
+    if "USDJPY_CALCULATION_QUARANTINE" not in warnings:
+        warnings.append("USDJPY_CALCULATION_QUARANTINE")
+    governance["warnings"] = warnings
+    signal["usd_jpy_eligibility"] = {
+        "state": "QUARANTINED",
+        "accepted_for_signal_history": False,
+        "reason": "USDJPY calculation audit and independent validation are pending",
+        "execution_enabled": False,
+    }
+    return signal
+
+
 def _swing_reversal_confirmation(direction: str, h1: list[Bar], h4: list[Bar]) -> dict[str, Any]:
     """Confirm a swing reversal only after closed-H1 structure break and H1/H4 alignment.
 
@@ -337,11 +370,15 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         signal_rows = result.get("signals", [])
         result["signal_independence"] = classify_signal_clusters(signal_rows, spread_pips, pip_size=(0.01 if symbol.endswith("JPY") else 0.0001))
         for sig in signal_rows:
+            # Apply one cycle-aligned observation horizon to baseline, MoE and USDJPY motors.
+            cycle, cycle_timeout = _cycle_timeout_for_signal(sig)
+            sig["cycle"] = cycle
+            sig["expires_minutes"] = cycle_timeout
             # Give each independently generated source a stable motor marker
             # before corroboration/promotion is evaluated.
             sig.setdefault("motor_id", (
                 "Q-MOE" if str(sig.get("source") or "").upper() == "QUANT_FX_MOE"
-                else "CORE-" + str(sig.get("cycle") or sig.get("engine") or "SCALP").upper()
+                else "CORE-" + cycle
             ))
             sig["governance"] = assess_signal(
                 sig, bars, news, symbol, now_ms, spread_pips,
@@ -380,6 +417,10 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         # decisions so a regime mismatch becomes an auditable WATCHLIST reason,
         # never a silently deleted candidate.
         apply_regime_and_volatility(result, bars["H1"])
+        # Enforce the USDJPY quarantine after all advisory overlays have run.
+        if symbol == "USDJPY":
+            for candidate in result.get("signals", []):
+                _apply_pair_eligibility_guard(candidate, symbol)
         out[symbol] = result
 
     # Quant-only diagnostics and signal overlays are added before the eight-core

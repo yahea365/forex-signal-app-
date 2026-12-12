@@ -251,7 +251,7 @@ def scalp(s: MarketSnapshot) -> Optional[Signal]:
     if s.dxy_bias is not None and ((direction=="BUY" and s.dxy_bias>0.5) or (direction=="SELL" and s.dxy_bias< -0.5)):
         why.append("جهت DXY با معامله ناسازگار است؛ سیگنال با احتیاط ارزیابی شود")
     if aligned is False: why.append("معامله خلاف روند H1 است؛ به‌دلیل ساختار محلی رد نشده")
-    return Signal(s.symbol,"SCALP",direction,entry,sl,[tp],60,score,
+    return Signal(s.symbol,"SCALP",direction,entry,sl,[tp],90,score,
                   "نیازمند اعتبارسنجی" if score<4 else "ستاپ قوی‌تر؛ نه احتمال برد",
                   aligned,why,"شکست سطح ابطال ساختار M5 یا لمس SL",
                   "اگر قیمت سطح sweep را پس بگیرد/بشکند، سناریوی مخالف بررسی شود",
@@ -354,7 +354,7 @@ def swing(s: MarketSnapshot) -> Optional[Signal]:
              "حد ضرر و هدف بر پایه ATR، با لحاظ حداقل حاشیه هزینه"]
     if d1_trend and d1_trend!=h4_trend: reasons.append("D1 خلاف جهت H4 است؛ هشدار زمینه‌ای، نه رد خودکار سیگنال")
     return Signal(s.symbol,"SWING",d,entry,entry-sl_dist if h4_trend>0 else entry+sl_dist,
-        [entry+tp_dist if h4_trend>0 else entry-tp_dist],1440,3.0,"نیازمند آزمون زنده",
+        [entry+tp_dist if h4_trend>0 else entry-tp_dist],2*24*60,3.0,"نیازمند آزمون زنده",
         aligned,reasons,"شکست ساختار H4 یا لمس حد ضرر",
         "اگر پولبک عمیق‌تر شود یا H4 تغییر رژیم دهد، سناریو باطل است",_cost_pips(s))
 
@@ -381,7 +381,7 @@ def multi_day(s: MarketSnapshot) -> Optional[Signal]:
     sl_dist=max(2.0*atr,_pip(s.symbol)*25)
     trigger="پولبک و reclaim در H4" if pullback_ok else "تداوم روند با کندل بسته H4 و فاصله کنترل‌شده از EMA20"
     return Signal(s.symbol,"MULTI_DAY",d,entry,
-        entry-sl_dist if d1>0 else entry+sl_dist,tps,5*24*60,4.0,
+        entry-sl_dist if d1>0 else entry+sl_dist,tps,7*24*60,4.0,
         "نیازمند کالیبراسیون؛ هدف‌ها تطبیقی",True,
         ["تأیید جهت در H4 و D1",
          "ورود چندروزه در جهت روند؛ "+trigger,

@@ -6,7 +6,8 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 from .quality_governance import VetoBalancer, PromotionRule
-HARD_VETOES = {"INVALID_DIRECTION", "INVALID_ENTRY", "INVALID_STOP", "INVALID_TARGETS", "HIDDEN_SELF_HEDGE_WITHIN_SPREAD", "INVALID_PRICE_DATA", "HIGH_MODEL_UNCERTAINTY"}
+HARD_VETOES = {"INVALID_DIRECTION", "INVALID_ENTRY", "INVALID_STOP", "INVALID_TARGETS", "HIDDEN_SELF_HEDGE_WITHIN_SPREAD", "INVALID_PRICE_DATA", "HIGH_MODEL_UNCERTAINTY", "USDJPY_CALCULATION_QUARANTINE"}
+COUNTERFACTUAL_ONLY_VETOES = {"REGIME_ENGINE_MISMATCH"}
 def _number(value: Any) -> float | None:
     try:
         result = float(value)
@@ -85,6 +86,12 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                         hard.append(str(warning))
                     reasons.append(str(warning))
                     continue
+                if str(warning) in COUNTERFACTUAL_ONLY_VETOES:
+                    diagnostic = signal.setdefault("counterfactual_only_vetoes", [])
+                    if str(warning) not in diagnostic:
+                        diagnostic.append(str(warning))
+                    reasons.append(str(warning) + "_COUNTERFACTUAL_ONLY")
+                    continue
                 health = veto_health.get(str(warning), {})
                 veto_status = str(health.get("status") or "OK").upper()
                 # Non-integrity vetoes above the 40% cap become annotations,
@@ -103,7 +110,6 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
             signal["soft_vetoes"] = list(dict.fromkeys(soft_vetoes))
             state = "REJECTED" if hard else "REVIEW" if incomplete or effective_warnings else "ACCEPTED"
             if not hard and any(reason in effective_warnings for reason in (
-                "UNRESOLVED_HIGH_IMPACT_RELEASE", "REGIME_ENGINE_MISMATCH",
                 "VOLATILITY_DEAD_SCALP_REVIEW", "VOLATILITY_EXTREME_MANUAL_REVIEW",
             )):
                 state = "WATCHLIST"
@@ -162,27 +168,46 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
             signal["risk_governance"] = {**existing_risk,
                 "regime_extreme": beta_multiplier < 1, "risk_budget_multiplier": multiplier,
                 "beta": beta, "soft_vetoes": soft_vetoes, "execution_enabled": False}
-            # REVERSAL candidates remain shadow-only until at least 50 resolved TP outcomes.
+            # Require 50 resolved outcomes (TP or SL), not 50 wins, before reversal promotion.
             engine_name = str(signal.get("motor_id") or signal.get("engine") or signal.get("source") or "").upper()
             if "REVERSAL" in engine_name:
                 try:
                     from .observer import _connect as _observer_connect
                     _oc = _observer_connect()
                     try:
-                        _tp_n = _oc.execute("SELECT COUNT(*) FROM observer_candidates WHERE engine LIKE ? AND outcome IN ('TP1','TP2','TP3')", (f"%{engine_name}%",)).fetchone()[0]
+                        _tp_n = _oc.execute(
+                            "SELECT COUNT(*) FROM observer_candidates WHERE engine LIKE ? AND outcome IN ('TP1','TP2','TP3')",
+                            (f"%{engine_name}%",)
+                        ).fetchone()[0]
+                        _resolved_n = _oc.execute(
+                            "SELECT COUNT(*) FROM observer_candidates WHERE engine LIKE ? AND outcome IN ('TP1','TP2','TP3','SL')",
+                            (f"%{engine_name}%",)
+                        ).fetchone()[0]
                     finally:
                         _oc.close()
                 except Exception:
-                    _tp_n = 0
-                signal["reversal_engine_status"] = {"state": "DISABLED_PENDING_SAMPLES" if _tp_n < 50 else "SHADOW_EVALUATION_READY",
-                    "resolved_tp_samples": int(_tp_n), "required_tp_samples": 50}
-                if _tp_n < 50:
+                    _tp_n, _resolved_n = 0, 0
+                signal["reversal_engine_status"] = {
+                    "state": "DISABLED_PENDING_SAMPLES" if _resolved_n < 50 else "SHADOW_EVALUATION_READY",
+                    "resolved_samples": int(_resolved_n), "resolved_tp_samples": int(_tp_n),
+                    "required_resolved_samples": 50,
+                }
+                if _resolved_n < 50:
                     state = "WATCHLIST"
-                    reasons.append("REVERSAL_PENDING_50_TP_SAMPLES")
+                    reasons.append("REVERSAL_PENDING_50_RESOLVED_SAMPLES")
+            # CORE-SCALP is quarantined in WATCHLIST while its adverse OBSERVER results are investigated.
+            is_core_scalp_quarantined = engine_name == "CORE-SCALP"
+            if is_core_scalp_quarantined and state != "REJECTED":
+                state = "WATCHLIST"
+                reasons.append("CORE_SCALP_QUARANTINE")
             # Evaluate both clean candidates and WATCHLIST candidates. Soft vetoes
             # remain visible and reduce the research risk budget; they do not prevent
             # promotion once the explicit quality checks pass.
-            if state in ("ACCEPTED", "WATCHLIST"):
+            news_only_review = (
+                state == "REVIEW" and not incomplete
+                and set(effective_warnings).issubset({"UNRESOLVED_HIGH_IMPACT_RELEASE"})
+            )
+            if state in ("ACCEPTED", "WATCHLIST") or news_only_review:
                 try:
                     utc_now = datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc)
                     fx_week_open = utc_now.weekday() < 5 and not (utc_now.weekday() == 4 and utc_now.hour >= 22)
@@ -192,11 +217,21 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                         same_side_engines = [str(x.get("motor_id")) for x in (signal.get("motor_observers") or [])
                                              if isinstance(x, dict) and str(x.get("status") or "").upper()
                                              in ("SIGNAL", "ACTIVE", "BUY", "SELL")]
+                    # A quarantined motor remains visible for audit but cannot count as
+                    # independent corroboration for another motor's promotion.
+                    same_side_engines = [
+                        x for x in same_side_engines
+                        if (str(x.get("motor_id") or x.get("engine") or "") if isinstance(x, dict)
+                            else str(x)).upper() != "CORE-SCALP"
+                    ]
+                    # PromotionRule reads this field directly; persist the filtered
+                    # corroboration set so quarantined motors cannot be counted again.
+                    signal["contributing_engines"] = list(same_side_engines)
                     promotion = promotion_rule.evaluate(signal, {
                         "session_ok": bool(signal.get("session_ok", fx_week_open)),
                         "gates_blocked": any(reason in reasons for reason in (
-                            "UNRESOLVED_HIGH_IMPACT_RELEASE", "REVERSAL_PENDING_50_TP_SAMPLES",
-                            "REGIME_ENGINE_MISMATCH", "VOLATILITY_DEAD_SCALP_REVIEW",
+                            "REVERSAL_PENDING_50_RESOLVED_SAMPLES",
+                            "VOLATILITY_DEAD_SCALP_REVIEW",
                             "VOLATILITY_EXTREME_MANUAL_REVIEW",
                         )),
                     })
@@ -204,8 +239,11 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                     # forecasts, DXY and news context are not corroborating votes.
                     promotion["confirmed_engines"] = list(dict.fromkeys(str(x) for x in same_side_engines if x))
                     signal["promotion"] = promotion
-                    if promotion.get("status") == "ACTIVE":
+                    if promotion.get("status") == "ACTIVE" and not is_core_scalp_quarantined:
                         state = "ACTIVE"
+                    if is_core_scalp_quarantined:
+                        promotion["status"] = "QUARANTINED"
+                        promotion["failed"] = ["CORE_SCALP_QUARANTINE"]
                     # Keep an otherwise clean candidate visible as ACCEPTED when
                     # promotion evidence is incomplete; never relabel it ACTIVE.
                 except Exception:
@@ -234,4 +272,4 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                 active.append(signal)
         item["signals"] = active
     theses = [{"thesis_id": key, "rendered_signals": len(rows), "independent_thesis_count": 1, "risk_budget_units": 1, "symbols": sorted({r["symbol"] for r in rows}), "risk_budget_multiplier": min(r["risk_budget_multiplier"] for r in rows)} for key, rows in sorted(thesis_groups.items())]
-    return {"version": "elia-meta-controller-v2", "mode": "GOVERNED_RESEARCH_NO_EXECUTION", "summary": {**summary, "rendered_signal_count": summary["received"], "independent_thesis_count": len(thesis_groups)}, "decisions": decisions, "theses": theses, "hard_veto_codes": sorted(HARD_VETOES), "watchlist_codes": ["UNRESOLVED_HIGH_IMPACT_RELEASE", "ANTI_CHASING_ENTRY"], "execution_enabled": False}
+    return {"version": "elia-meta-controller-v2", "mode": "GOVERNED_RESEARCH_NO_EXECUTION", "summary": {**summary, "rendered_signal_count": summary["received"], "independent_thesis_count": len(thesis_groups)}, "decisions": decisions, "theses": theses, "hard_veto_codes": sorted(HARD_VETOES), "watchlist_codes": ["ANTI_CHASING_ENTRY"], "execution_enabled": False}

@@ -310,26 +310,33 @@ def evaluate_walk_forward(X: Any, y: Any, trainer: Any,
             "purge_gap":purge_gap,"shuffle":False}
 
 
-try:
-    import torch
-    from torch import nn
-    class CNNBiLSTM(nn.Module):
-        """CNN-BiLSTM sequence classifier; requires externally prepared sequences."""
-        def __init__(self, feature_count: int=len(FEATURE_NAMES), hidden_size: int=48, classes: int=3):
-            super().__init__()
-            self.conv=nn.Sequential(nn.Conv1d(feature_count,32,3,padding=1),nn.ReLU(),
-                                    nn.Conv1d(32,32,3,padding=1),nn.ReLU())
-            self.lstm=nn.LSTM(32,hidden_size,batch_first=True,bidirectional=True)
-            self.head=nn.Sequential(nn.Linear(hidden_size*2,64),nn.ReLU(),nn.Dropout(.2),
-                                    nn.Linear(64,classes))
-        def forward(self,x):
-            x=self.conv(x.transpose(1,2)).transpose(1,2)
-            out,_=self.lstm(x)
-            return self.head(out[:,-1,:])
-except ImportError:
-    class CNNBiLSTM:
-        def __init__(self,*args,**kwargs):
-            raise RuntimeError("PyTorch نصب نیست؛ معماری CNN-BiLSTM فقط تعریف پژوهشی است.")
+class CNNBiLSTM:
+    """Lazy CNN-BiLSTM factory.
+
+    PyTorch is intentionally imported only when a checksum-approved CNN model
+    is actually trained or used. Importing the API must not reserve hundreds of
+    MB of RAM for an optional research observer.
+    """
+    def __new__(cls, feature_count: int=len(FEATURE_NAMES), hidden_size: int=48, classes: int=3):
+        try:
+            import torch  # noqa: F401
+            from torch import nn
+        except ImportError as exc:
+            raise RuntimeError("PyTorch نصب نیست؛ موتور CNN-BiLSTM در این محیط اختیاری و غیرفعال است.") from exc
+
+        class _CNNBiLSTM(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.conv=nn.Sequential(nn.Conv1d(feature_count,32,3,padding=1),nn.ReLU(),
+                                        nn.Conv1d(32,32,3,padding=1),nn.ReLU())
+                self.lstm=nn.LSTM(32,hidden_size,batch_first=True,bidirectional=True)
+                self.head=nn.Sequential(nn.Linear(hidden_size*2,64),nn.ReLU(),nn.Dropout(.2),
+                                        nn.Linear(64,classes))
+            def forward(self,x):
+                x=self.conv(x.transpose(1,2)).transpose(1,2)
+                out,_=self.lstm(x)
+                return self.head(out[:,-1,:])
+        return _CNNBiLSTM()
 
 def train_cnn_bilstm_chronological(X: Any, y: Any, epochs: int=25,
                                   patience: int=5, purge_gap: int=3) -> dict[str,Any]:

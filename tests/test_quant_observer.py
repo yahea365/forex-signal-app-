@@ -99,3 +99,21 @@ def test_observer_uses_candle_ranges_and_stop_wins_same_bar(tmp_path):
     assert outcome["avg_mfe_pips"] >= 20
     assert outcome["avg_mae_pips"] >= 20
     assert report["veto_effectiveness"][0]["sl_first"]==1
+
+def test_observer_uses_cycle_timeout_for_counterfactuals_even_when_watchlisted(tmp_path):
+    import sqlite3
+    db = str(tmp_path / "cycle-timeouts.sqlite3")
+    expected = {"SCALP": 90, "SWING": 2880, "MULTI_DAY": 10080}
+    created = 1_700_000_000_000
+    for i, (cycle, minutes) in enumerate(expected.items()):
+        analysis = _analysis("WATCHLIST")
+        decision = analysis["meta_governance"]["decisions"][0]
+        decision["cycle"] = cycle
+        decision["created_ms"] = created
+        decision.pop("expires_minutes", None)
+        assert record_candidates(analysis, f"cycle-{cycle}", db)["recorded"] == 1
+    con = sqlite3.connect(db)
+    rows = con.execute("SELECT cycle, expiry_ms-created_ms FROM observer_candidates").fetchall()
+    con.close()
+    assert {cycle: delta // 60000 for cycle, delta in rows} == expected
+

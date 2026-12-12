@@ -72,9 +72,9 @@ def _aggregate(ticks: list[tuple[int,float]], timeframe_ms: int, now_ms: int) ->
 
 def fetch_dukascopy_m15(*, days: int=14, now_ms: int|None=None,
                          client: Any|None=None) -> dict[str,list[dict[str,Any]]]:
-    """Fetch up to 14 calendar days of ticks and compile real closed M15 bars."""
-    if days < 7 or days > 30:
-        raise ValueError("days must be between 7 and 30")
+    """Fetch up to 45 calendar days of ticks and compile real closed M15 bars."""
+    if days < 7 or days > 45:
+        raise ValueError("days must be between 7 and 45")
     now_ms=int(time.time()*1000) if now_ms is None else int(now_ms)
     end=datetime.fromtimestamp(now_ms/1000,tz=timezone.utc).date()
     start=end-timedelta(days=days)
