@@ -167,6 +167,8 @@ void PollSignals() {
    }
 
    if(JsonValue(response,"source")!="elia_quant") return;
+   double expiresAt=JNum(response,"expires_at");
+   if(expiresAt<=0 || (double)TimeGMT()>(expiresAt)) return;
    if(JsonValue(response,"symbol")!=baseSymbol) return;
    string mode=JsonValue(response,"mode");
    if(!ModeEnabled(mode)) return;
