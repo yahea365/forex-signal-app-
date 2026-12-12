@@ -33,7 +33,7 @@ M15_HISTORY_REFRESH_MS = 15 * 60 * 1000
 _m15_history_cache: dict[str, Any] | None = None
 
 M5_HISTORY_PATH = Path(os.environ.get(
-    "ELIA_QUANT_USDJPY_M5_HISTORY_CACHE", "/data/elia_quant_usdjpy_m5_history.json"))
+    "ELIA_QUANT_M5_HISTORY_CACHE", "/data/elia_quant_m5_history.json"))
 M5_HISTORY_REFRESH_MS = 5 * 60 * 1000
 _m5_history_cache: dict[str, Any] | None = None
 _m5_history_lock = threading.Lock()
@@ -168,34 +168,39 @@ def _load_m5_history_cache() -> dict[str, Any]:
     return _m5_history_cache
 
 
-def _refresh_usdjpy_m5_history_unlocked(snapshot: dict[str, Any], now_ms: int) -> dict[str, Any]:
-    """Attach genuine closed Dukascopy tick-derived M5 candles for USDJPY only."""
+def _refresh_m5_history_unlocked(snapshot: dict[str, Any], now_ms: int) -> dict[str, Any]:
+    """Attach genuine closed Dukascopy M5 candles for EURUSD, GBPUSD and USDJPY."""
     global _m5_history_cache
     cache = _load_m5_history_cache()
     updated = int(cache.get("updated_at_ms") or 0)
     last_attempt = int(cache.get("last_attempt_ms") or updated)
-    cached_bars = cache.get("bars") if isinstance(cache.get("bars"), list) else []
+    cached_root = cache.get("bars") if isinstance(cache.get("bars"), dict) else {}
     refreshed = False
     refresh_error = None
+
     if not cache or now_ms - last_attempt >= M5_HISTORY_REFRESH_MS:
         try:
             try:
                 from app.dukascopy_history_provider import fetch_dukascopy_m5
             except ImportError:
                 from ..dukascopy_history_provider import fetch_dukascopy_m5
-            downloaded = fetch_dukascopy_m5(days=3, symbols=("USDJPY",), now_ms=now_ms)
-            rows = downloaded.get("USDJPY") if isinstance(downloaded, dict) else []
-            accepted = rows[-1200:] if isinstance(rows, list) and len(rows) >= 30 else []
-            if accepted:
-                cached_bars = accepted
-                cache = {"updated_at_ms": now_ms, "last_attempt_ms": now_ms,
-                         "bars": cached_bars, "source": "Dukascopy real tick midpoint, closed M5"}
-                refreshed = True
-            else:
-                cache = {**cache, "last_attempt_ms": now_ms, "bars": cached_bars}
+            downloaded = fetch_dukascopy_m5(days=3, symbols=SYMBOLS, now_ms=now_ms)
+            merged_root = dict(cached_root)
+            accepted_count = 0
+            for symbol in SYMBOLS:
+                rows = downloaded.get(symbol) if isinstance(downloaded, dict) else []
+                if isinstance(rows, list) and len(rows) >= 20:
+                    merged_root[symbol] = rows[-1200:]
+                    accepted_count += 1
+            cache = {**cache, "updated_at_ms": now_ms, "last_attempt_ms": now_ms,
+                     "bars": merged_root,
+                     "source": "Dukascopy real tick midpoint, closed M5"}
+            cached_root = merged_root
+            refreshed = accepted_count > 0
+            if accepted_count == 0:
                 refresh_error = "INSUFFICIENT_DUKASCOPY_M5_HISTORY"
         except Exception as exc:
-            cache = {**cache, "last_attempt_ms": now_ms, "bars": cached_bars}
+            cache = {**cache, "last_attempt_ms": now_ms, "bars": cached_root}
             refresh_error = type(exc).__name__
         _m5_history_cache = cache
         try:
@@ -206,40 +211,49 @@ def _refresh_usdjpy_m5_history_unlocked(snapshot: dict[str, Any], now_ms: int) -
         except OSError:
             refresh_error = refresh_error or "M5_HISTORY_CACHE_WRITE_FAILED"
 
-    symbol_root = snapshot.setdefault("bars", {}).setdefault("USDJPY", {})
-    live = symbol_root.get("M5") if isinstance(symbol_root.get("M5"), list) else []
-    by_ts = {}
-    for row in cached_bars + live:
-        try:
-            ts = int(row["ts"])
-            o, h, low, close = (float(row[k]) for k in ("open", "high", "low", "close"))
-            if row.get("complete") is False or ts + FRAME_MS["M5"] > now_ms:
+    details: dict[str, Any] = {}
+    bars_root = snapshot.setdefault("bars", {})
+    for symbol in SYMBOLS:
+        symbol_root = bars_root.setdefault(symbol, {})
+        cached = cached_root.get(symbol) if isinstance(cached_root.get(symbol), list) else []
+        live = symbol_root.get("M5") if isinstance(symbol_root.get("M5"), list) else []
+        by_ts: dict[int, dict[str, Any]] = {}
+        for row in cached + live:
+            try:
+                ts = int(row["ts"])
+                o, h, low, close = (float(row[k]) for k in ("open", "high", "low", "close"))
+                if row.get("complete") is False or ts <= 0 or ts + FRAME_MS["M5"] > now_ms:
+                    continue
+                if 0 < low <= min(o, close) <= max(o, close) <= h:
+                    by_ts[ts] = {"ts": ts, "open": o, "high": h, "low": low,
+                                 "close": close, "complete": True}
+            except (KeyError, TypeError, ValueError, OverflowError):
                 continue
-            if ts > 0 and 0 < low <= min(o, close) <= max(o, close) <= h:
-                by_ts[ts] = {"ts": ts, "open": o, "high": h, "low": low,
-                             "close": close, "complete": True}
-        except (KeyError, TypeError, ValueError, OverflowError):
-            continue
-    combined = [by_ts[k] for k in sorted(by_ts)][-1200:]
-    if combined:
-        symbol_root["M5"] = combined
-    latest_ts = int(combined[-1]["ts"]) if combined else 0
-    age_ms = max(0, now_ms - (latest_ts + FRAME_MS["M5"])) if latest_ts else None
-    ready = len(combined) >= 60 and age_ms is not None and age_ms <= 10 * 60 * 1000
+        combined = [by_ts[k] for k in sorted(by_ts)][-1200:]
+        if combined:
+            symbol_root["M5"] = combined
+        latest_ts = int(combined[-1]["ts"]) if combined else 0
+        age_ms = max(0, now_ms - (latest_ts + FRAME_MS["M5"])) if latest_ts else None
+        ready = len(combined) >= 20 and age_ms is not None and age_ms <= 10 * 60 * 1000
+        details[symbol] = {
+            "state": "READY" if ready else "STALE" if combined else "UNAVAILABLE",
+            "bars": len(combined),
+            "source": "Dukascopy real tick midpoint M5" if combined else None,
+            "latest_bar_ts": latest_ts or None,
+            "age_ms": age_ms,
+            "refresh_error": refresh_error,
+        }
     return {
-        "state": "READY" if ready else "STALE" if combined else "UNAVAILABLE",
-        "bars": len(combined), "source": "Dukascopy real tick midpoint M5" if combined else None,
-        "latest_bar_ts": latest_ts or None, "age_ms": age_ms,
-        "cache_refreshed": refreshed, "cache_age_ms": max(0, now_ms - int(cache.get("updated_at_ms") or 0)),
+        "state": "READY" if all(x["state"] == "READY" for x in details.values()) else "PARTIAL",
+        "symbols": details, "cache_refreshed": refreshed,
+        "cache_age_ms": max(0, now_ms - int(cache.get("updated_at_ms") or 0)),
         "refresh_error": refresh_error,
     }
 
 
-
-
-def _refresh_usdjpy_m5_history(snapshot: dict[str, Any], now_ms: int) -> dict[str, Any]:
+def _refresh_m5_history(snapshot: dict[str, Any], now_ms: int) -> dict[str, Any]:
     with _m5_history_lock:
-        return _refresh_usdjpy_m5_history_unlocked(snapshot, now_ms)
+        return _refresh_m5_history_unlocked(snapshot, now_ms)
 
 
 
@@ -596,8 +610,8 @@ def build_readonly_snapshot() -> dict[str, Any]:
 
     history_now_ms = int(time.time() * 1000)
     report["predictive_history"] = _refresh_predictive_m15_history(snapshot, history_now_ms)
-    report["usdjpy_m5_history"] = _refresh_usdjpy_m5_history(snapshot, history_now_ms)
-    # Refresh the public readiness ledger after Dukascopy M15/M5 fallback/aggregation.
+    report["m5_history"] = _refresh_m5_history(snapshot, history_now_ms)
+    # Refresh readiness after the independent, real Dukascopy history merge.
     usdjpy_bars = (snapshot.get("bars") or {}).get("USDJPY") or {}
     for tf in ("M15", "H1", "H4", "D1"):
         rows = usdjpy_bars.get(tf) if isinstance(usdjpy_bars.get(tf), list) else []
@@ -608,18 +622,17 @@ def build_readonly_snapshot() -> dict[str, Any]:
                           "Dukascopy closed M15 aggregation or validated mirror",
                 "last_bar_ts": rows[-1].get("ts"),
             }
-    m5_status = report["usdjpy_m5_history"]
-    report.setdefault("candles", {}).setdefault("USDJPY", {})["M5"] = {
-        "state": m5_status["state"], "count": m5_status["bars"],
-        "source": m5_status.get("source"),
-        "last_bar_ts": m5_status.get("latest_bar_ts"),
-        "reason": None if m5_status["state"] == "READY" else
-                  "Dukascopy real M5 history is not fresh/complete; no synthetic M5 candles",
-    }
+    for symbol, m5_status in (report["m5_history"].get("symbols") or {}).items():
+        report.setdefault("candles", {}).setdefault(symbol, {})["M5"] = {
+            "state": m5_status["state"], "count": m5_status["bars"],
+            "source": m5_status.get("source"),
+            "last_bar_ts": m5_status.get("latest_bar_ts"),
+            "reason": None if m5_status["bars"] >= 20 else
+                      "Dukascopy M5 history unavailable; no synthetic candles",
+        }
 
     required_timeframes = [
         (sym, tf) for sym in SYMBOLS for tf in TIMEFRAMES
-        if not (sym == "USDJPY" and tf == "M5")
     ]
     candle_ready = sum(
         1 for sym, tf in required_timeframes
@@ -627,9 +640,9 @@ def build_readonly_snapshot() -> dict[str, Any]:
     )
     quotes_ready = sum(1 for sym in SYMBOLS
                        if report["quotes"].get(sym, {}).get("state") == "FRESH")
-    report["ready_timeframes"] = candle_ready + (1 if m5_status["state"] == "READY" else 0)
-    report["total_timeframes"] = len(required_timeframes) + (1 if m5_status["state"] == "READY" else 0)
-    report["optional_timeframes"] = [] if m5_status["state"] == "READY" else ["USDJPY:M5"]
+    report["ready_timeframes"] = candle_ready
+    report["total_timeframes"] = len(required_timeframes)
+    report["optional_timeframes"] = []
     report["fresh_quotes"] = quotes_ready
     report["state"] = "READY" if candle_ready == len(required_timeframes) and quotes_ready == len(SYMBOLS) else "PARTIAL"
     snapshot["now_ms"] = int(time.time() * 1000)

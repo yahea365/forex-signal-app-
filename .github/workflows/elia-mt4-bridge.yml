@@ -1,0 +1,16 @@
+name: ELIA MT4 bridge tests
+on:
+  pull_request:
+    branches: [repair/usdjpy-calculation-audit-20261212]
+  push:
+    branches: [feature/elia-quant-mt4-auto-execution]
+jobs:
+  bridge-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "fastapi>=0.110,<1" "pydantic>=2.6,<3" "httpx>=0.27,<1" "pytest>=8,<9"
+      - run: pytest -q tests/test_mt4_bridge_contract.py

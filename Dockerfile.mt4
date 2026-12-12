@@ -1,0 +1,7 @@
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /srv/elia-quant
+RUN pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir "fastapi>=0.110,<1" "uvicorn[standard]>=0.27,<1" "pydantic>=2.6,<3"
+COPY app ./app
+EXPOSE 8000
+CMD ["sh","-c","uvicorn app.quant_lab.mt4_app:app --host 0.0.0.0 --port ${PORT:-8000}"]
