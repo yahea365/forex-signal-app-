@@ -22,7 +22,7 @@ def _db():
     c.execute("""CREATE TABLE IF NOT EXISTS signals(
       id TEXT PRIMARY KEY, source TEXT NOT NULL, symbol TEXT NOT NULL, mode TEXT NOT NULL,
       side TEXT NOT NULL, entry REAL NOT NULL DEFAULT 0, sl REAL NOT NULL, tp REAL NOT NULL, created REAL NOT NULL,
-      expires REAL NOT NULL, status TEXT NOT NULL DEFAULT 'queued', payload TEXT NOT NULL, lease_until REAL NOT NULL DEFAULT 0, leased_account INTEGER)""")
+      expires REAL NOT NULL, status TEXT NOT NULL DEFAULT 'queued', payload TEXT NOT NULL, lease_until REAL NOT NULL DEFAULT 0, leased_account INTEGER, leased_server TEXT)""")
     columns={row[1] for row in c.execute("PRAGMA table_info(signals)").fetchall()}
     if "entry" not in columns:
         c.execute("ALTER TABLE signals ADD COLUMN entry REAL NOT NULL DEFAULT 0")
@@ -30,6 +30,8 @@ def _db():
         c.execute("ALTER TABLE signals ADD COLUMN lease_until REAL NOT NULL DEFAULT 0")
     if "leased_account" not in columns:
         c.execute("ALTER TABLE signals ADD COLUMN leased_account INTEGER")
+    if "leased_server" not in columns:
+        c.execute("ALTER TABLE signals ADD COLUMN leased_server TEXT")
     c.execute("""CREATE TABLE IF NOT EXISTS accounts(
       account INTEGER NOT NULL, server TEXT NOT NULL, symbol TEXT NOT NULL,
       last_seen REAL NOT NULL, PRIMARY KEY(account,server,symbol))""")
@@ -59,6 +61,7 @@ class AckIn(BaseModel):
     ticket: int = Field(gt=0)
     status: Literal["executed","rejected"]
     account: int = Field(gt=0)
+    server: str = Field(min_length=1,max_length=128)
 
 @router.post("/signals")
 def publish_signal(body: SignalIn, authorization: str | None = Header(default=None)):
@@ -88,10 +91,10 @@ def poll(account: int=Query(gt=0), server: str=Query(min_length=1,max_length=128
         c.commit()
         c.execute("BEGIN IMMEDIATE")
         c.execute("UPDATE signals SET status='expired' WHERE status IN ('queued','delivered') AND expires<?",(now,))
-        c.execute("UPDATE signals SET status='queued', lease_until=0, leased_account=NULL WHERE status='delivered' AND lease_until<?",(now,))
+        c.execute("UPDATE signals SET status='queued', lease_until=0, leased_account=NULL, leased_server=NULL WHERE status='delivered' AND lease_until<?",(now,))
         row=c.execute("SELECT * FROM signals WHERE status='queued' AND symbol=? AND expires>? ORDER BY created LIMIT 1",(symbol,now)).fetchone()
         if row:
-            c.execute("UPDATE signals SET status='delivered', lease_until=?, leased_account=? WHERE id=? AND status='queued'",(now+45,account,row["id"]))
+            c.execute("UPDATE signals SET status='delivered', lease_until=?, leased_account=?, leased_server=? WHERE id=? AND status='queued'",(now+45,account,server,row["id"]))
         c.commit()
         if not row:return {"status":"empty"}
         return {"status":"queued","signal_id":row["id"],"source":row["source"],"mode":row["mode"],
@@ -103,10 +106,10 @@ def acknowledge(body: AckIn, authorization: str | None=Header(default=None)):
     _auth(authorization,"ELIA_MT4_TOKEN")
     c=_db()
     try:
-        row=c.execute("SELECT status,leased_account FROM signals WHERE id=?",(body.signal_id,)).fetchone()
+        row=c.execute("SELECT status,leased_account,leased_server FROM signals WHERE id=?",(body.signal_id,)).fetchone()
         if not row:raise HTTPException(404,"unknown signal")
         if row["status"]!="delivered":raise HTTPException(409,"signal is not leased or already consumed")
-        if row["leased_account"]!=body.account:raise HTTPException(403,"signal lease belongs to another MT4 account")
+        if row["leased_account"]!=body.account or row["leased_server"]!=body.server:raise HTTPException(403,"signal lease belongs to another MT4 account/server")
         c.execute("INSERT INTO executions VALUES(?,?,?,?,?)",(body.signal_id,body.account,body.ticket,body.status,time.time()))
         c.execute("UPDATE signals SET status=? WHERE id=?",(body.status,body.signal_id))
         c.commit()
