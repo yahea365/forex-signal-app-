@@ -365,7 +365,8 @@ async def _run_automatic_analysis_unlocked(snapshot: dict[str, Any], force: bool
         }
         # Signal Ledger records accepted, review and vetoed candidates independently.
         decision_ledger = await asyncio.to_thread(record_signal_decisions, analysis, signature)
-        lifecycle = await asyncio.to_thread(update_signal_history, analysis, snapshot)\n        try:
+        lifecycle = await asyncio.to_thread(update_signal_history, analysis, snapshot)
+        try:
             mt4_queue_state = await asyncio.to_thread(enqueue_active_signals, analysis)
         except Exception as mt4_exc:
             logger.exception("mt4_signal_queue_failed")
