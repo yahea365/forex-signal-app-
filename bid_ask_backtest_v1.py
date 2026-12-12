@@ -4,6 +4,7 @@ No broker orders. Includes historical spread through executable-side fills;
 commission, swap and slippage remain configurable/unknown.
 """
 import csv
+import math
 from pathlib import Path
 import forex_dual_research_2y_audit as research
 
