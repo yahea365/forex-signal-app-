@@ -1,0 +1,1 @@
+This file records the dedicated CI entry point for the isolated ELIA SIGNAL AUDITOR branch. The workflow runs read-only replay on the committed BID/ASK history and publishes JSON/Markdown reports as a 30-day artifact. It does not deploy to Railway or change ELIA QUANT runtime code.
