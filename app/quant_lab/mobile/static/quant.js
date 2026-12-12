@@ -612,6 +612,7 @@ function saveMt4Settings(){
 function buildMt4Set(d){
  const v={
   ELIA_API_BASE:(cfg.apiBaseUrl||location.origin),ELIA_API_TOKEN:'',
+  RequireExactAccount:true,ExpectedAccountNumber:d.mt4Account,ExpectedServer:d.mt4Server,
   PollSeconds:d.mt4PollSeconds,SlippagePoints:d.mt4Slippage,MaxSpreadPoints:d.mt4MaxSpread,
   MagicNumber:d.mt4MagicNumber,EnableAutoTrading:d.mt4AutoTrading==='true',
   EnableScalp:d.mt4EnableScalp==='true',EnableSwing:d.mt4EnableSwing==='true',EnableMultiDay:d.mt4EnableMulti==='true',
