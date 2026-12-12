@@ -59,6 +59,19 @@ if(tabBar){
   });
  });
 }
+const homePageGrid=document.querySelector('.home-page-grid');
+if(homePageGrid){
+ homePageGrid.addEventListener('click',event=>{
+  const tile=event.target&&event.target.closest?event.target.closest('button[data-home-tab]'):null;
+  if(!tile||!homePageGrid.contains(tile))return;
+  event.preventDefault();
+  const name=tile.dataset.homeTab;
+  if(activeTab(name)){
+   const panel=document.querySelector('main [data-panel="'+name+'"]');
+   if(panel)panel.scrollIntoView({behavior:'smooth',block:'start'});
+  }
+ });
+}
 activeTab(document.querySelector('.tabs [data-tab].active')?.dataset.tab||'analysis');
 document.documentElement.dataset.quantNavigation='ready';
 (()=>{const picker=$('eliaThemeSelect');if(!picker)return;const allowed=['dark-pro','midnight-blue','light-premium','quant-draw'];let saved='quant-draw';try{saved=localStorage.getItem('elia_quant_home_theme_v1')||localStorage.getItem('elia_trade_theme')||saved}catch(_){}const apply=value=>{const theme=allowed.includes(value)?value:'quant-draw';document.body.dataset.theme=theme;picker.value=theme;const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=theme==='light-premium'?'#f1f5fa':theme==='midnight-blue'?'#071426':theme==='quant-draw'?'#050b17':'#090909';try{localStorage.setItem('elia_quant_home_theme_v1',theme);localStorage.setItem('elia_trade_theme',theme)}catch(_){}};apply(saved);picker.addEventListener('change',()=>apply(picker.value));})();
