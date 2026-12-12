@@ -42,7 +42,7 @@ on:
       - "scripts/audit_android_offline_shell.py"
       - ".github/workflows/elia-quant-android.yml"
   pull_request:
-    branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.7-audit-repairs]
+    branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.7-audit-repairs, repair/elia-quant-auditor-usdjpy-timeouts-20261211]
   workflow_dispatch:
 
 permissions:
