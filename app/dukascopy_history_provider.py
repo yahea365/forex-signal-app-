@@ -56,6 +56,32 @@ def _continuous_m15_tail(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return list(reversed(tail))
 
 
+def _continuous_m5_tail(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return only the latest uninterrupted sequence of genuine closed M5 candles."""
+    parsed = {}
+    for row in rows or []:
+        try:
+            ts = int(row.get("ts", row.get("timestamp")))
+            o, h, low, c = (float(row[k]) for k in ("open", "high", "low", "close"))
+            if ts > 0 and min(o, h, low, c) > 0 and h >= max(o, low, c) and low <= min(o, c):
+                parsed[ts] = {"ts": ts, "open": o, "high": h, "low": low,
+                              "close": c, "complete": True}
+        except (TypeError, ValueError, KeyError, AttributeError, OverflowError):
+            continue
+    ordered = [parsed[k] for k in sorted(parsed)]
+    tail = []
+    for row in reversed(ordered):
+        if tail:
+            gap = tail[-1]["ts"] - row["ts"]
+            old = datetime.fromtimestamp(row["ts"] / 1000, tz=timezone.utc)
+            new = datetime.fromtimestamp(tail[-1]["ts"] / 1000, tz=timezone.utc)
+            weekend = old.weekday() == 4 and new.weekday() == 6 and 36 * 3600000 <= gap <= 72 * 3600000
+            if abs(gap - 300000) > 2000 and not weekend:
+                break
+        tail.append(row)
+    return list(reversed(tail))[-1200:]
+
+
 def _aggregate(ticks: list[tuple[int,float]], timeframe_ms: int, now_ms: int) -> list[dict[str,Any]]:
     buckets={}
     for ts,price in ticks:
@@ -100,6 +126,49 @@ def fetch_dukascopy_m15(*, days: int=14, now_ms: int|None=None,
             ticks.sort(key=lambda x:x[0])
             bars=_aggregate(ticks,900_000,now_ms)
             result[symbol] = _continuous_m15_tail(bars)
+    finally:
+        if owns:
+            http.close()
+    return result
+
+
+
+def fetch_dukascopy_m5(*, days: int=3, symbols: tuple[str, ...]=("USDJPY",),
+                       now_ms: int|None=None, client: Any|None=None) -> dict[str,list[dict[str,Any]]]:
+    """Fetch genuine Dukascopy ticks and compile closed M5 midpoint candles.
+
+    This is a separate, short-window feed for the USDJPY scalp/news-reaction
+    path. It never resamples M15 candles or manufactures missing M5 intervals.
+    """
+    if days < 1 or days > 7:
+        raise ValueError("days must be between 1 and 7")
+    selected = tuple(str(s).upper() for s in symbols)
+    if not selected or any(s not in SYMBOLS for s in selected):
+        raise ValueError("unsupported symbol")
+    now_ms=int(time.time()*1000) if now_ms is None else int(now_ms)
+    end=datetime.fromtimestamp(now_ms/1000,tz=timezone.utc).date()
+    start=end-timedelta(days=days)
+    owns=client is None
+    http=client or httpx.Client(timeout=20.0,follow_redirects=True)
+    result={}
+    try:
+        for symbol in selected:
+            ticks=[]
+            day=start
+            while day<=end:
+                dt=datetime(day.year,day.month,day.day,tzinfo=timezone.utc)
+                try:
+                    response=http.get(_daily_url(symbol,dt))
+                    if response.status_code==200 and response.content:
+                        ticks.extend(_decode_day(response.content,int(dt.timestamp()*1000),
+                                                  point=1000 if symbol.endswith("JPY") else POINT))
+                    elif response.status_code not in (404,410):
+                        response.raise_for_status()
+                except (httpx.TimeoutException,httpx.NetworkError):
+                    pass
+                day+=timedelta(days=1)
+            ticks.sort(key=lambda x:x[0])
+            result[symbol]=_continuous_m5_tail(_aggregate(ticks,300_000,now_ms))
     finally:
         if owns:
             http.close()
