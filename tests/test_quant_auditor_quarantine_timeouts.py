@@ -107,6 +107,7 @@ def test_quant_manual_scan_budget_isolated_from_signal_engines(monkeypatch):
     monkeypatch.setattr(api, "_market_cache", {
         "snapshot": {"bars": {"EURUSD": {"M5": [{"close": 1.1}]}}},
     })
+    monkeypatch.setattr(api, "_auto_signal_cache", {"state": "WAITING", "analysis": None})
 
     async def fake_analysis(snapshot, force=False):
         api._auto_signal_cache.update({
