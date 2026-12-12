@@ -489,3 +489,27 @@ body[data-theme="quant-draw"] .btn.primary{background:linear-gradient(110deg,#2f
 body.qd-gate .tabs,body.qd-gate main,body.qd-gate .hero,body.qd-gate #globalNewsImpactBanner,body.qd-gate footer{display:none!important}
 @media(max-width:520px){.qd-landing{padding:14px;border-radius:20px}.qd-head h2{font-size:19px}.qd-signals{gap:6px}.qd-card b{font-size:18px}.qd-pairs button{font-size:12px}}
 @media(prefers-reduced-motion:reduce){.qd-line{animation:none;stroke-dashoffset:0}.qd-area,.qd-dot{animation:none;opacity:1}}
+
+/* ELIA QUANT 1.4.0 — grouped automated-trading setting cards */
+#panel-autotrade{font-family:Vazirmatn,Tahoma,Arial,sans-serif}
+#panel-autotrade .at-card{--ac:#5ddcae;position:relative;margin:14px 0;padding:16px 14px 14px;min-width:0;border:1px solid color-mix(in srgb,var(--ac) 38%,transparent);border-inline-start:4px solid var(--ac);border-radius:18px;background:linear-gradient(150deg,color-mix(in srgb,var(--ac) 10%,#0f2237),#0a1626);box-shadow:0 10px 26px rgba(0,0,0,.22)}
+#panel-autotrade .at-card legend{display:flex;align-items:center;gap:8px;padding:5px 12px;border:1px solid color-mix(in srgb,var(--ac) 50%,transparent);border-radius:99px;background:#0b1727;color:var(--ac);font-size:14px;font-weight:800}
+#panel-autotrade .at-desc{margin:0 0 12px;color:var(--muted);font-size:11px;line-height:1.9}
+#panel-autotrade .at-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#panel-autotrade .at-grid>label{display:grid;gap:6px;align-content:start;min-width:0;font-size:12px;line-height:1.8;color:#d6e4f2}
+#panel-autotrade .at-grid>label:has(input[type=checkbox]){display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#0b1727;min-height:48px}
+#panel-autotrade input:not([type=checkbox]),#panel-autotrade select{width:100%;min-height:46px;padding:10px 12px;border:1px solid color-mix(in srgb,var(--ac,#5ddcae) 35%,#3a5473);border-radius:12px;background:#071522;color:var(--text);font:inherit;font-size:14px}
+#panel-autotrade input[type=checkbox]{width:22px;height:22px;accent-color:var(--ac)}
+#panel-autotrade input:focus-visible,#panel-autotrade select:focus-visible,#panel-autotrade button:focus-visible{outline:3px solid var(--ac,#5ddcae);outline-offset:2px}
+#panel-autotrade .at-broker{--ac:#59b8ff}
+#panel-autotrade .at-capital{--ac:#ffd070}
+#panel-autotrade .at-risk{--ac:#ff9f5a}
+#panel-autotrade .at-switch{--ac:#5ddcae}
+#panel-autotrade .at-profit{--ac:#7be37b}
+#panel-autotrade .at-loss{--ac:#ff6b7a}
+#panel-autotrade .at-spread{--ac:#b894ff}
+#panel-autotrade .at-exec{--ac:#4fd8e8}
+#panel-autotrade .at-key{--ac:#f0a8d0;padding:16px 14px}
+#panel-autotrade .at-key label{display:grid;gap:8px;font-size:12px}
+#panel-autotrade .at-key .settings-subtitle{color:var(--ac)}
+@media(max-width:560px){#panel-autotrade .at-grid{grid-template-columns:1fr}#panel-autotrade .at-card{padding:15px 11px 12px}}

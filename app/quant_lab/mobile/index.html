@@ -131,70 +131,55 @@
   <div class="settings-banner"><span class="settings-banner-icon" aria-hidden="true">✦</span><b>صفحه اختصاصی معاملات خودکار MT4</b><span>کنترل کامل حساب MT4، سرمایه، حجم، ریسک و محافظت از سود و زیان در یک فضای حرفه‌ای.</span></div>
   <h2 class="settings-title" data-icon="🏦">تنظیمات اتصال بروکر و حساب MT4</h2>
   <p class="muted">اطلاعات حساب و مدیریت ریسک را اینجا تنظیم کن. رمز عبور بروکر را در این برنامه وارد نکن؛ ورود به حساب فقط داخل ترمینال رسمی MT4 روی کامپیوتر/VPS انجام می‌شود.</p>
-  <div class="row">
+  <fieldset class="at-card at-broker"><legend><span aria-hidden="true">🏦</span>بروکر و حساب</legend><p class="at-desc">نام بروکر، سرور، شماره حساب و نوع حساب آزمایشی (DEMO) یا واقعی (REAL).</p><div class="at-grid">
    <label>نام بروکر<input id="mt4Broker" autocomplete="off" placeholder="نام بروکر"></label>
    <label>سرور بروکر MT4<input id="mt4Server" autocomplete="off" placeholder="مثلاً Broker-Demo"></label>
-  </div>
-  <div class="row">
    <label>شماره حساب MT4<input id="mt4Account" inputmode="numeric" autocomplete="off" placeholder="شماره حساب"></label>
    <label>نوع حساب<select id="mt4AccountType"><option value="">انتخاب نوع حساب</option><option value="DEMO">آزمایشی (DEMO)</option><option value="REAL">واقعی (REAL)</option></select></label>
-  </div>
-  <div class="row">
+  </div></fieldset>
+  <fieldset class="at-card at-capital"><legend><span aria-hidden="true">💰</span>سرمایه و حجم معامله</legend><p class="at-desc">سرمایه مبنا، روش تعیین حجم، لات ثابت و سقف معاملات هم‌زمان.</p><div class="at-grid">
    <label>سرمایه مبنا (واحد ارز حساب)<input id="mt4Capital" type="number" min="1" step="any" value="10000" placeholder="سرمایه حساب"></label>
    <label>حداکثر معاملات باز هم‌زمان<input id="mt4MaxPositions" type="number" min="1" max="50" step="1" placeholder="تعداد"></label>
-  </div>
-  <h3 class="settings-subtitle" data-icon="⚖️">حجم و ریسک هر معامله</h3>
-  <label>روش تعیین حجم<select id="mt4LotMode"><option value="">انتخاب روش حجم</option><option value="RISK">محاسبه حجم بر اساس درصد ریسک و فاصله حد ضرر</option><option value="FIXED">حجم ثابت (لات)</option></select></label>
-  <div class="row">
+   <label>روش تعیین حجم<select id="mt4LotMode"><option value="">انتخاب روش حجم</option><option value="RISK">محاسبه حجم بر اساس درصد ریسک و فاصله حد ضرر</option><option value="FIXED">حجم ثابت (لات)</option></select></label>
+   <label>حجم ثابت در صورت انتخاب روش حجم ثابت (لات)<input id="mt4FixedLots" type="number" min="0.01" step="0.01" placeholder="حجم لات"></label>
+  </div></fieldset>
+  <fieldset class="at-card at-risk"><legend><span aria-hidden="true">⚖️</span>ریسک هر معامله</legend><p class="at-desc">درصد ریسک برای هر سبک معامله.</p><div class="at-grid">
    <label>ریسک اسکالپ (%)<input id="mt4RiskScalp" type="number" min="0.01" max="100" step="0.01" placeholder="درصد ریسک"></label>
    <label>ریسک سوئینگ (%)<input id="mt4RiskSwing" type="number" min="0.01" max="100" step="0.01" placeholder="درصد ریسک"></label>
    <label>ریسک چندروزه (%)<input id="mt4RiskMulti" type="number" min="0.01" max="100" step="0.01" placeholder="درصد ریسک"></label>
-  </div>
-  <label>حجم ثابت در صورت انتخاب روش حجم ثابت (لات)<input id="mt4FixedLots" type="number" min="0.01" step="0.01" placeholder="حجم لات"></label>
-  <h3 class="settings-subtitle" data-icon="🤖">فعال‌سازی معاملات خودکار</h3>
-  <label>اجازه اجرای خودکار سفارش‌ها<select id="mt4AutoTrading"><option value="">انتخاب وضعیت</option><option value="false">خاموش — فقط تحلیل و ثبت تنظیمات</option><option value="true">روشن — ارسال سفارش از طریق EA متاتریدر</option></select></label>
-  <p class="small">نوع حساب DEMO یا REAL که بالاتر انتخاب کرده‌ای، هنگام ساخت فایل MT4 اعمال می‌شود. روشن‌کردن این گزینه برای حساب واقعی به معنی اجازه شما برای EA روی حساب REAL است.</p>
-  <h3 class="settings-subtitle" data-icon="🛡️">سقف سود و زیان حساب</h3>
-  <div class="row">
-   <label>هدف سود کل حساب (%) — توقف ورود پس از رسیدن به هدف<input id="mt4ProfitTarget" type="number" min="0" max="1000" step="0.1" value="20" placeholder="درصد هدف"></label>
-   <label>حداکثر افت کل حساب (%)<input id="mt4MaxLoss" type="number" min="0" max="100" step="0.1" value="15" placeholder="درصد حداکثر زیان"></label>
-  </div>
-  <div class="row">
-   <label>توقف سود روزانه (%) — صفر یعنی غیرفعال<input id="mt4DailyProfit" type="number" min="0" max="100" step="0.1" placeholder="درصد؛ صفر=خاموش"></label>
-   <label>توقف زیان روزانه (%) — صفر یعنی غیرفعال<input id="mt4DailyLoss" type="number" min="0" max="100" step="0.1" placeholder="درصد؛ صفر=خاموش"></label>
-  </div>
-  <div class="row">
-   <label>توقف سود هفتگی (%) — صفر یعنی غیرفعال<input id="mt4WeeklyProfit" type="number" min="0" max="500" step="0.1" placeholder="درصد؛ صفر=خاموش"></label>
-   <label>توقف زیان هفتگی (%) — صفر یعنی غیرفعال<input id="mt4WeeklyLoss" type="number" min="0" max="100" step="0.1" placeholder="درصد؛ صفر=خاموش"></label>
-  </div>
-  <div class="row">
+  </div></fieldset>
+  <fieldset class="at-card at-switch"><legend><span aria-hidden="true">🤖</span>فعال‌سازی و سبک‌های معاملاتی</legend><p class="at-desc">کلید اصلی اجرای خودکار و فعال یا غیرفعال‌کردن هر سبک.</p><div class="at-grid">
+   <label>اجازه اجرای خودکار سفارش‌ها<select id="mt4AutoTrading"><option value="">انتخاب وضعیت</option><option value="false">خاموش — فقط تحلیل و ثبت تنظیمات</option><option value="true">روشن — ارسال سفارش از طریق EA متاتریدر</option></select></label>
    <label>اجرای اسکالپ<select id="mt4EnableScalp"><option value="">انتخاب کن</option><option value="true">فعال</option><option value="false">غیرفعال</option></select></label>
    <label>اجرای سوئینگ<select id="mt4EnableSwing"><option value="">انتخاب کن</option><option value="true">فعال</option><option value="false">غیرفعال</option></select></label>
    <label>اجرای چندروزه<select id="mt4EnableMulti"><option value="">انتخاب کن</option><option value="true">فعال</option><option value="false">غیرفعال</option></select></label>
-  </div>
-  <div class="row">
+  </div></fieldset>
+  <fieldset class="at-card at-profit"><legend><span aria-hidden="true">🎯</span>هدف و توقف سود</legend><p class="at-desc">هدف سود کل و توقف سود روزانه و هفتگی (صفر یعنی غیرفعال).</p><div class="at-grid">
+   <label>هدف سود کل حساب (%) — توقف ورود پس از رسیدن به هدف<input id="mt4ProfitTarget" type="number" min="0" max="1000" step="0.1" value="20" placeholder="درصد هدف"></label>
+   <label>توقف سود روزانه (%) — صفر یعنی غیرفعال<input id="mt4DailyProfit" type="number" min="0" max="100" step="0.1" placeholder="درصد؛ صفر=خاموش"></label>
+   <label>توقف سود هفتگی (%) — صفر یعنی غیرفعال<input id="mt4WeeklyProfit" type="number" min="0" max="500" step="0.1" placeholder="درصد؛ صفر=خاموش"></label>
+  </div></fieldset>
+  <fieldset class="at-card at-loss"><legend><span aria-hidden="true">🛑</span>سقف زیان</legend><p class="at-desc">حداکثر افت کل حساب و توقف زیان روزانه و هفتگی (صفر یعنی غیرفعال).</p><div class="at-grid">
+   <label>حداکثر افت کل حساب (%)<input id="mt4MaxLoss" type="number" min="0" max="100" step="0.1" value="15" placeholder="درصد حداکثر زیان"></label>
+   <label>توقف زیان روزانه (%) — صفر یعنی غیرفعال<input id="mt4DailyLoss" type="number" min="0" max="100" step="0.1" placeholder="درصد؛ صفر=خاموش"></label>
+   <label>توقف زیان هفتگی (%) — صفر یعنی غیرفعال<input id="mt4WeeklyLoss" type="number" min="0" max="100" step="0.1" placeholder="درصد؛ صفر=خاموش"></label>
+  </div></fieldset>
+  <fieldset class="at-card at-spread"><legend><span aria-hidden="true">📶</span>اسپرد و لغزش</legend><p class="at-desc">حداکثر اسپرد مجاز و لغزش مجاز بر حسب پوینت.</p><div class="at-grid">
    <label>حداکثر اسپرد مجاز (پوینت)<input id="mt4MaxSpread" type="number" min="1" max="1000" step="1" placeholder="پوینت"></label>
    <label>لغزش مجاز (پوینت)<input id="mt4Slippage" type="number" min="0" max="500" step="1" placeholder="پوینت"></label>
-  </div>
-  <h3 class="settings-subtitle" data-icon="🎛️">کنترل اجرای MT4 و مدیریت پوزیشن</h3>
-  <div class="row">
+  </div></fieldset>
+  <fieldset class="at-card at-exec"><legend><span aria-hidden="true">🎛️</span>کنترل اجرا و مدیریت پوزیشن</legend><p class="at-desc">فاصله بررسی صف، شماره جادویی، انحراف ورود، سر‌به‌سر و حد ضرر متحرک.</p><div class="at-grid">
    <label>فاصله بررسی صف (ثانیه)<input id="mt4PollSeconds" type="number" min="1" max="60" step="1" placeholder="ثانیه"></label>
    <label>شماره جادویی EA<input id="mt4MagicNumber" type="number" min="1" step="1" placeholder="عدد یکتا"></label>
-  </div>
-  <div class="row">
    <label>حداکثر انحراف ورود اسکالپ (پیپ)<input id="mt4DeviationScalp" type="number" min="0" step="any" placeholder="پیپ"></label>
    <label>حداکثر انحراف ورود سوئینگ (پیپ)<input id="mt4DeviationSwing" type="number" min="0" step="any" placeholder="پیپ"></label>
    <label>حداکثر انحراف ورود چندروزه (پیپ)<input id="mt4DeviationMulti" type="number" min="0" step="any" placeholder="پیپ"></label>
-  </div>
-  <div class="row">
    <label><input id="mt4BreakEven" type="checkbox"> فعال‌سازی سر‌به‌سر</label>
    <label>انتقال به سر‌به‌سر در چند R<input id="mt4BreakEvenR" type="number" min="0" step="any" placeholder="R"></label>
    <label><input id="mt4Trailing" type="checkbox"> فعال‌سازی حد ضرر متحرک</label>
-  </div>
-  <div class="row">
    <label>شروع تریل در چند R<input id="mt4TrailAtR" type="number" min="0" step="any" placeholder="R"></label>
    <label>فاصله تریل (R)<input id="mt4TrailDistanceR" type="number" min="0" step="any" placeholder="R"></label>
-  </div>
+  </div></fieldset>
   <p class="small">درصد توقف سود و زیان روزانه و هفتگی را خود کاربر بر اساس سرمایه حساب وارد می‌کند؛ مقدار صفر یعنی هنوز تعیین نشده و محدودیت مربوطه غیرفعال است. حساب DEMO و REAL هر دو قابل انتخاب و ثبت هستند. سرمایه مبنا، سقف زیان کل و ریسک هر معامله قابل تنظیم‌اند. در فایل تنظیمات MT4، نوع حساب انتخابی و کلید اجازه معاملات خودکار اعمال می‌شود. تمام درصدهای سود و زیان و ریسک توسط کاربر قابل تعیین‌اند.</p>
   <div class="row">
    <button id="saveMt4Settings" class="btn primary" type="button">ذخیره تنظیمات در همین گوشی</button>
@@ -203,7 +188,7 @@
   <div id="mt4SettingsStatus" class="info" role="status">تنظیمات هنوز ذخیره نشده است.</div>
   <p class="small">این صفحه تنظیمات و فایل ورودی MT4 را آماده می‌کند؛ اتصال و اجرای سفارش فقط پس از نصب EA کامپایل‌شده روی MT4 ویندوز/VPS، واردکردن تنظیمات در ترمینال و آزمون حساب دمو ممکن است. انتخاب REAL در این صفحه به‌تنهایی معامله واقعی را فعال نمی‌کند.</p>
  </div>
- <div class="panel autotrade-key">
+ <div class="panel autotrade-key at-card at-key">
   <h3 class="settings-subtitle" data-icon="🔑">کلید دسترسی حساب و دفتر ارزیابی</h3>
   <label>کلید دسترسی دفتر ارزیابی (فقط در صورتی که مدیر سرور آن را در ELIA_QUANT_LEDGER_KEY تنظیم کرده است)
    <input type="password" id="ledgerKey" autocomplete="off" placeholder="کلید دفتر ارزیابی">

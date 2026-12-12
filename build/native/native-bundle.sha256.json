@@ -4,8 +4,8 @@
   "assets": [
     {
       "path": "index.html",
-      "size": 29998,
-      "sha256": "b4237c6c1475a03282f62b658a11d4d400b025b755337bd9b50ba5591b496b66"
+      "size": 165627,
+      "sha256": "4c4f1fb4e4b992677ede32fe6723b5fe660f7edcfdb6d638aeac4d3b4a0e4ddb"
     },
     {
       "path": "manifest.webmanifest",
@@ -39,8 +39,8 @@
     },
     {
       "path": "sw.js",
-      "size": 1180,
-      "sha256": "9c050999b3183e8924e679cf9be67f37a2b9daf4117e6ea817a459afa69533b3"
+      "size": 1249,
+      "sha256": "ed6b06c9e254c14c7c25861ef338d78f22f24c7b18033803e9d8f7fc6c9e7696"
     }
   ]
 }

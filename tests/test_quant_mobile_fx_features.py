@@ -86,3 +86,15 @@ def test_closed_market_charts_use_cached_real_candles_without_fabrication():
     assert "MARKET CLOSED" in js and "LAST AVAILABLE" in js
     assert 'id="chartClosedBanner"' in html and 'id="dxyClosedBanner"' in html
     assert "Math.random" not in js
+
+
+def test_autotrade_settings_grouped_in_cards_and_not_on_account_page():
+    import re
+    from pathlib import Path
+    html = Path("app/quant_lab/mobile/index.html").read_text(encoding="utf8")
+    panel = html.split('id="panel-autotrade"')[1].split('id="panel-settings"')[0]
+    account = html.split('id="panel-settings"')[1].split("</section>")[0]
+    ids = set(re.findall(r'id="(mt4\w+)"', panel))
+    assert len(ids) >= 28 and "mt4Broker" in ids and "mt4AccountType" in ids and "mt4MaxSpread" in ids
+    assert panel.count('class="at-card') >= 8
+    assert "mt4" not in account and "ledgerKey" not in account
