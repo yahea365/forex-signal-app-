@@ -677,6 +677,7 @@ $('clearBrokerFields').onclick=()=>{
  localStorage.removeItem(BROKER_PROFILE_KEY);
  $('brokerProfileStatus').textContent='مشخصات حساب پاک شد.';
  $('marketConnectionEnabled').checked=false;
+ $('autoTradeEnabled').checked=false;
  show('mt4BridgeStatus','فیلدهای ورود پاک شدند. پل MT4 هنوز آماده نیست.');
 };
 $('lotMode').addEventListener('change',()=>{
