@@ -10,6 +10,7 @@ import json
 import time
 from contextlib import suppress
 from fastapi import FastAPI, HTTPException, Header
+from ..request_throttle import SlidingWindowLimiter
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -73,6 +74,8 @@ _market_cache: dict[str, Any] = {"state": "WAITING", "snapshot": None, "report":
                                  "updated_at_ms": None, "last_error": None}
 _market_refresh_task: asyncio.Task | None = None
 _observer_last_fit_ms = 0
+# Bound expensive manual scans on the single-replica research service.
+_manual_scan_limiter = SlidingWindowLimiter(max_keys=8)
 logger = logging.getLogger('elia_quant.automatic')
 
 
@@ -701,6 +704,15 @@ def quant_exit_committee_latest(limit: int = 100) -> dict[str, Any]:
 @app.post("/api/quant/scan-now")
 async def quant_scan_now() -> dict[str, Any]:
     """Run an immediate research scan on the latest server-cached read-only snapshot."""
+    admitted, retry_after = _manual_scan_limiter.check(
+        ("service", "/api/quant/scan-now"), limit=4, window_seconds=60
+    )
+    if not admitted:
+        raise HTTPException(
+            status_code=429,
+            detail="درخواست اسکن دستی بیش از حد تکرار شده است؛ چرخه خودکار همچنان فعال است.",
+            headers={"Retry-After": str(retry_after)},
+        )
     snapshot = _market_cache.get("snapshot")
     if not isinstance(snapshot, dict) or not snapshot.get("bars"):
         raise HTTPException(status_code=503, detail="داده بازار هنوز آماده نیست؛ دریافت خودکار ادامه دارد.")
