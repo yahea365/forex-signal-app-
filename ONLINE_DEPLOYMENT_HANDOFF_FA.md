@@ -32,3 +32,15 @@
 - `deployment_allowed=false` تا پایان آزمون staging و تأیید مالک
 - `orders_sent=0`
 - اگر quote، DXY، اخبار یا کندل معتبر/تازه نباشد، نتیجه باید WAIT باشد.
+
+
+## مسیر میزبانی رایگان Deplexo — وضعیت ۲۰۲۶-۱۲-۰۷
+- فایل ریشه `deplexo.yaml` اضافه شده و از Dockerfile ریشه، نوع web و پورت 8765 استفاده می‌کند.
+- Dockerfile مسیر SQLite را به `/data/fx_app_history.sqlite3` منتقل می‌کند؛ مستندات Deplexo فضای پایدار را به‌صورت پیش‌فرض در `/data` mount می‌کنند.
+- PR شماره ۳ با موفقیت ادغام شد. تست کامل، بررسی JavaScript و ساخت Docker در CI شاخه PR موفق بودند؛ CI پس از ادغام در main نیز موفق شد.
+- این موفقیت‌ها آزمون CI هستند، نه استقرار واقعی. هنوز حساب/اپ Deplexo، hostname عمومی، آزمون مجوز نوشتن volume با کاربر غیرریشه و آزمون مصرف RAM در پلن Free تأیید نشده‌اند.
+- سقف پلن رایگان طبق صفحه رسمی فعلی: 128 MB RAM، 0.25 CPU، دیسک 250 MB و یک برنامه. مناسب‌بودن این منابع برای FastAPI و اتصال‌های داده باید در اجرای واقعی سنجیده شود؛ در صورت OOM نباید به‌عنوان میزبان قابل اتکا معرفی شود.
+- برای استقرار باید در پنل Deplexo مقادیر محرمانه زیر به‌صورت Environment Variables وارد شوند، نه در Git: `FX_DEPLOYMENT_MODE=production`، `FX_TRUST_PROXY_TLS=true`، `FX_PUBLIC_BASE_URL`، `FX_ALLOWED_HOSTS`، `FX_ALLOWED_ORIGINS`، `FX_AUTH_SECRET` (حداقل ۳۲ نویسه)، `FX_ADMIN_USERNAME`، `FX_ADMIN_PASSWORD` (حداقل ۱۴ نویسه)، `TIINGO_API_TOKEN`، `REALMARKETAPI_KEY` و `FC_API_KEY`.
+- پیش از فعال‌سازی باید مسیرهای health و readiness، TLS، ورود، API محافظت‌شده، تازه‌بودن قیمت/کندل، DXY و اخبار، ماندگاری SQLite پس از redeploy و پایداری زیر سقف RAM بررسی شوند.
+- تا پایان این بررسی‌ها: هیچ سیگنال زنده‌ای ادعا نشود؛ داده نامعتبر یا قدیمی باید WAIT بماند؛ معاملات خودکار و ارسال سفارش خاموش‌اند.
+- APK موجود در مخزن همچنان پوسته آفلاین است. مسیر آنلاین فعلی PWA است و فقط پس از استقرار HTTPS می‌توان آن را از مرورگر Android نصب و آزمایش کرد.
