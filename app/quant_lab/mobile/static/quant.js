@@ -580,6 +580,9 @@ function loadBrokerProfile(){
  try{
   const v=JSON.parse(localStorage.getItem(BROKER_PROFILE_KEY)||'{}')||{};
   if(v.accountType)$('brokerAccountType').value=v.accountType;
+  if(v.accountClass)$('brokerAccountClass').value=v.accountClass;
+  const brokerFields={accountCurrency:'accountCurrency',accountLeverage:'accountLeverage',contractSize:'contractSize',minLot:'minLot',brokerMaxLot:'brokerMaxLot',lotStep:'lotStep',executionMode:'executionMode',commissionSpec:'commissionSpec',swapSpec:'swapSpec',marginCallPct:'marginCallPct',stopOutPct:'stopOutPct'};
+  Object.entries(brokerFields).forEach(([id,key])=>{if(v[key]!==undefined&&v[key]!==null)$(id).value=String(v[key]);});
   if(v.brokerName)$('brokerName').value=v.brokerName;
   if(v.brokerServer)$('brokerServer').value=v.brokerServer;
   if(v.login)$('brokerLogin').value=v.login;
@@ -587,10 +590,11 @@ function loadBrokerProfile(){
  }catch(_){$('brokerProfileStatus').textContent='خواندن مشخصات ذخیره‌شده ممکن نیست.';}
 }
 $('saveBrokerProfile').onclick=()=>{
- const v={accountType:$('brokerAccountType').value,brokerName:$('brokerName').value.trim(),brokerServer:$('brokerServer').value.trim(),login:$('brokerLogin').value.trim()};
+ const v={accountType:$('brokerAccountType').value,accountClass:$('brokerAccountClass').value,brokerName:$('brokerName').value.trim(),brokerServer:$('brokerServer').value.trim(),login:$('brokerLogin').value.trim(),
+  accountCurrency:$('accountCurrency').value.trim().toUpperCase(),accountLeverage:$('accountLeverage').value.trim(),contractSize:riskNumber('contractSize'),minLot:riskNumber('minLot'),brokerMaxLot:riskNumber('brokerMaxLot'),lotStep:riskNumber('lotStep'),executionMode:$('executionMode').value.trim(),commissionSpec:$('commissionSpec').value.trim(),swapSpec:$('swapSpec').value.trim(),marginCallPct:riskNumber('marginCallPct'),stopOutPct:riskNumber('stopOutPct')};
  if(!v.brokerName||!v.brokerServer||!v.login){show('brokerProfileStatus','نام بروکر، سرور و شناسه حساب را کامل کن.');return;}
  v.savedAt=new Date().toISOString();
- try{localStorage.setItem(BROKER_PROFILE_KEY,JSON.stringify(v));$('brokerProfileStatus').textContent='مشخصات '+(v.accountType==='REAL'?'حساب واقعی':'حساب دمو')+' ذخیره شد؛ اتصال و اجرای سفارش همچنان غیرفعال است.';}
+ try{localStorage.setItem(BROKER_PROFILE_KEY,JSON.stringify(v));$('brokerProfileStatus').textContent='مشخصات '+(v.accountType==='REAL'?'حساب واقعی':'حساب دمو')+' · '+v.accountClass+' ذخیره شد؛ اتصال و اجرای سفارش همچنان غیرفعال است.';}
  catch(e){show('brokerProfileStatus','ذخیره‌سازی ناموفق بود: '+e.message);}
 };
 $('brokerAccountType').addEventListener('change',()=>{
@@ -634,8 +638,8 @@ $('marketConnectionEnabled').addEventListener('change',()=>{
  show('mt4BridgeStatus','درخواست اتصال ثبت نشد: پل MT4 هنوز نصب و تأیید نشده است. هیچ ارتباطی با بروکر برقرار نشد.');
 });
 $('clearBrokerFields').onclick=()=>{
- ['brokerName','brokerServer','brokerLogin','brokerPassword'].forEach(id=>$(id).value='');
- $('brokerAccountType').value='DEMO';
+ ['brokerName','brokerServer','brokerLogin','brokerPassword','accountCurrency','accountLeverage','contractSize','minLot','brokerMaxLot','lotStep','executionMode','commissionSpec','swapSpec','marginCallPct','stopOutPct'].forEach(id=>$(id).value='');
+ $('brokerAccountType').value='DEMO';$('brokerAccountClass').value='STANDARD';
  localStorage.removeItem(BROKER_PROFILE_KEY);
  $('brokerProfileStatus').textContent='مشخصات حساب پاک شد.';
  $('marketConnectionEnabled').checked=false;
