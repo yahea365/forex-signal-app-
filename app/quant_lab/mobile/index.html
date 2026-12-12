@@ -124,6 +124,9 @@
    <label>سرمایه مبنا (واحد ارز حساب)<input id="riskCapital" type="number" min="1" step="any" value="10000"></label>
    <label>هدف سود روزانه (%)<input id="dailyProfitPct" type="number" min="0.01" max="100" step="0.01" placeholder="درصد دلخواه"></label>
    <label>حد زیان روزانه (%)<input id="dailyLossPct" type="number" min="0.01" max="100" step="0.01" placeholder="درصد دلخواه"></label>
+   <label>هدف سود کل حساب (%)<input id="totalProfitPct" type="number" min="0.01" max="1000" step="0.01" value="20"></label>
+   <label>حداکثر زیان کل حساب (%)<input id="totalLossPct" type="number" min="0.01" max="100" step="0.01" value="15"></label>
+   <label>حداکثر معاملات هم‌زمان<input id="maxOpenTrades" type="number" min="1" max="100" step="1" value="1"></label>
    <label>روش تعیین حجم<select id="lotMode"><option value="risk">بر اساس درصد ریسک</option><option value="fixed">حجم ثابت</option></select></label>
    <label>ریسک هر معامله (%)<input id="riskPerTradePct" type="number" min="0.01" max="100" step="0.01" placeholder="تعیین توسط شما"></label>
    <label>حجم ثابت (لات)<input id="fixedLot" type="number" min="0.01" step="0.01" placeholder="مثلاً 0.01"></label>
