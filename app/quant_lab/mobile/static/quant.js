@@ -591,7 +591,7 @@ function collectMt4Settings(){
  return data;
 }
 function validateMt4Settings(d){
- const required=['mt4Broker','mt4Server','mt4Account','mt4AccountType','mt4Capital','mt4MaxPositions','mt4LotMode','mt4ProfitTarget','mt4MaxLoss','mt4DailyProfit','mt4DailyLoss','mt4WeeklyProfit','mt4WeeklyLoss','mt4MaxSpread','mt4Slippage','mt4PollSeconds','mt4MagicNumber','mt4DeviationScalp','mt4DeviationSwing','mt4DeviationMulti','mt4BreakEvenR','mt4TrailAtR','mt4TrailDistanceR','mt4EnableScalp','mt4EnableSwing','mt4EnableMulti'];
+ const required=['mt4Broker','mt4Server','mt4Account','mt4AccountType','mt4Capital','mt4MaxPositions','mt4LotMode','mt4ProfitTarget','mt4MaxLoss','mt4DailyProfit','mt4DailyLoss','mt4WeeklyProfit','mt4WeeklyLoss','mt4MaxSpread','mt4Slippage','mt4PollSeconds','mt4MagicNumber','mt4DeviationScalp','mt4DeviationSwing','mt4DeviationMulti','mt4BreakEvenR','mt4TrailAtR','mt4TrailDistanceR','mt4EnableScalp','mt4EnableSwing','mt4EnableMulti','mt4AutoTrading'];
  for(const id of required)if(d[id]==='')throw new Error('فیلد الزامی تکمیل نشده: '+id);
  const nums=['mt4Capital','mt4MaxPositions','mt4RiskScalp','mt4RiskSwing','mt4RiskMulti','mt4FixedLots','mt4ProfitTarget','mt4MaxLoss','mt4DailyProfit','mt4DailyLoss','mt4WeeklyProfit','mt4WeeklyLoss','mt4MaxSpread','mt4Slippage','mt4PollSeconds','mt4MagicNumber','mt4DeviationScalp','mt4DeviationSwing','mt4DeviationMulti','mt4BreakEvenR','mt4TrailAtR','mt4TrailDistanceR'];
  for(const id of nums)if(d[id]!==''&&(!Number.isFinite(Number(d[id]))||Number(d[id])<0))throw new Error('مقدار عددی نامعتبر: '+id);
