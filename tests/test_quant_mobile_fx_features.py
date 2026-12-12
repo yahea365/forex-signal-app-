@@ -21,6 +21,9 @@ def test_quant_news_ui_scopes_events_and_schedules_native_pre_release_alerts():
     assert "['USD','EUR','GBP']" in js
     assert "windows=[480,60,30,5,2]" in js
     assert "bridge.scheduleNotification(fireAt" in js
+    assert "bridge.requestNotificationPermission()" in js
+    assert "bridge.cancelScheduledNotification(key)" in js
+    assert "Number(saved[key])===fireAt" in js
     assert "به‌تنهایی سیگنال را مسدود نمی‌کند" in js
 
 
