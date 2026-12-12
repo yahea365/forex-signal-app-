@@ -448,3 +448,73 @@ html,body{height:auto!important;min-height:100%!important;overflow-x:hidden!impo
 #panel-settings label:has(#mt4MaxLoss),#panel-settings label:has(#mt4DailyProfit),#panel-settings label:has(#mt4DailyLoss),
 #panel-settings label:has(#mt4WeeklyProfit),#panel-settings label:has(#mt4WeeklyLoss),#panel-settings label:has(#mt4MaxSpread),
 #panel-settings label:has(#mt4Slippage),#panel-settings label:has(#mt4MagicNumber){padding-left:34px}
+
+
+/* ELIA QUANT 1.4.1 — unified tactile premium buttons */
+:where(button,.btn,[role="button"],input[type="button"],input[type="submit"]){
+  -webkit-tap-highlight-color:transparent;
+}
+button,.btn{
+  position:relative;isolation:isolate;overflow:hidden;
+  border:1px solid rgba(135,190,224,.34);
+  border-radius:14px;
+  background:linear-gradient(145deg,#294967 0%,#172f49 55%,#10253a 100%);
+  color:#f3f8ff;font-family:inherit;font-weight:750;
+  box-shadow:0 7px 17px rgba(0,0,0,.24),inset 0 1px rgba(255,255,255,.12),inset 0 -2px rgba(0,0,0,.12);
+  transition:transform .18s ease,filter .18s ease,border-color .18s ease,box-shadow .18s ease,background .18s ease;
+  cursor:pointer;
+}
+button::after,.btn::after{
+  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:linear-gradient(115deg,transparent 15%,rgba(255,255,255,.13) 48%,transparent 78%);
+  opacity:.55;transform:translateX(-115%);transition:transform .55s ease;
+}
+button:hover,.btn:hover{
+  filter:brightness(1.13) saturate(1.08);transform:translateY(-2px);
+  border-color:rgba(143,216,231,.62);
+  box-shadow:0 11px 24px rgba(0,0,0,.3),0 0 17px rgba(91,190,220,.12),inset 0 1px rgba(255,255,255,.17);
+}
+button:hover::after,.btn:hover::after{transform:translateX(115%)}
+button:active,.btn:active{
+  transform:translateY(1px) scale(.975);filter:brightness(.98);
+  box-shadow:0 3px 8px rgba(0,0,0,.24),inset 0 2px 5px rgba(0,0,0,.2);
+}
+button:focus-visible,.btn:focus-visible{
+  outline:2px solid #79e4c2;outline-offset:3px;
+  box-shadow:0 0 0 5px rgba(90,220,177,.13),0 8px 20px rgba(0,0,0,.24);
+}
+button:disabled,.btn:disabled,[aria-disabled="true"]{
+  opacity:.48;filter:saturate(.55);cursor:not-allowed;transform:none;box-shadow:none;
+}
+.btn.primary,button.primary,#saveMt4Settings{
+  background:linear-gradient(115deg,#16845e,#27a77b 58%,#176b59);
+  border-color:rgba(118,245,194,.62);color:#f2fff9;
+  box-shadow:0 8px 22px rgba(24,166,117,.2),inset 0 1px rgba(255,255,255,.2);
+}
+.btn.secondary,button.secondary,#exportMt4Set{
+  background:linear-gradient(115deg,#294e72,#213e5d 58%,#172f49);
+  border-color:rgba(142,192,235,.42);color:#eff7ff;
+}
+.tabs button{
+  box-shadow:0 4px 11px rgba(0,0,0,.16),inset 0 1px rgba(255,255,255,.06);
+}
+.tabs button.active{
+  box-shadow:0 8px 22px rgba(22,183,130,.18),inset 0 1px rgba(255,255,255,.15);
+}
+#panel-settings #saveMt4Settings{
+  background:linear-gradient(115deg,#b98b3e,#f0ce7d 55%,#c49a4e);
+  color:#1a1b1b;border-color:#ffe2a0;
+  box-shadow:0 9px 23px rgba(199,155,73,.24),inset 0 1px rgba(255,255,255,.35);
+}
+#panel-settings #exportMt4Set{
+  background:linear-gradient(115deg,#174e49,#1e7161 58%,#245a70);
+  border-color:rgba(102,231,190,.52);
+}
+.row button,.panel button{min-height:42px}
+@media(hover:none){
+  button:hover,.btn:hover{transform:none;filter:none}
+  button:hover::after,.btn:hover::after{transform:translateX(-115%)}
+}
+@media(prefers-reduced-motion:reduce){
+  button,.btn,button::after,.btn::after{transition:none!important}
+}
