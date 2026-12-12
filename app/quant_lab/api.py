@@ -40,7 +40,7 @@ from .observer import (record_candidates as observer_record_candidates,
                        update_counterfactuals as observer_update_counterfactuals,
                        observer_report, recalibrate as observer_recalibrate)
 from .news.news_engine import evaluate_news_intelligence
-# Quality governance remains annotation-only; no execution path is imported here.
+# Quality governance remains advisory; only Meta-Controller ACTIVE signals enter the MT4 queue.
 from .quality_governance import (VetoBalancer, DirectionDiagnostic, PairEngineCheck,
     SignalResolver, dedupe_signals, format_score)
 from .release_137 import ArtifactRegistry, ReleaseConfig, DecisionTrace, evaluate_candidate
@@ -48,6 +48,7 @@ from .release_137.artifact_sync import sync_latest_release
 from .scalping import (ScalpConfig, ScalpDecisionEngine, ScalpTracker,
                       ScalpMetrics, ScalpBacktest, ScalpLogger, frame_from_snapshot,
                       evaluate_scalp_snapshot)
+from .mt4_bridge import router as mt4_execution_router, enqueue_active_signals
 
 
 _RELEASE_CONFIG = ReleaseConfig()
@@ -63,7 +64,8 @@ _artifact_sync_task: asyncio.Task | None = None
 _artifact_sync_state: dict[str, Any] = {"state":"NOT_STARTED","execution_enabled":False}
 
 app = FastAPI(title="ELIA QUANT Research API", version=MODEL_VERSION,
-              description="Independent research forecasts only; no trading or broker execution.")
+              description="ELIA QUANT analysis with separately authenticated MT4 execution bridge.")
+app.include_router(mt4_execution_router)
 
 # Server-side market polling: keeps the latest validated read-only snapshot fresh
 # even when no phone/browser is currently open.
@@ -365,6 +367,11 @@ async def _run_automatic_analysis_unlocked(snapshot: dict[str, Any], force: bool
         decision_ledger = await asyncio.to_thread(record_signal_decisions, analysis, signature)
         lifecycle = await asyncio.to_thread(update_signal_history, analysis, snapshot)
         try:
+            mt4_queue_state = await asyncio.to_thread(enqueue_active_signals, analysis)
+        except Exception as mt4_exc:
+            logger.exception("mt4_signal_queue_failed")
+            mt4_queue_state = {"state":"ERROR","queued":0,"reason":type(mt4_exc).__name__}
+        try:
             observer_record = await asyncio.to_thread(observer_record_candidates, analysis, signature)
             # Resolve the independent Auditor ledger itself, including REJECTED/WATCHLIST candidates.
             observer_counterfactual = await asyncio.to_thread(observer_update_counterfactuals, snapshot)
@@ -384,6 +391,7 @@ async def _run_automatic_analysis_unlocked(snapshot: dict[str, Any], force: bool
         payload["observer_snapshot"] = observer_snapshot
         payload["observer"] = observer_state
         payload["signal_lifecycle"] = lifecycle
+        payload["mt4_execution_queue"] = mt4_queue_state
         payload["scan_record"] = scan_record
         payload["last_attempt_ms"] = int(time.time() * 1000)
         payload["last_error"] = None
