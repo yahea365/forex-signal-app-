@@ -448,3 +448,44 @@ html,body{height:auto!important;min-height:100%!important;overflow-x:hidden!impo
 #panel-settings label:has(#mt4MaxLoss),#panel-settings label:has(#mt4DailyProfit),#panel-settings label:has(#mt4DailyLoss),
 #panel-settings label:has(#mt4WeeklyProfit),#panel-settings label:has(#mt4WeeklyLoss),#panel-settings label:has(#mt4MaxSpread),
 #panel-settings label:has(#mt4Slippage),#panel-settings label:has(#mt4MagicNumber){padding-left:34px}
+
+/* ===== Automated-trading page, market-closed labels and Quant Draw theme (ELIA QUANT 1.4.0) ===== */
+@font-face{font-family:"Vazirmatn";src:url("Vazirmatn.woff2") format("woff2");font-weight:100 900;font-display:swap}
+.market-closed-banner{margin:8px 0;padding:10px 12px;border:1px solid rgba(244,197,106,.5);border-radius:12px;background:rgba(244,197,106,.1);color:var(--amber);font-size:12px;line-height:1.9;font-weight:700}
+.market-closed-banner[hidden]{display:none}
+.chart-closed-mark{fill:#f4c56a;font-size:11px;font-weight:800;letter-spacing:.4px}
+#panel-autotrade .autotrade-key{margin-top:12px}
+body[data-theme="quant-draw"]{--bg:#050b17;--panel:#0d1830;--line:#22385f;--text:#eaf1ff;--muted:#9db0cf;--green:#38e0a0;--red:#ff6b86;--amber:#ffc65c;--blue:#6aa8ff;font-family:"Vazirmatn",Tahoma,Arial,sans-serif;background:radial-gradient(ellipse at 85% -10%,rgba(80,120,255,.22),transparent 45%),radial-gradient(ellipse at 0% 30%,rgba(56,224,160,.1),transparent 40%),#050b17}
+body[data-theme="quant-draw"] :is(button,input,select,textarea){font-family:inherit}
+body[data-theme="quant-draw"] .panel,body[data-theme="quant-draw"] .hero,body[data-theme="quant-draw"] .card{background:linear-gradient(160deg,rgba(18,32,60,.92),rgba(9,18,36,.92));border-color:#22385f;box-shadow:0 10px 30px #0006}
+body[data-theme="quant-draw"] .tabs{background:rgba(7,14,29,.92);border-color:#22385f}
+body[data-theme="quant-draw"] .tabs button.active{background:linear-gradient(145deg,rgba(56,224,160,.22),rgba(106,168,255,.2));border-color:#38e0a0;color:#eafff7}
+body[data-theme="quant-draw"] .btn.primary{background:linear-gradient(110deg,#2fd39a,#5a9cff);color:#04131f}
+.qd-landing{margin:14px 0;padding:18px;border:1px solid #22385f;border-radius:24px;background:linear-gradient(160deg,rgba(18,32,60,.95),rgba(7,13,28,.97));box-shadow:0 18px 50px #0007;font-family:"Vazirmatn",Tahoma,Arial,sans-serif}
+.qd-landing[hidden]{display:none}
+.qd-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.qd-head h2{margin:4px 0;font-size:22px}.qd-head p{margin:0;color:var(--muted);font-size:12px;line-height:1.9;max-width:520px}
+.qd-kicker{color:#38e0a0;font-size:11px;font-weight:700;letter-spacing:.6px}
+.qd-chip{padding:6px 12px;border-radius:99px;border:1px solid #33496f;color:var(--muted);font-size:12px;font-weight:700}
+.qd-chip.live{color:#38e0a0;border-color:#38e0a0}.qd-chip.closed{color:#ffc65c;border-color:#ffc65c}
+.qd-pairs{display:flex;gap:8px;margin:14px 0 8px}
+.qd-pairs button{flex:1;min-height:42px;border-radius:12px;border:1px solid #22385f;background:#0a1530;color:var(--muted);font-weight:700;font-size:13px;cursor:pointer}
+.qd-pairs button.active{border-color:#6aa8ff;color:#fff;background:linear-gradient(145deg,#17325f,#0e2145)}
+.qd-chart{direction:ltr;border:1px solid #1b2f52;border-radius:16px;background:#060f22;padding:8px}
+.qd-chart svg{display:block;width:100%;height:auto}
+.qd-grid{stroke:#1b2f52;stroke-width:1}.qd-axis{fill:#7f93b6;font-size:10px}.qd-last{font-size:11px;font-weight:800}
+.qd-closed-mark{fill:#ffc65c;font-size:10px;font-weight:800}
+.qd-line{fill:none;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:1;animation:qdDraw 2.4s ease-out forwards}
+.qd-area{opacity:0;animation:qdFade 1s ease-out 2s forwards}.qd-dot{opacity:0;animation:qdFade .4s ease-out 2.3s forwards}
+@keyframes qdDraw{to{stroke-dashoffset:0}}@keyframes qdFade{to{opacity:1}}
+.qd-note{margin:8px 2px;font-size:12px;line-height:1.9;color:var(--amber)}
+.qd-signals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}
+.qd-card{padding:12px 8px;border-radius:16px;border:1px solid #22385f;background:#0a1530;text-align:center;display:grid;gap:4px}
+.qd-card small{color:var(--muted);font-size:12px}.qd-card b{font-size:22px;letter-spacing:1px;direction:ltr}.qd-card span{font-size:11px;color:var(--muted)}
+.qd-card.buy{border-color:#38e0a0;background:linear-gradient(160deg,rgba(56,224,160,.18),#0a1530)}.qd-card.buy b{color:#38e0a0}
+.qd-card.sell{border-color:#ff6b86;background:linear-gradient(160deg,rgba(255,107,134,.18),#0a1530)}.qd-card.sell b{color:#ff6b86}
+.qd-card.wait b{color:#ffc65c}
+.qd-enter{width:100%;min-height:52px;border:0;border-radius:16px;background:linear-gradient(110deg,#2fd39a,#5a9cff);color:#04131f;font-family:inherit;font-weight:800;font-size:16px;cursor:pointer}
+body.qd-gate .tabs,body.qd-gate main,body.qd-gate .hero,body.qd-gate #globalNewsImpactBanner,body.qd-gate footer{display:none!important}
+@media(max-width:520px){.qd-landing{padding:14px;border-radius:20px}.qd-head h2{font-size:19px}.qd-signals{gap:6px}.qd-card b{font-size:18px}.qd-pairs button{font-size:12px}}
+@media(prefers-reduced-motion:reduce){.qd-line{animation:none;stroke-dashoffset:0}.qd-area,.qd-dot{animation:none;opacity:1}}

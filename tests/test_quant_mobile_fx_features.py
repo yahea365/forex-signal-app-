@@ -55,3 +55,34 @@ def test_global_news_impact_ribbon_is_present_and_refreshed_outside_news_tab():
     assert 'id="globalNewsImpactBanner"' in html
     assert "function renderGlobalNewsImpact(data)" in js
     assert "renderGlobalNewsImpact(data)" in js
+
+
+def test_autotrade_settings_live_on_dedicated_page_not_home_hero():
+    html = (ROOT / "app" / "quant_lab" / "mobile" / "index.html").read_text(encoding="utf-8")
+    assert 'data-tab="autotrade"' in html
+    auto = html.split('id="panel-autotrade"', 1)[1].split('id="panel-settings"', 1)[0]
+    for element_id in ("mt4Broker", "mt4AutoTrading", "saveMt4Settings", "exportMt4Set", "ledgerKey", "saveLedgerKey"):
+        assert f'id="{element_id}"' in auto
+    hero = html.split('<section class="hero">', 1)[1].split("</section>", 1)[0]
+    assert "settings-jump" not in hero and "mt4" not in hero.lower()
+    assert 'id="ledgerKey"' not in html.split('id="panel-settings"', 1)[1]
+
+
+def test_quant_draw_theme_vazirmatn_and_entry_button():
+    html = (ROOT / "app" / "quant_lab" / "mobile" / "index.html").read_text(encoding="utf-8")
+    css = (ROOT / "app" / "quant_lab" / "mobile" / "static" / "quant.css").read_text(encoding="utf-8")
+    js = (ROOT / "app" / "quant_lab" / "mobile" / "static" / "quant.js").read_text(encoding="utf-8")
+    assert 'value="quant-draw"' in html and 'id="qdEnter"' in html
+    assert 'font-family:"Vazirmatn"' in css and (ROOT / "app" / "quant_lab" / "mobile" / "static" / "Vazirmatn.woff2").stat().st_size > 10000
+    assert "stroke-dashoffset" in css and "qd-card.buy" in css and "qd-card.sell" in css and "qd-card.wait" in css
+    assert "'quant-draw'" in js and "@media(max-width:520px){.qd-landing" in css
+
+
+def test_closed_market_charts_use_cached_real_candles_without_fabrication():
+    js = (ROOT / "app" / "quant_lab" / "mobile" / "static" / "quant.js").read_text(encoding="utf-8")
+    html = (ROOT / "app" / "quant_lab" / "mobile" / "index.html").read_text(encoding="utf-8")
+    assert "elia_quant_chart_cache_v1" in js and "function marketClosedInfo" in js
+    assert "chartBarsFor('DXY|H1'" in js and "chartBarsFor(sym+'|'+tf" in js
+    assert "MARKET CLOSED" in js and "LAST AVAILABLE" in js
+    assert 'id="chartClosedBanner"' in html and 'id="dxyClosedBanner"' in html
+    assert "Math.random" not in js
