@@ -524,7 +524,7 @@ function renderGlobalCurrencyImpact(data){
   const identity=String(event.id||event.event_id||currency+':'+String(event.name||event.title||'event')+':'+at);
   if(state[identity])continue;
   const move=currencyImpactFromBars(data,event,currency);if(!move)continue;
-  const threshold=currency==='JPY'?0.012:0.00012;
+  const threshold=0.012;
   if(Math.abs(move.pct)<threshold)continue;
   const direction=move.pct>0?'strengthening':'weakening';
   state[identity]={currency,direction,detected_at_ms:now,expires_at_ms:now+30*60_000,name:String(event.name||event.title||'خبر/شاخص اقتصادی').slice(0,90),event_at_ms:at};
