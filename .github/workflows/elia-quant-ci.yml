@@ -11,6 +11,7 @@ on:
       - "Dockerfile.quant"
       - "app/quant_lab/**"
       - "tests/test_quant_scalping.py"
+      - "tests/test_usdjpy_signals.py"
       - "app/quant_lab/release_137/**"
       - "tests/test_release_137_governance.py"
       - "requirements-quant-ml.txt"
