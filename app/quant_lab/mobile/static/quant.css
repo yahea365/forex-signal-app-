@@ -424,3 +424,27 @@ html,body{height:auto!important;min-height:100%!important;overflow-x:hidden!impo
  #panel-settings .settings-title{font-size:14px}
 }
 @media(prefers-reduced-motion:reduce){#panel-settings label{transition:none}}
+
+/* Distinct compact field glyphs for the MT4 account form */
+#panel-settings label:has(#mt4Broker):before{content:"🏦";width:auto;height:auto;top:10px;left:10px;background:none;box-shadow:none;font-size:13px}
+#panel-settings label:has(#mt4Server):before{content:"🖥️";width:auto;height:auto;top:10px;left:10px;background:none;box-shadow:none;font-size:13px}
+#panel-settings label:has(#mt4Account):before{content:"🪪";width:auto;height:auto;top:10px;left:10px;background:none;box-shadow:none;font-size:13px}
+#panel-settings label:has(#mt4AccountType):before{content:"💼";width:auto;height:auto;top:10px;left:10px;background:none;box-shadow:none;font-size:13px}
+#panel-settings label:has(#mt4Capital):before{content:"💰";width:auto;height:auto;top:10px;left:10px;background:none;box-shadow:none;font-size:13px}
+#panel-settings label:has(#mt4MaxPositions):before{content:"📊";width:auto;height:auto;top:10px;left:10px;background:none;box-shadow:none;font-size:13px}
+#panel-settings label:has(#mt4LotMode):before{content:"⚖️";width:auto;height:auto;top:10px;left:10px;background:none;box-shadow:none;font-size:13px}
+#panel-settings label:has(#mt4RiskScalp):before,#panel-settings label:has(#mt4RiskSwing):before,#panel-settings label:has(#mt4RiskMulti):before{content:"🎯";width:auto;height:auto;top:10px;left:10px;background:none;box-shadow:none;font-size:13px}
+#panel-settings label:has(#mt4FixedLots):before{content:"📦";width:auto;height:auto;top:10px;left:10px;background:none;box-shadow:none;font-size:13px}
+#panel-settings label:has(#mt4AutoTrading):before{content:"🤖";width:auto;height:auto;top:10px;left:10px;background:none;box-shadow:none;font-size:13px}
+#panel-settings label:has(#mt4ProfitTarget):before,#panel-settings label:has(#mt4DailyProfit):before,#panel-settings label:has(#mt4WeeklyProfit):before{content:"🟢";width:auto;height:auto;top:10px;left:10px;background:none;box-shadow:none;font-size:12px}
+#panel-settings label:has(#mt4MaxLoss):before,#panel-settings label:has(#mt4DailyLoss):before,#panel-settings label:has(#mt4WeeklyLoss):before{content:"🛡️";width:auto;height:auto;top:10px;left:10px;background:none;box-shadow:none;font-size:12px}
+#panel-settings label:has(#mt4MaxSpread):before{content:"↔️";width:auto;height:auto;top:10px;left:10px;background:none;box-shadow:none;font-size:12px}
+#panel-settings label:has(#mt4Slippage):before{content:"⚡";width:auto;height:auto;top:10px;left:10px;background:none;box-shadow:none;font-size:12px}
+#panel-settings label:has(#mt4MagicNumber):before{content:"🔢";width:auto;height:auto;top:10px;left:10px;background:none;box-shadow:none;font-size:12px}
+#panel-settings label:has(#mt4Broker),#panel-settings label:has(#mt4Server),#panel-settings label:has(#mt4Account),#panel-settings label:has(#mt4AccountType),
+#panel-settings label:has(#mt4Capital),#panel-settings label:has(#mt4MaxPositions),#panel-settings label:has(#mt4LotMode),
+#panel-settings label:has(#mt4RiskScalp),#panel-settings label:has(#mt4RiskSwing),#panel-settings label:has(#mt4RiskMulti),
+#panel-settings label:has(#mt4FixedLots),#panel-settings label:has(#mt4AutoTrading),#panel-settings label:has(#mt4ProfitTarget),
+#panel-settings label:has(#mt4MaxLoss),#panel-settings label:has(#mt4DailyProfit),#panel-settings label:has(#mt4DailyLoss),
+#panel-settings label:has(#mt4WeeklyProfit),#panel-settings label:has(#mt4WeeklyLoss),#panel-settings label:has(#mt4MaxSpread),
+#panel-settings label:has(#mt4Slippage),#panel-settings label:has(#mt4MagicNumber){padding-left:34px}
