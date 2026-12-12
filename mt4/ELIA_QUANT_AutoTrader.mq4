@@ -12,13 +12,17 @@ input bool EnableScalp = true;
 input bool EnableSwing = true;
 input bool EnableMultiDay = true;
 input bool UseRiskPercent = true;
-input double RiskPercentPerTrade = 0.50;
+input double RiskPercentScalp = 0.50;
+input double RiskPercentSwing = 0.50;
+input double RiskPercentMultiDay = 0.50;
 input double FixedLots = 0.01;
 input double ReferenceCapital = 10000.0;
 input double TotalProfitTargetPercent = 20.0;
 input double TotalMaxLossPercent = 15.0;
 input double DailyProfitStopPercent = 0.0;
 input double DailyLossStopPercent = 0.0;
+input double WeeklyProfitStopPercent = 0.0;
+input double WeeklyLossStopPercent = 0.0;
 input int MaxOpenPositions = 3;
 input double MaxEntryDeviationScalpPips = 5.0;
 input double MaxEntryDeviationSwingPips = 20.0;
@@ -33,7 +37,9 @@ input bool AllowDemoAccount = true;
 
 string g_lastSignalId = "";
 double g_dayStartEquity = 0.0;
+double g_weekStartEquity = 0.0;
 int g_dayOfYear = -1;
+int g_weekOfYear = -1;
 
 string Trim(string s) { StringTrimLeft(s); StringTrimRight(s); return s; }
 
@@ -119,10 +125,12 @@ bool ModeEnabled(string mode) {
    return false;
 }
 
-double LotsForRisk(double entry,double sl) {
+double LotsForRisk(double entry,double sl,string mode) {
    if(!UseRiskPercent) return FixedLots;
-   if(RiskPercentPerTrade<=0) return 0;
-   double riskCash=AccountEquity()*RiskPercentPerTrade/100.0;
+   StringToLower(mode);
+   double riskPercent=(mode=="scalp"?RiskPercentScalp:mode=="swing"?RiskPercentSwing:RiskPercentMultiDay);
+   if(riskPercent<=0) return 0;
+   double riskCash=AccountEquity()*riskPercent/100.0;
    double tickValue=MarketInfo(Symbol(),MODE_TICKVALUE);
    double tickSizePrice=MarketInfo(Symbol(),MODE_TICKSIZE)*Point;
    double distance=MathAbs(entry-sl);
@@ -196,7 +204,7 @@ void PollSignals() {
    double minStop=MarketInfo(Symbol(),MODE_STOPLEVEL)*Point;
    if(MathAbs(price-sl)<minStop || MathAbs(tp-price)<minStop) return;
 
-   double lots=LotsForRisk(price,sl);
+   double lots=LotsForRisk(price,sl,mode);
    if(lots<=0) return;
    int orderType=(side=="BUY" ? OP_BUY : OP_SELL);
    if(AccountFreeMarginCheck(Symbol(),orderType,lots)<=0) return;
@@ -245,11 +253,11 @@ void ManagePositions() {
 }
 
 void UpdateDayBaseline() {
-   int day=TimeDayOfYear(TimeCurrent());
-   if(day!=g_dayOfYear) {
-      g_dayOfYear=day;
-      g_dayStartEquity=AccountEquity();
-   }
+   datetime now=TimeCurrent();
+   int day=TimeDayOfYear(now);
+   int week=(int)(now/604800);
+   if(day!=g_dayOfYear) { g_dayOfYear=day; g_dayStartEquity=AccountEquity(); }
+   if(week!=g_weekOfYear) { g_weekOfYear=week; g_weekStartEquity=AccountEquity(); }
 }
 
 bool DailyGuard() {
@@ -261,6 +269,11 @@ bool DailyGuard() {
       double dailyChange=(AccountEquity()-g_dayStartEquity)/g_dayStartEquity*100.0;
       if(DailyProfitStopPercent>0 && dailyChange>=DailyProfitStopPercent) return false;
       if(DailyLossStopPercent>0 && dailyChange<=-DailyLossStopPercent) return false;
+   }
+   if(g_weekStartEquity>0) {
+      double weeklyChange=(AccountEquity()-g_weekStartEquity)/g_weekStartEquity*100.0;
+      if(WeeklyProfitStopPercent>0 && weeklyChange>=WeeklyProfitStopPercent) return false;
+      if(WeeklyLossStopPercent>0 && weeklyChange<=-WeeklyLossStopPercent) return false;
    }
    return true;
 }
