@@ -574,6 +574,90 @@ $('resolveForecast').onclick=async()=>{
  }catch(e){show('ledgerOutput','خطا در ثبت نتیجه: '+e.message);}
 };
 
+
+const BROKER_PROFILE_KEY='elia_quant_broker_profile_v1';
+function loadBrokerProfile(){
+ try{
+  const v=JSON.parse(localStorage.getItem(BROKER_PROFILE_KEY)||'{}')||{};
+  if(v.accountType)$('brokerAccountType').value=v.accountType;
+  if(v.accountClass)$('brokerAccountClass').value=v.accountClass;
+  const brokerFields={accountCurrency:'accountCurrency',accountLeverage:'accountLeverage',contractSize:'contractSize',minLot:'minLot',brokerMaxLot:'brokerMaxLot',lotStep:'lotStep',executionMode:'executionMode',commissionSpec:'commissionSpec',swapSpec:'swapSpec',marginCallPct:'marginCallPct',stopOutPct:'stopOutPct'};
+  Object.entries(brokerFields).forEach(([id,key])=>{if(v[key]!==undefined&&v[key]!==null)$(id).value=String(v[key]);});
+  if(v.brokerName)$('brokerName').value=v.brokerName;
+  if(v.brokerServer)$('brokerServer').value=v.brokerServer;
+  if(v.login)$('brokerLogin').value=v.login;
+  $('brokerProfileStatus').textContent=v.savedAt?'مشخصات '+(v.accountType==='REAL'?'حساب واقعی':'حساب دمو')+' ذخیره شده است.':'مشخصات حساب ذخیره نشده است.';
+ }catch(_){$('brokerProfileStatus').textContent='خواندن مشخصات ذخیره‌شده ممکن نیست.';}
+}
+$('saveBrokerProfile').onclick=()=>{
+ const v={accountType:$('brokerAccountType').value,accountClass:$('brokerAccountClass').value,brokerName:$('brokerName').value.trim(),brokerServer:$('brokerServer').value.trim(),login:$('brokerLogin').value.trim(),
+  accountCurrency:$('accountCurrency').value.trim().toUpperCase(),accountLeverage:$('accountLeverage').value.trim(),contractSize:riskNumber('contractSize'),minLot:riskNumber('minLot'),brokerMaxLot:riskNumber('brokerMaxLot'),lotStep:riskNumber('lotStep'),executionMode:$('executionMode').value.trim(),commissionSpec:$('commissionSpec').value.trim(),swapSpec:$('swapSpec').value.trim(),marginCallPct:riskNumber('marginCallPct'),stopOutPct:riskNumber('stopOutPct')};
+ if(!v.brokerName||!v.brokerServer||!v.login){show('brokerProfileStatus','نام بروکر، سرور و شناسه حساب را کامل کن.');return;}
+ v.savedAt=new Date().toISOString();
+ try{localStorage.setItem(BROKER_PROFILE_KEY,JSON.stringify(v));$('brokerProfileStatus').textContent='مشخصات '+(v.accountType==='REAL'?'حساب واقعی':'حساب دمو')+' · '+v.accountClass+' ذخیره شد؛ اتصال و اجرای سفارش همچنان غیرفعال است.';}
+ catch(e){show('brokerProfileStatus','ذخیره‌سازی ناموفق بود: '+e.message);}
+};
+$('brokerAccountType').addEventListener('change',()=>{
+ $('brokerProfileStatus').textContent='نوع حساب تغییر کرد؛ برای ثبت نهایی، «ذخیره مشخصات حساب» را بزن.';
+ $('brokerServer').placeholder=$('brokerAccountType').value==='REAL'?'نام دقیق سرور واقعی بروکر':'نام دقیق سرور دمو بروکر';
+ $('brokerLogin').placeholder=$('brokerAccountType').value==='REAL'?'شناسه حساب واقعی':'شناسه حساب دمو';
+});
+const RISK_SETTINGS_KEY='elia_quant_demo_risk_settings_v1';
+function readRiskSettings(){try{return JSON.parse(localStorage.getItem(RISK_SETTINGS_KEY)||'{}')||{};}catch(_){return {};}}
+function riskNumber(id){const raw=$(id).value.trim();return raw===''?null:Number(raw);}
+function renderRiskSummary(v){
+ const cap=Number(v.capital||0),profit=Number(v.dailyProfitPct||0),loss=Number(v.dailyLossPct||0);
+ const rows=[];
+ if(cap>0&&profit>0)rows.push('هدف سود روزانه: '+(cap*profit/100).toFixed(2)+' ('+profit+'٪)');
+ if(cap>0&&loss>0)rows.push('حد زیان روزانه: '+(cap*loss/100).toFixed(2)+' ('+loss+'٪)');
+ $('riskSettingsSummary').textContent=rows.length?rows.join(' · ')+' . این اعداد فقط تنظیمات ذخیره‌شده‌اند و تا تأیید پل MT4 اجرا نمی‌شوند.':'برای فعال‌سازی معاملات، هدف سود و حد زیان روزانه را وارد کن.';
+}
+function loadRiskSettings(){
+ const v=readRiskSettings();
+ const map={riskCapital:'capital',dailyProfitPct:'dailyProfitPct',dailyLossPct:'dailyLossPct',totalProfitPct:'totalProfitPct',totalLossPct:'totalLossPct',maxOpenTrades:'maxOpenTrades',lotMode:'lotMode',riskPerTradePct:'riskPerTradePct',fixedLot:'fixedLot',maxLot:'maxLot'};
+ Object.entries(map).forEach(([id,key])=>{if(v[key]!==undefined&&v[key]!==null)$(id).value=String(v[key]);});
+ renderRiskSummary(v);
+ $('riskSettingsStatus').textContent=v.savedAt?'آخرین ذخیره: '+new Date(v.savedAt).toLocaleString('fa-IR'):'تنظیمات هنوز ذخیره نشده است.';
+}
+$('saveRiskSettings').onclick=()=>{
+ const v={capital:riskNumber('riskCapital'),dailyProfitPct:riskNumber('dailyProfitPct'),dailyLossPct:riskNumber('dailyLossPct'),totalProfitPct:riskNumber('totalProfitPct'),totalLossPct:riskNumber('totalLossPct'),maxOpenTrades:riskNumber('maxOpenTrades'),lotMode:$('lotMode').value,riskPerTradePct:riskNumber('riskPerTradePct'),fixedLot:riskNumber('fixedLot'),maxLot:riskNumber('maxLot')};
+ const positive=(x)=>x!==null&&Number.isFinite(x)&&x>0;
+ if(!positive(v.capital)){show('riskSettingsStatus','خطا: سرمایه مبنا باید بیشتر از صفر باشد.');return;}
+ if(!positive(v.dailyProfitPct)||v.dailyProfitPct>100){show('riskSettingsStatus','خطا: هدف سود روزانه باید بین ۰٫۰۱ تا ۱۰۰ درصد باشد.');return;}
+ if(!positive(v.dailyLossPct)||v.dailyLossPct>100){show('riskSettingsStatus','خطا: حد زیان روزانه باید بین ۰٫۰۱ تا ۱۰۰ درصد باشد.');return;}
+ if(!positive(v.totalProfitPct)||v.totalProfitPct>1000){show('riskSettingsStatus','خطا: هدف سود کل باید بین ۰٫۰۱ تا ۱۰۰۰ درصد باشد.');return;}
+ if(!positive(v.totalLossPct)||v.totalLossPct>100){show('riskSettingsStatus','خطا: سقف زیان کل باید بین ۰٫۰۱ تا ۱۰۰ درصد باشد.');return;}
+ if(!Number.isInteger(v.maxOpenTrades)||v.maxOpenTrades<1||v.maxOpenTrades>100){show('riskSettingsStatus','خطا: تعداد معاملات هم‌زمان باید عدد صحیح بین ۱ تا ۱۰۰ باشد.');return;}
+ if(!positive(v.maxLot)){show('riskSettingsStatus','خطا: حداکثر حجم لات باید بیشتر از صفر باشد.');return;}
+ if(v.lotMode==='risk'&&!positive(v.riskPerTradePct)){show('riskSettingsStatus','خطا: درصد ریسک هر معامله را وارد کن.');return;}
+ if(v.lotMode==='fixed'&&(!positive(v.fixedLot)||v.fixedLot>v.maxLot)){show('riskSettingsStatus','خطا: حجم ثابت باید مثبت و از حداکثر حجم کمتر یا مساوی باشد.');return;}
+ if(v.lotMode==='risk'&&v.riskPerTradePct>100){show('riskSettingsStatus','خطا: درصد ریسک هر معامله نمی‌تواند بیش از ۱۰۰ باشد.');return;}
+ v.savedAt=new Date().toISOString();
+ try{localStorage.setItem(RISK_SETTINGS_KEY,JSON.stringify(v));$('riskSettingsStatus').textContent='تنظیمات روی همین گوشی ذخیره شد؛ هنوز به موتور سفارش متصل نیست.';renderRiskSummary(v);}
+ catch(e){show('riskSettingsStatus','ذخیره‌سازی در این دستگاه در دسترس نیست: '+e.message);}
+};
+$('marketConnectionEnabled').addEventListener('change',()=>{
+ $('marketConnectionEnabled').checked=false;
+ show('mt4BridgeStatus','درخواست اتصال ثبت نشد: پل MT4 هنوز نصب و تأیید نشده است. هیچ ارتباطی با بروکر برقرار نشد.');
+});
+$('clearBrokerFields').onclick=()=>{
+ ['brokerName','brokerServer','brokerLogin','brokerPassword','accountCurrency','accountLeverage','contractSize','minLot','brokerMaxLot','lotStep','executionMode','commissionSpec','swapSpec','marginCallPct','stopOutPct'].forEach(id=>$(id).value='');
+ $('brokerAccountType').value='DEMO';$('brokerAccountClass').value='STANDARD';
+ localStorage.removeItem(BROKER_PROFILE_KEY);
+ $('brokerProfileStatus').textContent='مشخصات حساب پاک شد.';
+ $('marketConnectionEnabled').checked=false;
+ show('mt4BridgeStatus','فیلدهای ورود پاک شدند. پل MT4 هنوز آماده نیست.');
+};
+$('lotMode').addEventListener('change',()=>{
+ const fixed=$('lotMode').value==='fixed';
+ $('fixedLot').disabled=!fixed;
+ $('riskPerTradePct').disabled=fixed;
+});
+loadRiskSettings();
+loadBrokerProfile();
+$('fixedLot').disabled=$('lotMode').value!=='fixed';
+$('riskPerTradePct').disabled=$('lotMode').value==='fixed';
+
 refreshLedgerSelect();
 
 window.testNativeNotification=function(){const b=window.FXAndroidBridge;if(!b){alert('اعلان بومی فقط در برنامه اندروید در دسترس است.');return;}try{if(!b.hasNotificationPermission()){b.requestNotificationPermission();alert('اجازه نمایش اعلان را در پنجره اندروید فعال کن؛ سپس دوباره همین دکمه را بزن.');return;}b.showNotification('ELIA QUANT','اعلان‌ها فعال هستند؛ هشدار سیگنال جدید نیز ارسال می‌شود.');}catch(e){alert('اعلان در دسترس نیست: '+e.message);}};
