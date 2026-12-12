@@ -289,3 +289,5 @@ def test_scalp_release_status_only_publishes_gated_directional_decisions():
     assert _scalp_release_status("SELL") == "PROBATIONARY_ACTIVE"
     assert _scalp_release_status("NO_TRADE") == "WAIT"
     assert _scalp_release_status("WAIT") == "WAIT"
+
+# Regression guard: probationary publication does not weaken ScalpDecisionEngine gates.
