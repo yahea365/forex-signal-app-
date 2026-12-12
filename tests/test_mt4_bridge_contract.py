@@ -26,9 +26,11 @@ def test_signal_auth_expiry_and_idempotency(tmp_path, monkeypatch):
     polled=client.get("/mt4/poll?account=123456&server=DemoServer&symbol=EURUSD",
                       headers=poll_headers)
     assert polled.status_code == 200 and polled.json()["signal_id"] == signal_id
-    ack={"signal_id":signal_id,"ticket":9001,"status":"executed","account":123456}
+    ack={"signal_id":signal_id,"ticket":9001,"status":"executed","account":123456,"server":"DemoServer"}
     wrong_account={**ack,"account":654321}
     assert client.post("/mt4/ack",json=wrong_account,headers=poll_headers).status_code == 403
+    wrong_server={**ack,"server":"OtherBroker"}
+    assert client.post("/mt4/ack",json=wrong_server,headers=poll_headers).status_code == 403
     assert client.post("/mt4/ack",json=ack,headers=poll_headers).status_code == 200
     assert client.post("/mt4/ack",json=ack,headers=poll_headers).status_code == 409
 
