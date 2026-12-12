@@ -21,8 +21,20 @@ def test_usdjpy_uses_jpy_pip_and_three_decimals():
     assert r["pip_size"]==.01 and r["price_decimals"]==3
     assert r["symbol"]=="USDJPY"
     for s in r["signals"]:
-        assert round(s["entry"],3)==s["entry"]
-        assert s["motor_marker"]==s["engine"]
+        # Every USDJPY trade price must use the JPY quote convention.
+        assert s["pip_size"] == PIP_SIZE == 0.01
+        assert s["price_decimals"] == PRICE_DECIMALS == 3
+        assert round(s["entry"], 3) == s["entry"]
+        assert round(s["stop_loss"], 3) == s["stop_loss"]
+        assert 1 <= len(s["take_profits"]) <= 3
+        assert all(round(level, 3) == level for level in s["take_profits"])
+        if s["direction"] == "BUY":
+            assert s["stop_loss"] < s["entry"] < s["take_profits"][0]
+            assert s["take_profits"] == sorted(s["take_profits"])
+        else:
+            assert s["take_profits"][0] < s["entry"] < s["stop_loss"]
+            assert s["take_profits"] == sorted(s["take_profits"], reverse=True)
+        assert s["motor_marker"] == s["engine"]
         assert s["execution_enabled"] is False
 
 
