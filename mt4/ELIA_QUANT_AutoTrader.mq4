@@ -167,7 +167,7 @@ void PollSignals() {
    int priorTicket=FindSignalTicket(id);
    if(priorTicket>0) {
       string priorAck="{\"signal_id\":\""+id+"\",\"ticket\":"+IntegerToString(priorTicket)+
-                      ",\"status\":\"executed\",\"account\":"+IntegerToString(AccountNumber())+"}";
+                      ",\"status\":\"executed\",\"account\":"+IntegerToString(AccountNumber())+",\"server\":\""+AccountServer()+"\"}";
       string priorIgnored;
       Http("POST","/mt4/ack",priorAck,priorIgnored);
       g_lastSignalId=id;
