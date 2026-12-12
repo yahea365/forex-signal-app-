@@ -18,6 +18,7 @@ on:
     branches:
       - repair/elia-quant-auditor-usdjpy-timeouts-20261211
       - audit/usdjpy-pr-ci-20261212
+      - audit/quant-scan-throttle-20261212
     paths:
       - "app/elia_v3_adapter.py"
       - "app/quant_lab/**"
@@ -27,6 +28,7 @@ on:
       - "tests/test_quant_economic_impact.py"
       - "tests/test_quant_predictive_models_ledger.py"
       - "tests/test_quant_api_rate_limit.py"
+      - "tests/test_quant_scalping.py"
       - ".github/workflows/usdjpy-audit.yml"
 
 permissions:
