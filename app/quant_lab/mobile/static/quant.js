@@ -586,11 +586,13 @@ function loadBrokerProfile(){
   if(v.brokerName)$('brokerName').value=v.brokerName;
   if(v.brokerServer)$('brokerServer').value=v.brokerServer;
   if(v.login)$('brokerLogin').value=v.login;
+  $('marketConnectionEnabled').checked=!!v.marketConnectionEnabled;
+  $('autoTradeEnabled').checked=!!v.autoTradeEnabled;
   $('brokerProfileStatus').textContent=v.savedAt?'مشخصات '+(v.accountType==='REAL'?'حساب واقعی':'حساب دمو')+' ذخیره شده است.':'مشخصات حساب ذخیره نشده است.';
  }catch(_){$('brokerProfileStatus').textContent='خواندن مشخصات ذخیره‌شده ممکن نیست.';}
 }
 $('saveBrokerProfile').onclick=()=>{
- const v={accountType:$('brokerAccountType').value,accountClass:$('brokerAccountClass').value,brokerName:$('brokerName').value.trim(),brokerServer:$('brokerServer').value.trim(),login:$('brokerLogin').value.trim(),
+ const v={accountType:$('brokerAccountType').value,accountClass:$('brokerAccountClass').value,brokerName:$('brokerName').value.trim(),brokerServer:$('brokerServer').value.trim(),login:$('brokerLogin').value.trim(),marketConnectionEnabled:$('marketConnectionEnabled').checked,autoTradeEnabled:$('autoTradeEnabled').checked,
   accountCurrency:$('accountCurrency').value.trim().toUpperCase(),accountLeverage:$('accountLeverage').value.trim(),contractSize:riskNumber('contractSize'),minLot:riskNumber('minLot'),brokerMaxLot:riskNumber('brokerMaxLot'),lotStep:riskNumber('lotStep'),executionMode:$('executionMode').value.trim(),commissionSpec:$('commissionSpec').value.trim(),swapSpec:$('swapSpec').value.trim(),marginCallPct:riskNumber('marginCallPct'),stopOutPct:riskNumber('stopOutPct')};
  if(!v.brokerName||!v.brokerServer||!v.login){show('brokerProfileStatus','نام بروکر، سرور و شناسه حساب را کامل کن.');return;}
  v.savedAt=new Date().toISOString();
@@ -637,8 +639,10 @@ $('saveRiskSettings').onclick=()=>{
  catch(e){show('riskSettingsStatus','ذخیره‌سازی در این دستگاه در دسترس نیست: '+e.message);}
 };
 $('marketConnectionEnabled').addEventListener('change',()=>{
- $('marketConnectionEnabled').checked=false;
- show('mt4BridgeStatus','درخواست اتصال ثبت نشد: پل MT4 هنوز نصب و تأیید نشده است. هیچ ارتباطی با بروکر برقرار نشد.');
+ show('mt4BridgeStatus','انتخاب اتصال بازار '+($('marketConnectionEnabled').checked?'روشن':'خاموش')+' شد؛ این فقط یک تنظیم ذخیره‌شونده است و تا آماده‌شدن پل MT4 ارتباطی برقرار نمی‌کند. برای ثبت، «ذخیره مشخصات حساب» را بزن.');
+});
+$('autoTradeEnabled').addEventListener('change',()=>{
+ show('mt4BridgeStatus','انتخاب اجازه ترید اتومات '+($('autoTradeEnabled').checked?'روشن':'خاموش')+' شد؛ این انتخاب فقط ذخیره می‌شود و تا نصب و آزمون پل MT4 هیچ سفارشی اجرا نمی‌کند. برای ثبت، «ذخیره مشخصات حساب» را بزن.');
 });
 $('clearBrokerFields').onclick=()=>{
  ['brokerName','brokerServer','brokerLogin','brokerPassword','accountCurrency','accountLeverage','contractSize','minLot','brokerMaxLot','lotStep','executionMode','commissionSpec','swapSpec','marginCallPct','stopOutPct'].forEach(id=>$(id).value='');
