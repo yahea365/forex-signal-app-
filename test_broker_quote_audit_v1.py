@@ -32,6 +32,20 @@ def test_exact_quotes_match_and_report_is_not_readiness(tmp_path):
     assert report["symbols"]["EURUSD"]["bid_abs_difference_pips_mean"] == 0
 
 
+def test_usdjpy_quotes_use_jpy_pip_size(tmp_path):
+    broker, reference = tmp_path / "jpy-b.csv", tmp_path / "jpy-r.csv"
+    rows = [
+        {"symbol": "USDJPY", "timestamp": "2026-12-05T10:00:00Z", "bid": "150.123", "ask": "150.133"},
+        {"symbol": "USD/JPY", "timestamp": "2026-12-05T10:00:01Z", "bid": "150.124", "ask": "150.134"},
+    ]
+    write_csv(broker, rows)
+    write_csv(reference, rows)
+    report = audit_quote_files(broker, reference)
+    assert report["overall_ok"] is True
+    assert report["symbols"]["USDJPY"]["broker_spread_pips_p50"] == 1.0
+    assert report["symbols"]["USDJPY"]["bid_abs_difference_pips_mean"] == 0.0
+
+
 def test_offset_timestamp_and_nearest_matching(tmp_path):
     broker, reference = tmp_path / "b.csv", tmp_path / "r.csv"
     write_csv(broker, [{"symbol": "EURUSD", "timestamp": "2026-12-05T12:00:00+02:00", "bid": "1.1", "ask": "1.1001"},
