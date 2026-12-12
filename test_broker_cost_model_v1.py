@@ -61,6 +61,8 @@ class BrokerCostModelTests(unittest.TestCase):
         self.assertIn('EUR/USD', profiles)
         self.assertNotIn('GBP/USD', profiles)
         self.assertEqual(len(missing['GBP/USD']), 5)
+        self.assertNotIn('USD/JPY', profiles)
+        self.assertEqual(len(missing['USD/JPY']), 5)
 
     def test_cost_application_requires_explicit_rollover_per_trade(self):
         p = BrokerCostProfile(7, 10, 0.2, -0.5, -1.0)
