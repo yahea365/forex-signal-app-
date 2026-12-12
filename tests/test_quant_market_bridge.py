@@ -94,8 +94,8 @@ def test_readonly_bridge_builds_two_pair_multiframe_snapshot(monkeypatch):
     assert result["state"] == "READY"
     assert result["report"]["read_only"] is True
     assert result["report"]["write_requests"] == 0
-    assert result["report"]["ready_timeframes"] == 14
-    assert result["report"]["total_timeframes"] == 14
+    assert result["report"]["ready_timeframes"] == 15
+    assert result["report"]["total_timeframes"] == 15
     assert result["report"]["optional_timeframes"] == []
     assert result["report"]["candles"]["USDJPY"]["M5"]["state"] == "READY"
     assert len(result["snapshot"]["bars"]["USDJPY"]["M5"]) == 40
