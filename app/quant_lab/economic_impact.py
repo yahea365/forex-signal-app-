@@ -10,7 +10,7 @@ from statistics import mean, stdev
 from typing import Any
 
 HORIZONS_MIN = (15, 60, 120)
-SYMBOL_CURRENCIES = {"EURUSD": ("EUR", "USD"), "GBPUSD": ("GBP", "USD")}
+SYMBOL_CURRENCIES = {"EURUSD": ("EUR", "USD"), "GBPUSD": ("GBP", "USD"), "USDJPY": ("USD", "JPY")}
 
 
 def _events(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
