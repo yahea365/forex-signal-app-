@@ -102,8 +102,8 @@ def test_usdjpy_fx_moe_uses_three_decimals_and_jpy_pip_costs():
     result = {"signals": []}
     diag = enrich_fx_moe(market, result, {"now_ms": 1_800_000_000_000,
         "dxy": {"bars": []}}, {})
-    assert diag["state"] == "READY"
     assert "USDJPY" in diag["pair_scope"]
+    assert diag["signals_added"] >= 2
     assert {item["engine"] for item in result["signals"]} >= {"SWING", "MULTI_DAY"}
     for signal in result["signals"]:
         assert signal["pip_size"] == 0.01
