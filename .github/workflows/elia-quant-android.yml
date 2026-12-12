@@ -180,7 +180,7 @@ jobs:
           PY
 
       - name: Build online APK only with configured Quant HTTPS backend
-        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes')) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || github.head_ref == 'elia-quant-1.3.7-audit-fixes'))  }}
+        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes')) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || github.head_ref == 'elia-quant-1.3.7-audit-fixes' || github.head_ref == 'repair/usdjpy-calculation-audit-20261212'))  }}
         working-directory: android-offline-shell
         run: |
           gradle --no-daemon assembleOnlineRelease \
@@ -190,7 +190,7 @@ jobs:
             -PfxApiBaseUrl="$ELIA_QUANT_ANDROID_API_BASE_URL"
 
       - name: Audit online APK and checksum
-        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes')) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || github.head_ref == 'elia-quant-1.3.7-audit-fixes'))  }}
+        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes')) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || github.head_ref == 'elia-quant-1.3.7-audit-fixes' || github.head_ref == 'repair/usdjpy-calculation-audit-20261212'))  }}
         run: |
           python scripts/audit_android_apk.py \
             android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk \
@@ -199,7 +199,7 @@ jobs:
             > android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
 
       - name: Upload ELIA QUANT online APK
-        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes')) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || github.head_ref == 'elia-quant-1.3.7-audit-fixes'))  }}
+        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes')) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || github.head_ref == 'elia-quant-1.3.7-audit-fixes' || github.head_ref == 'repair/usdjpy-calculation-audit-20261212'))  }}
         uses: actions/upload-artifact@v4
         with:
           name: elia-quant-android-online-apk
@@ -213,7 +213,7 @@ jobs:
         if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes') || (github.event_name == 'pull_request' && github.head_ref == 'elia-quant-1.3.7-audit-fixes') || (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance')) }}
         # Candidate branch must prove an actual Android 14 install; production branch
         # keeps its historical best-effort emulator policy.
-        continue-on-error: ${{ github.ref != 'refs/heads/elia-quant-1.3.7-audit-fixes' && github.head_ref != 'elia-quant-1.3.7-audit-fixes' }}
+        continue-on-error: ${{ github.ref != 'refs/heads/elia-quant-1.3.7-audit-fixes' && github.head_ref != 'elia-quant-1.3.7-audit-fixes' && github.ref != 'refs/heads/repair/usdjpy-calculation-audit-20261212' && github.head_ref != 'repair/usdjpy-calculation-audit-20261212' }}
         timeout-minutes: 10
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
