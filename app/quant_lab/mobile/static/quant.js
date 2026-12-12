@@ -47,7 +47,7 @@ if(tabBar){
   const button=target&&typeof target.closest==='function'?target.closest('button[data-tab]'):null;
   if(!button||!tabBar.contains(button))return;
   event.preventDefault();
-  activeTab(button.dataset.tab);
+  activeTab(button.dataset.tab);\n  const selectedPanel=document.querySelector('main [data-panel="'+button.dataset.tab+'"]');\n  if(selectedPanel)selectedPanel.scrollIntoView({behavior:'smooth',block:'start'});
   if(button.dataset.tab==='scalping')loadScalping();
  });
  tabBar.querySelectorAll('button[data-tab]').forEach(button=>{
