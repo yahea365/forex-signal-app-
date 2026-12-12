@@ -39,6 +39,10 @@ def audit_apk(apk: Path, expected_app_id: str, sdk: Path | None = None) -> dict:
         package = match.group(1) if match else None
         if proc.returncode != 0 or package != expected_app_id:
             errors.append("شناسه package با شناسه مورد انتظار یکسان نیست.")
+        permissions = subprocess.run([str(aapt), "dump", "permissions", str(apk)],
+                                     capture_output=True, text=True, timeout=20)
+        if permissions.returncode != 0 or "android.permission.INTERNET" not in permissions.stdout:
+            errors.append("مجوز INTERNET در APK وجود ندارد؛ نسخه آنلاین نمی‌تواند به سرور متصل شود.")
     else:
         errors.append("ابزار aapt برای تأیید package name موجود نیست.")
     signature_verified = False
