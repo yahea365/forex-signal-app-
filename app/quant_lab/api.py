@@ -40,7 +40,7 @@ from .observer import (record_candidates as observer_record_candidates,
                        update_counterfactuals as observer_update_counterfactuals,
                        observer_report, recalibrate as observer_recalibrate)
 from .news.news_engine import evaluate_news_intelligence
-# Quality governance remains annotation-only; no execution path is imported here.
+# Quality governance remains advisory; only Meta-Controller ACTIVE signals enter the MT4 queue.
 from .quality_governance import (VetoBalancer, DirectionDiagnostic, PairEngineCheck,
     SignalResolver, dedupe_signals, format_score)
 from .release_137 import ArtifactRegistry, ReleaseConfig, DecisionTrace, evaluate_candidate
@@ -48,6 +48,7 @@ from .release_137.artifact_sync import sync_latest_release
 from .scalping import (ScalpConfig, ScalpDecisionEngine, ScalpTracker,
                       ScalpMetrics, ScalpBacktest, ScalpLogger, frame_from_snapshot,
                       evaluate_scalp_snapshot)
+from .mt4_bridge import router as mt4_execution_router, enqueue_active_signals
 
 
 _RELEASE_CONFIG = ReleaseConfig()
@@ -63,7 +64,8 @@ _artifact_sync_task: asyncio.Task | None = None
 _artifact_sync_state: dict[str, Any] = {"state":"NOT_STARTED","execution_enabled":False}
 
 app = FastAPI(title="ELIA QUANT Research API", version=MODEL_VERSION,
-              description="Independent research forecasts only; no trading or broker execution.")
+              description="ELIA QUANT analysis with separately authenticated MT4 execution bridge.")
+app.include_router(mt4_execution_router)
 
 # Server-side market polling: keeps the latest validated read-only snapshot fresh
 # even when no phone/browser is currently open.
