@@ -27,6 +27,8 @@ def test_signal_auth_expiry_and_idempotency(tmp_path, monkeypatch):
                       headers=poll_headers)
     assert polled.status_code == 200 and polled.json()["signal_id"] == signal_id
     ack={"signal_id":signal_id,"ticket":9001,"status":"executed","account":123456}
+    wrong_account={**ack,"account":654321}
+    assert client.post("/mt4/ack",json=wrong_account,headers=poll_headers).status_code == 403
     assert client.post("/mt4/ack",json=ack,headers=poll_headers).status_code == 200
     assert client.post("/mt4/ack",json=ack,headers=poll_headers).status_code == 409
 
