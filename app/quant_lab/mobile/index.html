@@ -129,35 +129,35 @@
   </div>
   <div class="row">
    <label>شماره حساب MT4<input id="mt4Account" inputmode="numeric" autocomplete="off" placeholder="شماره حساب"></label>
-   <label>نوع حساب<select id="mt4AccountType"><option value="DEMO">آزمایشی (DEMO)</option><option value="REAL">واقعی (REAL)</option></select></label>
+   <label>نوع حساب<select id="mt4AccountType"><option value="">انتخاب نوع حساب</option><option value="DEMO">آزمایشی (DEMO)</option><option value="REAL">واقعی (REAL)</option></select></label>
   </div>
   <div class="row">
-   <label>سرمایه مبنا (واحد ارز حساب)<input id="mt4Capital" type="number" min="1" step="any" value="10000"></label>
-   <label>حداکثر معاملات باز هم‌زمان<input id="mt4MaxPositions" type="number" min="1" max="50" step="1" value="3"></label>
+   <label>سرمایه مبنا (واحد ارز حساب)<input id="mt4Capital" type="number" min="1" step="any" placeholder="سرمایه حساب"></label>
+   <label>حداکثر معاملات باز هم‌زمان<input id="mt4MaxPositions" type="number" min="1" max="50" step="1" placeholder="تعداد"></label>
   </div>
   <h3>حجم و ریسک هر معامله</h3>
   <label>روش تعیین حجم<select id="mt4LotMode"><option value="RISK">محاسبه حجم بر اساس درصد ریسک و فاصله حد ضرر</option><option value="FIXED">حجم ثابت (لات)</option></select></label>
   <div class="row">
-   <label>ریسک اسکالپ (%)<input id="mt4RiskScalp" type="number" min="0.01" max="100" step="0.01" value="0.25"></label>
-   <label>ریسک سوئینگ (%)<input id="mt4RiskSwing" type="number" min="0.01" max="100" step="0.01" value="0.25"></label>
-   <label>ریسک چندروزه (%)<input id="mt4RiskMulti" type="number" min="0.01" max="100" step="0.01" value="0.25"></label>
+   <label>ریسک اسکالپ (%)<input id="mt4RiskScalp" type="number" min="0.01" max="100" step="0.01" placeholder="درصد ریسک"></label>
+   <label>ریسک سوئینگ (%)<input id="mt4RiskSwing" type="number" min="0.01" max="100" step="0.01" placeholder="درصد ریسک"></label>
+   <label>ریسک چندروزه (%)<input id="mt4RiskMulti" type="number" min="0.01" max="100" step="0.01" placeholder="درصد ریسک"></label>
   </div>
-  <label>حجم ثابت در صورت انتخاب روش حجم ثابت (لات)<input id="mt4FixedLots" type="number" min="0.01" step="0.01" value="0.01"></label>
+  <label>حجم ثابت در صورت انتخاب روش حجم ثابت (لات)<input id="mt4FixedLots" type="number" min="0.01" step="0.01" placeholder="حجم لات"></label>
   <h3>فعال‌سازی معاملات خودکار</h3>
   <label>اجازه اجرای خودکار سفارش‌ها<select id="mt4AutoTrading"><option value="false">خاموش — فقط تحلیل و ثبت تنظیمات</option><option value="true">روشن — ارسال سفارش از طریق EA متاتریدر</option></select></label>
   <p class="small">نوع حساب DEMO یا REAL که بالاتر انتخاب کرده‌ای، هنگام ساخت فایل MT4 اعمال می‌شود. روشن‌کردن این گزینه برای حساب واقعی به معنی اجازه شما برای EA روی حساب REAL است.</p>
   <h3>سقف سود و زیان حساب</h3>
   <div class="row">
-   <label>هدف سود روزانه (%) — هدف ارزیابی، بدون سقف سود<input id="mt4ProfitTarget" type="number" min="0" max="1000" step="0.1" value="20"></label>
-   <label>حداکثر افت کل حساب (%)<input id="mt4MaxLoss" type="number" min="0" max="100" step="0.1" value="15"></label>
+   <label>هدف سود روزانه (%) — هدف ارزیابی، بدون سقف سود<input id="mt4ProfitTarget" type="number" min="0" max="1000" step="0.1" placeholder="درصد هدف"></label>
+   <label>حداکثر افت کل حساب (%)<input id="mt4MaxLoss" type="number" min="0" max="100" step="0.1" placeholder="درصد حداکثر زیان"></label>
   </div>
   <div class="row">
-   <label>توقف سود روزانه (%) — صفر یعنی غیرفعال<input id="mt4DailyProfit" type="number" min="0" max="100" step="0.1" value="0"></label>
-   <label>توقف زیان روزانه (%) — صفر یعنی غیرفعال<input id="mt4DailyLoss" type="number" min="0" max="100" step="0.1" value="0"></label>
+   <label>توقف سود روزانه (%) — صفر یعنی غیرفعال<input id="mt4DailyProfit" type="number" min="0" max="100" step="0.1" placeholder="درصد؛ صفر=خاموش"></label>
+   <label>توقف زیان روزانه (%) — صفر یعنی غیرفعال<input id="mt4DailyLoss" type="number" min="0" max="100" step="0.1" placeholder="درصد؛ صفر=خاموش"></label>
   </div>
   <div class="row">
-   <label>توقف سود هفتگی (%) — صفر یعنی غیرفعال<input id="mt4WeeklyProfit" type="number" min="0" max="500" step="0.1" value="0"></label>
-   <label>توقف زیان هفتگی (%) — صفر یعنی غیرفعال<input id="mt4WeeklyLoss" type="number" min="0" max="100" step="0.1" value="0"></label>
+   <label>توقف سود هفتگی (%) — صفر یعنی غیرفعال<input id="mt4WeeklyProfit" type="number" min="0" max="500" step="0.1" placeholder="درصد؛ صفر=خاموش"></label>
+   <label>توقف زیان هفتگی (%) — صفر یعنی غیرفعال<input id="mt4WeeklyLoss" type="number" min="0" max="100" step="0.1" placeholder="درصد؛ صفر=خاموش"></label>
   </div>
   <div class="row">
    <label>اجرای اسکالپ<select id="mt4EnableScalp"><option value="true">فعال</option><option value="false">غیرفعال</option></select></label>
@@ -165,8 +165,27 @@
    <label>اجرای چندروزه<select id="mt4EnableMulti"><option value="true">فعال</option><option value="false">غیرفعال</option></select></label>
   </div>
   <div class="row">
-   <label>حداکثر اسپرد مجاز (پوینت)<input id="mt4MaxSpread" type="number" min="1" max="1000" step="1" value="35"></label>
-   <label>لغزش مجاز (پوینت)<input id="mt4Slippage" type="number" min="0" max="500" step="1" value="20"></label>
+   <label>حداکثر اسپرد مجاز (پوینت)<input id="mt4MaxSpread" type="number" min="1" max="1000" step="1" placeholder="پوینت"></label>
+   <label>لغزش مجاز (پوینت)<input id="mt4Slippage" type="number" min="0" max="500" step="1" placeholder="پوینت"></label>
+  </div>
+  <h3>کنترل اجرای MT4 و مدیریت پوزیشن</h3>
+  <div class="row">
+   <label>فاصله بررسی صف (ثانیه)<input id="mt4PollSeconds" type="number" min="1" max="60" step="1" placeholder="ثانیه"></label>
+   <label>شماره جادویی EA<input id="mt4MagicNumber" type="number" min="1" step="1" placeholder="عدد یکتا"></label>
+  </div>
+  <div class="row">
+   <label>حداکثر انحراف ورود اسکالپ (پیپ)<input id="mt4DeviationScalp" type="number" min="0" step="any" placeholder="پیپ"></label>
+   <label>حداکثر انحراف ورود سوئینگ (پیپ)<input id="mt4DeviationSwing" type="number" min="0" step="any" placeholder="پیپ"></label>
+   <label>حداکثر انحراف ورود چندروزه (پیپ)<input id="mt4DeviationMulti" type="number" min="0" step="any" placeholder="پیپ"></label>
+  </div>
+  <div class="row">
+   <label><input id="mt4BreakEven" type="checkbox"> فعال‌سازی سر‌به‌سر</label>
+   <label>انتقال به سر‌به‌سر در چند R<input id="mt4BreakEvenR" type="number" min="0" step="any" placeholder="R"></label>
+   <label><input id="mt4Trailing" type="checkbox"> فعال‌سازی حد ضرر متحرک</label>
+  </div>
+  <div class="row">
+   <label>شروع تریل در چند R<input id="mt4TrailAtR" type="number" min="0" step="any" placeholder="R"></label>
+   <label>فاصله تریل (R)<input id="mt4TrailDistanceR" type="number" min="0" step="any" placeholder="R"></label>
   </div>
   <p class="small">درصد توقف سود و زیان روزانه و هفتگی را خود کاربر بر اساس سرمایه حساب وارد می‌کند؛ مقدار صفر یعنی هنوز تعیین نشده و محدودیت مربوطه غیرفعال است. حساب DEMO و REAL هر دو قابل انتخاب و ثبت هستند. سرمایه مبنا، سقف زیان کل و ریسک هر معامله قابل تنظیم‌اند. در فایل تنظیمات MT4، نوع حساب انتخابی و کلید اجازه معاملات خودکار اعمال می‌شود. تمام درصدهای سود و زیان و ریسک توسط کاربر قابل تعیین‌اند.</p>
   <div class="row">
