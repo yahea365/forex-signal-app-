@@ -198,10 +198,11 @@ def _apply_pair_eligibility_guard(
 
     errors: list[str] = []
     quote = quote if isinstance(quote, dict) else {}
+    source = str(quote.get("source") or "").strip()
+    targets: list[float] = []
     try:
         bid, ask = float(quote.get("bid")), float(quote.get("ask"))
         quote_ts = int(quote.get("ts"))
-        source = str(quote.get("source") or "").strip()
         age_ms = int(now_ms or 0) - quote_ts
         if not (math.isfinite(bid) and math.isfinite(ask) and 0 < bid < ask):
             errors.append("INVALID_BID_ASK")
@@ -230,14 +231,15 @@ def _apply_pair_eligibility_guard(
         normalized_targets = [round(float(value), 3) for value in targets]
         if any(not math.isfinite(value) or value <= 0 for value in normalized_targets):
             raise ValueError("target values")
+        targets = normalized_targets
         signal["take_profits"] = normalized_targets
     except (TypeError, ValueError, OverflowError):
+        targets = []
         errors.append("INVALID_TAKE_PROFITS")
 
     direction = str(signal.get("direction") or "").upper()
     entry = signal.get("entry")
     stop = signal.get("stop_loss")
-    targets = signal.get("take_profits")
     if direction not in ("BUY", "SELL"):
         errors.append("INVALID_DIRECTION")
     elif isinstance(entry, (int, float)) and isinstance(stop, (int, float)) and isinstance(targets, list):
