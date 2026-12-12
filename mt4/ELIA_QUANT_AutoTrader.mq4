@@ -126,7 +126,16 @@ bool ModeEnabled(string mode) {
 }
 
 double LotsForRisk(double entry,double sl,string mode) {
-   if(!UseRiskPercent) return FixedLots;
+   double step=MarketInfo(Symbol(),MODE_LOTSTEP);
+   double minLot=MarketInfo(Symbol(),MODE_MINLOT);
+   double maxLot=MarketInfo(Symbol(),MODE_MAXLOT);
+   if(step<=0 || minLot<=0 || maxLot<minLot) return 0;
+   int lotDigits=(step>=1.0?0:step>=0.1?1:step>=0.01?2:3);
+   if(!UseRiskPercent) {
+      if(FixedLots<minLot) return 0;
+      double fixed=MathMin(maxLot,MathFloor(FixedLots/step)*step);
+      return NormalizeDouble(fixed,lotDigits);
+   }
    StringToLower(mode);
    double riskPercent=(mode=="scalp"?RiskPercentScalp:mode=="swing"?RiskPercentSwing:RiskPercentMultiDay);
    if(riskPercent<=0) return 0;
@@ -136,14 +145,10 @@ double LotsForRisk(double entry,double sl,string mode) {
    double distance=MathAbs(entry-sl);
    if(tickValue<=0 || tickSizePrice<=0 || distance<=0) return 0;
    double lots=riskCash/(distance/tickSizePrice*tickValue);
-   double step=MarketInfo(Symbol(),MODE_LOTSTEP);
-   double minLot=MarketInfo(Symbol(),MODE_MINLOT);
-   double maxLot=MarketInfo(Symbol(),MODE_MAXLOT);
-   if(step<=0 || lots<minLot) return 0;
+   if(lots<minLot) return 0;
    lots=MathFloor(lots/step)*step;
    if(lots<minLot) return 0;
    lots=MathMin(maxLot,lots);
-   int lotDigits=(step>=1.0?0:step>=0.1?1:step>=0.01?2:3);
    return NormalizeDouble(lots,lotDigits);
 }
 
@@ -255,7 +260,7 @@ void ManagePositions() {
 void UpdateDayBaseline() {
    datetime now=TimeCurrent();
    int day=TimeDayOfYear(now);
-   int week=(int)(now/604800);
+   int week=TimeYear(now)*54 + (TimeDayOfYear(now)-((TimeDayOfWeek(now)+6)%7))/7;
    if(day!=g_dayOfYear) { g_dayOfYear=day; g_dayStartEquity=AccountEquity(); }
    if(week!=g_weekOfYear) { g_weekOfYear=week; g_weekStartEquity=AccountEquity(); }
 }
