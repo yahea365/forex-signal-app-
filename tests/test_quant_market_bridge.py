@@ -84,9 +84,9 @@ def test_readonly_bridge_builds_two_pair_multiframe_snapshot(monkeypatch):
     def fake_usdjpy_m5(snapshot, now_ms):
         rows = [{"ts": now_ms - (40-i) * market_bridge.FRAME_MS["M5"],
                  "open": 150.0, "high": 150.1, "low": 149.9, "close": 150.0,
-                 "complete": True} for i in range(40)]
+                 "complete": True} for i in range(60)]
         snapshot["bars"]["USDJPY"]["M5"] = rows
-        return {"state": "READY", "bars": 40, "source": "Dukascopy real tick midpoint M5",
+        return {"state": "READY", "bars": 60, "source": "Dukascopy real tick midpoint M5",
                 "latest_bar_ts": rows[-1]["ts"], "age_ms": 0, "cache_refreshed": True,
                 "cache_age_ms": 0, "refresh_error": None}
     monkeypatch.setattr(market_bridge, "_refresh_usdjpy_m5_history", fake_usdjpy_m5)
@@ -98,7 +98,7 @@ def test_readonly_bridge_builds_two_pair_multiframe_snapshot(monkeypatch):
     assert result["report"]["total_timeframes"] == 15
     assert result["report"]["optional_timeframes"] == []
     assert result["report"]["candles"]["USDJPY"]["M5"]["state"] == "READY"
-    assert len(result["snapshot"]["bars"]["USDJPY"]["M5"]) == 40
+    assert len(result["snapshot"]["bars"]["USDJPY"]["M5"]) == 60
     assert result["report"]["fresh_quotes"] == 3
     assert set(result["snapshot"]["bars"]) == {"EURUSD", "GBPUSD", "USDJPY"}
     assert result["snapshot"]["quotes"]["EURUSD"]["source"].startswith("BiQuote:")
