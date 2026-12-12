@@ -291,3 +291,48 @@ def test_scalp_release_status_only_publishes_gated_directional_decisions():
     assert _scalp_release_status("WAIT") == "WAIT"
 
 # Regression guard: probationary publication does not weaken ScalpDecisionEngine gates.
+
+
+def test_probationary_scalp_release_is_visible_and_never_enables_execution(monkeypatch, tmp_path):
+    from app.quant_lab import scalping
+    from app.quant_lab.scalping import (
+        ScalpDecision, ScalpTarget, ScalpTracker, evaluate_scalp_snapshot,
+    )
+
+    ctx_template = _balanced_scalp_context()
+    m15, h1 = ctx_template.m15, ctx_template.h1
+    monkeypatch.setattr(scalping, "frame_from_snapshot", lambda rows: m15 if len(rows) == 1 else h1)
+    monkeypatch.setattr(scalping, "gate_data", lambda cfg, a, b: (True, ""))
+    monkeypatch.setattr(scalping, "_probability_distribution",
+                        lambda model: {"DOWN": .20, "FLAT": .20, "UP": .60})
+
+    class FakeEngine:
+        cfg = ScalpConfig()
+        def decide(self, ctx):
+            if ctx.pair == "EURUSD":
+                target = ScalpTarget(6.0, 5.0, ctx.ask, "BUY", ctx.ask + .0006, ctx.ask - .0005)
+                return ScalpDecision("BUY", ctx.pair, .60, [], ["TEST_VALIDATED"], target, {})
+            return ScalpDecision("NO_TRADE", ctx.pair, .0, ["LOW_DIRECTIONAL_PROBABILITY"])
+
+    tracker = ScalpTracker(ScalpConfig(), tmp_path / "scalp-state.json")
+    snapshot = {
+        "now_ms": int(datetime(2026, 1, 7, 9, tzinfo=timezone.utc).timestamp() * 1000),
+        "bars": {"EURUSD": {"M15": [{}], "H1": [{}, {}]},
+                 "GBPUSD": {"M15": [{}], "H1": [{}, {}]}},
+        "quotes": {"EURUSD": {"bid": 1.08000, "ask": 1.08005},
+                   "GBPUSD": {"bid": 1.27000, "ask": 1.27005}},
+        "news": {"events": []},
+    }
+    models = {"EURUSD": {"SCALP": {"ready": True}},
+              "GBPUSD": {"SCALP": {"ready": True}}}
+    result = evaluate_scalp_snapshot(snapshot, {"symbols": {}}, models,
+                                     tracker, FakeEngine())
+
+    assert result["release_status"] == "PROBATIONARY_ACTIVE"
+    assert result["active_signal_count"] == 1
+    assert result["symbols"]["EURUSD"]["signal_status"] == "PROBATIONARY_ACTIVE"
+    assert result["symbols"]["EURUSD"]["signal_channel"] == "PROBATIONARY_ADVISORY"
+    assert result["symbols"]["GBPUSD"]["signal_status"] == "WAIT"
+    assert result["execution_enabled"] is False
+    assert result["broker_orders_enabled"] is False
+    assert len(tracker.open_candidates()) == 1
