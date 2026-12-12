@@ -123,7 +123,7 @@ public final class MainActivity extends Activity {
 
     private void createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "هشدارهای صوتی و متنی اخبار Elia Trade", NotificationManager.IMPORTANCE_HIGH);
+            NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "هشدارهای صوتی و متنی اخبار ELIA QUANT", NotificationManager.IMPORTANCE_HIGH);
             channel.setDescription("هشدارهای صوتی و متنی اخبار مهم؛ نمایش روی صفحه قفل گوشی");
             channel.enableVibration(true);
             channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);

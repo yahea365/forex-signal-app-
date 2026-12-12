@@ -29,6 +29,42 @@ class FakeClient:
     def __init__(self,payload): self.payload=payload
     def get(self,*args,**kwargs): return FakeResponse(self.payload)
 
+def test_continuous_m5_tail_stops_at_missing_real_candle():
+    from app.dukascopy_history_provider import _continuous_m5_tail
+    base = int(datetime(2026, 12, 7, 8, 0, tzinfo=timezone.utc).timestamp() * 1000)
+    rows = []
+    for i in range(12):
+        ts = base + i * 300000
+        if i >= 8:
+            ts += 300000
+        price = 155.0 + i * .001
+        rows.append({"ts": ts, "open": price, "high": price + .002,
+                     "low": price - .002, "close": price, "complete": True})
+    tail = _continuous_m5_tail(rows)
+    assert len(tail) == 4
+    assert tail[0]["ts"] == rows[8]["ts"]
+
+
+def test_dukascopy_m5_builder_uses_real_jpy_ticks_and_closed_buckets():
+    from app.dukascopy_history_provider import fetch_dukascopy_m5
+    now = int(datetime(2026, 1, 3, 12, 0, tzinfo=timezone.utc).timestamp() * 1000)
+    raw = b"".join([
+        struct.pack(">IIIff", 1000, 155123, 155113, 1.0, 1.0),
+        struct.pack(">IIIff", 301000, 155223, 155213, 1.0, 1.0),
+    ])
+    class Bi5Response:
+        status_code = 200
+        content = lzma.compress(raw)
+        def raise_for_status(self): return None
+    class Bi5Client:
+        def get(self, *args, **kwargs): return Bi5Response()
+    result = fetch_dukascopy_m5(days=1, now_ms=now, client=Bi5Client())
+    assert len(result["USDJPY"]) == 2
+    assert result["USDJPY"][0]["close"] == 155.118
+    assert result["USDJPY"][1]["close"] == 155.218
+    assert all(row["complete"] is True for row in result["USDJPY"])
+
+
 def test_yahoo_chart_adapter_builds_closed_real_m15_rows():
     now=int(time.time()*1000)
     stamps=[(now-600*900000+i*900000)//1000 for i in range(600)]

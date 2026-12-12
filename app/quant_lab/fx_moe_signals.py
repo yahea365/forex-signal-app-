@@ -1,5 +1,7 @@
 """FX-only Mixture-of-Experts overlay for the independent ELIA QUANT app.
 
+USDJPY uses JPY-specific quote precision and pip-cost accounting.
+
 This module is deliberately isolated from the shared Elia Trade signal engine.
 It accepts only EURUSD and GBPUSD, adds advisory swing/multi-day candidates
 without changing or removing baseline signals, and never executes orders.
@@ -14,8 +16,8 @@ from math import isfinite, log, sqrt
 from statistics import mean
 from typing import Any, Sequence
 
-SUPPORTED = {"EURUSD", "GBPUSD"}
-MODEL_VERSION = "elia-quant-fx-moe-v1.0"
+SUPPORTED = {"EURUSD", "GBPUSD", "USDJPY"}
+MODEL_VERSION = "elia-quant-fx-moe-v1.1"
 
 
 def _num(value: Any, default: float = 0.0) -> float:
@@ -268,7 +270,8 @@ def _historical_excursions(bars: Sequence[Any], direction: str, holding: int) ->
             "p65_mfe": round(_quantile(mfes, .65), 8), "status": "HISTORICAL_ESTIMATE"}
 
 
-def _risk_plan(bars: Sequence[Any], direction: str, holding: int) -> dict[str, Any] | None:
+def _risk_plan(bars: Sequence[Any], direction: str, holding: int,
+               price_decimals: int = 5) -> dict[str, Any] | None:
     if len(bars) < 35:
         return None
     entry = _num(getattr(bars[-1], "close", 0))
@@ -290,9 +293,9 @@ def _risk_plan(bars: Sequence[Any], direction: str, holding: int) -> dict[str, A
     target_distance = max(1.25 * stop_distance, 1.4 * atr, mfe)
     sign = 1.0 if direction == "BUY" else -1.0
     return {
-        "entry": round(entry, 5),
-        "stop_loss": round(entry - sign * stop_distance, 5),
-        "take_profits": [round(entry + sign * target_distance * k, 5) for k in (1.0, 1.7, 2.4)],
+        "entry": round(entry, price_decimals),
+        "stop_loss": round(entry - sign * stop_distance, price_decimals),
+        "take_profits": [round(entry + sign * target_distance * k, price_decimals) for k in (1.0, 1.7, 2.4)],
         "atr": round(atr, 6),
         "stop_distance": round(stop_distance, 6),
         "target_distance": round(target_distance, 6),
@@ -478,7 +481,9 @@ def _candidate(market: Any, symbol: str, cycle: str, experts: dict[str, dict[str
         return None
     direction = "BUY" if raw_score > 0 else "SELL"
     quote = market.ask if direction == "BUY" else market.bid
-    risk = _risk_plan(main_bars, direction, holding)
+    price_decimals = 3 if symbol == "USDJPY" else 5
+    pip_size = 0.01 if symbol == "USDJPY" else 0.0001
+    risk = _risk_plan(main_bars, direction, holding, price_decimals=price_decimals)
     if not risk:
         return None
     spread_price = max(0.0, _num(market.ask) - _num(market.bid))
@@ -493,9 +498,9 @@ def _candidate(market: Any, symbol: str, cycle: str, experts: dict[str, dict[str
     # the quote rather than a candle close.
     sign = 1 if direction == "BUY" else -1
     shift = _num(quote) - risk["entry"]
-    risk["entry"] = round(_num(quote), 5)
-    risk["stop_loss"] = round(risk["stop_loss"] + shift, 5)
-    risk["take_profits"] = [round(x + shift, 5) for x in risk["take_profits"]]
+    risk["entry"] = round(_num(quote), price_decimals)
+    risk["stop_loss"] = round(risk["stop_loss"] + shift, price_decimals)
+    risk["take_profits"] = [round(x + shift, price_decimals) for x in risk["take_profits"]]
     if not (_num(risk["entry"]) > 0 and
             ((direction == "BUY" and risk["stop_loss"] < risk["entry"] < risk["take_profits"][0]) or
              (direction == "SELL" and risk["take_profits"][0] < risk["entry"] < risk["stop_loss"]))):
@@ -533,12 +538,13 @@ def _candidate(market: Any, symbol: str, cycle: str, experts: dict[str, dict[str
         "rationale": rationale,
         "invalidation": "ابطال ساختار اخیر قیمت یا لمس حد ضرر",
         "alternative_scenario": "در صورت تغییر رژیم یا تضعیف امتیاز خبره‌ها، سناریوی مخالف بازبینی شود.",
-        "cost_pips": round(max(0.0, (_num(market.ask)-_num(market.bid))/0.0001), 3),
+        "cost_pips": round(max(0.0, (_num(market.ask)-_num(market.bid))/pip_size), 3),
+        "pip_size": pip_size, "price_decimals": price_decimals,
         "status": "ACTIVE",
         "reversal_confirmation": (_swing_reversal_confirmation(market, direction)
                                   if cycle == "SWING" else None),
         "source": "QUANT_FX_MOE",
-        "model_version": MODEL_VERSION,
+        "model_version": MODEL_VERSION, "execution_enabled": False,
         "moe": {"score": score, "raw_score": round(raw_score, 4), "cost_factor": round(cost_factor, 4),
                 "spread_to_atr": round(spread_to_atr, 4), "regime": regime, "active_experts": blend["active"],
                 "coverage": blend["coverage"], "aleatoric_uncertainty": blend["aleatoric_uncertainty"],
@@ -580,7 +586,7 @@ def enrich_fx_moe(market: Any, result: dict[str, Any], snapshot: dict[str, Any],
         "intermarket": _intermarket_expert(h1, dxy.get("bars")),
     }
     diagnostics = {
-        "version": MODEL_VERSION, "pair_scope": ["EURUSD", "GBPUSD"],
+        "version": MODEL_VERSION, "pair_scope": sorted(SUPPORTED),
         "regime": _regime(trend["H4"], trend["H1"]),
         "experts": experts,
         "alpha_beta": {

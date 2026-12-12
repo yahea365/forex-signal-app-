@@ -81,13 +81,24 @@ def test_readonly_bridge_builds_two_pair_multiframe_snapshot(monkeypatch):
                 "complete": True}]
         return {"symbols": {}, "cache_refreshed": False, "refresh_error": None}
     monkeypatch.setattr(market_bridge, "_refresh_predictive_m15_history", fake_predictive_history)
+    def fake_usdjpy_m5(snapshot, now_ms):
+        rows = [{"ts": now_ms - (60-i) * market_bridge.FRAME_MS["M5"],
+                 "open": 150.0, "high": 150.1, "low": 149.9, "close": 150.0,
+                 "complete": True} for i in range(60)]
+        snapshot["bars"]["USDJPY"]["M5"] = rows
+        return {"state": "READY", "bars": 60, "source": "Dukascopy real tick midpoint M5",
+                "latest_bar_ts": rows[-1]["ts"], "age_ms": 0, "cache_refreshed": True,
+                "cache_age_ms": 0, "refresh_error": None}
+    monkeypatch.setattr(market_bridge, "_refresh_usdjpy_m5_history", fake_usdjpy_m5)
     result = market_bridge.build_readonly_snapshot()
     assert result["state"] == "READY"
     assert result["report"]["read_only"] is True
     assert result["report"]["write_requests"] == 0
-    assert result["report"]["ready_timeframes"] == 14
-    assert result["report"]["total_timeframes"] == 14
-    assert result["report"]["optional_timeframes"] == ["USDJPY:M5"]
+    assert result["report"]["ready_timeframes"] == 15
+    assert result["report"]["total_timeframes"] == 15
+    assert result["report"]["optional_timeframes"] == []
+    assert result["report"]["candles"]["USDJPY"]["M5"]["state"] == "READY"
+    assert len(result["snapshot"]["bars"]["USDJPY"]["M5"]) == 60
     assert result["report"]["fresh_quotes"] == 3
     assert set(result["snapshot"]["bars"]) == {"EURUSD", "GBPUSD", "USDJPY"}
     assert result["snapshot"]["quotes"]["EURUSD"]["source"].startswith("BiQuote:")
@@ -140,6 +151,36 @@ def test_predictive_history_supplements_300_bar_mirror_and_caches(tmp_path, monk
     assert second["cache_refreshed"] is False
     assert len(calls) == 1
 
+
+
+def test_usdjpy_m5_history_uses_real_provider_and_caches(tmp_path, monkeypatch):
+    now = (int(time.time() * 1000) // market_bridge.FRAME_MS["M5"]) * market_bridge.FRAME_MS["M5"]
+    rows = [
+        {"ts": now - (60-i) * market_bridge.FRAME_MS["M5"],
+         "open": 155.0 + i * .001, "high": 155.002 + i * .001,
+         "low": 154.998 + i * .001, "close": 155.001 + i * .001,
+         "complete": True}
+        for i in range(60)
+    ]
+    calls = []
+    def fake_history(*, days, symbols, now_ms):
+        calls.append((days, symbols, now_ms))
+        return {"USDJPY": rows}
+    monkeypatch.setattr(dukascopy_history_provider, "fetch_dukascopy_m5", fake_history)
+    monkeypatch.setattr(market_bridge, "M5_HISTORY_PATH", tmp_path / "m5.json")
+    monkeypatch.setattr(market_bridge, "_m5_history_cache", None)
+    snapshot = {"bars": {"USDJPY": {"M5": []}}}
+
+    first = market_bridge._refresh_usdjpy_m5_history(snapshot, now)
+    assert first["state"] == "READY"
+    assert first["bars"] == 60
+    assert len(snapshot["bars"]["USDJPY"]["M5"]) == 60
+    assert calls[0][0:2] == (3, ("USDJPY",))
+    assert (tmp_path / "m5.json").is_file()
+
+    second = market_bridge._refresh_usdjpy_m5_history(snapshot, now + 60_000)
+    assert second["cache_refreshed"] is False
+    assert len(calls) == 1
 
 
 def test_predictive_history_failure_is_backed_off(tmp_path, monkeypatch):

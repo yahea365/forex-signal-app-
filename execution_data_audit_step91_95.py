@@ -64,8 +64,11 @@ def _percentile(values: list[float], q: float) -> float | None:
     return ordered[lo] + (ordered[hi] - ordered[lo]) * (pos - lo)
 
 
-def audit_bid_ask_pair(bid_path: str | Path, ask_path: str | Path) -> dict[str, Any]:
+def audit_bid_ask_pair(bid_path: str | Path, ask_path: str | Path, pip_size: float = PIP) -> dict[str, Any]:
     """Strictly audit two OHLC files and calculate observed open-spread distribution."""
+    if isinstance(pip_size, bool) or not isinstance(pip_size, (int, float)) or not math.isfinite(float(pip_size)) or pip_size <= 0:
+        raise ValueError("pip_size must be finite and positive")
+    pip_size = float(pip_size)
     bid, bd = _read_ohlc(bid_path)
     ask, ad = _read_ohlc(ask_path)
     bid_ts, ask_ts = set(bid), set(ask)
@@ -77,7 +80,7 @@ def audit_bid_ask_pair(bid_path: str | Path, ask_path: str | Path) -> dict[str, 
         if any(a[k] < b[k] for k in ("open", "high", "low", "close")):
             crossed += 1
             continue
-        spreads.append((a["open"] - b["open"]) / PIP)
+        spreads.append((a["open"] - b["open"]) / pip_size)
     missing_bid = len(ask_ts - bid_ts)
     missing_ask = len(bid_ts - ask_ts)
     gaps = [common[i] - common[i - 1] for i in range(1, len(common))]
@@ -94,6 +97,7 @@ def audit_bid_ask_pair(bid_path: str | Path, ask_path: str | Path) -> dict[str, 
     ) else "REJECT_DATA_INTEGRITY"
     return {
         "status": status,
+        "pip_size": pip_size,
         "bid_rows_seen": bd["rows_seen"], "ask_rows_seen": ad["rows_seen"],
         "bid_invalid_rows": bd["invalid_rows"], "ask_invalid_rows": ad["invalid_rows"],
         "bid_duplicate_timestamps": bd["duplicate_timestamps"],

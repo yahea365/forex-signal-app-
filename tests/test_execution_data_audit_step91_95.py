@@ -19,6 +19,16 @@ def test_audit_aligned_bid_ask_and_spread(tmp_path):
     assert out['spread_open_pips']['p50']==pytest.approx(1.5)
 
 
+def test_audit_uses_jpy_pip_size_for_usdjpy(tmp_path):
+    b=tmp_path/'jpy-b.csv'; a=tmp_path/'jpy-a.csv'
+    write(b, [[900000,150.123,150.125,150.121,150.123]])
+    write(a, [[900000,150.133,150.135,150.131,150.133]])
+    out=audit_bid_ask_pair(b,a,pip_size=0.01)
+    assert out['status']=='PASS_DATA_INTEGRITY'
+    assert out['pip_size']==0.01
+    assert out['spread_open_pips']['p50']==pytest.approx(1.0)
+
+
 def test_audit_rejects_timestamp_mismatch(tmp_path):
     b=tmp_path/'b.csv'; a=tmp_path/'a.csv'
     write(b, [[900000,1.1,1.101,1.099,1.1]])

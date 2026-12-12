@@ -79,6 +79,7 @@ def load_profile(env: Optional[Mapping[str, str]] = None):
 SYMBOL_ENV_PREFIXES = {
     'EUR/USD': 'EURUSD_',
     'GBP/USD': 'GBPUSD_',
+    'USD/JPY': 'USDJPY_',
 }
 
 

@@ -4,6 +4,7 @@ No broker orders. Includes historical spread through executable-side fills;
 commission, swap and slippage remain configurable/unknown.
 """
 import csv
+import math
 from pathlib import Path
 import forex_dual_research_2y_audit as research
 
@@ -13,6 +14,7 @@ FILES = {
     'GBP/USD': ('gbpusd-m15-bid-2024-12-01-2026-12-05T07-10.csv', 'gbpusd-m15-ask-2y.csv'),
 }
 PIP = 0.0001
+PIP_BY_SYMBOL = {'EURUSD': 0.0001, 'GBPUSD': 0.0001, 'USDJPY': 0.01}
 EXTRA_COST_PIPS_PER_ROUND_TURN = 0.0  # set only when broker commission is known
 
 
@@ -37,7 +39,7 @@ def load_pair(bid_name, ask_name):
     return paired
 
 
-def run_bidask(paired, signals, strategy, start, stop, *, entry_stop=None, reject_gap_crossing=False, extra_cost_pips=None):
+def run_bidask(paired, signals, strategy, start, stop, *, entry_stop=None, reject_gap_crossing=False, extra_cost_pips=None, pip_size=PIP):
     """Simulate matched BID/ASK fills.
 
     `stop` is the exclusive exit-data boundary. `entry_stop` optionally limits
@@ -52,6 +54,9 @@ def run_bidask(paired, signals, strategy, start, stop, *, entry_stop=None, rejec
         raise ValueError('invalid entry/exit boundaries')
     if extra_cost_pips is None:
         extra_cost_pips = EXTRA_COST_PIPS_PER_ROUND_TURN
+    if not isinstance(pip_size, (int, float)) or isinstance(pip_size, bool) or not math.isfinite(float(pip_size)) or pip_size <= 0:
+        raise ValueError('pip_size must be finite and positive')
+    pip_size = float(pip_size)
     if not isinstance(extra_cost_pips, (int, float)) or extra_cost_pips < 0:
         raise ValueError('extra_cost_pips must be a non-negative number')
     trades=[]; next_free=start
@@ -62,7 +67,7 @@ def run_bidask(paired, signals, strategy, start, stop, *, entry_stop=None, rejec
         side=s['side']; atr=s['atr']; sig_i=s['i']
         entry = paired[i]['a_open'] if side=='BUY' else paired[i]['b_open']
         if strategy == 'SCALP':
-            dist=max(.9*atr,2*PIP); target_dist=1.5*dist; horizon=8
+            dist=max(.9*atr,2*pip_size); target_dist=1.5*dist; horizon=8
         else:
             prev=paired[max(0,sig_i-8):sig_i]
             if len(prev)<8: continue
@@ -103,7 +108,7 @@ def run_bidask(paired, signals, strategy, start, stop, *, entry_stop=None, rejec
                     exitp=op if op<tp else tp; reason='GAP_TP' if op<tp else 'TP'; exit_i=j; break
         if exitp is None:
             x=paired[last]; exitp=x['b_close'] if side=='BUY' else x['a_close']
-        gross=((exitp-entry) if side=='BUY' else (entry-exitp))/PIP
+        gross=((exitp-entry) if side=='BUY' else (entry-exitp))/pip_size
         net=gross-float(extra_cost_pips)
         trades.append({'net':net,'gross_pips':gross,'extra_cost_pips':float(extra_cost_pips),
                        'reason':reason,'side':side,'strategy':strategy,

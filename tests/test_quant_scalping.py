@@ -5,7 +5,8 @@ import pandas as pd
 from app.quant_lab.scalping import (
     ScalpConfig, ScalpContext, ScalpDecisionEngine, ScalpTracker,
     ScalpCandidate, ScalpMetrics, ScalpModelGate, ScalpBacktest,
-    frame_from_snapshot, gate_news, gate_data, gate_session, _probability_up,
+    frame_from_snapshot, gate_news, gate_data, gate_session, events_for_pair,
+    evaluate_scalp_snapshot, _probability_up,
 )
 
 
@@ -23,6 +24,28 @@ def test_missing_probability_is_wait_not_veto_of_other_engines():
     decision = ScalpDecisionEngine(ScalpConfig(atr_percentile_max=100.0)).decide(ctx)
     assert decision.action == "NO_TRADE"
     assert "NO_VALIDATED_THREE_CLASS_PROBABILITY" in decision.reason_codes
+
+
+def test_scalp_shadow_engine_includes_all_three_pairs_and_scopes_news():
+    cfg = ScalpConfig()
+    assert cfg.enabled_pairs == ("EURUSD", "GBPUSD", "USDJPY")
+    events = [
+        {"currency": "JPY", "impact": "high", "event_at_ms": 1760000000000},
+        {"currency": "EUR", "impact": "high", "event_at_ms": 1760000000000},
+        {"currency": "USD", "impact": "medium", "event_at_ms": 1760000000000},
+    ]
+    assert [x["currency"] for x in events_for_pair(events, "USDJPY")] == ["JPY", "USD"]
+    assert [x["currency"] for x in events_for_pair(events, "EURUSD")] == ["EUR", "USD"]
+
+
+def test_scalp_snapshot_emits_usdjpy_shadow_state(tmp_path):
+    cfg = ScalpConfig()
+    tracker = ScalpTracker(cfg, tmp_path / "scalp-state.json")
+    engine = ScalpDecisionEngine(cfg)
+    snapshot = {"now_ms": 1760000000000, "news": {"events": []}, "bars": {}, "quotes": {}}
+    result = evaluate_scalp_snapshot(snapshot, {}, {}, tracker, engine)
+    assert set(result["symbols"]) == {"EURUSD", "GBPUSD", "USDJPY"}
+    assert result["execution_enabled"] is False
 
 
 def test_news_gate_only_blocks_upcoming_high_impact():
@@ -281,3 +304,12 @@ def test_sell_uses_down_probability_not_one_minus_up():
     )).decide(ctx)
     assert decision.action == "SELL"
     assert decision.confidence == .65
+
+
+
+def test_probationary_release_only_publishes_gated_directional_decisions():
+    from app.quant_lab.scalping import _scalp_release_status
+    assert _scalp_release_status("BUY") == "PROBATIONARY_ACTIVE"
+    assert _scalp_release_status("SELL") == "PROBATIONARY_ACTIVE"
+    assert _scalp_release_status("NO_TRADE") == "WAIT"
+    assert _scalp_release_status("WAIT") == "WAIT"

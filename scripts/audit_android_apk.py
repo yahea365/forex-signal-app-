@@ -10,7 +10,7 @@ import zipfile
 from pathlib import Path
 
 
-def audit_apk(apk: Path, expected_app_id: str, sdk: Path | None = None) -> dict:
+def audit_apk(apk: Path, expected_app_id: str, sdk: Path | None = None, require_internet: bool = False) -> dict:
     errors: list[str] = []
     apk = apk.resolve()
     if not apk.is_file():
@@ -39,6 +39,11 @@ def audit_apk(apk: Path, expected_app_id: str, sdk: Path | None = None) -> dict:
         package = match.group(1) if match else None
         if proc.returncode != 0 or package != expected_app_id:
             errors.append("شناسه package با شناسه مورد انتظار یکسان نیست.")
+        if require_internet:
+            permissions = subprocess.run([str(aapt), "dump", "permissions", str(apk)],
+                                         capture_output=True, text=True, timeout=20)
+            if permissions.returncode != 0 or "android.permission.INTERNET" not in permissions.stdout:
+                errors.append("مجوز INTERNET در APK آنلاین وجود ندارد؛ اتصال به سرور ممکن نیست.")
     else:
         errors.append("ابزار aapt برای تأیید package name موجود نیست.")
     signature_verified = False
@@ -59,7 +64,9 @@ if __name__ == "__main__":
     parser.add_argument("apk", type=Path)
     parser.add_argument("--app-id", required=True)
     parser.add_argument("--sdk", type=Path, default=None)
+    parser.add_argument("--require-internet", action="store_true",
+                        help="Require INTERNET permission for the online flavor.")
     args = parser.parse_args()
-    result = audit_apk(args.apk, args.app_id, args.sdk)
+    result = audit_apk(args.apk, args.app_id, args.sdk, require_internet=args.require_internet)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     raise SystemExit(0 if result["ok"] else 2)
