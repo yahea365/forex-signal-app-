@@ -19,7 +19,7 @@ def test_signal_auth_expiry_and_idempotency(tmp_path, monkeypatch):
     client = TestClient(app)
     signal_id = str(uuid.uuid4())
     payload = {"source":"elia_quant","symbol":"EURUSD","mode":"scalp","side":"BUY",
-               "entry":1.0820,"sl":1.0800,"tp":1.0850,"ttl_seconds":60,"signal_id":signal_id}
+               "entry":1.0820,"sl":1.0800,"tp":1.0850,"risk_multiplier":0.5,"ttl_seconds":60,"signal_id":signal_id}
     assert client.post("/mt4/signals", json=payload).status_code == 401
     assert client.post("/mt4/signals", json=payload,
         headers={"Authorization":"Bearer ingest-test-token-1234567890"}).status_code == 200
@@ -45,15 +45,16 @@ def test_only_active_elia_candidates_are_queued(tmp_path, monkeypatch):
             {"decision":"WATCHLIST","symbol":"GBPUSD","candidate_index":0}]},
         "symbols":{
             "EURUSD":{"signals":[{"cycle":"SCALP","motor_id":"CORE-SCALP","direction":"BUY",
-                "entry":1.0820,"stop_loss":1.0800,"take_profits":[1.0850]}]},
+                "entry":1.0820,"stop_loss":1.0800,"take_profits":[1.0850],
+                "risk_governance":{"risk_budget_multiplier":0.5}}]},
             "GBPUSD":{"signals":[{"cycle":"SWING","motor_id":"CORE-SWING","direction":"SELL",
                 "entry":1.2700,"stop_loss":1.2750,"take_profits":[1.2650]}]}}})
     assert result["queued"] == 1
     assert result["skipped"] == 1
     c = mt4_bridge._db()
     try:
-        row = c.execute("SELECT symbol,mode,entry FROM signals").fetchone()
-        assert tuple(row) == ("EURUSD","scalp",1.0820)
+        row = c.execute("SELECT symbol,mode,entry,risk_multiplier FROM signals").fetchone()
+        assert tuple(row) == ("EURUSD","scalp",1.0820,0.5)
     finally:
         c.close()
 
