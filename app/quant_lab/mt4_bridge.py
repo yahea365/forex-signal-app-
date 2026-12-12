@@ -6,7 +6,7 @@ Use a persistent ELIA_MT4_DB path on Railway. Never expose the ingest endpoint p
 without its separate secret. The MT4 EA must be configured with the same account token.
 """
 from __future__ import annotations
-import json, os, sqlite3, time, uuid
+import json, os, sqlite3, time, uuid, secrets
 from typing import Literal
 from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -40,7 +40,7 @@ def _db():
 
 def _auth(value: str | None, env: str):
     expected=os.getenv(env, "")
-    if len(expected)<24 or not value or value != "Bearer "+expected:
+    if len(expected)<24 or not value or not secrets.compare_digest(value, "Bearer "+expected):
         raise HTTPException(401, "invalid bridge credentials")
 
 class SignalIn(BaseModel):
