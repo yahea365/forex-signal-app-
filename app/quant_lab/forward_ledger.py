@@ -1,4 +1,7 @@
-"""SQLite forward-prediction ledger for auditable out-of-sample evaluation."""
+"""SQLite forward-prediction ledger for auditable out-of-sample evaluation.
+
+USDJPY costs use the JPY pip convention (0.01); EURUSD/GBPUSD retain 0.0001.
+"""
 from __future__ import annotations
 import os, sqlite3, json, time, uuid, math
 from pathlib import Path
