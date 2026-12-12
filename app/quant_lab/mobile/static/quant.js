@@ -567,6 +567,30 @@ $('resolveForecast').onclick=async()=>{
  }catch(e){show('ledgerOutput','خطا در ثبت نتیجه: '+e.message);}
 };
 
+
+const AUTO_CONFIG_KEY='elia_quant_mt4_config_v1';
+const autoConfigFields=['atAccountType','atBroker','atServer','atLogin','atCurrency','atEquity','atEUR','atGBP','atJPY','atStrategy','atTimeframe','atMaxTrades','atLotMode','atFixedLot','atRiskTrade','atDailyLoss','atDailyProfit','atMaxDrawdown','atSLMode','atSLPips','atTPMode','atTPPips','atRR','atSpread','atSlippage','atCommission','atNewsFilter','atFridayClose','atBreakEven','atTrailing','atPartial','atReverseExit'];
+function readAutoConfig(){try{return JSON.parse(localStorage.getItem(AUTO_CONFIG_KEY)||'{}')}catch(_){return {}}}
+function loadAutoConfig(){
+ const data=readAutoConfig();
+ autoConfigFields.forEach(id=>{const el=$(id);if(!el)return;if(el.type==='checkbox')el.checked=!!data[id];else el.value=data[id]??'';});
+ $('autoConfigStatus').textContent=Object.keys(data).length?'تنظیمات ذخیره‌شده روی این گوشی بارگذاری شد.':'تنظیمات هنوز وارد نشده‌اند.';
+}
+function saveAutoConfig(){
+ const data={schema:1,updatedAt:new Date().toISOString()};
+ autoConfigFields.forEach(id=>{const el=$(id);if(!el)return;data[id]=el.type==='checkbox'?el.checked:el.value.trim();});
+ const numeric=['atEquity','atMaxTrades','atFixedLot','atRiskTrade','atDailyLoss','atDailyProfit','atMaxDrawdown','atSLPips','atTPPips','atRR','atSpread','atSlippage','atCommission'];
+ for(const id of numeric){if(data[id]!==''&&(!Number.isFinite(Number(data[id]))||Number(data[id])<0)){show('autoConfigStatus','مقدار نامعتبر در '+id+'؛ تنظیمات ذخیره نشد.');return;}}
+ if(data.atRiskTrade!==''&&Number(data.atRiskTrade)>100){show('autoConfigStatus','ریسک هر معامله نمی‌تواند بیش از ۱۰۰٪ باشد.');return;}
+ if(data.atDailyLoss!==''&&Number(data.atDailyLoss)>100){show('autoConfigStatus','حداکثر زیان روزانه نمی‌تواند بیش از ۱۰۰٪ باشد.');return;}
+ if(data.atMaxDrawdown!==''&&Number(data.atMaxDrawdown)>100){show('autoConfigStatus','حداکثر افت سرمایه نمی‌تواند بیش از ۱۰۰٪ باشد.');return;}
+ localStorage.setItem(AUTO_CONFIG_KEY,JSON.stringify(data));
+ show('autoConfigStatus','همه تنظیمات روی همین گوشی ذخیره شد. اتصال و اجرای MT4 هنوز برقرار نیست.');
+}
+$('saveAutoConfig').onclick=saveAutoConfig;
+$('clearAutoConfig').onclick=()=>{if(!confirm('همه تنظیمات معاملات خودکار از این گوشی پاک شود؟'))return;localStorage.removeItem(AUTO_CONFIG_KEY);loadAutoConfig();};
+loadAutoConfig();
+
 refreshLedgerSelect();
 
 window.testNativeNotification=function(){const b=window.FXAndroidBridge;if(!b){alert('اعلان بومی فقط در برنامه اندروید در دسترس است.');return;}try{if(!b.hasNotificationPermission()){b.requestNotificationPermission();alert('اجازه نمایش اعلان را در پنجره اندروید فعال کن؛ سپس دوباره همین دکمه را بزن.');return;}b.showNotification('ELIA QUANT','اعلان‌ها فعال هستند؛ هشدار سیگنال جدید نیز ارسال می‌شود.');}catch(e){alert('اعلان در دسترس نیست: '+e.message);}};
