@@ -1,12 +1,12 @@
 <!doctype html>
 <!-- account-settings-navigation-hotfix -->
-<!-- ELIA QUANT 1.4.1 audited Android bundle rebuild trigger; no trading execution. -->
+<!-- ELIA QUANT 1.4.2 audited Android bundle rebuild trigger; no trading execution. -->
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#081523"><title>ELIA QUANT</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800;900&display=swap" rel="stylesheet"><link rel="stylesheet" href="/static/quant.css?v=1.4.1">
-<script src="/static/runtime-config.js?v=1.4.1"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800;900&display=swap" rel="stylesheet"><link rel="stylesheet" href="/static/quant.css?v=1.4.2">
+<script src="/static/runtime-config.js?v=1.4.2"></script>
 </head>
 <body>
 <div class="shell">
@@ -23,7 +23,7 @@
   <div class="entry-side-foot"><span class="entry-live-dot"></span> محیط تحلیل آنلاین</div>
  </aside>
  <div class="entry-main">
-  <div class="entry-topline"><span class="entry-chip">نسخه 1.4.1 · ELIA QUANT</span><span class="entry-chip"><span class="entry-live-dot"></span> اتصال امن به سرور</span></div>
+  <div class="entry-topline"><span class="entry-chip">نسخه 1.4.2 · ELIA QUANT</span><span class="entry-chip"><span class="entry-live-dot"></span> اتصال امن به سرور</span></div>
   <div class="entry-layout">
    <div class="entry-intro-copy">
     <div class="entry-eyebrow">SMART FOREX INTELLIGENCE</div>
@@ -61,7 +61,7 @@
 </section>
 
 <header class="top">
- <div class="brand-lockup"><span class="brand-emblem" aria-hidden="true"><svg viewBox="0 0 48 48"><defs><linearGradient id="eliaMark" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#70e7c2"/><stop offset="1" stop-color="#65aaff"/></linearGradient></defs><path d="M24 3 43 14v20L24 45 5 34V14z" fill="#102b40" stroke="url(#eliaMark)" stroke-width="1.8"/><path d="M13 29V19l7-5 7 4v11m-14-6 7 4 14-9M20 14v16m7-12v12" fill="none" stroke="url(#eliaMark)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div><div class="brand">ELIA <span>QUANT</span></div><div class="sub">نسخه 1.4.1 · تحلیل EUR/USD، GBP/USD و USD/JPY</div></div></div>
+ <div class="brand-lockup"><span class="brand-emblem" aria-hidden="true"><svg viewBox="0 0 48 48"><defs><linearGradient id="eliaMark" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#70e7c2"/><stop offset="1" stop-color="#65aaff"/></linearGradient></defs><path d="M24 3 43 14v20L24 45 5 34V14z" fill="#102b40" stroke="url(#eliaMark)" stroke-width="1.8"/><path d="M13 29V19l7-5 7 4v11m-14-6 7 4 14-9M20 14v16m7-12v12" fill="none" stroke="url(#eliaMark)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div><div class="brand">ELIA <span>QUANT</span></div><div class="sub">نسخه 1.4.2 · تحلیل EUR/USD، GBP/USD و USD/JPY</div></div></div>
  <div id="connection" class="pill bad">در حال بررسی اتصال…</div>
  <label class="theme-picker" for="eliaThemeSelect"><span>🎨 تم</span><select id="eliaThemeSelect" aria-label="انتخاب پوسته"><option value="dark-pro">Dark Pro · مشکی طلایی</option><option value="midnight-blue">Midnight Blue · آبی نئونی</option><option value="light-premium">Light Premium · روشن</option></select></label>
 </header>
@@ -94,6 +94,21 @@
   <article class="panel"><h3>EUR/USD</h3><div id="eurState" class="wait">در انتظار تحلیل</div><div id="eurDetail" class="detail">داده معتبر لازم است.</div></article>
   <article class="panel"><h3>GBP/USD</h3><div id="gbpState" class="wait">در انتظار تحلیل</div><div id="gbpDetail" class="detail">داده معتبر لازم است.</div></article>
   <article class="panel"><h3>USD/JPY</h3><div id="jpyState" class="wait">در انتظار تحلیل</div><div id="jpyDetail" class="detail">در انتظار داده معتبر USD/JPY</div></article>
+ </div>
+ <div class="panel home-charts-panel">
+  <div class="home-charts-heading"><div><h2>نمودارهای زنده بازار</h2><p class="muted">EUR/USD و GBP/USD · کندل‌های واقعی سرور</p></div><span class="live-chart-indicator">LIVE DATA</span></div>
+  <div class="home-chart-grid">
+   <article class="home-chart-card">
+    <div class="home-chart-head"><h3>EUR/USD</h3><label>بازه <select id="homeEurTimeframe"><option>M15</option><option>H1</option><option>H4</option><option>D1</option></select></label></div>
+    <div id="homeEurChartMeta" class="small">در انتظار دادهٔ معتبر یورو…</div>
+    <div id="homeEurChartOutput" class="home-chart-output empty">پس از دریافت کندل‌های واقعی نمایش داده می‌شود.</div>
+   </article>
+   <article class="home-chart-card">
+    <div class="home-chart-head"><h3>GBP/USD</h3><label>بازه <select id="homeGbpTimeframe"><option>M15</option><option>H1</option><option>H4</option><option>D1</option></select></label></div>
+    <div id="homeGbpChartMeta" class="small">در انتظار دادهٔ معتبر پوند…</div>
+    <div id="homeGbpChartOutput" class="home-chart-output empty">پس از دریافت کندل‌های واقعی نمایش داده می‌شود.</div>
+   </article>
+  </div>
  </div>
  <div class="panel">
   <h2>گزارش هشت هسته</h2>
@@ -261,7 +276,7 @@
 </main>
 <footer>ELIA QUANT · اتصال اجرای خودکار MT4 · اجرای سفارش از طریق EA روی ترمینال MT4 ویندوز/VPS پس از تکمیل اتصال و آزمون دمو · احتمال‌ها تا زمان کالیبراسیون، احتمال برد نیستند.</footer>
 </div>
-<script src="/static/quant.js?v=1.4.1"></script>
+<script src="/static/quant.js?v=1.4.2"></script>
 <script>(function(){const b=document.getElementById("eliaEnterDashboard"),s=document.getElementById("eliaEntryScreen");if(b&&s)b.addEventListener("click",()=>{s.classList.add("entry-dismissed");document.body.classList.add("elia-dashboard-entered");setTimeout(()=>s.remove(),650);});})();</script>
 <script>
 (function(){

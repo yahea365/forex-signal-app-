@@ -513,6 +513,10 @@ function renderNewsPage(data){
  $('newsPageOutput').innerHTML=header+ribbonHtml+cards+'<div class="small news-alert-note">'+alertNote+'</div>';
 }
 function renderMarketPages(data){if(!data)return;renderGlobalNewsImpact(data);
+ const homeEurTf=$('homeEurTimeframe')?.value||'M15',homeGbpTf=$('homeGbpTimeframe')?.value||'M15';
+ const homeBars=data.bars||{};
+ renderProCandleChart('homeEurChartOutput','homeEurChartMeta',((homeBars.EURUSD||{})[homeEurTf])||[],'EURUSD',homeEurTf,60);
+ renderProCandleChart('homeGbpChartOutput','homeGbpChartMeta',((homeBars.GBPUSD||{})[homeGbpTf])||[],'GBPUSD',homeGbpTf,60);
  const tf=$('chartTimeframe')?.value||'M15',windowSize=Number($('chartWindow')?.value||60);
  const barsRoot=data.bars||{};
  renderProCandleChart('eurChartOutput','eurChartMeta',((barsRoot.EURUSD||{})[tf])||[],'EURUSD',tf,windowSize);
@@ -525,6 +529,7 @@ function renderMarketPages(data){if(!data)return;renderGlobalNewsImpact(data);
  const dxyWindow=Number($('dxyChartWindow')?.value||60);renderProCandleChart('dxyChartOutput','dxyChartMeta',d.bars||[],'DXY','H1',dxyWindow);
 }
 $('newsRefreshButton')?.addEventListener('click',async()=>{const b=$('newsRefreshButton');if(b){b.disabled=true;b.textContent='در حال دریافت…';}try{await loadLatestMarketData();if(snapshot)renderNewsPage(snapshot);}finally{if(b){b.disabled=false;b.textContent='به‌روزرسانی اخبار و تقویم';}}});
+$('homeEurTimeframe')?.addEventListener('change',()=>renderMarketPages(snapshot));$('homeGbpTimeframe')?.addEventListener('change',()=>renderMarketPages(snapshot));
 $('chartTimeframe')?.addEventListener('change',()=>renderMarketPages(snapshot));$('chartWindow')?.addEventListener('change',()=>renderMarketPages(snapshot));$('refreshPairCharts')?.addEventListener('click',async()=>{const b=$('refreshPairCharts');if(b){b.disabled=true;b.textContent='در حال دریافت…';}try{await loadLatestMarketData();if(snapshot)renderMarketPages(snapshot);}finally{if(b){b.disabled=false;b.textContent='به‌روزرسانی نمودارها';}}});$('dxyChartWindow')?.addEventListener('change',()=>renderMarketPages(snapshot));
 function renderEight(r){
  const core=r.eight_core||{},summary=core.summary||core,pieces=[];
