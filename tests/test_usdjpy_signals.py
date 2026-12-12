@@ -89,3 +89,29 @@ def test_all_six_usdjpy_motors_activate_only_with_validated_inputs():
     assert all(result["motors"][motor]["available"] for motor in MOTOR_IDS)
     assert {signal["motor_id"] for signal in result["signals"]} == set(MOTOR_IDS)
     assert all(signal["execution_enabled"] is False for signal in result["signals"])
+
+
+
+def test_session_breakout_uses_dst_aware_london_local_time():
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+    from app.quant_lab.usdjpy_signals import _derive_session_context
+
+    london = ZoneInfo("Europe/London")
+    now = datetime(2026, 7, 1, 10, 30, tzinfo=london)
+    bars = []
+    first = datetime(2026, 7, 1, 8, 0, tzinfo=london)
+    for i in range(10):
+        stamp = first + timedelta(minutes=15*i)
+        ts_ms = int(stamp.timestamp()*1000)
+        close = 155.0 + i*0.01
+        bars.append(SimpleNamespace(
+            time=str(ts_ms), high=close+0.02, low=close-0.02, close=close
+        ))
+    result = _derive_session_context(
+        SimpleNamespace(m15=bars), int(now.timestamp()*1000)
+    )
+    assert result["state"] == "VALIDATED"
+    assert result["session"] == "LONDON"
+    assert result["timezone"] == "Europe/London"
+    assert result["bars"] == 9
