@@ -684,6 +684,7 @@ $('lotMode').addEventListener('change',()=>{
  $('fixedLot').disabled=!fixed;
  $('riskPerTradePct').disabled=fixed;
 });
+loadExecutionSettings();
 loadRiskSettings();
 loadBrokerProfile();
 $('fixedLot').disabled=$('lotMode').value!=='fixed';
