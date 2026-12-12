@@ -1,0 +1,215 @@
+"""Elia Trade AI Engine v3 alpha.
+
+Signal-only engine. It never places, modifies, or closes orders.
+Probabilities emitted here are heuristic scores until calibrated on walk-forward data.
+"""
+from __future__ import annotations
+from dataclasses import dataclass, asdict
+from typing import Optional, Literal, Sequence
+from math import isfinite
+from datetime import datetime, timezone
+
+Direction = Literal["BUY", "SELL", "WAIT"]
+Horizon = Literal["SCALP", "SWING", "MULTI_DAY"]
+
+@dataclass(frozen=True)
+class Bar:
+    time: str
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: Optional[float] = None
+
+@dataclass(frozen=True)
+class MarketSnapshot:
+    symbol: str
+    bid: float
+    ask: float
+    m5: Sequence[Bar] = ()
+    m15: Sequence[Bar] = ()
+    h1: Sequence[Bar] = ()
+    h4: Sequence[Bar] = ()
+    d1: Sequence[Bar] = ()
+    dxy_bias: Optional[float] = None       # -1..+1, measured/derived by data adapter
+    news_risk: float = 0.0                 # 0..1
+    event_minutes: Optional[int] = None
+    data_age_seconds: float = 0.0
+    source: str = "unknown"
+
+@dataclass(frozen=True)
+class AnalystForecast:
+    """Independent language-model/analyst view, supplied from a separate analysis step."""
+    direction: Direction
+    horizon: Horizon
+    confidence: float                 # 0..1; not a win probability
+    rationale: str
+    invalidation: str
+    source: str = "chatgpt_analyst"
+    as_of: str = ""
+
+@dataclass
+class Signal:
+    symbol: str
+    engine: Horizon
+    direction: Direction
+    entry: float
+    stop_loss: Optional[float]
+    take_profits: list[float]
+    expires_minutes: int
+    score: float
+    confidence_label: str
+    aligned_with_macro_trend: Optional[bool]
+    rationale: list[str]
+    invalidation: str
+    alternative_scenario: str
+    cost_pips: float
+    status: str = "ACTIVE"
+
+def _valid_bars(bars: Sequence[Bar], n: int = 30) -> bool:
+    if len(bars) < n: return False
+    for b in bars[-n:]:
+        vals=(b.open,b.high,b.low,b.close)
+        if not all(isfinite(x) and x>0 for x in vals): return False
+        if b.high < max(b.open,b.close,b.low) or b.low > min(b.open,b.close,b.high): return False
+    return True
+
+def _ema(values: Sequence[float], period: int) -> float:
+    k=2/(period+1); v=values[0]
+    for x in values[1:]: v=x*k+v*(1-k)
+    return v
+
+def _atr(bars: Sequence[Bar], period: int=14) -> float:
+    rows=bars[-(period+1):]
+    trs=[]
+    for i in range(1,len(rows)):
+        p=rows[i-1].close; b=rows[i]
+        trs.append(max(b.high-b.low,abs(b.high-p),abs(b.low-p)))
+    return sum(trs)/len(trs) if trs else 0.0
+
+def _rsi(bars: Sequence[Bar], period: int=14) -> float:
+    diffs=[bars[i].close-bars[i-1].close for i in range(len(bars)-period,len(bars))]
+    gains=sum(max(x,0) for x in diffs)/period
+    losses=sum(max(-x,0) for x in diffs)/period
+    if losses==0: return 100.0
+    rs=gains/losses
+    return 100-100/(1+rs)
+
+def _trend(bars: Sequence[Bar]) -> int:
+    if not _valid_bars(bars): return 0
+    c=[b.close for b in bars]
+    fast=_ema(c[-80:],20); slow=_ema(c[-200:],50) if len(c)>=200 else _ema(c,50)
+    slope=c[-1]-c[-6]
+    return 1 if fast>slow and slope>0 else (-1 if fast<slow and slope<0 else 0)
+
+def _pip(symbol: str) -> float:
+    return 0.01 if "JPY" in symbol.upper() else 0.0001
+
+def _cost_pips(s: MarketSnapshot) -> float:
+    return max(0.0,(s.ask-s.bid)/_pip(s.symbol))
+
+def _quality(s: MarketSnapshot) -> tuple[bool,list[str]]:
+    why=[]
+    if s.bid<=0 or s.ask<=s.bid: why.append("قیمت Bid/Ask نامعتبر")
+    if s.data_age_seconds>90: why.append("داده قیمت قدیمی‌تر از ۹۰ ثانیه")
+    if s.news_risk>=0.9 and s.event_minutes is not None and abs(s.event_minutes)<=10:
+        why.append("ریسک خبر بسیار مهم در بازه نزدیک انتشار")
+    if _cost_pips(s)>2.5: why.append("اسپرد بیش از سقف محافظه‌کارانه ۲.۵ پیپ")
+    return not why,why
+
+def scalp(s: MarketSnapshot) -> Optional[Signal]:
+    """Counter-trend is allowed. Only local M5/M15 setup determines direction."""
+    ok,blocked=_quality(s)
+    if not ok or not _valid_bars(s.m5) or not _valid_bars(s.m15): return None
+    bars=s.m5; last=bars[-1]; prev=bars[-2]
+    atr=_atr(bars)
+    if atr<=0: return None
+    rsi=_rsi(bars)
+    recent=bars[-8:-1]
+    swing_low=min(x.low for x in recent); swing_high=max(x.high for x in recent)
+    # Detect a local sweep/reclaim or a short impulse breakout.
+    buy_sweep=last.low < swing_low and last.close > swing_low and last.close>last.open
+    sell_sweep=last.high > swing_high and last.close < swing_high and last.close<last.open
+    buy_impulse=last.close>prev.high and last.close>last.open and 42<=rsi<=72
+    sell_impulse=last.close<prev.low and last.close<last.open and 28<=rsi<=58
+    buy_score=(2.0 if buy_sweep else 0)+(1.5 if buy_impulse else 0)+(1 if 35<=rsi<=62 else 0)
+    sell_score=(2.0 if sell_sweep else 0)+(1.5 if sell_impulse else 0)+(1 if 38<=rsi<=65 else 0)
+    if max(buy_score,sell_score)<2.5 or abs(buy_score-sell_score)<0.5: return None
+    direction="BUY" if buy_score>sell_score else "SELL"
+    score=max(buy_score,sell_score)
+    entry=(s.ask if direction=="BUY" else s.bid)
+    # Keep target/SL constrained to a sub-hour trade; no large trend filter.
+    sl_dist=max(atr*1.05, _pip(s.symbol)*4)
+    tp_dist=max(atr*0.9, _pip(s.symbol)*3)
+    if tp_dist <= _cost_pips(s)*_pip(s.symbol)*2.2: return None
+    sl=entry-sl_dist if direction=="BUY" else entry+sl_dist
+    tp=entry+tp_dist if direction=="BUY" else entry-tp_dist
+    macro=_trend(s.h1) if _valid_bars(s.h1) else 0
+    aligned=(macro==1 if direction=="BUY" else macro==-1) if macro else None
+    why=["ستاپ محلی M5؛ روند بزرگ‌تر شرط اجباری نیست",
+         "شناسایی sweep/reclaim یا شکست شتاب‌دار محلی",
+         f"RSI محلی={rsi:.1f}",f"هزینه تقریبی={_cost_pips(s):.2f} پیپ"]
+    if aligned is False: why.append("معامله خلاف روند H1 است؛ به‌دلیل ساختار محلی رد نشده")
+    return Signal(s.symbol,"SCALP",direction,entry,sl,[tp],60,score,
+                  "نیازمند اعتبارسنجی" if score<4 else "ستاپ قوی‌تر؛ نه احتمال برد",
+                  aligned,why,"شکست سطح ابطال ساختار M5 یا لمس SL",
+                  "اگر قیمت سطح sweep را پس بگیرد/بشکند، سناریوی مخالف بررسی شود",
+                  _cost_pips(s))
+
+def swing(s: MarketSnapshot) -> Optional[Signal]:
+    ok,_=_quality(s)
+    if not ok or not _valid_bars(s.h1) or not _valid_bars(s.h4): return None
+    t1,t4=_trend(s.h1),_trend(s.h4)
+    if not t1 or t1!=t4: return None
+    bars=s.h1; atr=_atr(bars); rsi=_rsi(bars)
+    # Avoid late entries at exhaustion extremes.
+    if (t1>0 and rsi>76) or (t1<0 and rsi<24): return None
+    last=bars[-1]; entry=s.ask if t1>0 else s.bid
+    sl_dist=max(1.8*atr,_pip(s.symbol)*12)
+    tp_dist=max(2.4*atr,_pip(s.symbol)*18)
+    d="BUY" if t1>0 else "SELL"
+    return Signal(s.symbol,"SWING",d,entry,entry-sl_dist if t1>0 else entry+sl_dist,
+        [entry+tp_dist if t1>0 else entry-tp_dist],1440,3.0,"نیازمند آزمون زنده",
+        True,["هم‌جهتی روند H1 و H4",f"RSI H1={rsi:.1f}","فیلتر جلوگیری از ورود دیرهنگام"],
+        "شکست ساختار H4 یا لمس حد ضرر","تغییر رژیم به رنج/خلاف جهت",_cost_pips(s))
+
+def multi_day(s: MarketSnapshot) -> Optional[Signal]:
+    ok,_=_quality(s)
+    if not ok or not _valid_bars(s.h4) or not _valid_bars(s.d1): return None
+    h4,d1=_trend(s.h4),_trend(s.d1)
+    if not h4 or h4!=d1: return None
+    bars=s.d1; atr=_atr(bars); rsi=_rsi(bars)
+    if (h4>0 and rsi>78) or (h4<0 and rsi<22): return None
+    d="BUY" if h4>0 else "SELL"; entry=s.ask if h4>0 else s.bid
+    # Adaptive targets: never hard-code 300 pips.
+    distances=[1.5*atr,2.5*atr,4.0*atr]
+    tps=[entry+x if h4>0 else entry-x for x in distances]
+    sl_dist=max(2.0*atr,_pip(s.symbol)*25)
+    return Signal(s.symbol,"MULTI_DAY",d,entry,
+        entry-sl_dist if h4>0 else entry+sl_dist,tps,5*24*60,4.0,
+        "نیازمند کالیبراسیون؛ هدف‌ها تطبیقی",True,
+        ["تأیید جهت در H4 و D1",f"RSI D1={rsi:.1f}",
+         "TPهای مرحله‌ای بر اساس ATR؛ ۳۰۰ پیپ فقط در صورت توجیه دامنه بازار"],
+        "ابطال ساختار D1 یا لمس SL","تغییر رژیم/شکست سطح کلیدی در جهت مخالف",
+        _cost_pips(s))
+
+def analyst_overlay(s: MarketSnapshot, forecast: Optional[AnalystForecast]) -> dict:
+    """Keep the assistant/LLM view independent; never silently blend it into signal scores."""
+    if forecast is None:
+        return {"available":False,"label":"تحلیل مستقل هوش مصنوعی هنوز دریافت نشده",
+                "note":"برای تحلیل باید snapshot زنده و زمان‌دار بازار به مدل تحلیلی داده شود."}
+    return {"available":True,**asdict(forecast),
+            "note":"این دیدگاه مستقل است؛ confidence احتمال برد نیست و بدون کالیبراسیون نباید مبنای ورود باشد."}
+
+def analyze(s: MarketSnapshot, analyst: Optional[AnalystForecast]=None) -> dict:
+    ok,blocked=_quality(s)
+    if not ok:
+        return {"symbol":s.symbol,"market_status":"WAIT","blocked_reasons":blocked,
+                "signals":[],"analyst_forecast":analyst_overlay(s,analyst)}
+    signals=[x for x in (scalp(s),swing(s),multi_day(s)) if x is not None]
+    return {"symbol":s.symbol,"as_of":datetime.now(timezone.utc).isoformat(),
+            "market_status":"SIGNALS" if signals else "WAIT",
+            "signals":[asdict(x) for x in signals],
+            "analyst_forecast":analyst_overlay(s,analyst),
+            "execution_enabled":False,
+            "disclaimer":"Heuristic scores are not calibrated probabilities; validate with walk-forward tests."}
