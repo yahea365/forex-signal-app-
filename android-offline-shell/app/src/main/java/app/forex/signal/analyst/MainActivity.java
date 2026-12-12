@@ -20,6 +20,8 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 
 import androidx.work.Constraints;
 import androidx.work.ExistingPeriodicWorkPolicy;
@@ -36,6 +38,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class MainActivity extends Activity {
     private static final String CHANNEL_ID = "elia_trade_news_alerts_v3";
     private static final int REQUEST_NOTIFICATIONS = 7412;
+    private static final int REQUEST_CREATE_MT4_SET = 7413;
+    private String pendingMt4SetContent = null;
     private static final AtomicInteger NOTIFICATION_IDS = new AtomicInteger(100);
     private WebView webView;
     private final boolean onlineBuild = "online".equals(BuildConfig.FLAVOR);
@@ -194,6 +198,20 @@ public final class MainActivity extends Activity {
             pending.cancel();
             return true;
         }
+        @JavascriptInterface public boolean saveTextFile(String rawName, String content) {
+            if (content == null || content.length() > 30000) return false;
+            final String name = safeText(rawName, "ELIA_QUANT_MT4.set", 80);
+            runOnUiThread(() -> {
+                pendingMt4SetContent = content;
+                Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                create.addCategory(Intent.CATEGORY_OPENABLE);
+                create.setType("application/octet-stream");
+                create.putExtra(Intent.EXTRA_TITLE, name.endsWith(".set") ? name : name + ".set");
+                try { startActivityForResult(create, REQUEST_CREATE_MT4_SET); }
+                catch (Exception e) { pendingMt4SetContent = null; Toast.makeText(MainActivity.this, "ذخیره فایل تنظیمات در دسترس نیست.", Toast.LENGTH_LONG).show(); }
+            });
+            return true;
+        }
         @JavascriptInterface public String getBuildMode() { return onlineBuild ? "online" : "offline-preview"; }
     }
 
@@ -211,6 +229,24 @@ public final class MainActivity extends Activity {
             outState.putBundle("elia_webview_state", webState);
         }
         super.onSaveInstanceState(outState);
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_CREATE_MT4_SET) return;
+        if (resultCode != RESULT_OK || data == null || data.getData() == null || pendingMt4SetContent == null) {
+            pendingMt4SetContent = null;
+            return;
+        }
+        try (OutputStream out = getContentResolver().openOutputStream(data.getData())) {
+            if (out == null) throw new IllegalStateException("Cannot open selected destination");
+            out.write(pendingMt4SetContent.getBytes(StandardCharsets.UTF_8));
+            Toast.makeText(this, "فایل تنظیمات MT4 ذخیره شد.", Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "ذخیره فایل ناموفق بود: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        } finally {
+            pendingMt4SetContent = null;
+        }
     }
 
     @Override protected void onResume() {
