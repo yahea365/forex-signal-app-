@@ -18,7 +18,7 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
-SUPPORTED = {"EURUSD": 0.0001, "GBPUSD": 0.0001}
+SUPPORTED = {"EURUSD": 0.0001, "GBPUSD": 0.0001, "USDJPY": 0.01}
 
 
 class QuoteAuditError(ValueError):
@@ -136,11 +136,11 @@ def _percentile(values: list[float], q: float) -> float | None:
 
 
 def _audit_symbol(broker_rows: list[dict[str, Any]], ref_rows: list[dict[str, Any]],
-                  tolerance_ms: int) -> dict[str, Any]:
+                  tolerance_ms: int, pip_size: float) -> dict[str, Any]:
     lags, bid_diffs, ask_diffs, spread_diffs = [], [], [], []
     broker_index = 0
     ref_index = 0
-    pip = 0.0001
+    pip = float(pip_size)
     # Maximum-cardinality monotonic matching. Greedily choosing the nearest
     # reference quote can consume a quote needed by a later broker timestamp
     # and under-report coverage. With sorted unique timestamps, advance the
@@ -183,7 +183,7 @@ def _audit_symbol(broker_rows: list[dict[str, Any]], ref_rows: list[dict[str, An
         "spread_abs_difference_pips_mean": (sum(spread_diffs) / matched) if matched else None,
         "spread_abs_difference_pips_p95": _percentile(spread_diffs, 0.95),
         "broker_spread_pips_p50": _percentile(
-            [(r["ask"] - r["bid"]) / 0.0001 for r in broker_rows], 0.50),
+            [(r["ask"] - r["bid"]) / pip for r in broker_rows], 0.50),
         "broker_spread_pips_p95": _percentile(
             [(r["ask"] - r["bid"]) / 0.0001 for r in broker_rows], 0.95),
     }
@@ -204,7 +204,7 @@ def audit_quote_files(broker_csv: str | Path, reference_csv: str | Path,
     per_symbol = {}
     overall_ok = True
     for symbol in SUPPORTED:
-        result = _audit_symbol(broker.get(symbol, []), reference.get(symbol, []), max_time_diff_ms)
+        result = _audit_symbol(broker.get(symbol, []), reference.get(symbol, []), max_time_diff_ms, SUPPORTED[symbol])
         result["status"] = ("INSUFFICIENT_MATCHES" if result["matched_quotes"] < 2 else
                             "REVIEW_REQUIRED" if result["broker_match_coverage"] < minimum_match_coverage
                             else "MATCH_COVERAGE_OK_NOT_EXECUTION_VALIDATION")
