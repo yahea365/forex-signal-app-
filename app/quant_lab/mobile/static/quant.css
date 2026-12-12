@@ -278,3 +278,14 @@ html,body{height:auto!important;min-height:100%!important;overflow-x:hidden!impo
 .exit-action.HIGH{color:#ffbd75;border:1px solid rgba(255,170,70,.4)}
 .exit-action.WARNING{color:#f6dc75;border:1px solid rgba(246,220,117,.35)}
 .exit-action.INFO{color:#8edfc8;border:1px solid rgba(110,220,185,.3)}
+
+
+/* ELIA QUANT MT4 demo risk settings */
+#panel-settings .settings-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+#panel-settings label{display:grid;gap:6px;min-width:0;color:var(--muted);font-size:11px}
+#panel-settings input[type=text],#panel-settings input[type=password],#panel-settings input[type=number],#panel-settings select{width:100%;min-width:0;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--text);font:12px Tahoma}
+#panel-settings input:disabled,#panel-settings select:disabled{opacity:.55}
+#panel-settings .inline-setting{display:flex;align-items:center;gap:8px;min-width:0}
+#panel-settings .inline-setting input{width:18px;height:18px;accent-color:var(--green)}
+#panel-settings .info{line-height:2;overflow-wrap:anywhere}
+@media(max-width:520px){#panel-settings .settings-grid{grid-template-columns:1fr}}
