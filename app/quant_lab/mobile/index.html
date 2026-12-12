@@ -7,6 +7,16 @@
 <meta name="theme-color" content="#081523"><title>ELIA QUANT</title>
 <link rel="stylesheet" href="/static/quant.css?v=1.4.0">
 <script src="/static/runtime-config.js?v=1.4.0"></script>
+<style>
+.qd-chart-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0}
+.qd-chart-card{min-width:0;padding:10px;border:1px solid #22385f;border-radius:17px;background:rgba(6,15,34,.72)}
+.qd-chart-card h3{display:flex;justify-content:space-between;align-items:center;margin:0 0 8px;font-size:13px;color:#eaf1ff;direction:ltr}
+.qd-chart-card h3 span{font-size:10px;color:#9db0cf;font-weight:500}
+.qd-chart-card .qd-chart{min-height:145px;padding:5px}
+.qd-chart-card .qd-chart svg{width:100%;height:auto;min-height:145px}
+.qd-chart-card .qd-chart .empty{direction:rtl;text-align:center;padding:35px 5px}
+@media(max-width:760px){.qd-chart-grid{grid-template-columns:1fr}.qd-chart-card .qd-chart svg{min-height:170px}}
+</style>
 </head>
 <body>
 <div class="shell">
@@ -24,9 +34,12 @@
 </section>
 <section id="quantDrawLanding" class="qd-landing" hidden aria-label="Quant Draw">
  <div class="qd-head"><div><span class="qd-kicker">ELIA QUANT · 1.4.0</span><h2>نمای زندهٔ بازار</h2><p>نمودار فقط از کندل‌های واقعی دریافت‌شده یا ذخیره‌شده ساخته می‌شود؛ هیچ کندل یا قیمتی ساخته نمی‌شود.</p></div><div id="qdStatusChip" class="qd-chip">در انتظار داده</div></div>
- <div class="qd-pairs" role="tablist" aria-label="انتخاب نماد"><button type="button" class="active" data-qd="EURUSD">EUR/USD</button><button type="button" data-qd="GBPUSD">GBP/USD</button><button type="button" data-qd="DXY">DXY</button></div>
- <div class="qd-chart" id="qdChart"><div class="empty">نمودار پس از دریافت داده نمایش داده می‌شود.</div></div>
- <div id="qdChartNote" class="qd-note" role="status"></div>
+ <div class="qd-chart-grid" id="qdCharts" aria-label="نمودارهای زنده بازار">
+  <article class="qd-chart-card"><h3>EUR/USD <span>H1</span></h3><div class="qd-chart" data-qd-chart="EURUSD"><div class="empty">در انتظار کندل واقعی…</div></div></article>
+  <article class="qd-chart-card"><h3>GBP/USD <span>H1</span></h3><div class="qd-chart" data-qd-chart="GBPUSD"><div class="empty">در انتظار کندل واقعی…</div></div></article>
+  <article class="qd-chart-card"><h3>DXY <span>H1</span></h3><div class="qd-chart" data-qd-chart="DXY"><div class="empty">در انتظار کندل واقعی…</div></div></article>
+ </div>
+ <div id="qdChartNote" class="qd-note" role="status">هر سه نمودار از کندل‌های واقعی زنده یا آخرین کندل ذخیره‌شده ساخته می‌شوند.</div>
  <div class="qd-signals" id="qdSignals"></div>
  <button type="button" id="qdEnter" class="qd-enter">ورود به داشبورد ←</button>
 </section>
