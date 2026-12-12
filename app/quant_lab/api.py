@@ -136,7 +136,7 @@ def _attach_quality_diagnostics(analysis: dict[str, Any]) -> dict[str, Any]:
     return analysis
 
 
-async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False) -> None:
+async def _run_automatic_analysis_unlocked(snapshot: dict[str, Any], force: bool = False) -> None:
     """Run the independent eight-core research stack after each changed snapshot."""
     global _auto_signal_cache
     canonical = json.dumps(snapshot, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
@@ -393,6 +393,15 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
         _auto_signal_cache["last_error"] = f"{type(exc).__name__}: {str(exc)[:240]}"
         _auto_signal_cache["updated_at_ms"] = int(time.time() * 1000)
         logger.exception("automatic_analysis_failed signature=%s", signature[:12])
+
+
+# One analysis at a time: the market poller and a manual phone scan must never
+# run the full eight-core/research pipeline concurrently and double peak RAM.
+_analysis_lock = asyncio.Lock()
+
+async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False) -> None:
+    async with _analysis_lock:
+        await _run_automatic_analysis_unlocked(snapshot, force=force)
 
 
 async def _market_poll_loop() -> None:
