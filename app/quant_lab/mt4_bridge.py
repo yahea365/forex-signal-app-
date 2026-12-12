@@ -12,11 +12,12 @@ from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 router = APIRouter(prefix="/mt4", tags=["mt4-execution"])
-DB = os.getenv("ELIA_MT4_DB", "/data/elia_mt4.sqlite3")
+DEFAULT_DB = "/data/elia_mt4.sqlite3"
 
 def _db():
-    os.makedirs(os.path.dirname(DB) or ".", exist_ok=True)
-    c = sqlite3.connect(DB, timeout=10)
+    db_path = os.getenv("ELIA_MT4_DB", DEFAULT_DB)
+    os.makedirs(os.path.dirname(db_path) or ".", exist_ok=True)
+    c = sqlite3.connect(db_path, timeout=10)
     c.row_factory = sqlite3.Row
     c.execute("""CREATE TABLE IF NOT EXISTS signals(
       id TEXT PRIMARY KEY, source TEXT NOT NULL, symbol TEXT NOT NULL, mode TEXT NOT NULL,
@@ -76,6 +77,7 @@ def poll(account: int=Query(gt=0), server: str=Query(min_length=1,max_length=128
     try:
         c.execute("INSERT INTO accounts VALUES(?,?,?,?) ON CONFLICT(account,server,symbol) DO UPDATE SET last_seen=excluded.last_seen",
                   (account,server,symbol,now))
+        c.commit()
         c.execute("BEGIN IMMEDIATE")
         c.execute("UPDATE signals SET status='expired' WHERE status IN ('queued','delivered') AND expires<?",(now,))
         c.execute("UPDATE signals SET status='queued', lease_until=0 WHERE status='delivered' AND lease_until<?",(now,))
