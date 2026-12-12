@@ -55,3 +55,35 @@ def test_only_active_elia_candidates_are_queued(tmp_path, monkeypatch):
         assert tuple(row) == ("EURUSD","scalp",1.0820)
     finally:
         c.close()
+
+def test_expired_signal_is_not_delivered_and_lease_can_be_reassigned(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELIA_MT4_DB", str(tmp_path / "lease.sqlite3"))
+    monkeypatch.setenv("ELIA_MT4_TOKEN", "mt4-test-token-123456789012345")
+    monkeypatch.setenv("ELIA_SIGNAL_INGEST_TOKEN", "ingest-test-token-1234567890")
+    from app.quant_lab import mt4_bridge
+    import importlib
+    importlib.reload(mt4_bridge)
+    app = __import__("fastapi").FastAPI()
+    app.include_router(mt4_bridge.router)
+    client = TestClient(app)
+    ingest={"Authorization":"Bearer ingest-test-token-1234567890"}
+    auth={"Authorization":"Bearer mt4-test-token-123456789012345"}
+    expired_id=str(uuid.uuid4())
+    base={"source":"elia_quant","symbol":"EURUSD","mode":"scalp","side":"BUY",
+          "entry":1.0820,"sl":1.0800,"tp":1.0850,"ttl_seconds":60}
+    assert client.post("/mt4/signals",json={**base,"signal_id":expired_id},headers=ingest).status_code==200
+    c=mt4_bridge._db()
+    c.execute("UPDATE signals SET expires=? WHERE id=?",(time.time()-1,expired_id)); c.commit(); c.close()
+    empty=client.get("/mt4/poll?account=100&server=BrokerA&symbol=EURUSD",headers=auth)
+    assert empty.json()["status"]=="empty"
+    live_id=str(uuid.uuid4())
+    assert client.post("/mt4/signals",json={**base,"signal_id":live_id},headers=ingest).status_code==200
+    first=client.get("/mt4/poll?account=100&server=BrokerA&symbol=EURUSD",headers=auth)
+    assert first.json()["signal_id"]==live_id
+    c=mt4_bridge._db()
+    c.execute("UPDATE signals SET lease_until=0 WHERE id=?",(live_id,)); c.commit(); c.close()
+    second=client.get("/mt4/poll?account=200&server=BrokerB&symbol=EURUSD",headers=auth)
+    assert second.json()["signal_id"]==live_id
+    ack={"signal_id":live_id,"ticket":9002,"status":"executed","account":200,"server":"BrokerB"}
+    assert client.post("/mt4/ack",json={**ack,"account":100,"server":"BrokerA"},headers=auth).status_code==403
+    assert client.post("/mt4/ack",json=ack,headers=auth).status_code==200
