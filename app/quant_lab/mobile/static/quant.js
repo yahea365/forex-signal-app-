@@ -453,6 +453,10 @@ function renderNewsPage(data){
  $('newsPageOutput').innerHTML=header+ribbonHtml+cards+'<div class="small news-alert-note">'+alertNote+'</div>';
 }
 function renderMarketPages(data){if(!data)return;renderGlobalNewsImpact(data);
+ const eurTf=$('homeEurTimeframe')?.value||'M15',gbpTf=$('homeGbpTimeframe')?.value||'M15';
+ const eurBars=((((data.bars||{}).EURUSD||{})[eurTf])||[]),gbpBars=((((data.bars||{}).GBPUSD||{})[gbpTf])||[]);
+ renderProCandleChart('homeEurChartOutput','homeEurChartMeta',eurBars,'EURUSD',eurTf,60);
+ renderProCandleChart('homeGbpChartOutput','homeGbpChartMeta',gbpBars,'GBPUSD',gbpTf,60);
  const sym=$('chartSymbol')?.value||'EURUSD',tf=$('chartTimeframe')?.value||'M5',windowSize=Number($('chartWindow')?.value||60);
  const all=((((data.bars||{})[sym]||{})[tf])||[]);
  renderProCandleChart('chartPageOutput','chartMeta',all,sym,tf,windowSize);
@@ -463,6 +467,7 @@ function renderMarketPages(data){if(!data)return;renderGlobalNewsImpact(data);
  const dxyWindow=Number($('dxyChartWindow')?.value||60);renderProCandleChart('dxyChartOutput','dxyChartMeta',d.bars||[],'DXY','H1',dxyWindow);
 }
 $('newsRefreshButton')?.addEventListener('click',async()=>{const b=$('newsRefreshButton');if(b){b.disabled=true;b.textContent='در حال دریافت…';}try{await loadLatestMarketData();if(snapshot)renderNewsPage(snapshot);}finally{if(b){b.disabled=false;b.textContent='به‌روزرسانی اخبار و تقویم';}}});
+$('homeEurTimeframe')?.addEventListener('change',()=>renderMarketPages(snapshot));$('homeGbpTimeframe')?.addEventListener('change',()=>renderMarketPages(snapshot));
 $('chartSymbol')?.addEventListener('change',()=>renderMarketPages(snapshot));$('chartTimeframe')?.addEventListener('change',()=>renderMarketPages(snapshot));$('chartWindow')?.addEventListener('change',()=>renderMarketPages(snapshot));$('dxyChartWindow')?.addEventListener('change',()=>renderMarketPages(snapshot));
 function renderEight(r){
  const core=r.eight_core||{},summary=core.summary||core,pieces=[];
