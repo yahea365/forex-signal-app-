@@ -138,6 +138,18 @@
   <div class="settings-grid">
    <label>پلتفرم<select id="brokerPlatform" disabled><option value="MT4" selected>MetaTrader 4 (MT4)</option></select></label>
    <label>نوع حساب<select id="brokerAccountType"><option value="DEMO" selected>دمو (Demo)</option><option value="REAL">واقعی (Live)</option></select></label>
+   <label>رده حساب بروکر<select id="brokerAccountClass"><option value="STANDARD" selected>Standard</option><option value="PRO">Pro</option><option value="PRO_ECN">Pro ECN</option></select></label>
+   <label>ارز پایه حساب<input id="accountCurrency" type="text" maxlength="8" placeholder="مثلاً USD"></label>
+   <label>اهرم حساب (مثلاً 1:500)<input id="accountLeverage" type="text" placeholder="طبق مشخصات بروکر"></label>
+   <label>اندازه قرارداد (واحد)<input id="contractSize" type="number" min="0.000001" step="any"></label>
+   <label>حداقل لات<input id="minLot" type="number" min="0.000001" step="any"></label>
+   <label>حداکثر لات بروکر<input id="brokerMaxLot" type="number" min="0.000001" step="any"></label>
+   <label>گام تغییر لات<input id="lotStep" type="number" min="0.000001" step="any"></label>
+   <label>نوع اجرای سفارش<input id="executionMode" type="text" placeholder="Market / Instant / ..."></label>
+   <label>کمیسیون (واحد و مبنا را بنویس)<input id="commissionSpec" type="text" placeholder="مثلاً مبلغ هر لات / هر سمت"></label>
+   <label>سواپ خرید و فروش<input id="swapSpec" type="text" placeholder="مقدار و واحد طبق بروکر"></label>
+   <label>Margin Call (%)<input id="marginCallPct" type="number" min="0" step="any"></label>
+   <label>Stop Out (%)<input id="stopOutPct" type="number" min="0" step="any"></label>
    <label>بروکر<input id="brokerName" type="text" autocomplete="organization" placeholder="نام بروکر"></label>
    <label>سرور بروکر<input id="brokerServer" type="text" autocomplete="off" placeholder="نام دقیق سرور بروکر"></label>
    <label>شماره/نام کاربری حساب<input id="brokerLogin" type="text" inputmode="numeric" autocomplete="off" placeholder="شماره/شناسه حساب"></label>
@@ -147,7 +159,7 @@
   <div class="row"><label class="inline-setting"><input id="marketConnectionEnabled" type="checkbox"> درخواست اتصال به بازار</label><label class="inline-setting"><input id="autoTradeEnabled" type="checkbox" disabled> اتوترید دمو</label></div>
   <div id="mt4BridgeStatus" class="info">پل اجرایی MT4 هنوز در مخزن موجود نیست؛ اتصال و اتوترید قفل هستند. نوع حساب انتخابی فقط به‌عنوان مشخصات حساب ثبت می‌شود و هیچ سفارش واقعی ارسال نمی‌شود.</div>
   <div class="row"><button id="testMt4Connection" class="btn secondary" disabled>آزمون اتصال MT4 (پس از نصب پل فعال می‌شود)</button><button id="clearBrokerFields" class="btn secondary">پاک‌کردن فیلدهای ورود</button></div>
-  <p class="small">رمز عبور در این نسخه ذخیره یا ارسال نمی‌شود. آن را در چت نفرست. مشخصات غیرحساس بروکر و نوع حساب روی همین گوشی ذخیره می‌شوند. برای اتصال امن باید پل MT4 و ذخیره‌سازی امن اعتبارنامه‌ها جداگانه پیاده‌سازی و آزمایش شوند.</p>
+  <p class="small">رمز عبور در این نسخه ذخیره یا ارسال نمی‌شود. آن را در چت نفرست. مشخصات غیرحساس بروکر، رده حساب و پارامترهای معاملاتی روی همین گوشی ذخیره می‌شوند. مقادیر باید از مشخصات رسمی حساب/MT4 تأیید شوند. برای اتصال امن باید پل MT4 و ذخیره‌سازی امن اعتبارنامه‌ها جداگانه پیاده‌سازی و آزمایش شوند.</p>
  </div>
  <div class="panel">
   <h2>وضعیت سامانه و سرور</h2>
