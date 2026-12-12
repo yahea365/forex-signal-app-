@@ -21,8 +21,8 @@ def _db():
     c.execute("""CREATE TABLE IF NOT EXISTS signals(
       id TEXT PRIMARY KEY, source TEXT NOT NULL, symbol TEXT NOT NULL, mode TEXT NOT NULL,
       side TEXT NOT NULL, sl REAL NOT NULL, tp REAL NOT NULL, created REAL NOT NULL,
-      expires REAL NOT NULL, status TEXT NOT NULL DEFAULT 'queued', payload TEXT NOT NULL)""")
-    c.execute("""CREATE TABLE IF NOT EXISTS accounts(
+      expires REAL NOT NULL, status TEXT NOT NULL DEFAULT 'queued', payload TEXT NOT NULL, lease_until REAL NOT NULL DEFAULT 0)""")
+    columns={row[1] for row in c.execute("PRAGMA table_info(signals)").fetchall()}\n    if "lease_until" not in columns:\n        c.execute("ALTER TABLE signals ADD COLUMN lease_until REAL NOT NULL DEFAULT 0")\n    c.execute("""CREATE TABLE IF NOT EXISTS accounts(
       account INTEGER NOT NULL, server TEXT NOT NULL, symbol TEXT NOT NULL,
       last_seen REAL NOT NULL, PRIMARY KEY(account,server,symbol))""")
     c.execute("""CREATE TABLE IF NOT EXISTS executions(
@@ -76,8 +76,12 @@ def poll(account: int=Query(gt=0), server: str=Query(min_length=1,max_length=128
     try:
         c.execute("INSERT INTO accounts VALUES(?,?,?,?) ON CONFLICT(account,server,symbol) DO UPDATE SET last_seen=excluded.last_seen",
                   (account,server,symbol,now))
-        c.execute("UPDATE signals SET status='expired' WHERE status='queued' AND expires<?",(now,))
+        c.execute("BEGIN IMMEDIATE")
+        c.execute("UPDATE signals SET status='expired' WHERE status IN ('queued','delivered') AND expires<?",(now,))
+        c.execute("UPDATE signals SET status='queued', lease_until=0 WHERE status='delivered' AND lease_until<?",(now,))
         row=c.execute("SELECT * FROM signals WHERE status='queued' AND symbol=? AND expires>? ORDER BY created LIMIT 1",(symbol,now)).fetchone()
+        if row:
+            c.execute("UPDATE signals SET status='delivered', lease_until=? WHERE id=? AND status='queued'",(now+45,row["id"]))
         c.commit()
         if not row:return {"status":"empty"}
         return {"status":"queued","signal_id":row["id"],"source":row["source"],"mode":row["mode"],
@@ -91,7 +95,7 @@ def acknowledge(body: AckIn, authorization: str | None=Header(default=None)):
     try:
         row=c.execute("SELECT status FROM signals WHERE id=?",(body.signal_id,)).fetchone()
         if not row:raise HTTPException(404,"unknown signal")
-        if row["status"]!="queued":raise HTTPException(409,"signal already consumed")
+        if row["status"]!="delivered":raise HTTPException(409,"signal is not leased or already consumed")
         c.execute("INSERT INTO executions VALUES(?,?,?,?,?)",(body.signal_id,body.account,body.ticket,body.status,time.time()))
         c.execute("UPDATE signals SET status=? WHERE id=?",(body.status,body.signal_id))
         c.commit()
