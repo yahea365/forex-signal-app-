@@ -363,7 +363,7 @@ async def _run_automatic_analysis_unlocked(snapshot: dict[str, Any], force: bool
         }
         # Signal Ledger records accepted, review and vetoed candidates independently.
         decision_ledger = await asyncio.to_thread(record_signal_decisions, analysis, signature)
-        lifecycle = await asyncio.to_thread(update_signal_history, analysis, snapshot)
+        lifecycle = await asyncio.to_thread(update_signal_history, analysis, snapshot)\n        mt4_queue_state = await asyncio.to_thread(enqueue_active_signals, analysis)
         try:
             observer_record = await asyncio.to_thread(observer_record_candidates, analysis, signature)
             # Resolve the independent Auditor ledger itself, including REJECTED/WATCHLIST candidates.
@@ -383,7 +383,7 @@ async def _run_automatic_analysis_unlocked(snapshot: dict[str, Any], force: bool
         payload["observer_counterfactual"] = observer_counterfactual
         payload["observer_snapshot"] = observer_snapshot
         payload["observer"] = observer_state
-        payload["signal_lifecycle"] = lifecycle
+        payload["signal_lifecycle"] = lifecycle\n        payload["mt4_execution_queue"] = mt4_queue_state
         payload["scan_record"] = scan_record
         payload["last_attempt_ms"] = int(time.time() * 1000)
         payload["last_error"] = None
