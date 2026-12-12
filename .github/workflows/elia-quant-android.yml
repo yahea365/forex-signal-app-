@@ -196,7 +196,7 @@ jobs:
         run: |
           python scripts/audit_android_apk.py \
             android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk \
-            --app-id app.elia.quant --sdk "$ANDROID_SDK_ROOT"
+            --app-id app.elia.quant --sdk "$ANDROID_SDK_ROOT" --require-internet
           sha256sum android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk \
             > android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
 
