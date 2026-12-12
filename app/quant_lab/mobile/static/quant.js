@@ -575,6 +575,29 @@ $('resolveForecast').onclick=async()=>{
 };
 
 
+const BROKER_PROFILE_KEY='elia_quant_broker_profile_v1';
+function loadBrokerProfile(){
+ try{
+  const v=JSON.parse(localStorage.getItem(BROKER_PROFILE_KEY)||'{}')||{};
+  if(v.accountType)$('brokerAccountType').value=v.accountType;
+  if(v.brokerName)$('brokerName').value=v.brokerName;
+  if(v.brokerServer)$('brokerServer').value=v.brokerServer;
+  if(v.login)$('brokerLogin').value=v.login;
+  $('brokerProfileStatus').textContent=v.savedAt?'مشخصات '+(v.accountType==='REAL'?'حساب واقعی':'حساب دمو')+' ذخیره شده است.':'مشخصات حساب ذخیره نشده است.';
+ }catch(_){$('brokerProfileStatus').textContent='خواندن مشخصات ذخیره‌شده ممکن نیست.';}
+}
+$('saveBrokerProfile').onclick=()=>{
+ const v={accountType:$('brokerAccountType').value,brokerName:$('brokerName').value.trim(),brokerServer:$('brokerServer').value.trim(),login:$('brokerLogin').value.trim()};
+ if(!v.brokerName||!v.brokerServer||!v.login){show('brokerProfileStatus','نام بروکر، سرور و شناسه حساب را کامل کن.');return;}
+ v.savedAt=new Date().toISOString();
+ try{localStorage.setItem(BROKER_PROFILE_KEY,JSON.stringify(v));$('brokerProfileStatus').textContent='مشخصات '+(v.accountType==='REAL'?'حساب واقعی':'حساب دمو')+' ذخیره شد؛ اتصال و اجرای سفارش همچنان غیرفعال است.';}
+ catch(e){show('brokerProfileStatus','ذخیره‌سازی ناموفق بود: '+e.message);}
+};
+$('brokerAccountType').addEventListener('change',()=>{
+ $('brokerProfileStatus').textContent='نوع حساب تغییر کرد؛ برای ثبت نهایی، «ذخیره مشخصات حساب» را بزن.';
+ $('brokerServer').placeholder=$('brokerAccountType').value==='REAL'?'نام دقیق سرور واقعی بروکر':'نام دقیق سرور دمو بروکر';
+ $('brokerLogin').placeholder=$('brokerAccountType').value==='REAL'?'شناسه حساب واقعی':'شناسه حساب دمو';
+});
 const RISK_SETTINGS_KEY='elia_quant_demo_risk_settings_v1';
 function readRiskSettings(){try{return JSON.parse(localStorage.getItem(RISK_SETTINGS_KEY)||'{}')||{};}catch(_){return {};}}
 function riskNumber(id){const raw=$(id).value.trim();return raw===''?null:Number(raw);}
@@ -622,6 +645,7 @@ $('lotMode').addEventListener('change',()=>{
  $('riskPerTradePct').disabled=fixed;
 });
 loadRiskSettings();
+loadBrokerProfile();
 $('fixedLot').disabled=$('lotMode').value!=='fixed';
 $('riskPerTradePct').disabled=$('lotMode').value==='fixed';
 
