@@ -35,6 +35,9 @@ input double TrailAtR = 1.5;
 input double TrailDistanceR = 0.75;
 input bool AllowLiveAccount = false;
 input bool AllowDemoAccount = true;
+input bool RequireExactAccount = true;
+input int ExpectedAccountNumber = 0;
+input string ExpectedServer = "";
 
 string g_lastSignalId = "";
 double g_dayStartEquity = 0.0;
@@ -158,6 +161,7 @@ double LotsForRisk(double entry,double sl,string mode,double riskMultiplier) {
 void PollSignals() {
    if(!EnableAutoTrading) return;
    if(!IsConnected() || !IsTradeAllowed()) return;
+   if(RequireExactAccount && (ExpectedAccountNumber<=0 || AccountNumber()!=ExpectedAccountNumber || AccountServer()!=ExpectedServer)) return;
    int tradeMode=(int)AccountInfoInteger(ACCOUNT_TRADE_MODE);
    if(!AllowDemoAccount && tradeMode==ACCOUNT_TRADE_MODE_DEMO) return;
    if(!AllowLiveAccount && tradeMode==ACCOUNT_TRADE_MODE_REAL) return;
