@@ -513,9 +513,11 @@ function renderNewsPage(data){
  $('newsPageOutput').innerHTML=header+ribbonHtml+cards+'<div class="small news-alert-note">'+alertNote+'</div>';
 }
 function renderMarketPages(data){if(!data)return;renderGlobalNewsImpact(data);
- const sym=$('chartSymbol')?.value||'EURUSD',tf=$('chartTimeframe')?.value||'M5',windowSize=Number($('chartWindow')?.value||60);
- const all=((((data.bars||{})[sym]||{})[tf])||[]);
- renderProCandleChart('chartPageOutput','chartMeta',all,sym,tf,windowSize);
+ const tf=$('chartTimeframe')?.value||'M15',windowSize=Number($('chartWindow')?.value||60);
+ const barsRoot=data.bars||{};
+ renderProCandleChart('eurChartOutput','eurChartMeta',((barsRoot.EURUSD||{})[tf])||[],'EURUSD',tf,windowSize);
+ renderProCandleChart('gbpChartOutput','gbpChartMeta',((barsRoot.GBPUSD||{})[tf])||[],'GBPUSD',tf,windowSize);
+ $('chartMeta').textContent='منبع: کندل‌های واقعی و بسته‌شده؛ یورو و پوند هم‌زمان · '+tf+' · '+windowSize+' کندل';
  const symbols=['EURUSD','GBPUSD','USDJPY'];const sr=[];for(const symbol of symbols){for(const frame of ['M15','H1','H4','D1']){const rows=((((data.bars||{})[symbol]||{})[frame])||[]).slice(-80);if(rows.length<10)continue;const highs=rows.map(x=>Number(x.high)).filter(Number.isFinite),lows=rows.map(x=>Number(x.low)).filter(Number.isFinite);const resistance=Math.max(...highs),support=Math.min(...lows);const last=Number(rows[rows.length-1].close);sr.push('<div class="core"><strong>'+symbol+' · '+frame+'</strong><div class="metric"><div><small>حمایت محدوده‌ای</small><b>'+support.toFixed(symbol==='USDJPY'?3:5)+'</b></div><div><small>مقاومت محدوده‌ای</small><b>'+resistance.toFixed(symbol==='USDJPY'?3:5)+'</b></div></div><div class="small">آخرین بسته‌شدن: '+last.toFixed(symbol==='USDJPY'?3:5)+' · دامنه ۸۰ کندل</div></div>');}}$('srPageOutput').innerHTML=sr.join('')||'کندل کافی برای محاسبه سطوح وجود ندارد.';
  renderNewsPage(data);
  loadNewsIntelligence();
@@ -523,7 +525,7 @@ function renderMarketPages(data){if(!data)return;renderGlobalNewsImpact(data);
  const dxyWindow=Number($('dxyChartWindow')?.value||60);renderProCandleChart('dxyChartOutput','dxyChartMeta',d.bars||[],'DXY','H1',dxyWindow);
 }
 $('newsRefreshButton')?.addEventListener('click',async()=>{const b=$('newsRefreshButton');if(b){b.disabled=true;b.textContent='در حال دریافت…';}try{await loadLatestMarketData();if(snapshot)renderNewsPage(snapshot);}finally{if(b){b.disabled=false;b.textContent='به‌روزرسانی اخبار و تقویم';}}});
-$('chartSymbol')?.addEventListener('change',()=>renderMarketPages(snapshot));$('chartTimeframe')?.addEventListener('change',()=>renderMarketPages(snapshot));$('chartWindow')?.addEventListener('change',()=>renderMarketPages(snapshot));$('dxyChartWindow')?.addEventListener('change',()=>renderMarketPages(snapshot));
+$('chartTimeframe')?.addEventListener('change',()=>renderMarketPages(snapshot));$('chartWindow')?.addEventListener('change',()=>renderMarketPages(snapshot));$('refreshPairCharts')?.addEventListener('click',async()=>{const b=$('refreshPairCharts');if(b){b.disabled=true;b.textContent='در حال دریافت…';}try{await loadLatestMarketData();if(snapshot)renderMarketPages(snapshot);}finally{if(b){b.disabled=false;b.textContent='به‌روزرسانی نمودارها';}}});$('dxyChartWindow')?.addEventListener('change',()=>renderMarketPages(snapshot));
 function renderEight(r){
  const core=r.eight_core||{},summary=core.summary||core,pieces=[];
  const predictive=r.quant_predictive_models||{};
