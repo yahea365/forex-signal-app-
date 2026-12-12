@@ -281,3 +281,11 @@ def test_sell_uses_down_probability_not_one_minus_up():
     )).decide(ctx)
     assert decision.action == "SELL"
     assert decision.confidence == .65
+
+
+def test_scalp_release_status_only_publishes_gated_directional_decisions():
+    from app.quant_lab.scalping import _scalp_release_status
+    assert _scalp_release_status("BUY") == "PROBATIONARY_ACTIVE"
+    assert _scalp_release_status("SELL") == "PROBATIONARY_ACTIVE"
+    assert _scalp_release_status("NO_TRADE") == "WAIT"
+    assert _scalp_release_status("WAIT") == "WAIT"
