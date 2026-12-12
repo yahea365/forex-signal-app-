@@ -31,7 +31,7 @@ def pip_size(pair: str) -> float:
 
 @dataclass(frozen=True)
 class ScalpConfig:
-    enabled_pairs: tuple[str, ...] = ("EURUSD", "GBPUSD")
+    enabled_pairs: tuple[str, ...] = ("EURUSD", "GBPUSD", "USDJPY")
     timeframes: tuple[str, ...] = ("M15", "H1")
     log_every_tick: bool = False
     min_candles_m15: int = 200
@@ -199,12 +199,37 @@ def gate_session(cfg: ScalpConfig, now: datetime) -> tuple[bool, str]:
                              for a, b in cfg.sessions_utc) else (False, "OUT_OF_SESSION")
 
 
+PAIR_CURRENCIES = {
+    "EURUSD": {"EUR", "USD"},
+    "GBPUSD": {"GBP", "USD"},
+    "USDJPY": {"USD", "JPY"},
+}
+COUNTRY_CURRENCY = {
+    "UNITED STATES": "USD", "US": "USD", "USA": "USD",
+    "EURO AREA": "EUR", "EUROZONE": "EUR", "EU": "EUR",
+    "UNITED KINGDOM": "GBP", "UK": "GBP", "JAPAN": "JPY", "JP": "JPY",
+}
+
+
+def events_for_pair(events: list, pair: str) -> list[dict]:
+    currencies = PAIR_CURRENCIES.get(str(pair).upper(), set())
+    selected = []
+    for event in events or []:
+        if not isinstance(event, dict):
+            continue
+        raw = str(event.get("currency") or event.get("country_currency") or event.get("country") or "").upper()
+        currency = COUNTRY_CURRENCY.get(raw, raw)
+        if currency in currencies:
+            selected.append(event)
+    return selected
+
+
 def gate_news(cfg: ScalpConfig, now: datetime, events: list) -> tuple[bool, str]:
     now = _datetime(now)
     for event in events or []:
         if not isinstance(event, dict) or str(event.get("impact", "")).lower() != "high":
             continue
-        raw = event.get("time_utc") or event.get("timestamp") or event.get("ts") or event.get("time")
+        raw = event.get("event_at_ms") or event.get("time_utc") or event.get("timestamp") or event.get("ts") or event.get("time")
         if raw is None:
             continue
         try:
@@ -704,7 +729,7 @@ def evaluate_scalp_snapshot(snapshot: dict, analysis: dict, model_statuses: dict
     now = datetime.fromtimestamp(now_ms/1000, tz=UTC)
     results = {}
     news = ((snapshot.get("news") or {}).get("events") or [])
-    for pair in ("EURUSD", "GBPUSD"):
+    for pair in engine.cfg.enabled_pairs:
         bars = (snapshot.get("bars") or {}).get(pair) or {}
         m15, h1 = frame_from_snapshot(bars.get("M15") or []), frame_from_snapshot(bars.get("H1") or [])
         quote = (snapshot.get("quotes") or {}).get(pair) or {}
@@ -718,7 +743,8 @@ def evaluate_scalp_snapshot(snapshot: dict, analysis: dict, model_statuses: dict
         if base_signals:
             direction = str(base_signals[0].get("direction") or "").upper()
             if direction in ("BUY","SELL"): score = 1.0 if direction == "BUY" else -1.0
-        ctx = ScalpContext(pair, now, m15, h1, bid, ask, news, p_up, score,
+        pair_news = events_for_pair(news, pair)
+        ctx = ScalpContext(pair, now, m15, h1, bid, ask, pair_news, p_up, score,
                             probabilities.get("DOWN") if probabilities else None,
                             probabilities.get("FLAT") if probabilities else None)
         decision = engine.decide(ctx)
