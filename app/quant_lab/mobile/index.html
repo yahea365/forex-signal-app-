@@ -118,6 +118,59 @@
 
 <section id="panel-settings" role="tabpanel" data-panel="settings" hidden>
  <div class="panel">
+  <h2>تنظیمات اتصال بروکر و حساب MT4</h2>
+  <p class="muted">اطلاعات حساب و مدیریت ریسک را اینجا تنظیم کن. رمز عبور بروکر را در این برنامه وارد نکن؛ ورود به حساب فقط داخل ترمینال رسمی MT4 روی کامپیوتر/VPS انجام می‌شود.</p>
+  <div class="row">
+   <label>نام بروکر<input id="mt4Broker" autocomplete="off" placeholder="نام بروکر"></label>
+   <label>سرور بروکر MT4<input id="mt4Server" autocomplete="off" placeholder="مثلاً Broker-Demo"></label>
+  </div>
+  <div class="row">
+   <label>شماره حساب MT4<input id="mt4Account" inputmode="numeric" autocomplete="off" placeholder="شماره حساب"></label>
+   <label>نوع حساب<select id="mt4AccountType"><option value="DEMO">آزمایشی (DEMO)</option><option value="REAL">واقعی (REAL) — فقط پس از تأیید جداگانه</option></select></label>
+  </div>
+  <div class="row">
+   <label>سرمایه مبنا (واحد ارز حساب)<input id="mt4Capital" type="number" min="1" step="any" value="10000"></label>
+   <label>حداکثر معاملات باز هم‌زمان<input id="mt4MaxPositions" type="number" min="1" max="50" step="1" value="3"></label>
+  </div>
+  <h3>حجم و ریسک هر معامله</h3>
+  <label>روش تعیین حجم<select id="mt4LotMode"><option value="RISK">محاسبه حجم بر اساس درصد ریسک و فاصله حد ضرر</option><option value="FIXED">حجم ثابت (لات)</option></select></label>
+  <div class="row">
+   <label>ریسک اسکالپ (%)<input id="mt4RiskScalp" type="number" min="0.01" max="5" step="0.01" value="0.50"></label>
+   <label>ریسک سوئینگ (%)<input id="mt4RiskSwing" type="number" min="0.01" max="5" step="0.01" value="0.50"></label>
+   <label>ریسک چندروزه (%)<input id="mt4RiskMulti" type="number" min="0.01" max="5" step="0.01" value="0.50"></label>
+  </div>
+  <label>حجم ثابت در صورت انتخاب روش حجم ثابت (لات)<input id="mt4FixedLots" type="number" min="0.01" step="0.01" value="0.01"></label>
+  <h3>سقف سود و زیان حساب</h3>
+  <div class="row">
+   <label>هدف سود کل حساب (%)<input id="mt4ProfitTarget" type="number" min="0" max="1000" step="0.1" value="20"></label>
+   <label>حداکثر افت کل حساب (%)<input id="mt4MaxLoss" type="number" min="0" max="100" step="0.1" value="15"></label>
+  </div>
+  <div class="row">
+   <label>توقف سود روزانه (%) — صفر یعنی غیرفعال<input id="mt4DailyProfit" type="number" min="0" max="100" step="0.1" value="0"></label>
+   <label>توقف زیان روزانه (%) — صفر یعنی غیرفعال<input id="mt4DailyLoss" type="number" min="0" max="100" step="0.1" value="0"></label>
+  </div>
+  <div class="row">
+   <label>توقف سود هفتگی (%) — صفر یعنی غیرفعال<input id="mt4WeeklyProfit" type="number" min="0" max="500" step="0.1" value="0"></label>
+   <label>توقف زیان هفتگی (%) — صفر یعنی غیرفعال<input id="mt4WeeklyLoss" type="number" min="0" max="100" step="0.1" value="0"></label>
+  </div>
+  <div class="row">
+   <label>اجرای اسکالپ<select id="mt4EnableScalp"><option value="true">فعال</option><option value="false">غیرفعال</option></select></label>
+   <label>اجرای سوئینگ<select id="mt4EnableSwing"><option value="true">فعال</option><option value="false">غیرفعال</option></select></label>
+   <label>اجرای چندروزه<select id="mt4EnableMulti"><option value="true">فعال</option><option value="false">غیرفعال</option></select></label>
+  </div>
+  <div class="row">
+   <label>حداکثر اسپرد مجاز (پوینت)<input id="mt4MaxSpread" type="number" min="1" max="1000" step="1" value="35"></label>
+   <label>لغزش مجاز (پوینت)<input id="mt4Slippage" type="number" min="0" max="500" step="1" value="20"></label>
+  </div>
+  <p class="small">مقادیر پیش‌فرض: سرمایه مبنا ۱۰٬۰۰۰، هدف سود کل ۲۰٪ (۲٬۰۰۰) و سقف زیان کل ۱۵٪ (۱٬۵۰۰). توقف روزانه/هفتگی تا زمان تعیین مقدار توسط تو غیرفعال است.</p>
+  <div class="row">
+   <button id="saveMt4Settings" class="btn primary" type="button">ذخیره تنظیمات در همین گوشی</button>
+   <button id="exportMt4Set" class="btn secondary" type="button">دریافت فایل تنظیمات MT4 (.set)</button>
+  </div>
+  <div id="mt4SettingsStatus" class="info" role="status">تنظیمات هنوز ذخیره نشده است.</div>
+  <p class="small">این صفحه تنظیمات و فایل ورودی MT4 را آماده می‌کند؛ اتصال و اجرای سفارش فقط پس از نصب EA کامپایل‌شده روی MT4 ویندوز/VPS، واردکردن تنظیمات در ترمینال و آزمون حساب دمو ممکن است. انتخاب REAL در این صفحه به‌تنهایی معامله واقعی را فعال نمی‌کند.</p>
+ </div>
+ <div class="panel">
   <h2>وضعیت سامانه</h2>
   <div id="systemInfo" class="detail">هشت هسته، API مستقل و دسترسی به مدل‌ها بررسی نشده است.</div>
   <h2>اتصال سرور</h2>
@@ -135,4 +188,19 @@
 <footer>ELIA QUANT · پژوهش مستقل · بدون اجرای خودکار معامله · احتمال‌ها تا زمان کالیبراسیون، احتمال برد نیستند.</footer>
 </div>
 <script src="/static/quant.js?v=1.3.7"></script>
+<script>
+(function(){
+ const ids=["mt4Broker","mt4Server","mt4Account","mt4AccountType","mt4Capital","mt4MaxPositions","mt4LotMode","mt4RiskScalp","mt4RiskSwing","mt4RiskMulti","mt4FixedLots","mt4ProfitTarget","mt4MaxLoss","mt4DailyProfit","mt4DailyLoss","mt4WeeklyProfit","mt4WeeklyLoss","mt4EnableScalp","mt4EnableSwing","mt4EnableMulti","mt4MaxSpread","mt4Slippage"];
+ const defaults={mt4Capital:"10000",mt4MaxPositions:"3",mt4LotMode:"RISK",mt4RiskScalp:"0.50",mt4RiskSwing:"0.50",mt4RiskMulti:"0.50",mt4FixedLots:"0.01",mt4ProfitTarget:"20",mt4MaxLoss:"15",mt4DailyProfit:"0",mt4DailyLoss:"0",mt4WeeklyProfit:"0",mt4WeeklyLoss:"0",mt4EnableScalp:"true",mt4EnableSwing:"true",mt4EnableMulti:"true",mt4MaxSpread:"35",mt4Slippage:"20",mt4AccountType:"DEMO"};
+ const status=document.getElementById("mt4SettingsStatus");
+ function read(){const o={};ids.forEach(id=>{const el=document.getElementById(id);if(el)o[id]=el.value;});return o;}
+ function load(){let saved={};try{saved=JSON.parse(localStorage.getItem("eliaQuantMt4Settings")||"{}");}catch(e){} ids.forEach(id=>{const el=document.getElementById(id);if(el)el.value=saved[id]??defaults[id]??"";});}
+ function validate(o){const nums=["mt4Capital","mt4MaxPositions","mt4RiskScalp","mt4RiskSwing","mt4RiskMulti","mt4FixedLots","mt4ProfitTarget","mt4MaxLoss","mt4DailyProfit","mt4DailyLoss","mt4WeeklyProfit","mt4WeeklyLoss","mt4MaxSpread","mt4Slippage"];for(const id of nums){if(o[id]===""||!Number.isFinite(Number(o[id]))||Number(o[id])<0)return "مقدار نامعتبر در "+id;}if(Number(o.mt4Capital)<=0||Number(o.mt4MaxPositions)<1)return "سرمایه و تعداد معاملات باید بیشتر از صفر باشند.";if(o.mt4AccountType==="REAL")return "برای جلوگیری از فعال‌شدن ناخواسته حساب واقعی، ابتدا حساب DEMO را انتخاب و تنظیمات را ذخیره کن. اجرای REAL از این صفحه مجاز نیست.";return "";}
+ function save(){const o=read(),err=validate(o);if(err){status.textContent=err;return false;}localStorage.setItem("eliaQuantMt4Settings",JSON.stringify(o));status.textContent="تنظیمات حساب دمو در همین گوشی ذخیره شد. برای MT4 فایل .set را دریافت کن.";return true;}
+ function exportSet(){if(!save())return;const o=read();const risk=o.mt4LotMode==="RISK";const lines=["; ELIA QUANT MT4 settings — DEMO only","ELIA_API_BASE=https://YOUR-ELIA-QUANT-HOST","ELIA_API_TOKEN=","PollSeconds=3","SlippagePoints="+o.mt4Slippage,"MaxSpreadPoints="+o.mt4MaxSpread,"EnableScalp="+o.mt4EnableScalp,"EnableSwing="+o.mt4EnableSwing,"EnableMultiDay="+o.mt4EnableMulti,"UseRiskPercent="+(risk?"true":"false"),"RiskPercentScalp="+o.mt4RiskScalp,"RiskPercentSwing="+o.mt4RiskSwing,"RiskPercentMultiDay="+o.mt4RiskMulti,"FixedLots="+o.mt4FixedLots,"ReferenceCapital="+o.mt4Capital,"TotalProfitTargetPercent="+o.mt4ProfitTarget,"TotalMaxLossPercent="+o.mt4MaxLoss,"DailyProfitStopPercent="+o.mt4DailyProfit,"DailyLossStopPercent="+o.mt4DailyLoss,"WeeklyProfitStopPercent="+o.mt4WeeklyProfit,"WeeklyLossStopPercent="+o.mt4WeeklyLoss,"MaxOpenPositions="+o.mt4MaxPositions,"AllowDemoAccount=true","AllowLiveAccount=false"];const blob=new Blob([lines.join("\r\n")+"\r\n"],{type:"text/plain;charset=utf-8"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="ELIA_QUANT_DEMO.set";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);status.textContent="فایل تنظیمات دمو آماده شد؛ آدرس API و توکن MT4 باید جداگانه و امن در ترمینال وارد شوند.";}
+ document.addEventListener("DOMContentLoaded",load);load();
+ document.getElementById("saveMt4Settings").addEventListener("click",save);
+ document.getElementById("exportMt4Set").addEventListener("click",exportSet);
+})();
+</script>
 </body></html>
