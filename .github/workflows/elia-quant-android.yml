@@ -238,3 +238,6 @@ jobs:
           script: |
             adb install -r android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk
             adb shell pm path app.elia.quant
+            adb shell am start -W -n app.elia.quant/app.forex.signal.analyst.MainActivity
+            sleep 5
+            adb shell dumpsys activity activities | grep -q 'app.forex.signal.analyst.MainActivity'
