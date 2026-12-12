@@ -221,7 +221,7 @@ def _refresh_usdjpy_m5_history(snapshot: dict[str, Any], now_ms: int) -> dict[st
         symbol_root["M5"] = combined
     latest_ts = int(combined[-1]["ts"]) if combined else 0
     age_ms = max(0, now_ms - (latest_ts + FRAME_MS["M5"])) if latest_ts else None
-    ready = len(combined) >= 30 and age_ms is not None and age_ms <= 15 * 60 * 1000
+    ready = len(combined) >= 60 and age_ms is not None and age_ms <= 10 * 60 * 1000
     return {
         "state": "READY" if ready else "STALE" if combined else "UNAVAILABLE",
         "bars": len(combined), "source": "Dukascopy real tick midpoint M5" if combined else None,
