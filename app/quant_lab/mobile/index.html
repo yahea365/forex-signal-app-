@@ -136,7 +136,7 @@
    <label>حداکثر معاملات باز هم‌زمان<input id="mt4MaxPositions" type="number" min="1" max="50" step="1" placeholder="تعداد"></label>
   </div>
   <h3>حجم و ریسک هر معامله</h3>
-  <label>روش تعیین حجم<select id="mt4LotMode"><option value="RISK">محاسبه حجم بر اساس درصد ریسک و فاصله حد ضرر</option><option value="FIXED">حجم ثابت (لات)</option></select></label>
+  <label>روش تعیین حجم<select id="mt4LotMode"><option value="">انتخاب روش حجم</option><option value="RISK">محاسبه حجم بر اساس درصد ریسک و فاصله حد ضرر</option><option value="FIXED">حجم ثابت (لات)</option></select></label>
   <div class="row">
    <label>ریسک اسکالپ (%)<input id="mt4RiskScalp" type="number" min="0.01" max="100" step="0.01" placeholder="درصد ریسک"></label>
    <label>ریسک سوئینگ (%)<input id="mt4RiskSwing" type="number" min="0.01" max="100" step="0.01" placeholder="درصد ریسک"></label>
@@ -160,9 +160,9 @@
    <label>توقف زیان هفتگی (%) — صفر یعنی غیرفعال<input id="mt4WeeklyLoss" type="number" min="0" max="100" step="0.1" placeholder="درصد؛ صفر=خاموش"></label>
   </div>
   <div class="row">
-   <label>اجرای اسکالپ<select id="mt4EnableScalp"><option value="true">فعال</option><option value="false">غیرفعال</option></select></label>
-   <label>اجرای سوئینگ<select id="mt4EnableSwing"><option value="true">فعال</option><option value="false">غیرفعال</option></select></label>
-   <label>اجرای چندروزه<select id="mt4EnableMulti"><option value="true">فعال</option><option value="false">غیرفعال</option></select></label>
+   <label>اجرای اسکالپ<select id="mt4EnableScalp"><option value="">انتخاب کن</option><option value="true">فعال</option><option value="false">غیرفعال</option></select></label>
+   <label>اجرای سوئینگ<select id="mt4EnableSwing"><option value="">انتخاب کن</option><option value="true">فعال</option><option value="false">غیرفعال</option></select></label>
+   <label>اجرای چندروزه<select id="mt4EnableMulti"><option value="">انتخاب کن</option><option value="true">فعال</option><option value="false">غیرفعال</option></select></label>
   </div>
   <div class="row">
    <label>حداکثر اسپرد مجاز (پوینت)<input id="mt4MaxSpread" type="number" min="1" max="1000" step="1" placeholder="پوینت"></label>
