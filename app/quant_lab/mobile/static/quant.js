@@ -636,6 +636,8 @@ $('marketConnectionEnabled').addEventListener('change',()=>{
 $('clearBrokerFields').onclick=()=>{
  ['brokerName','brokerServer','brokerLogin','brokerPassword'].forEach(id=>$(id).value='');
  $('brokerAccountType').value='DEMO';
+ localStorage.removeItem(BROKER_PROFILE_KEY);
+ $('brokerProfileStatus').textContent='مشخصات حساب پاک شد.';
  $('marketConnectionEnabled').checked=false;
  show('mt4BridgeStatus','فیلدهای ورود پاک شدند. پل MT4 هنوز آماده نیست.');
 };
