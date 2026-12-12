@@ -15,6 +15,7 @@ on:
       - "tests/test_quant_predictive_models_ledger.py"
       - "tests/test_quant_market_bridge.py"
       - "tests/test_dukascopy_history_provider.py"
+      - "tests/test_quant_scalping.py"
       - ".github/workflows/usdjpy-audit.yml"
 
 permissions:
@@ -43,4 +44,5 @@ jobs:
           tests/test_quant_predictive_models_ledger.py
           tests/test_quant_market_bridge.py
           tests/test_dukascopy_history_provider.py
+          tests/test_quant_scalping.py
           tests/test_elia_v3_adapter.py
