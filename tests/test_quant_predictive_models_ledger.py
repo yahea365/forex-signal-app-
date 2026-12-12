@@ -126,3 +126,31 @@ def test_model_artifacts_without_directional_validation_are_quarantined(tmp_path
     assert out["state"]=="NO_RESEARCH_MODEL_PASSED_VALIDATION"
     assert out["trade_vote"] is False
     assert out["models"]=={}
+
+
+
+def test_forward_ledger_uses_usdjpy_pip_cost_and_migrates_legacy_database(tmp_path):
+    import sqlite3
+    db = str(tmp_path / "legacy-ledger.sqlite")
+    con = sqlite3.connect(db)
+    con.execute("""CREATE TABLE forecasts(
+        id TEXT PRIMARY KEY, created_ms INTEGER NOT NULL, symbol TEXT NOT NULL,
+        cycle TEXT NOT NULL, horizon TEXT NOT NULL, reference_price REAL NOT NULL,
+        probabilities_json TEXT NOT NULL, model_versions_json TEXT NOT NULL,
+        spread_pips REAL, slippage_pips REAL, outcome_return REAL,
+        outcome_class TEXT, resolved_ms INTEGER)""")
+    con.commit()
+    con.close()
+
+    recorded = record_forecast({
+        "symbol": "USDJPY", "cycle": "SWING", "horizon": "8h",
+        "reference_price": 155.123,
+        "probabilities": {"DOWN": .2, "FLAT": .2, "UP": .6},
+        "spread_pips": 1.0, "slippage_pips": .5,
+    }, db)
+    assert recorded["state"] == "RECORDED"
+    resolved = resolve_forecast(recorded["id"], .02, db)
+    assert resolved["state"] == "RESOLVED"
+    assert resolved["pip_size"] == .01
+    assert abs(resolved["estimated_cost_return"] - .015) < 1e-12
+    assert abs(resolved["net_outcome_return"] - .005) < 1e-12

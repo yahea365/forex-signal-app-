@@ -39,3 +39,29 @@ def test_future_or_unresolved_event_is_pending_not_fabricated():
     assert result["events_evaluated"] == 0
     assert result["events_pending_or_unresolved"] == 1
     assert result["results"] == []
+
+
+
+def test_usdjpy_event_impact_uses_usd_base_and_jpy_quote_signs():
+    event_ms = 1_700_000_000_000
+    bars = []
+    for i in range(-6, 40):
+        close = 155.0 + i * 0.01
+        bars.append({
+            "ts": event_ms + i * 5 * 60_000,
+            "open": close - 0.005, "high": close + 0.01,
+            "low": close - 0.01, "close": close, "complete": True,
+        })
+    result = evaluate_economic_event_impact({
+        "now_ms": event_ms + 4_000_000,
+        "news": {"events": [{
+            "name": "BoJ decision", "currency": "JPY",
+            "event_at_ms": event_ms, "actual": 0.25,
+            "forecast": 0.10, "series_code": "JP_POLICY",
+        }]},
+        "bars": {"USDJPY": {"M5": bars}},
+    })
+    assert result["events_evaluated"] == 1
+    signed = result["results"][0]["currency_returns_bps"]["USDJPY"]["15m"]
+    assert signed < 0
+    assert result["execution_enabled"] is False
