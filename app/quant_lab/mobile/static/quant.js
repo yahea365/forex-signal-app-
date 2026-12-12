@@ -64,6 +64,56 @@ document.documentElement.dataset.quantNavigation='ready';
 (()=>{const picker=$('eliaThemeSelect');if(!picker)return;const allowed=['dark-pro','midnight-blue','light-premium'];let saved='dark-pro';try{saved=localStorage.getItem('elia_trade_theme')||saved}catch(_){}const apply=value=>{const theme=allowed.includes(value)?value:'dark-pro';document.body.dataset.theme=theme;picker.value=theme;const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=theme==='light-premium'?'#f1f5fa':theme==='midnight-blue'?'#071426':'#090909';try{localStorage.setItem('elia_trade_theme',theme)}catch(_){}};apply(saved);picker.addEventListener('change',()=>apply(picker.value));})();
 let marketFetchInFlight=false,autoSignalFetchInFlight=false,historyFetchInFlight=false;
 let historyPrimed=false;
+const MARKET_HISTORY_KEY='elia_quant_market_history_v1';
+function marketBarTime(bar){
+ const raw=bar&&(bar.ts??bar.timestamp_ms??bar.time_ms??bar.time??bar.timestamp);
+ const n=Number(raw);
+ if(Number.isFinite(n)&&n>0)return n<1e11?n*1000:n;
+ const parsed=Date.parse(String(raw??''));
+ return Number.isFinite(parsed)?parsed:0;
+}
+function mergeMarketHistory(previous,incoming){
+ const merged={...(previous||{}),...(incoming||{})};
+ const oldBars=(previous||{}).bars||{},newBars=(incoming||{}).bars||{};
+ merged.bars={...oldBars,...newBars};
+ for(const symbol of new Set([...Object.keys(oldBars),...Object.keys(newBars)])){
+  const oldFrames=oldBars[symbol]||{},newFrames=newBars[symbol]||{};
+  merged.bars[symbol]={...oldFrames,...newFrames};
+  for(const tf of new Set([...Object.keys(oldFrames),...Object.keys(newFrames)])){
+   const combined=[...(Array.isArray(oldFrames[tf])?oldFrames[tf]:[]),...(Array.isArray(newFrames[tf])?newFrames[tf]:[])];
+   const unique=new Map();
+   for(const bar of combined){
+    if(!bar||typeof bar!=='object')continue;
+    const time=marketBarTime(bar);
+    const key=time?String(time):[bar.open,bar.high,bar.low,bar.close].join('|');
+    if(key!=='|||')unique.set(key,bar);
+   }
+   merged.bars[symbol][tf]=Array.from(unique.values()).sort((a,b)=>marketBarTime(a)-marketBarTime(b)).slice(-1200);
+  }
+ }
+ if(previous?.dxy?.bars?.length||incoming?.dxy?.bars?.length){
+  const dxyOld=(previous?.dxy?.bars)||[],dxyNew=(incoming?.dxy?.bars)||[];
+  const byTime=new Map();
+  [...dxyOld,...dxyNew].forEach(bar=>{if(bar&&typeof bar==='object'){const t=marketBarTime(bar);byTime.set(t||JSON.stringify(bar),bar);}});
+  merged.dxy={...(previous?.dxy||{}),...(incoming?.dxy||{}),bars:Array.from(byTime.values()).sort((a,b)=>marketBarTime(a)-marketBarTime(b)).slice(-1200)};
+ }
+ return merged;
+}
+function saveMarketHistory(data){
+ try{
+  const compact={bars:{},dxy:data?.dxy||{},saved_at_ms:Date.now()};
+  for(const [symbol,frames] of Object.entries(data?.bars||{})){
+   compact.bars[symbol]={};
+   for(const [tf,rows] of Object.entries(frames||{}))compact.bars[symbol][tf]=Array.isArray(rows)?rows.slice(-1200):[];
+  }
+  if(compact.dxy?.bars)compact.dxy={...compact.dxy,bars:compact.dxy.bars.slice(-1200)};
+  localStorage.setItem(MARKET_HISTORY_KEY,JSON.stringify(compact));
+ }catch(_){/* Browser storage can be unavailable or full; server history remains authoritative. */}
+}
+function readMarketHistory(){
+ try{const saved=JSON.parse(localStorage.getItem(MARKET_HISTORY_KEY)||'null');return saved&&saved.bars? saved:null;}catch(_){return null;}
+}
+
 async function loadScalping(){
  const output=$('scalpingOutput'),history=$('scalpingHistory');
  if(!output)return;
@@ -216,19 +266,29 @@ async function loadLatestMarketData(){
  try{
   const result=await api('/api/quant/market-data/latest');
   if(!result.snapshot||!result.snapshot.bars)throw new Error('ساختار داده دریافتی معتبر نیست.');
-  snapshot=result.snapshot;
+  const browserHistory=readMarketHistory();
+  snapshot=mergeMarketHistory(browserHistory,result.snapshot);
+  saveMarketHistory(snapshot);
   const report=result.report||{};lastMarketReport=report;renderMarketPages(snapshot);const parts=[];
   for(const sym of ['EURUSD','GBPUSD','USDJPY']){
    const frames=(report.candles||{})[sym]||{};
-   parts.push(sym+': '+['M5','M15','H1','H4','D1'].map(tf=>tf+' '+((frames[tf]||{}).count||0)).join(' · '));
+   parts.push(sym+': '+['M5','M15','H1','H4','D1'].map(tf=>tf+' '+((((snapshot.bars||{})[sym]||{})[tf]||[]).length||((frames[tf]||{}).count||0))).join(' · '));
   }
   const q=report.fresh_quotes||0;
   const updated=result.updated_at_ms?new Date(result.updated_at_ms).toLocaleTimeString('fa-IR'):'نامشخص';
   const age=Math.max(0,Math.round((result.cache_age_ms||0)/1000));
-  $('dataFreshness').innerHTML='<b class="'+(result.state==='READY'?'goodText':'wait')+'">'+(result.state==='READY'?'داده بازار آماده است':'داده بازار ناقص است')+'</b><div class="small">آخرین دریافت: '+escapeHtml(updated)+' · سن داده: '+age+' ثانیه · به‌روزرسانی خودکار هر '+(result.poll_interval_seconds||60)+' ثانیه</div><div class="small">کندل آماده: '+(report.ready_timeframes||0)+'/10 · قیمت تازه: '+q+'/2</div><div class="small">'+escapeHtml(parts.join(' | '))+'</div>';
+  const historical=age>Math.max(180,(Number(result.poll_interval_seconds)||60)*3)||q===0;
+  $('dataFreshness').innerHTML='<b class="'+(historical?'wait':'goodText')+'">'+(historical?'نمایش تاریخچه معتبر بازار · داده زنده فعلاً در دسترس نیست':'داده بازار زنده و آماده است')+'</b><div class="small">آخرین دریافت سرور: '+escapeHtml(updated)+' · سن آخرین دریافت: '+age+' ثانیه · به‌روزرسانی خودکار هر '+(result.poll_interval_seconds||60)+' ثانیه</div><div class="small">کندل‌های تاریخی حفظ شده‌اند؛ قیمت یا کندل مصنوعی ساخته نمی‌شود.</div><div class="small">کندل آماده: '+(report.ready_timeframes||0)+'/10 · قیمت تازه: '+q+'/2</div><div class="small">'+escapeHtml(parts.join(' | '))+'</div>';
   loadLatestAutomaticSignals();
  }catch(e){
-  $('dataFreshness').textContent='دریافت خودکار در انتظار داده سرور است؛ تلاش مجدد انجام می‌شود.';
+  const saved=readMarketHistory();
+  if(saved){
+   snapshot=mergeMarketHistory(snapshot,saved);
+   renderMarketPages(snapshot);
+   $('dataFreshness').innerHTML='<b class="wait">اتصال زنده موقتاً قطع است؛ آخرین تاریخچه ذخیره‌شده نمایش داده می‌شود.</b><div class="small">آخرین ذخیره محلی: '+escapeHtml(new Date(saved.saved_at_ms||Date.now()).toLocaleString('fa-IR'))+' · داده ساختگی تولید نشده است.</div>';
+  }else{
+   $('dataFreshness').textContent='هنوز تاریخچه‌ای روی این دستگاه ذخیره نشده است؛ پس از اولین دریافت معتبر، نمودارها برای تعطیلات و قطع اتصال نگهداری می‌شوند.';
+  }
  }finally{marketFetchInFlight=false;}
 }
 setInterval(loadLatestMarketData,20000);
