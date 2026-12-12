@@ -591,13 +591,13 @@ function collectMt4Settings(){
  return data;
 }
 function validateMt4Settings(d){
- const required=['mt4Broker','mt4Server','mt4Account','mt4AccountType','mt4Capital','mt4MaxPositions','mt4LotMode','mt4ProfitTarget','mt4MaxLoss','mt4DailyProfit','mt4DailyLoss','mt4WeeklyProfit','mt4WeeklyLoss','mt4MaxSpread','mt4Slippage','mt4PollSeconds','mt4MagicNumber','mt4DeviationScalp','mt4DeviationSwing','mt4DeviationMulti','mt4BreakEvenR','mt4TrailAtR','mt4TrailDistanceR'];
+ const required=['mt4Broker','mt4Server','mt4Account','mt4AccountType','mt4Capital','mt4MaxPositions','mt4LotMode','mt4ProfitTarget','mt4MaxLoss','mt4DailyProfit','mt4DailyLoss','mt4WeeklyProfit','mt4WeeklyLoss','mt4MaxSpread','mt4Slippage','mt4PollSeconds','mt4MagicNumber','mt4DeviationScalp','mt4DeviationSwing','mt4DeviationMulti','mt4BreakEvenR','mt4TrailAtR','mt4TrailDistanceR','mt4EnableScalp','mt4EnableSwing','mt4EnableMulti'];
  for(const id of required)if(d[id]==='')throw new Error('فیلد الزامی تکمیل نشده: '+id);
  const nums=['mt4Capital','mt4MaxPositions','mt4RiskScalp','mt4RiskSwing','mt4RiskMulti','mt4FixedLots','mt4ProfitTarget','mt4MaxLoss','mt4DailyProfit','mt4DailyLoss','mt4WeeklyProfit','mt4WeeklyLoss','mt4MaxSpread','mt4Slippage','mt4PollSeconds','mt4MagicNumber','mt4DeviationScalp','mt4DeviationSwing','mt4DeviationMulti','mt4BreakEvenR','mt4TrailAtR','mt4TrailDistanceR'];
  for(const id of nums)if(d[id]!==''&&(!Number.isFinite(Number(d[id]))||Number(d[id])<0))throw new Error('مقدار عددی نامعتبر: '+id);
- if(d.mt4LotMode==='RISK'&&['mt4RiskScalp','mt4RiskSwing','mt4RiskMulti'].some(id=>d[id]===''))throw new Error('در روش درصد ریسک، ریسک هر سه سبک را وارد کن.');
- if(d.mt4LotMode==='FIXED'&&d.mt4FixedLots==='')throw new Error('حجم ثابت لات را وارد کن.');
- if(Number(d.mt4MaxPositions)<1||Number(d.mt4PollSeconds)<1||Number(d.mt4MagicNumber)<1||Number(d.mt4MaxSpread)<1)throw new Error('تعداد پوزیشن، فاصله بررسی، Magic Number و اسپرد باید مثبت باشند.');
+ if(d.mt4LotMode==='RISK'&&['mt4RiskScalp','mt4RiskSwing','mt4RiskMulti'].some(id=>d[id]===''||Number(d[id])<=0))throw new Error('در روش درصد ریسک، ریسک هر سه سبک را وارد کن.');
+ if(d.mt4LotMode==='FIXED'&&(d.mt4FixedLots===''||Number(d.mt4FixedLots)<=0))throw new Error('حجم ثابت لات را وارد کن.');
+ if(Number(d.mt4Capital)<=0||Number(d.mt4MaxLoss)<=0||Number(d.mt4MaxPositions)<1||Number(d.mt4PollSeconds)<1||Number(d.mt4MagicNumber)<1||Number(d.mt4MaxSpread)<1)throw new Error('تعداد پوزیشن، فاصله بررسی، Magic Number و اسپرد باید مثبت باشند.');
  if(!/^\\d+$/.test(d.mt4Account))throw new Error('شماره حساب MT4 باید فقط شامل رقم باشد.');
  if(['mt4RiskScalp','mt4RiskSwing','mt4RiskMulti'].some(id=>d[id]!==''&&Number(d[id])>100))throw new Error('درصد ریسک هر سبک نمی‌تواند بیش از ۱۰۰ باشد.');
  if(Number(d.mt4MaxLoss)>100||Number(d.mt4DailyLoss)>100||Number(d.mt4WeeklyLoss)>100||Number(d.mt4DailyProfit)>100||Number(d.mt4WeeklyProfit)>100)throw new Error('درصد توقف سود/زیان باید حداکثر ۱۰۰ باشد.');
