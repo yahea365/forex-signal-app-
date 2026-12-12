@@ -8,6 +8,7 @@ input int PollSeconds = 3;
 input int SlippagePoints = 20;
 input int MaxSpreadPoints = 35;
 input int MagicNumber = 26121201;
+input bool EnableAutoTrading = false;
 input bool EnableScalp = true;
 input bool EnableSwing = true;
 input bool EnableMultiDay = true;
@@ -20,9 +21,9 @@ input double ReferenceCapital = 10000.0;
 input double TotalProfitTargetPercent = 0.0;
 input double TotalMaxLossPercent = 15.0;
 input double DailyProfitStopPercent = 0.0;
-input double DailyLossStopPercent = 15.0;
+input double DailyLossStopPercent = 0.0;
 input double WeeklyProfitStopPercent = 0.0;
-input double WeeklyLossStopPercent = 5.0;
+input double WeeklyLossStopPercent = 0.0;
 input int MaxOpenPositions = 3;
 input double MaxEntryDeviationScalpPips = 5.0;
 input double MaxEntryDeviationSwingPips = 20.0;
@@ -155,6 +156,7 @@ double LotsForRisk(double entry,double sl,string mode,double riskMultiplier) {
 }
 
 void PollSignals() {
+   if(!EnableAutoTrading) return;
    if(!IsConnected() || !IsTradeAllowed()) return;
    int tradeMode=(int)AccountInfoInteger(ACCOUNT_TRADE_MODE);
    if(!AllowDemoAccount && tradeMode==ACCOUNT_TRADE_MODE_DEMO) return;
