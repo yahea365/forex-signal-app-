@@ -70,6 +70,24 @@ class BidAskMetadataAndCostTests(unittest.TestCase):
         self.assertAlmostEqual(free[0]['net']-charged[0]['net'],0.5)
         self.assertEqual(charged[0]['extra_cost_pips'],0.5)
 
+    def test_usdjpy_backtest_uses_jpy_pip_size(self):
+        rows = []
+        for i in range(4):
+            rows.append({
+                'ts': i * 900000,
+                'b_open': 150.10, 'b_high': 150.20, 'b_low': 150.05, 'b_close': 150.15,
+                'a_open': 150.11, 'a_high': 150.21, 'a_low': 150.06, 'a_close': 150.16,
+            })
+        signals = [{'strategy': 'SCALP', 'entry_i': 0, 'i': 0, 'side': 'BUY', 'atr': 0.01}]
+        trades = run_bidask(rows, signals, 'SCALP', 0, 4, pip_size=0.01)
+        self.assertEqual(len(trades), 1)
+        self.assertAlmostEqual(trades[0]['net'], 3.0)
+
+    def test_invalid_pip_size_is_rejected(self):
+        with self.assertRaises(ValueError):
+            run_bidask([], [], 'SCALP', 0, 0, pip_size=0)
+
+
     def test_negative_extra_cost_is_rejected(self):
         with self.assertRaises(ValueError):
             run_bidask([],[],'SCALP',0,0,extra_cost_pips=-0.1)
