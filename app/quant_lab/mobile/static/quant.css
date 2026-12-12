@@ -521,7 +521,7 @@ button:disabled,.btn:disabled,[aria-disabled="true"]{
 
 
 /* ELIA QUANT entry gateway — glass / animated gradient / Persian typography */
-@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800;900&display=swap');
+
 :root{--elia-gold:#f1c66d;--elia-cyan:#42d7f4;--elia-violet:#8968ff}
 html,body,button,input,select{font-family:"Vazirmatn",Tahoma,Arial,sans-serif}
 .elia-entry-screen{position:fixed;inset:0;z-index:9999;display:grid;grid-template-columns:190px minmax(0,1fr);overflow:auto;color:#f5f7ff;background:radial-gradient(ellipse at 75% 15%,#123b65 0,transparent 38%),radial-gradient(ellipse at 15% 85%,#39275f 0,transparent 34%),linear-gradient(125deg,#030916,#071b32 48%,#100e28);background-size:160% 160%;animation:entryGradient 18s ease-in-out infinite alternate}
