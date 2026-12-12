@@ -22,7 +22,7 @@ public final class NewsAlertReceiver extends BroadcastReceiver {
         NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager == null) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.getNotificationChannel(CHANNEL_ID) == null) {
-            NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "هشدار صوتی و متنی اخبار مهم Elia Trade", NotificationManager.IMPORTANCE_HIGH);
+            NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "هشدار صوتی و متنی اخبار مهم ELIA QUANT", NotificationManager.IMPORTANCE_HIGH);
             channel.setDescription("هشدارهای ۸ ساعت، ۱ ساعت و ۳۰ دقیقه قبل از اخبار مهم");
             channel.enableVibration(true);
             channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
@@ -35,7 +35,7 @@ public final class NewsAlertReceiver extends BroadcastReceiver {
             ? new Notification.Builder(context, CHANNEL_ID)
             : new Notification.Builder(context).setSound(Uri.parse("content://settings/system/notification_sound"));
         builder.setSmallIcon(R.drawable.ic_stat_notification)
-            .setContentTitle(title == null ? "Elia Trade" : title)
+            .setContentTitle(title == null ? "ELIA QUANT" : title)
             .setContentText(body == null ? "هشدار خبر اقتصادی مهم" : body)
             .setStyle(new Notification.BigTextStyle().bigText(body == null ? "هشدار خبر اقتصادی مهم" : body))
             .setAutoCancel(true).setDefaults(Notification.DEFAULT_SOUND | Notification.DEFAULT_VIBRATE)
