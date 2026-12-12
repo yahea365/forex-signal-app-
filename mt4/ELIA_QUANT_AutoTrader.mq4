@@ -14,6 +14,9 @@ input bool   EnableMultiDay = true;
 input bool   UseRiskPercent = true;
 input double RiskPercentPerTrade = 0.50;
 input double FixedLots = 0.01;
+input double MaxEntryDeviationScalpPips = 5.0;
+input double MaxEntryDeviationSwingPips = 20.0;
+input double MaxEntryDeviationMultiDayPips = 40.0;
 input double ReferenceCapital = 10000.0;
 input double TotalProfitTargetPercent = 20.0;
 input double TotalMaxLossPercent = 15.0;
@@ -57,7 +60,7 @@ bool Http(string method,string path,string body,string &out){
 }
 int CountMine(){
    int n=0; for(int i=OrdersTotal()-1;i>=0;i--) if(OrderSelect(i,SELECT_BY_POS,MODE_TRADES))
-      if(OrderMagicNumber()==MagicNumber && OrderSymbol()==Symbol()) n++;
+      if(OrderMagicNumber()==MagicNumber) n++;
    return n;
 }
 int FindSignalTicket(string id){
@@ -66,7 +69,7 @@ int FindSignalTicket(string id){
       int total=(pool==0?OrdersTotal():OrdersHistoryTotal());
       for(int i=total-1;i>=0;i--){
          if(!OrderSelect(i,SELECT_BY_POS,(pool==0?MODE_TRADES:MODE_HISTORY)))continue;
-         if(OrderMagicNumber()==MagicNumber && OrderSymbol()==Symbol() && StringFind(OrderComment(),tag)==0)
+         if(OrderMagicNumber()==MagicNumber && StringFind(OrderComment(),tag)==0)
             return OrderTicket();
       }
    }
@@ -97,7 +100,7 @@ void PollSignals(){
    if(MarketInfo(Symbol(),MODE_SPREAD)>MaxSpreadPoints)return;
    if(CountMine()>=MaxOpenPositions)return;
    string response;
-   string path="/mt4/poll?account="+IntegerToString(AccountNumber())+"&server="+AccountServer()+"&symbol="+Symbol();
+   string brokerSymbol=Symbol(); StringToUpper(brokerSymbol);\n   string baseSymbol=StringSubstr(brokerSymbol,0,6);\n   if(baseSymbol!="EURUSD" && baseSymbol!="GBPUSD" && baseSymbol!="USDJPY")return;\n   string path="/mt4/poll?account="+IntegerToString(AccountNumber())+"&server="+AccountServer()+"&symbol="+baseSymbol;
    if(!Http("GET",path,"",response))return;
    string id=JsonValue(response,"signal_id");
    if(id=="" || id==g_lastSignalId || JsonValue(response,"status")!="queued")return;
