@@ -2,7 +2,10 @@
 import importlib
 import os
 import uuid
+import sys
+from pathlib import Path
 from fastapi.testclient import TestClient
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 def test_signal_auth_expiry_and_idempotency(tmp_path, monkeypatch):
     monkeypatch.setenv("ELIA_MT4_DB", str(tmp_path / "bridge.sqlite3"))
