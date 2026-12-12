@@ -432,12 +432,12 @@ function renderNewsPage(data){
  }).join('');
  const ribbonHtml=impactRibbon?'<div class="news-impact-stack"><div class="news-impact-title">نوار اثر خبر · فعال تا ۳۰ دقیقه پس از انتشار</div>'+impactRibbon+'</div>':'';
  if(!events.length){
-  $('newsPageOutput').innerHTML=header+ribbonHtml+'<div class="empty">فعلاً رویداد زمان‌دار USD، EUR یا GBP در snapshot وجود ندارد. نبود رویداد در داده، به‌معنی نبود خبر در بازار نیست؛ پوشش منبع را بررسی کن.</div>';
+  $('newsPageOutput').innerHTML=header+ribbonHtml+'<div class="empty">فعلاً رویداد زمان‌دار USD، EUR، GBP یا JPY در snapshot وجود ندارد. نبود رویداد در داده، به‌معنی نبود خبر در بازار نیست؛ پوشش منبع را بررسی کن.</div>';
   return;
  }
  const cards=events.slice(0,150).map(e=>{
   const impact=newsImpact(e),at=eventTimeMs(e),currency=String(e.currency||e.country||'').toUpperCase();
-  const pairs=currency==='USD'?'EUR/USD و GBP/USD':currency==='EUR'?'EUR/USD':'GBP/USD';
+  const pairs=currency==='USD'?'EUR/USD، GBP/USD و USD/JPY':currency==='EUR'?'EUR/USD':currency==='GBP'?'GBP/USD':'USD/JPY';
   const day=String(e.date_utc||'');
   const date=at&&String(e.time_mode||'exact').toLowerCase()==='exact'&&!e.all_day?new Date(at).toLocaleString('fa-IR',{timeZone:'Asia/Tehran'}):(day?new Date(day+'T12:00:00Z').toLocaleDateString('fa-IR',{timeZone:'Asia/Tehran'}):'زمان نامشخص');
   const left=at-now;
