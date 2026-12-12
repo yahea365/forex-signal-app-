@@ -627,8 +627,8 @@ def build_readonly_snapshot() -> dict[str, Any]:
     )
     quotes_ready = sum(1 for sym in SYMBOLS
                        if report["quotes"].get(sym, {}).get("state") == "FRESH")
-    report["ready_timeframes"] = candle_ready
-    report["total_timeframes"] = len(required_timeframes)
+    report["ready_timeframes"] = candle_ready + (1 if m5_status["state"] == "READY" else 0)
+    report["total_timeframes"] = len(required_timeframes) + (1 if m5_status["state"] == "READY" else 0)
     report["optional_timeframes"] = [] if m5_status["state"] == "READY" else ["USDJPY:M5"]
     report["fresh_quotes"] = quotes_ready
     report["state"] = "READY" if candle_ready == len(required_timeframes) and quotes_ready == len(SYMBOLS) else "PARTIAL"
