@@ -403,12 +403,12 @@ def build_readonly_snapshot() -> dict[str, Any]:
             if symbol == "USDJPY":
                 # ELIA TRADE exposes EURUSD/GBPUSD candles only. USDJPY is
                 # supplied by the independent Dukascopy M15 history path below;
-                # M5 is explicitly optional until a validated source exists.
+                # M5 is optional only when the Dukascopy tick-derived history is stale or unavailable.
                 for timeframe in TIMEFRAMES:
                     report["candles"][symbol][timeframe] = {
                         "state": "UNAVAILABLE" if timeframe == "M5" else "PENDING_FALLBACK",
                         "count": 0,
-                        "reason": "USDJPY uses validated Dukascopy fallback; M5 is optional",
+                        "reason": "USDJPY M5 uses genuine Dukascopy tick-derived candles when fresh; otherwise it remains optional",
                     }
                 continue
             for timeframe in TIMEFRAMES:
