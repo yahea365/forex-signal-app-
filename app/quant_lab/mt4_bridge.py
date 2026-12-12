@@ -21,10 +21,10 @@ def _db():
     c.row_factory = sqlite3.Row
     c.execute("""CREATE TABLE IF NOT EXISTS signals(
       id TEXT PRIMARY KEY, source TEXT NOT NULL, symbol TEXT NOT NULL, mode TEXT NOT NULL,
-      side TEXT NOT NULL, sl REAL NOT NULL, tp REAL NOT NULL, created REAL NOT NULL,
+      side TEXT NOT NULL, entry REAL NOT NULL DEFAULT 0, sl REAL NOT NULL, tp REAL NOT NULL, created REAL NOT NULL,
       expires REAL NOT NULL, status TEXT NOT NULL DEFAULT 'queued', payload TEXT NOT NULL, lease_until REAL NOT NULL DEFAULT 0)""")
     columns={row[1] for row in c.execute("PRAGMA table_info(signals)").fetchall()}
-    if "lease_until" not in columns:
+    if "entry" not in columns:\n        c.execute("ALTER TABLE signals ADD COLUMN entry REAL NOT NULL DEFAULT 0")\n    if "lease_until" not in columns:
         c.execute("ALTER TABLE signals ADD COLUMN lease_until REAL NOT NULL DEFAULT 0")
     c.execute("""CREATE TABLE IF NOT EXISTS accounts(
       account INTEGER NOT NULL, server TEXT NOT NULL, symbol TEXT NOT NULL,
@@ -63,8 +63,8 @@ def publish_signal(body: SignalIn, authorization: str | None = Header(default=No
     data=body.model_dump()
     c=_db()
     try:
-        c.execute("INSERT INTO signals(id,source,symbol,mode,side,sl,tp,created,expires,status,payload) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-          (sid,body.source,body.symbol,body.mode,body.side,body.sl,body.tp,now,now+body.ttl_seconds,"queued",json.dumps(data)))
+        c.execute("INSERT INTO signals(id,source,symbol,mode,side,entry,sl,tp,created,expires,status,payload) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+          (sid,body.source,body.symbol,body.mode,body.side,body.entry,body.sl,body.tp,now,now+body.ttl_seconds,"queued",json.dumps(data)))
         c.commit()
     except sqlite3.IntegrityError:
         raise HTTPException(409,"duplicate signal_id")
@@ -90,7 +90,7 @@ def poll(account: int=Query(gt=0), server: str=Query(min_length=1,max_length=128
         c.commit()
         if not row:return {"status":"empty"}
         return {"status":"queued","signal_id":row["id"],"source":row["source"],"mode":row["mode"],
-                "side":row["side"],"sl":row["sl"],"tp":row["tp"],"expires_at":row["expires"]}
+                "side":row["side"],"symbol":row["symbol"],"entry":row["entry"],"sl":row["sl"],"tp":row["tp"],"expires_at":row["expires"]}
     finally:c.close()
 
 @router.post("/ack")
@@ -162,8 +162,8 @@ def enqueue_active_signals(analysis: dict) -> dict:
             payload={"source":"elia_quant","symbol":symbol,"mode":mode,"side":side,
                      "entry":entry,"sl":sl,"tp":tp,"motor_id":motor}
             cursor=c.execute(
-                "INSERT OR IGNORE INTO signals(id,source,symbol,mode,side,sl,tp,created,expires,status,payload) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                (sid,"elia_quant",symbol,mode,side,sl,tp,now,now+ttl,"queued",json.dumps(payload))
+                "INSERT OR IGNORE INTO signals(id,source,symbol,mode,side,entry,sl,tp,created,expires,status,payload) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                (sid,"elia_quant",symbol,mode,side,entry,sl,tp,now,now+ttl,"queued",json.dumps(payload))
             )
             queued+=max(0,cursor.rowcount)
         c.commit()
