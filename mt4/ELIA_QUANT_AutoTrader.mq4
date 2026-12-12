@@ -125,21 +125,23 @@ bool ModeEnabled(string mode) {
    return false;
 }
 
-double LotsForRisk(double entry,double sl,string mode) {
+double LotsForRisk(double entry,double sl,string mode,double riskMultiplier) {
    double step=MarketInfo(Symbol(),MODE_LOTSTEP);
    double minLot=MarketInfo(Symbol(),MODE_MINLOT);
    double maxLot=MarketInfo(Symbol(),MODE_MAXLOT);
    if(step<=0 || minLot<=0 || maxLot<minLot) return 0;
    int lotDigits=(step>=1.0?0:step>=0.1?1:step>=0.01?2:3);
+   riskMultiplier=MathMax(0.1,MathMin(1.0,riskMultiplier));
    if(!UseRiskPercent) {
-      if(FixedLots<minLot) return 0;
-      double fixed=MathMin(maxLot,MathFloor(FixedLots/step)*step);
+      double adjustedFixed=FixedLots*riskMultiplier;
+      if(adjustedFixed<minLot) return 0;
+      double fixed=MathMin(maxLot,MathFloor(adjustedFixed/step)*step);
       return NormalizeDouble(fixed,lotDigits);
    }
    StringToLower(mode);
    double riskPercent=(mode=="scalp"?RiskPercentScalp:mode=="swing"?RiskPercentSwing:RiskPercentMultiDay);
    if(riskPercent<=0) return 0;
-   double riskCash=AccountEquity()*riskPercent/100.0;
+   double riskCash=AccountEquity()*riskPercent*riskMultiplier/100.0;
    double tickValue=MarketInfo(Symbol(),MODE_TICKVALUE);
    double tickSizePrice=MarketInfo(Symbol(),MODE_TICKSIZE)*Point;
    double distance=MathAbs(entry-sl);
@@ -190,6 +192,8 @@ void PollSignals() {
    double entry=JNum(response,"entry");
    double sl=JNum(response,"sl");
    double tp=JNum(response,"tp");
+   double riskMultiplier=JNum(response,"risk_multiplier");
+   if(riskMultiplier<=0 || riskMultiplier>1.0) return;
    if(entry<=0 || sl<=0 || tp<=0 || (side!="BUY" && side!="SELL")) return;
 
    RefreshRates();
@@ -209,7 +213,7 @@ void PollSignals() {
    double minStop=MarketInfo(Symbol(),MODE_STOPLEVEL)*Point;
    if(MathAbs(price-sl)<minStop || MathAbs(tp-price)<minStop) return;
 
-   double lots=LotsForRisk(price,sl,mode);
+   double lots=LotsForRisk(price,sl,mode,riskMultiplier);
    if(lots<=0) return;
    int orderType=(side=="BUY" ? OP_BUY : OP_SELL);
    if(AccountFreeMarginCheck(Symbol(),orderType,lots)<=0) return;
