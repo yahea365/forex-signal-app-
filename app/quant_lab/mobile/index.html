@@ -148,7 +148,7 @@
   <p class="small">نوع حساب DEMO یا REAL که بالاتر انتخاب کرده‌ای، هنگام ساخت فایل MT4 اعمال می‌شود. روشن‌کردن این گزینه برای حساب واقعی به معنی اجازه شما برای EA روی حساب REAL است.</p>
   <h3>سقف سود و زیان حساب</h3>
   <div class="row">
-   <label>هدف سود روزانه (%) — هدف ارزیابی، بدون سقف سود<input id="mt4ProfitTarget" type="number" min="0" max="1000" step="0.1" placeholder="درصد هدف"></label>
+   <label>هدف سود کل حساب (%) — توقف ورود پس از رسیدن به هدف<input id="mt4ProfitTarget" type="number" min="0" max="1000" step="0.1" placeholder="درصد هدف"></label>
    <label>حداکثر افت کل حساب (%)<input id="mt4MaxLoss" type="number" min="0" max="100" step="0.1" placeholder="درصد حداکثر زیان"></label>
   </div>
   <div class="row">
@@ -190,7 +190,7 @@
   <p class="small">درصد توقف سود و زیان روزانه و هفتگی را خود کاربر بر اساس سرمایه حساب وارد می‌کند؛ مقدار صفر یعنی هنوز تعیین نشده و محدودیت مربوطه غیرفعال است. حساب DEMO و REAL هر دو قابل انتخاب و ثبت هستند. سرمایه مبنا، سقف زیان کل و ریسک هر معامله قابل تنظیم‌اند. در فایل تنظیمات MT4، نوع حساب انتخابی و کلید اجازه معاملات خودکار اعمال می‌شود. تمام درصدهای سود و زیان و ریسک توسط کاربر قابل تعیین‌اند.</p>
   <div class="row">
    <button id="saveMt4Settings" class="btn primary" type="button">ذخیره تنظیمات در همین گوشی</button>
-   <button id="exportMt4Set" class="btn secondary" type="button">دریافت فایل تنظیمات MT4 (.set)</button>
+   <button id="exportMt4Set" class="btn secondary" type="button">ذخیره فایل تنظیمات MT4 (.set)</button>
   </div>
   <div id="mt4SettingsStatus" class="info" role="status">تنظیمات هنوز ذخیره نشده است.</div>
   <p class="small">این صفحه تنظیمات و فایل ورودی MT4 را آماده می‌کند؛ اتصال و اجرای سفارش فقط پس از نصب EA کامپایل‌شده روی MT4 ویندوز/VPS، واردکردن تنظیمات در ترمینال و آزمون حساب دمو ممکن است. انتخاب REAL در این صفحه به‌تنهایی معامله واقعی را فعال نمی‌کند.</p>
