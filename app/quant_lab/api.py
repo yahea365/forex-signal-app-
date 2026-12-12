@@ -390,7 +390,8 @@ async def _run_automatic_analysis_unlocked(snapshot: dict[str, Any], force: bool
         payload["observer_counterfactual"] = observer_counterfactual
         payload["observer_snapshot"] = observer_snapshot
         payload["observer"] = observer_state
-        payload["signal_lifecycle"] = lifecycle\n        payload["mt4_execution_queue"] = mt4_queue_state
+        payload["signal_lifecycle"] = lifecycle
+        payload["mt4_execution_queue"] = mt4_queue_state
         payload["scan_record"] = scan_record
         payload["last_attempt_ms"] = int(time.time() * 1000)
         payload["last_error"] = None
