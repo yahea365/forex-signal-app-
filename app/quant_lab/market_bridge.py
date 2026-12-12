@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Any
 import os
 import time
+import threading
 import json
 from pathlib import Path
 
@@ -35,6 +36,7 @@ M5_HISTORY_PATH = Path(os.environ.get(
     "ELIA_QUANT_USDJPY_M5_HISTORY_CACHE", "/data/elia_quant_usdjpy_m5_history.json"))
 M5_HISTORY_REFRESH_MS = 5 * 60 * 1000
 _m5_history_cache: dict[str, Any] | None = None
+_m5_history_lock = threading.Lock()
 
 
 def _load_m15_history_cache() -> dict[str, Any]:
@@ -166,7 +168,7 @@ def _load_m5_history_cache() -> dict[str, Any]:
     return _m5_history_cache
 
 
-def _refresh_usdjpy_m5_history(snapshot: dict[str, Any], now_ms: int) -> dict[str, Any]:
+def _refresh_usdjpy_m5_history_unlocked(snapshot: dict[str, Any], now_ms: int) -> dict[str, Any]:
     """Attach genuine closed Dukascopy tick-derived M5 candles for USDJPY only."""
     global _m5_history_cache
     cache = _load_m5_history_cache()
@@ -231,6 +233,13 @@ def _refresh_usdjpy_m5_history(snapshot: dict[str, Any], now_ms: int) -> dict[st
         "cache_refreshed": refreshed, "cache_age_ms": max(0, now_ms - int(cache.get("updated_at_ms") or 0)),
         "refresh_error": refresh_error,
     }
+
+
+
+
+def _refresh_usdjpy_m5_history(snapshot: dict[str, Any], now_ms: int) -> dict[str, Any]:
+    with _m5_history_lock:
+        return _refresh_usdjpy_m5_history_unlocked(snapshot, now_ms)
 
 
 
