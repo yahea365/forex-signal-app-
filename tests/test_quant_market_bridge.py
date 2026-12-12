@@ -160,7 +160,7 @@ def test_usdjpy_m5_history_uses_real_provider_and_caches(tmp_path, monkeypatch):
          "open": 155.0 + i * .001, "high": 155.002 + i * .001,
          "low": 154.998 + i * .001, "close": 155.001 + i * .001,
          "complete": True}
-        for i in range(40)
+        for i in range(60)
     ]
     calls = []
     def fake_history(*, days, symbols, now_ms):
@@ -173,8 +173,8 @@ def test_usdjpy_m5_history_uses_real_provider_and_caches(tmp_path, monkeypatch):
 
     first = market_bridge._refresh_usdjpy_m5_history(snapshot, now)
     assert first["state"] == "READY"
-    assert first["bars"] == 40
-    assert len(snapshot["bars"]["USDJPY"]["M5"]) == 40
+    assert first["bars"] == 60
+    assert len(snapshot["bars"]["USDJPY"]["M5"]) == 60
     assert calls[0][0:2] == (3, ("USDJPY",))
     assert (tmp_path / "m5.json").is_file()
 
