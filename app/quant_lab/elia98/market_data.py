@@ -177,6 +177,16 @@ class BiQuoteMarketData:
             raise MarketDataError(
                 f"{symbol} {timeframe} has fewer than 60 valid closed candles."
             )
+        # Reject stale histories and large internal gaps. A technically valid but
+        # old OHLC series must never be treated as a live signal snapshot.
+        last_closed_ms = result[-1]["ts"] + duration
+        if not 0 <= now_ms - last_closed_ms <= max(3 * duration, 900_000):
+            raise MarketDataError(f"{symbol} {timeframe} latest closed candle is stale.")
+        recent = result[-60:]
+        for previous, current in zip(recent, recent[1:]):
+            delta = current["ts"] - previous["ts"]
+            if delta <= 0 or delta > 3 * duration:
+                raise MarketDataError(f"{symbol} {timeframe} candle sequence has a gap or duplicate.")
         return result[-200:]
 
     def fetch_quotes(self, now_ms: int | None = None) -> dict[str, Any]:
@@ -240,6 +250,8 @@ class BiQuoteMarketData:
 
     def _fetch_dxy(self, now_ms: int) -> dict[str, Any]:
         tick = self._get_json(BASE + "/api/DXY", {"allowStale": "false"})
+        if not isinstance(tick, dict):
+            raise MarketDataError("DXY quote payload is invalid.")
         stamp = _timestamp(tick.get("timestamp") or tick.get("lastQuoteAt"))
         try:
             value = float(tick.get("mid"))
