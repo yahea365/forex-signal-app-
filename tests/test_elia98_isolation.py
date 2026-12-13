@@ -83,7 +83,7 @@ def test_valid_synthetic_fixture_runs_all_48_independent_engine_slots():
         "data_valid": True,
         "snapshot_id": "test-only-fixture",
         "quotes": {
-            "EURUSD": {"bid": 1.0839, "ask": 1.0840, "spread_pips": 1.0},
+            "EURUSD": {"bid": 1.08395, "ask": 1.08400, "spread_pips": 0.5},
             "GBPUSD": {"bid": 1.2700, "ask": 1.2701, "spread_pips": 1.0},
         },
         "bars": {
