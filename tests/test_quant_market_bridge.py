@@ -216,7 +216,8 @@ def test_timestamp_accepts_iso_seconds_and_milliseconds():
     assert market_bridge._timestamp("1796904000000") == 1796904000000
 
 
-def test_dxy_h1_accepts_numeric_provider_timestamps():
+def test_dxy_h1_accepts_numeric_provider_timestamps(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELIA_QUANT_DXY_HISTORY_CACHE", str(tmp_path / "dxy.json"))
     now = int(time.time() * 1000)
     class NumericDxyClient:
         def get(self, url, params=None, headers=None):
