@@ -49,16 +49,17 @@ RESEARCH_MANIFEST = {
         },
         {
             "family": 4,
-            "name": "Signal processing, frequency analysis and computational intelligence",
+            "name": "Signal processing and frequency analysis",
             "status": "RESEARCH_FRAMEWORK_RETAINED",
-            "scope": ["signal/frequency processing", "computational intelligence",
-                      "feature and model evaluation"],
+            "scope": ["signal/frequency processing", "spectral analysis",
+                      "time-frequency representations"],
         },
         {
             "family": 5,
-            "name": "Economics, macro context and decision science",
+            "name": "Computational intelligence",
             "status": "RESEARCH_FRAMEWORK_RETAINED",
-            "scope": ["currency factors", "news", "DXY", "decision and risk context"],
+            "scope": ["machine learning", "neural models", "evolutionary and swarm optimization",
+                      "model selection and evaluation"],
         },
     ],
     "method_identity_ledger": {
@@ -95,6 +96,7 @@ RESEARCH_MANIFEST = {
         "METHOD-069": {"status": "THEORETICAL_COMPLEMENT", "name": "Execution-Aware Path Modeling"},
         "METHOD-070": {"status": "THEORETICAL_COMPLEMENT", "name": "Multi-Resolution Coherence"},
     },
+    "cross_cutting_context_layers": ["economics", "currency factors", "DXY", "economic news", "market sessions", "decision science", "risk governance"],
     "additional_research_blocks": [
         {"name": "Causal Machine Learning, Causal Discovery and Counterfactual Reasoning",
          "status": "THEORETICAL_RESEARCH_BLOCK",
