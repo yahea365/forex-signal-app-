@@ -5,6 +5,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = [
+    "Makefile",
     "app/quant_lab/elia98/__init__.py",
     "app/quant_lab/elia98/router.py",
     "app/quant_lab/mobile/elia98.html",
