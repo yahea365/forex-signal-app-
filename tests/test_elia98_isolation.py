@@ -59,3 +59,46 @@ def test_elia98_router_exposes_read_only_status_manifest_and_page():
     assert client.post("/api/elia98/status").status_code == 405
     assert client.post("/api/elia98/research-manifest").status_code == 405
     assert client.get("/elia98").status_code == 200
+
+
+def test_valid_synthetic_fixture_runs_all_48_independent_engine_slots():
+    # Deterministic test-only fixture; never used as market data in production.
+    import math
+    from datetime import datetime, timezone
+    now = int(datetime.now(timezone.utc).timestamp() * 1000)
+    bars = []
+    price = 1.0800
+    for i in range(200):
+        close = price + i * 0.00002 + math.sin(i / 4) * 0.00003
+        bars.append({
+            "ts": now - (200-i) * 300_000,
+            "open": close - 0.00001,
+            "high": close + 0.00008,
+            "low": close - 0.00008,
+            "close": close,
+            "complete": True,
+            "source": "TEST_FIXTURE_ONLY",
+        })
+    snapshot = {
+        "data_valid": True,
+        "snapshot_id": "test-only-fixture",
+        "quotes": {
+            "EURUSD": {"bid": 1.0839, "ask": 1.0840, "spread_pips": 1.0},
+            "GBPUSD": {"bid": 1.2700, "ask": 1.2701, "spread_pips": 1.0},
+        },
+        "bars": {
+            symbol: {frame: bars for frame in ("M5", "M15", "H1", "H4", "D1")}
+            for symbol in ("EURUSD", "GBPUSD")
+        },
+    }
+    outputs = run_all_engines(snapshot)
+    assert len(outputs) == 48
+    assert all(x["evaluated"] is True for x in outputs)
+    for item in outputs:
+        assert item["engine_id"] in {x[0] for x in ENGINES}
+        assert item["snapshot_id"] == "test-only-fixture"
+        assert item["execution_enabled"] is False
+        if item["side"] == "BUY":
+            assert item["stop_loss"] < item["entry"] < item["take_profits"][0] < item["take_profits"][1] < item["take_profits"][2]
+        elif item["side"] == "SELL":
+            assert item["take_profits"][2] < item["take_profits"][1] < item["take_profits"][0] < item["entry"] < item["stop_loss"]
