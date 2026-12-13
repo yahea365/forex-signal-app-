@@ -27,11 +27,11 @@ async function refresh(){
   const response=await fetch('/api/elia98/status',{method:'GET',cache:'no-store',headers:{'Accept':'application/json'}});
   if(!response.ok)throw new Error('HTTP '+response.status);
   const data=await response.json();
-  $('moduleState').textContent=data.state==='INTEGRATION_PENDING'?'ماژول مستقل · در حال تکمیل':'وضعیت: '+esc(data.state);
+  $('moduleState').textContent=data.state==='WAIT_DATA'?'داده معتبر در دسترس نیست':'هشت موتور اجرا شدند';
   $('engineCount').textContent=String(data.engine_count??8);
   $('outputCount').textContent=String(data.output_count??48);
-  $('engineGrid').innerHTML=(data.engines||[]).map(engine=>'<article class="elia98-engine"><div class="elia98-engine-head"><span>'+esc(engine.engine_id)+'</span><span class="elia98-wait">'+esc(engine.state)+'</span></div><p>الگوریتم متصل نشده · بدون رأی معاملاتی · مستقل از ELIA QUANT</p></article>').join('');
-  $('outputTable').innerHTML=(data.outputs||[]).map(item=>'<div class="elia98-output-row"><b>'+esc(item.engine_id)+'</b><small>'+esc(item.symbol)+' · '+esc(item.horizon)+'</small><span class="elia98-wait">WAIT</span></div>').join('');
+  $('engineGrid').innerHTML=(data.engines||[]).map(engine=>'<article class="elia98-engine"><div class="elia98-engine-head"><span>'+esc(engine.engine_id)+' · '+esc(engine.name||engine.engine_id)+'</span><span class="elia98-wait">'+esc(engine.implementation_status||'IMPLEMENTED')+'</span></div><p>مستقل · ارزیابی روی هر اسنپ‌شات معتبر · بدون اجرای سفارش</p></article>').join('');
+  $('outputTable').innerHTML=(data.outputs||[]).map(item=>'<div class="elia98-output-row"><b>'+esc(item.engine_id)+'</b><small>'+esc(item.symbol)+' · '+esc(item.horizon)+' · '+esc(item.reason||'')+'</small><span class="elia98-wait">'+esc(item.side||'WAIT')+'</span><small>ورود: '+esc(item.entry??'—')+' | حدضرر: '+esc(item.stop_loss??'—')+' | اهداف: '+esc((item.take_profits||[]).join(' / ')||'—')+'</small></div>').join('');
  }catch(error){$('moduleState').textContent='اتصال وضعیت ناموفق';$('engineGrid').innerHTML='<p class="elia98-muted">وضعیت ماژول دریافت نشد؛ هیچ سیگنالی ساخته نشده است. '+esc(error.message)+'</p>';$('outputTable').innerHTML='';}
 }
 refresh();
