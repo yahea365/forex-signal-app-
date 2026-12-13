@@ -207,6 +207,17 @@ jobs:
             > android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
 
 
+      - name: Upload ELIA QUANT online APK
+        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || (github.ref == 'refs/heads/repair/usdjpy-calculation-audit-20261212' || github.ref == 'refs/heads/feature/elia-quant-mt4-auto-execution' || github.ref == 'refs/heads/design/elia-quant-account-polish' || github.ref == 'refs/heads/feature/elia-quant-entry-image-holiday-history-v2' || github.ref == 'refs/heads/release/elia-quant-android14-staging-20261212')))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || (github.head_ref == 'repair/usdjpy-calculation-audit-20261212' || github.head_ref == 'feature/elia-quant-mt4-auto-execution' || github.head_ref == 'design/elia-quant-account-polish' || github.head_ref == 'feature/elia-quant-entry-image-holiday-history-v2' || github.head_ref == 'release/elia-quant-android14-staging-20261212'))))  }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: elia-quant-android-online-apk
+          path: |
+            android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk
+            android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Install online APK on Android 14 emulator (required for audit candidate)
         if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || (github.ref == 'refs/heads/repair/usdjpy-calculation-audit-20261212' || github.ref == 'refs/heads/feature/elia-quant-mt4-auto-execution' || github.ref == 'refs/heads/design/elia-quant-account-polish' || github.ref == 'refs/heads/feature/elia-quant-entry-image-holiday-history-v2' || github.ref == 'refs/heads/release/elia-quant-android14-staging-20261212'))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || (github.head_ref == 'repair/usdjpy-calculation-audit-20261212' || github.head_ref == 'feature/elia-quant-mt4-auto-execution' || github.head_ref == 'design/elia-quant-account-polish' || github.head_ref == 'feature/elia-quant-entry-image-holiday-history-v2' || github.head_ref == 'release/elia-quant-android14-staging-20261212'))) || (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance')) }}
         # Candidate branch must prove an actual Android 14 install; production branch
@@ -234,15 +245,3 @@ jobs:
             adb shell am start -W -n app.elia.quant/app.forex.signal.analyst.MainActivity
             sleep 5
             adb shell dumpsys activity activities | grep -q 'app.forex.signal.analyst.MainActivity'
-
-      - name: Upload ELIA QUANT online APK
-        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || (github.ref == 'refs/heads/repair/usdjpy-calculation-audit-20261212' || github.ref == 'refs/heads/feature/elia-quant-mt4-auto-execution' || github.ref == 'refs/heads/design/elia-quant-account-polish' || github.ref == 'refs/heads/feature/elia-quant-entry-image-holiday-history-v2' || github.ref == 'refs/heads/release/elia-quant-android14-staging-20261212')))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || (github.head_ref == 'repair/usdjpy-calculation-audit-20261212' || github.head_ref == 'feature/elia-quant-mt4-auto-execution' || github.head_ref == 'design/elia-quant-account-polish' || github.head_ref == 'feature/elia-quant-entry-image-holiday-history-v2' || github.head_ref == 'release/elia-quant-android14-staging-20261212'))))  }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: elia-quant-android-online-apk
-          path: |
-            android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk
-            android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
-          if-no-files-found: error
-          retention-days: 30
-
