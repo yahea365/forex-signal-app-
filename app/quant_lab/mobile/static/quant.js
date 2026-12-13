@@ -39,6 +39,9 @@ function activeTab(name){
  return true;
 }
 window.eliaQuantNavigate=activeTab;
+const entryScreen=$('eliaQuantEntry'),entryButton=$('eliaEnterDashboard');
+if(entryScreen&&entryButton){entryButton.addEventListener('click',()=>{entryScreen.hidden=true;document.body.classList.remove('elia-entry-open');try{sessionStorage.setItem('eliaQuantEntrySeen','1')}catch(_){}});document.body.classList.add('elia-entry-open');}
+
 const tabBar=document.querySelector('.tabs');
 const scalpRefresh=$('refreshScalping');if(scalpRefresh)scalpRefresh.addEventListener('click',loadScalping);
 if(tabBar){
