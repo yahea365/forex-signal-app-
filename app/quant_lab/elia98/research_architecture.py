@@ -10,7 +10,6 @@ from copy import deepcopy
 
 DISCIPLINES = (
     "Mathematics, geometry and calculus",
-    "Probability, statistics and information theory",
     "Physics and dynamical systems",
     "Probability, statistics and information theory",
     "Signal processing and frequency analysis",
