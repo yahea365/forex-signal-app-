@@ -18,7 +18,7 @@ async function refreshResearchLedger(){
    '<div class="elia98-output-row"><b>شناسه روش‌ها</b><small>METHOD-001 تا METHOD-070 · بدون بازنام‌گذاری</small></div>'+
    Object.entries(methods).map(([id,x])=>'<div class="elia98-output-row"><b>'+esc(id)+'</b><small>'+esc(x.name||x.note||'')+'</small><span>'+esc(x.status)+'</span></div>').join('')+
    blocks.map(x=>'<div class="elia98-output-row"><b>'+esc(x.name)+'</b><small>'+esc((x.scope||[]).join(' · '))+'</small><span>'+esc(x.status)+'</span></div>').join('')+
-   '<div class="elia98-output-row"><b>ممیزی</b><small>AUDIT-001 تا AUDIT-104 · مرحله‌های 096 تا 104 هنوز نظری/تعریف‌شده</small><span>'+esc(audit.status_of_AUDIT-096..104||'')+'</span></div>'+
+   '<div class="elia98-output-row"><b>ممیزی</b><small>AUDIT-001 تا AUDIT-104 · مرحله‌های 096 تا 104 هنوز نظری/تعریف‌شده</small><span>'+esc(audit['status_of_AUDIT-096..104']||'')+'</span></div>'+
    '<div class="elia98-output-row"><b>اعتبار تجربی</b><small>آزمون‌های طراحی‌شده: '+esc(audit.test_inventory?.designed_tests??0)+'</small><span>آزمون تجربی تأییدشده: '+esc(audit.test_inventory?.experimentally_validated_tests_recorded??0)+'</span></div>';
  }catch(error){target.innerHTML='<p class="elia98-muted">دفتر پژوهش بارگذاری نشد: '+esc(error.message)+'</p>';}
 }
