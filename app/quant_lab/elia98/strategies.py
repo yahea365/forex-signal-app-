@@ -10,7 +10,6 @@ from datetime import datetime, timezone
 from typing import Any
 import math
 from .macro_context import annotate_engine_outputs
-from .macro_context import annotate_engine_outputs
 import uuid
 
 ENGINES = (
