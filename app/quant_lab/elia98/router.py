@@ -1,63 +1,65 @@
-"""Read-only API contract for the optional ELIA 98 module.
+"""Isolated, read-only API for the optional ELIA 98 module inside ELIA QUANT.
 
-This package deliberately does not import ELIA QUANT signal engines, write to
-its signal/history stores, or expose any order-execution route. Real ELIA 98
-algorithms are attached only after their provenance and acceptance tests pass.
+This router does not import ELIA QUANT signal engines, modify its signal/history
+stores, or expose order execution. The original ELIA 98 engine contracts remain
+WAIT-only until historical identities, METHOD mappings and implementations pass
+their own evidence and acceptance gates.
 """
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from fastapi import APIRouter
-from fastapi.responses import FileResponse
 from pathlib import Path
+import time
+from typing import Any
+
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse
+
+from .engine_contracts import build_decisions, build_engine_outputs, engine_registry
+from .market_data import BiQuoteMarketData, MarketDataError
 
 router = APIRouter(tags=["ELIA 98 isolated module"])
 MOBILE_DIR = Path(__file__).resolve().parents[1] / "mobile"
-
-ENGINE_IDS = tuple(f"ENGINE-{index:02d}" for index in range(1, 9))
-SYMBOLS = ("EURUSD", "GBPUSD")
-HORIZONS = ("SCALP", "SWING", "MULTI_DAY")
+MARKET_DATA = BiQuoteMarketData()
+_last_snapshot: dict[str, Any] | None = None
 
 
 def build_status() -> dict:
-    """Return an honest, non-voting readiness view; never fabricate a signal."""
-    now = datetime.now(timezone.utc).isoformat()
-    engines = [
-        {
-            "engine_id": engine_id,
-            "state": "WAIT",
-            "reason_code": "ALGORITHM_NOT_ATTACHED",
-            "algorithm_attached": False,
-            "trade_vote": False,
-            "execution_enabled": False,
-        }
-        for engine_id in ENGINE_IDS
-    ]
-    outputs = [
-        {
-            "symbol": symbol,
-            "horizon": horizon,
-            "engine_id": engine_id,
-            "state": "WAIT",
-            "reason_code": "ALGORITHM_NOT_ATTACHED",
-            "trade_vote": False,
-            "execution_enabled": False,
-        }
-        for symbol in SYMBOLS
-        for horizon in HORIZONS
-        for engine_id in ENGINE_IDS
-    ]
+    """Return original ELIA 98 engine registry and its 48 independent WAIT slots."""
+    now_ms = int(time.time() * 1000)
+    snapshot = _last_snapshot
+    data_valid = bool(snapshot and snapshot.get("data_valid") is True)
+    snapshot_id = snapshot.get("snapshot_id") if data_valid else None
+    outputs = build_engine_outputs(
+        data_valid=data_valid,
+        snapshot_id=snapshot_id,
+        created_at_ms=now_ms,
+    )
+    decisions = build_decisions(engine_outputs=outputs, data_valid=data_valid)
+    market = MARKET_DATA.status()
     return {
         "module": "ELIA 98",
-        "module_version": "0.1.0-isolated-shell",
-        "state": "INTEGRATION_PENDING",
-        "generated_at": now,
-        "engine_count": len(engines),
+        "module_version": "1.0.0-integrated-contracts",
+        "state": "WAIT" if not data_valid else "RESEARCH_SPECS_PENDING",
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "engine_count": len(engine_registry()),
         "output_count": len(outputs),
-        "engines": engines,
+        "engines": engine_registry(),
         "outputs": outputs,
+        "decisions": decisions,
+        "market_data": {
+            "provider": "BiQuote",
+            "state": market.get("state", "not_checked"),
+            "quotes": market.get("quotes", {}),
+            "candles": market.get("candles", {}),
+            "dxy": market.get("dxy", "not_checked"),
+            "news": market.get("news", "not_checked"),
+            "snapshot_id": market.get("snapshot_id"),
+            "last_success_ms": market.get("last_success_ms"),
+            "read_only": True,
+        },
+        "data_valid": data_valid,
         "signal_store": "ELIA98_ONLY_NOT_CONNECTED",
-        "market_data": "READ_ONLY_NOT_CONNECTED",
         "execution_enabled": False,
         "can_modify_elia_quant_signals": False,
     }
@@ -66,6 +68,44 @@ def build_status() -> dict:
 @router.get("/api/elia98/status", name="elia98_status")
 def elia98_status() -> dict:
     return build_status()
+
+
+@router.get("/api/elia98/market-status", name="elia98_market_status")
+def elia98_market_status() -> dict:
+    """Fetch only current public BiQuote quotes; no writes and no ELIA QUANT coupling."""
+    MARKET_DATA.fetch_quotes()
+    status = MARKET_DATA.status()
+    return {
+        "provider": "BiQuote",
+        "state": status.get("state"),
+        "quotes": status.get("quotes", {}),
+        "read_only": True,
+        "execution_enabled": False,
+    }
+
+
+@router.get("/api/elia98/market-snapshot", name="elia98_market_snapshot")
+def elia98_market_snapshot() -> dict:
+    """Fetch and validate quotes, closed candles, DXY and calendar from BiQuote."""
+    global _last_snapshot
+    try:
+        snapshot = MARKET_DATA.fetch_snapshot()
+    except MarketDataError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    _last_snapshot = snapshot
+    status = MARKET_DATA.status()
+    return {
+        "provider": "BiQuote",
+        "snapshot_id": snapshot.get("snapshot_id"),
+        "data_valid": snapshot.get("data_valid") is True,
+        "quotes": status.get("quotes", {}),
+        "candles": status.get("candles", {}),
+        "dxy": status.get("dxy"),
+        "news": status.get("news"),
+        "received_at_ms": snapshot.get("received_at_ms"),
+        "read_only": True,
+        "execution_enabled": False,
+    }
 
 
 @router.get("/elia98", include_in_schema=False, name="elia98_page")
