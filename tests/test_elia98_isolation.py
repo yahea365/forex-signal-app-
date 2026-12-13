@@ -98,6 +98,10 @@ def test_valid_synthetic_fixture_runs_all_48_independent_engine_slots():
         assert item["engine_id"] in {x[0] for x in ENGINES}
         assert item["snapshot_id"] == "test-only-fixture"
         assert item["execution_enabled"] is False
+        if item["side"] in {"BUY", "SELL"}:
+            assert item["confidence_type"] == "HEURISTIC_UNCALIBRATED_SCORE_NOT_PROBABILITY"
+            assert isinstance(item["valid_until_ms"], int)
+            assert item["valid_until_ms"] > 0
         if item["side"] == "BUY":
             assert item["stop_loss"] < item["entry"] < item["take_profits"][0] < item["take_profits"][1] < item["take_profits"][2]
         elif item["side"] == "SELL":
