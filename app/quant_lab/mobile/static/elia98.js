@@ -34,6 +34,5 @@ async function refresh(){
   $('outputTable').innerHTML=(data.outputs||[]).map(item=>'<div class="elia98-output-row"><b>'+esc(item.engine_id)+'</b><small>'+esc(item.symbol)+' · '+esc(item.horizon)+' · '+esc(item.reason||'')+'</small><span class="elia98-wait">'+esc(item.side||'WAIT')+'</span><small>ورود: '+esc(item.entry??'—')+' | حدضرر: '+esc(item.stop_loss??'—')+' | اهداف: '+esc((item.take_profits||[]).join(' / ')||'—')+'</small></div>').join('');
  }catch(error){$('moduleState').textContent='اتصال وضعیت ناموفق';$('engineGrid').innerHTML='<p class="elia98-muted">وضعیت ماژول دریافت نشد؛ هیچ سیگنالی ساخته نشده است. '+esc(error.message)+'</p>';$('outputTable').innerHTML='';}
 }
-refresh();
-refreshResearchLedger();
+(async()=>{try{await fetch('/api/elia98/market-snapshot',{method:'GET',cache:'no-store'});}catch(_e){}await refresh();await refreshResearchLedger();})();
 })();
