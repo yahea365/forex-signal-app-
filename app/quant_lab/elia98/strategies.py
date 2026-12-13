@@ -64,13 +64,13 @@ def _wait(engine_id: str, name: str, symbol: str, horizon: str, reason: str,
         "symbol":symbol,"horizon":horizon,"side":"WAIT","status":"WAIT",
         "confidence":None,"entry":None,"stop_loss":None,"take_profits":[],
         "reason_code":"NO_VALID_SETUP","reason":reason,"warnings":[],
-        "snapshot_id":snapshot_id,"valid_until_ms":None,"execution_enabled":False,
+        "snapshot_id":snapshot_id,"valid_until_ms":valid_until_ms,"execution_enabled":False,
     }
 
 
 def _signal(engine_id: str, name: str, symbol: str, horizon: str, side: str,
             confidence: float, entry: float, atr: float, snapshot_id: str | None,
-            reason: str, spread_pips: float) -> dict[str, Any]:
+            reason: str, spread_pips: float, valid_until_ms: int | None) -> dict[str, Any]:
     risk=max(atr*1.35, entry*0.00015)
     reward=[1.0,1.8,2.7]
     if side=="BUY":
@@ -88,6 +88,7 @@ def _signal(engine_id: str, name: str, symbol: str, horizon: str, side: str,
         "method_mapping_status":"NOT_CLAIMED","method_ids":[],
         "symbol":symbol,"horizon":horizon,"side":side,"status":side,
         "confidence":round(max(0.50,min(0.82,confidence)),3),
+        "confidence_type":"HEURISTIC_UNCALIBRATED_SCORE_NOT_PROBABILITY",
         "entry":round(entry,6),"stop_loss":round(stop,6),
         "take_profits":[round(x,6) for x in targets],
         "risk_distance":round(risk,6),"spread_pips":spread_pips,
@@ -171,7 +172,11 @@ def _evaluate(engine_index: int, symbol: str, horizon: str, bars: list[dict[str,
     if not side:
         return _wait(engine_id,name,symbol,horizon,"شرایط اختصاصی این موتور برای BUY/SELL کامل نیست؛ موتور اجرا شد و WAIT داد.",snapshot_id)
     entry=ask if side=="BUY" else bid
-    return _signal(engine_id,name,symbol,horizon,side,confidence,entry,atr,snapshot_id,why,spread)
+    frame_ms = {"SCALP": 300_000, "SWING": 3_600_000, "MULTI_DAY": 14_400_000}[horizon]
+    last_bar_ts = int(bars[-1].get("ts") or 0)
+    valid_until_ms = last_bar_ts + (2 * frame_ms) if last_bar_ts > 0 else None
+    return _signal(engine_id,name,symbol,horizon,side,confidence,entry,atr,
+                   snapshot_id,why,spread,valid_until_ms)
 
 
 def run_all_engines(snapshot: dict[str,Any]) -> list[dict[str,Any]]:
