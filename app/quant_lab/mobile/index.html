@@ -40,6 +40,9 @@
  <button type="button" data-tab="status" role="tab" aria-selected="false">وضعیت داده</button>
  <button type="button" data-tab="autotrade" role="tab" aria-selected="false">معاملات خودکار MT4</button>
  <button type="button" data-tab="settings" role="tab" aria-selected="false">سامانه و اتصال</button>
+ <!-- BEGIN OPTIONAL ELIA98 NAV -->
+ <button type="button" data-tab="elia98" role="tab" aria-selected="false">ELIA 98</button>
+ <!-- END OPTIONAL ELIA98 NAV -->
 </nav>
 <main>
 <section id="panel-analysis" role="tabpanel" data-panel="analysis">
@@ -224,6 +227,11 @@
  </div>
 
 </section>
+ <!-- BEGIN OPTIONAL ELIA98 PANEL -->
+<section id="panel-elia98" role="tabpanel" data-panel="elia98" hidden>
+ <div class="panel elia98-launch-panel"><h2>ELIA 98</h2><p class="muted">محیط مستقل پژوهش و تحلیل؛ جدا از سیگنال‌های ELIA QUANT.</p><iframe title="ELIA 98" src="/elia98" loading="lazy" referrerpolicy="same-origin" style="width:100%;height:1100px;border:0;border-radius:12px;background:#081321"></iframe></div>
+</section>
+ <!-- END OPTIONAL ELIA98 PANEL -->
 </main>
 <footer>ELIA QUANT · اتصال اجرای خودکار MT4 · اجرای سفارش از طریق EA روی ترمینال MT4 ویندوز/VPS پس از تکمیل اتصال و آزمون دمو · احتمال‌ها تا زمان کالیبراسیون، احتمال برد نیستند.</footer>
 </div>
