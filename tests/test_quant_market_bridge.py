@@ -71,10 +71,12 @@ class FakeClient:
         raise AssertionError(f"Unexpected URL: {url}")
 
 
-def test_readonly_bridge_builds_two_pair_multiframe_snapshot(monkeypatch):
+def test_readonly_bridge_builds_two_pair_multiframe_snapshot(tmp_path, monkeypatch):
     monkeypatch.setenv("ELIA_TRADE_READONLY_BASE_URL",
                        "https://elia-trade-production.example")
     monkeypatch.setenv("ELIA_QUANT_READONLY_TOKEN", "test-readonly-token")
+    monkeypatch.setenv("ELIA_QUANT_DXY_HISTORY_CACHE", str(tmp_path / "dxy.json"))
+    monkeypatch.setenv("ELIA_QUANT_FX_HISTORY_CACHE", str(tmp_path / "fx.json"))
     monkeypatch.setattr(market_bridge.httpx, "Client", FakeClient)
     def fake_predictive_history(snapshot, now_ms):
         for timeframe in ("M15", "H1", "H4", "D1"):
