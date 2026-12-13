@@ -280,3 +280,28 @@ def test_dxy_h1_history_survives_market_closure_and_provider_outage(tmp_path, mo
     assert second["status"] == "HISTORY_ONLY"
     assert len(second["bars"]) == 80
     assert second["value"] == bars[-1]["close"]
+
+
+def test_eur_gbp_closed_candles_are_persisted_for_holidays(tmp_path, monkeypatch):
+    now = int(time.time() * 1000)
+    cache_path = tmp_path / "fx-history.json"
+    monkeypatch.setenv("ELIA_QUANT_FX_HISTORY_CACHE", str(cache_path))
+    rows = [{
+        "ts": now - (30-i) * market_bridge.FRAME_MS["H1"],
+        "open": 1.10 + i * 0.0001, "high": 1.101 + i * 0.0001,
+        "low": 1.099 + i * 0.0001, "close": 1.1005 + i * 0.0001,
+        "complete": True,
+    } for i in range(30)]
+    first = {"bars": {symbol: {"H1": rows} for symbol in ("EURUSD", "GBPUSD")}}
+    first_report = {"candles": {}}
+    market_bridge._merge_persisted_pair_candles(first, first_report, now)
+    assert cache_path.is_file()
+    assert len(first["bars"]["EURUSD"]["H1"]) == 30
+    assert first_report["candles"]["GBPUSD"]["H1"]["state"] == "READY"
+
+    holiday_snapshot = {"bars": {symbol: {"H1": []} for symbol in ("EURUSD", "GBPUSD")}}
+    holiday_report = {"candles": {}}
+    market_bridge._merge_persisted_pair_candles(holiday_snapshot, holiday_report, now + 60_000)
+    assert len(holiday_snapshot["bars"]["EURUSD"]["H1"]) == 30
+    assert len(holiday_snapshot["bars"]["GBPUSD"]["H1"]) == 30
+    assert holiday_report["candles"]["EURUSD"]["H1"]["count"] == 30
