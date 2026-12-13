@@ -3,6 +3,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import time
 
+import httpx
+
 from app.quant_lab import market_bridge
 from app import dukascopy_history_provider
 
@@ -69,10 +71,12 @@ class FakeClient:
         raise AssertionError(f"Unexpected URL: {url}")
 
 
-def test_readonly_bridge_builds_two_pair_multiframe_snapshot(monkeypatch):
+def test_readonly_bridge_builds_two_pair_multiframe_snapshot(tmp_path, monkeypatch):
     monkeypatch.setenv("ELIA_TRADE_READONLY_BASE_URL",
                        "https://elia-trade-production.example")
     monkeypatch.setenv("ELIA_QUANT_READONLY_TOKEN", "test-readonly-token")
+    monkeypatch.setenv("ELIA_QUANT_DXY_HISTORY_CACHE", str(tmp_path / "dxy.json"))
+    monkeypatch.setenv("ELIA_QUANT_FX_HISTORY_CACHE", str(tmp_path / "fx.json"))
     monkeypatch.setattr(market_bridge.httpx, "Client", FakeClient)
     def fake_predictive_history(snapshot, now_ms):
         for timeframe in ("M15", "H1", "H4", "D1"):
@@ -214,7 +218,8 @@ def test_timestamp_accepts_iso_seconds_and_milliseconds():
     assert market_bridge._timestamp("1796904000000") == 1796904000000
 
 
-def test_dxy_h1_accepts_numeric_provider_timestamps():
+def test_dxy_h1_accepts_numeric_provider_timestamps(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELIA_QUANT_DXY_HISTORY_CACHE", str(tmp_path / "dxy.json"))
     now = int(time.time() * 1000)
     class NumericDxyClient:
         def get(self, url, params=None, headers=None):
@@ -236,3 +241,70 @@ def test_dxy_h1_accepts_numeric_provider_timestamps():
     assert result["history_bars"] == 80
     assert len(result["bars"]) == 80
     assert result["status"] == "FRESH"
+
+
+def test_dxy_h1_history_survives_market_closure_and_provider_outage(tmp_path, monkeypatch):
+    now = int(time.time() * 1000)
+    cache_path = tmp_path / "dxy-h1.json"
+    monkeypatch.setenv("ELIA_QUANT_DXY_HISTORY_CACHE", str(cache_path))
+
+    bars = []
+    for i in range(80):
+        close = 104.0 + i * 0.01
+        bars.append({
+            "ts": now - (80-i) * 3_600_000,
+            "open": close - 0.005, "high": close + 0.01,
+            "low": close - 0.01, "close": close,
+        })
+
+    class ClosedMarketClient:
+        def get(self, url, params=None, headers=None):
+            if url.endswith("/api/DXY/ohlc"):
+                return FakeResponse({"bars": bars})
+            if url.endswith("/api/DXY"):
+                return FakeResponse({
+                    "timestamp": now - 86_400_000, "mid": 104.0,
+                    "source": "closed-test", "marketState": "closed", "stale": True,
+                })
+            raise AssertionError(url)
+
+    first = market_bridge._fetch_biquote_dxy(ClosedMarketClient(), now)
+    assert first["status"] == "HISTORY_ONLY"
+    assert first["history_only"] is True
+    assert len(first["bars"]) == 80
+    assert first["value"] == bars[-1]["close"]
+    assert cache_path.is_file()
+
+    class OfflineClient:
+        def get(self, url, params=None, headers=None):
+            raise httpx.ConnectError("provider offline")
+
+    second = market_bridge._fetch_biquote_dxy(OfflineClient(), now + 60_000)
+    assert second["status"] == "HISTORY_ONLY"
+    assert len(second["bars"]) == 80
+    assert second["value"] == bars[-1]["close"]
+
+
+def test_eur_gbp_closed_candles_are_persisted_for_holidays(tmp_path, monkeypatch):
+    now = int(time.time() * 1000)
+    cache_path = tmp_path / "fx-history.json"
+    monkeypatch.setenv("ELIA_QUANT_FX_HISTORY_CACHE", str(cache_path))
+    rows = [{
+        "ts": now - (30-i) * market_bridge.FRAME_MS["H1"],
+        "open": 1.10 + i * 0.0001, "high": 1.101 + i * 0.0001,
+        "low": 1.099 + i * 0.0001, "close": 1.1005 + i * 0.0001,
+        "complete": True,
+    } for i in range(30)]
+    first = {"bars": {symbol: {"H1": rows} for symbol in ("EURUSD", "GBPUSD")}}
+    first_report = {"candles": {}}
+    market_bridge._merge_persisted_pair_candles(first, first_report, now)
+    assert cache_path.is_file()
+    assert len(first["bars"]["EURUSD"]["H1"]) == 30
+    assert first_report["candles"]["GBPUSD"]["H1"]["state"] == "READY"
+
+    holiday_snapshot = {"bars": {symbol: {"H1": []} for symbol in ("EURUSD", "GBPUSD")}}
+    holiday_report = {"candles": {}}
+    market_bridge._merge_persisted_pair_candles(holiday_snapshot, holiday_report, now + 60_000)
+    assert len(holiday_snapshot["bars"]["EURUSD"]["H1"]) == 30
+    assert len(holiday_snapshot["bars"]["GBPUSD"]["H1"]) == 30
+    assert holiday_report["candles"]["EURUSD"]["H1"]["count"] == 30

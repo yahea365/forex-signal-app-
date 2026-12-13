@@ -295,38 +295,153 @@ def _get_json(client: httpx.Client, url: str, params: dict | None = None,
     return payload
 
 
-def _fetch_biquote_dxy(client: httpx.Client, now_ms: int) -> dict[str, Any]:
-    """Fetch a fresh DXY tick and closed H1 bars from the same public BiQuote feed."""
-    tick = _get_json(client, "https://biquote.io/api/DXY", {"allowStale": "false"})
-    ts = _timestamp(tick.get("timestamp"))
-    value = float(tick.get("mid"))
-    source_name = str(tick.get("source") or "").strip()
-    if (ts is None or value <= 0 or not source_name or tick.get("stale") is True
-            or tick.get("marketState") != "open" or not 0 <= now_ms - ts <= 120_000):
-        raise ValueError("DXY tick stale, closed, or unattributed")
 
-    history = _get_json(client, "https://biquote.io/api/DXY/ohlc",
-                        {"interval": "1h", "limit": 120})
-    raw_bars = history.get("bars")
-    if not isinstance(raw_bars, list):
-        raw_bars = history.get("candles")
-    if not isinstance(raw_bars, list):
-        raw_bars = history.get("data")
-    if not isinstance(raw_bars, list):
-        raise ValueError("DXY H1 candle payload is invalid")
-    bars = []
-    for row in raw_bars:
-        if not isinstance(row, dict) or row.get("isOpen") is True or row.get("complete") is False:
-            continue
-        bar_ts = _timestamp(row.get("openTime") or row.get("timestamp") or row.get("ts") or row.get("time"))
+def _merge_persisted_pair_candles(snapshot: dict[str, Any], report: dict[str, Any],
+                                  now_ms: int) -> dict[str, Any]:
+    """Keep validated EURUSD/GBPUSD OHLC history server-side across holidays and feed outages."""
+    cache_path = Path(os.environ.get(
+        "ELIA_QUANT_FX_HISTORY_CACHE", "/data/elia_quant_fx_candle_history.json"))
+    cache: dict[str, Any] = {}
+    try:
+        loaded = json.loads(cache_path.read_text(encoding="utf-8"))
+        if isinstance(loaded, dict):
+            cache = loaded
+    except (OSError, ValueError, TypeError):
+        pass
+
+    cached_root = cache.get("bars") if isinstance(cache.get("bars"), dict) else {}
+    merged_root: dict[str, Any] = {}
+    counts: dict[str, dict[str, int]] = {}
+    for symbol in ("EURUSD", "GBPUSD"):
+        merged_root[symbol] = {}
+        counts[symbol] = {}
+        symbol_root = (snapshot.get("bars") or {}).get(symbol) or {}
+        for timeframe in TIMEFRAMES:
+            duration = FRAME_MS[timeframe]
+            by_ts: dict[int, dict[str, Any]] = {}
+            cached_rows = ((cached_root.get(symbol) or {}).get(timeframe) or [])
+            live_rows = symbol_root.get(timeframe) if isinstance(symbol_root.get(timeframe), list) else []
+            for row in list(cached_rows) + list(live_rows):
+                if not isinstance(row, dict) or row.get("complete") is False:
+                    continue
+                try:
+                    ts = int(row["ts"])
+                    o, h, low, close = (float(row[k]) for k in ("open", "high", "low", "close"))
+                except (KeyError, TypeError, ValueError, OverflowError):
+                    continue
+                if (ts <= 0 or ts + duration > now_ms
+                        or not 0 < low <= min(o, close) <= max(o, close) <= h):
+                    continue
+                by_ts[ts] = {"ts": ts, "open": o, "high": h, "low": low,
+                             "close": close, "complete": True}
+            rows = [by_ts[k] for k in sorted(by_ts)][-500:]
+            merged_root[symbol][timeframe] = rows
+            counts[symbol][timeframe] = len(rows)
+            snapshot.setdefault("bars", {}).setdefault(symbol, {})[timeframe] = rows
+            if rows:
+                report.setdefault("candles", {}).setdefault(symbol, {})[timeframe] = {
+                    "state": "READY", "count": len(rows),
+                    "source": "ELIA TRADE validated OHLC + persistent holiday history",
+                    "last_bar_ts": rows[-1]["ts"],
+                }
+
+    try:
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = cache_path.with_suffix(cache_path.suffix + ".tmp")
+        temporary.write_text(json.dumps({
+            "updated_at_ms": now_ms, "source": "validated closed ELIA TRADE OHLC",
+            "bars": merged_root,
+        }, ensure_ascii=False), encoding="utf-8")
+        temporary.replace(cache_path)
+    except OSError:
+        pass
+    return {"state": "READY" if any(n for frames in counts.values() for n in frames.values()) else "EMPTY",
+            "counts": counts, "cache_path": str(cache_path)}
+
+def _fetch_biquote_dxy(client: httpx.Client, now_ms: int) -> dict[str, Any]:
+    """Return real DXY H1 candles from provider or persistent history, even while closed."""
+    cache_path = Path(os.environ.get(
+        "ELIA_QUANT_DXY_HISTORY_CACHE", "/data/elia_quant_dxy_h1_history.json"))
+    cache: dict[str, Any] = {}
+    try:
+        loaded = json.loads(cache_path.read_text(encoding="utf-8"))
+        if isinstance(loaded, dict):
+            cache = loaded
+    except (OSError, ValueError, TypeError):
+        pass
+
+    by_ts: dict[int, dict[str, Any]] = {}
+    for row in cache.get("bars", []) if isinstance(cache.get("bars"), list) else []:
         try:
+            ts = int(row["ts"])
             o, h, low, close = (float(row[k]) for k in ("open", "high", "low", "close"))
+            if ts > 0 and ts + 3_600_000 <= now_ms and 0 < low <= min(o, close) <= max(o, close) <= h:
+                by_ts[ts] = {"ts": ts, "open": o, "high": h, "low": low, "close": close}
         except (KeyError, TypeError, ValueError, OverflowError):
             continue
-        if bar_ts and 0 < low <= min(o, close) <= max(o, close) <= h:
-            bars.append({"ts": bar_ts, "open": o, "high": h, "low": low, "close": close})
-    bars.sort(key=lambda x: x["ts"])
+
+    history_error = None
+    try:
+        history = _get_json(client, "https://biquote.io/api/DXY/ohlc",
+                            {"interval": "1h", "limit": 300})
+        raw_bars = history.get("bars")
+        if not isinstance(raw_bars, list):
+            raw_bars = history.get("candles")
+        if not isinstance(raw_bars, list):
+            raw_bars = history.get("data")
+        if not isinstance(raw_bars, list):
+            raise ValueError("DXY H1 candle payload is invalid")
+        for row in raw_bars:
+            if not isinstance(row, dict) or row.get("isOpen") is True or row.get("complete") is False:
+                continue
+            bar_ts = _timestamp(row.get("openTime") or row.get("timestamp") or row.get("ts") or row.get("time"))
+            try:
+                o, h, low, close = (float(row[k]) for k in ("open", "high", "low", "close"))
+            except (KeyError, TypeError, ValueError, OverflowError):
+                continue
+            if (bar_ts and bar_ts + 3_600_000 <= now_ms
+                    and 0 < low <= min(o, close) <= max(o, close) <= h):
+                by_ts[bar_ts] = {"ts": bar_ts, "open": o, "high": h, "low": low, "close": close}
+    except Exception as exc:
+        history_error = type(exc).__name__
+
+    bars = [by_ts[k] for k in sorted(by_ts)][-500:]
+    cache_updated = bool(bars) and (not cache.get("bars") or bars[-1]["ts"] > int(cache.get("latest_bar_ts") or 0))
+    if bars:
+        cache_payload = {
+            "updated_at_ms": now_ms if cache_updated else int(cache.get("updated_at_ms") or now_ms),
+            "latest_bar_ts": bars[-1]["ts"],
+            "source": "BiQuote genuine closed DXY H1 OHLC",
+            "bars": bars,
+        }
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = cache_path.with_suffix(cache_path.suffix + ".tmp")
+            temporary.write_text(json.dumps(cache_payload, ensure_ascii=False), encoding="utf-8")
+            temporary.replace(cache_path)
+        except OSError:
+            pass
+
+    if not bars:
+        raise ValueError(history_error or "DXY historical candles unavailable")
+
+    tick_value = None
+    tick_ts = None
+    source_name = ""
+    try:
+        tick = _get_json(client, "https://biquote.io/api/DXY", {"allowStale": "false"})
+        candidate_ts = _timestamp(tick.get("timestamp"))
+        candidate_value = float(tick.get("mid"))
+        candidate_source = str(tick.get("source") or "").strip()
+        if (candidate_ts is not None and candidate_value > 0 and candidate_source
+                and tick.get("stale") is not True and tick.get("marketState") == "open"
+                and 0 <= now_ms - candidate_ts <= 120_000):
+            tick_value, tick_ts, source_name = candidate_value, candidate_ts, candidate_source
+    except (httpx.HTTPError, ValueError, TypeError, KeyError, OverflowError):
+        pass
+
     closes = [x["close"] for x in bars]
+    value = tick_value if tick_value is not None else closes[-1]
 
     def ema(values: list[float], period: int) -> float:
         k = 2.0 / (period + 1.0)
@@ -336,7 +451,7 @@ def _fetch_biquote_dxy(client: httpx.Client, now_ms: int) -> dict[str, Any]:
         return result
 
     trend = "NEUTRAL"
-    method = "BiQuote DXY spot quote; H1 history insufficient for directional classification"
+    method = "BiQuote genuine H1 OHLC; history-only until a fresh spot quote is available"
     supports: list[dict[str, Any]] = []
     resistances: list[dict[str, Any]] = []
     if len(bars) >= 55:
@@ -351,12 +466,10 @@ def _fetch_biquote_dxy(client: httpx.Client, now_ms: int) -> dict[str, Any]:
         pivots_low, pivots_high = [], []
         for i in range(2, len(recent) - 2):
             window = recent[i-2:i+3]
-            if recent[i]["low"] <= min(x["low"] for x in window):
-                if recent[i]["low"] < value:
-                    pivots_low.append(recent[i]["low"])
-            if recent[i]["high"] >= max(x["high"] for x in window):
-                if recent[i]["high"] > value:
-                    pivots_high.append(recent[i]["high"])
+            if recent[i]["low"] <= min(x["low"] for x in window) and recent[i]["low"] < value:
+                pivots_low.append(recent[i]["low"])
+            if recent[i]["high"] >= max(x["high"] for x in window) and recent[i]["high"] > value:
+                pivots_high.append(recent[i]["high"])
         supports = [{"name": f"S{i+1}", "value": round(level, 3)}
                     for i, level in enumerate(sorted(set(pivots_low), reverse=True)[:3])]
         resistances = [{"name": f"R{i+1}", "value": round(level, 3)}
@@ -366,24 +479,26 @@ def _fetch_biquote_dxy(client: httpx.Client, now_ms: int) -> dict[str, Any]:
         if not resistances:
             resistances = [{"name": "R1", "value": round(max(x["high"] for x in recent), 3)}]
 
+    live = tick_value is not None
     return {
-        "status": "FRESH" if len(bars) >= 55 else "PARTIAL",
+        "status": ("FRESH" if len(bars) >= 55 else "PARTIAL") if live else "HISTORY_ONLY",
         "value": value,
         "trend": trend,
-        "source": "BiQuote:" + source_name,
-        "ts": ts,
+        "source": "BiQuote:" + source_name if live else "BiQuote:historical H1 candles (last close)",
+        "ts": tick_ts if live else bars[-1]["ts"],
         "timeframe": "H1",
         "method": method,
-        "change_pct": tick.get("dayDiffPercent"),
-        "day_high": tick.get("high"),
-        "day_low": tick.get("low"),
+        "history_only": not live,
+        "history_error": history_error,
+        "change_pct": tick.get("dayDiffPercent") if live else None,
+        "day_high": tick.get("high") if live else None,
+        "day_low": tick.get("low") if live else None,
         "supports": supports,
         "resistances": resistances,
         "history_bars": len(bars),
-        "bars": bars[-120:],
+        "bars": bars[-300:],
         "execution_enabled": False,
     }
-
 
 def build_readonly_snapshot() -> dict[str, Any]:
     """Collect timestamped candles/context with read-only GET requests only."""
@@ -607,6 +722,8 @@ def build_readonly_snapshot() -> dict[str, Any]:
         report.setdefault("context", {})["news_fallback"] = {
             "state": "UNAVAILABLE", "reason": type(exc).__name__, "used": False,
         }
+
+    _merge_persisted_pair_candles(snapshot, report, int(time.time() * 1000))
 
     history_now_ms = int(time.time() * 1000)
     report["predictive_history"] = _refresh_predictive_m15_history(snapshot, history_now_ms)
