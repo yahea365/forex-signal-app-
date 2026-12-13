@@ -80,6 +80,13 @@ def elia98_research_manifest() -> dict:
     return get_research_manifest()
 
 
+@router.get("/api/elia98/research-architecture", name="elia98_research_architecture")
+def elia98_research_architecture() -> dict:
+    """Expose the 12x5, 12x12 and individual 70-method ledgers."""
+    from .research_architecture import get_research_architecture
+    return get_research_architecture()
+
+
 @router.get("/api/elia98/status", name="elia98_status")
 def elia98_status() -> dict:
     return build_status()
