@@ -106,3 +106,68 @@ def test_valid_synthetic_fixture_runs_all_48_independent_engine_slots():
             assert item["stop_loss"] < item["entry"] < item["take_profits"][0] < item["take_profits"][1] < item["take_profits"][2]
         elif item["side"] == "SELL":
             assert item["take_profits"][2] < item["take_profits"][1] < item["take_profits"][0] < item["entry"] < item["stop_loss"]
+
+
+def test_research_architecture_enumerates_60_144_and_70_without_inventing_labels():
+    from app.quant_lab.elia98.research_architecture import get_research_architecture
+    architecture = get_research_architecture()
+    assert architecture["disciplinary_architecture"]["cell_count"] == 60
+    assert len(architecture["disciplinary_architecture"]["cells"]) == 60
+    assert architecture["interaction_matrix"]["cell_count"] == 144
+    assert len(architecture["interaction_matrix"]["cells"]) == 144
+    assert architecture["method_count"] == 70
+    assert [x["method_id"] for x in architecture["methods"]] == [
+        f"METHOD-{i:03d}" for i in range(1, 71)
+    ]
+    assert architecture["methods"][7]["status"] == "UNRESOLVED"
+    assert architecture["methods"][58]["historical_name"] == "Optimal Transport"
+    assert all(x["historical_name"] is None for x in architecture["methods"][0:58])
+
+
+def test_macro_context_is_advisory_and_does_not_veto_engine_side():
+    from app.quant_lab.elia98.macro_context import macro_context_for
+    import time
+    now = int(time.time() * 1000)
+    context = macro_context_for(
+        "EURUSD", "BUY",
+        {
+            "dxy": {"status": "valid", "trend": "BUY", "value": 104.5},
+            "news": {"status": "available", "coverage_complete": True, "events": [
+                {"id": "test", "name": "US CPI", "currency": "USD",
+                 "impact": "high", "event_at_ms": now + 5 * 60_000,
+                 "time_mode": "exact"}
+            ]},
+        },
+        now_ms=now,
+    )
+    assert context["dxy"]["pair_alignment"] == "CONFLICTING"
+    assert context["news"]["high_impact_within_15m"] == 1
+    assert context["decision_effect"] == "ANNOTATION_ONLY_NO_HARD_VETO"
+    assert context["execution_enabled"] is False
+
+
+def test_engine_outputs_include_macro_context_for_each_valid_snapshot_slot():
+    import math
+    from datetime import datetime, timezone
+    now = int(datetime.now(timezone.utc).timestamp() * 1000)
+    bars = []
+    for i in range(200):
+        close = 1.08 + i * 0.00002 + math.sin(i / 4) * 0.00003
+        bars.append({"ts": now - (200-i) * 300_000, "open": close - 0.00001,
+                     "high": close + 0.00008, "low": close - 0.00008,
+                     "close": close, "complete": True})
+    snapshot = {
+        "data_valid": True, "snapshot_id": "macro-test",
+        "quotes": {"EURUSD": {"bid": 1.08395, "ask": 1.08400, "spread_pips": 0.5},
+                   "GBPUSD": {"bid": 1.2700, "ask": 1.2701, "spread_pips": 1.0}},
+        "bars": {symbol: {frame: bars for frame in ("M5", "M15", "H1", "H4", "D1")}
+                 for symbol in ("EURUSD", "GBPUSD")},
+        "dxy": {"status": "valid", "trend": "SELL", "value": 104.5},
+        "news": {"status": "available", "coverage_complete": True, "events": []},
+    }
+    outputs = run_all_engines(snapshot)
+    assert len(outputs) == 48
+    assert all("macro_context" in item for item in outputs)
+    assert all(item["macro_context"]["decision_effect"] == "ANNOTATION_ONLY_NO_HARD_VETO"
+               for item in outputs)
+    assert all(item["execution_enabled"] is False for item in outputs)
