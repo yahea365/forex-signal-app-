@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse
 
 from .engine_contracts import build_decisions, build_engine_outputs, engine_registry
 from .market_data import BiQuoteMarketData, MarketDataError
+from .research_manifest import get_research_manifest
 
 router = APIRouter(tags=["ELIA 98 isolated module"])
 MOBILE_DIR = Path(__file__).resolve().parents[1] / "mobile"
@@ -63,6 +64,12 @@ def build_status() -> dict:
         "execution_enabled": False,
         "can_modify_elia_quant_signals": False,
     }
+
+
+@router.get("/api/elia98/research-manifest", name="elia98_research_manifest")
+def elia98_research_manifest() -> dict:
+    """Expose the complete traceable research/audit ledger without mutating state."""
+    return get_research_manifest()
 
 
 @router.get("/api/elia98/status", name="elia98_status")
