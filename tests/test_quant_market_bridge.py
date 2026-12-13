@@ -3,6 +3,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import time
 
+import httpx
+
 from app.quant_lab import market_bridge
 from app import dukascopy_history_provider
 
@@ -236,3 +238,45 @@ def test_dxy_h1_accepts_numeric_provider_timestamps():
     assert result["history_bars"] == 80
     assert len(result["bars"]) == 80
     assert result["status"] == "FRESH"
+
+
+def test_dxy_h1_history_survives_market_closure_and_provider_outage(tmp_path, monkeypatch):
+    now = int(time.time() * 1000)
+    cache_path = tmp_path / "dxy-h1.json"
+    monkeypatch.setenv("ELIA_QUANT_DXY_HISTORY_CACHE", str(cache_path))
+
+    bars = []
+    for i in range(80):
+        close = 104.0 + i * 0.01
+        bars.append({
+            "ts": now - (80-i) * 3_600_000,
+            "open": close - 0.005, "high": close + 0.01,
+            "low": close - 0.01, "close": close,
+        })
+
+    class ClosedMarketClient:
+        def get(self, url, params=None, headers=None):
+            if url.endswith("/api/DXY/ohlc"):
+                return FakeResponse({"bars": bars})
+            if url.endswith("/api/DXY"):
+                return FakeResponse({
+                    "timestamp": now - 86_400_000, "mid": 104.0,
+                    "source": "closed-test", "marketState": "closed", "stale": True,
+                })
+            raise AssertionError(url)
+
+    first = market_bridge._fetch_biquote_dxy(ClosedMarketClient(), now)
+    assert first["status"] == "HISTORY_ONLY"
+    assert first["history_only"] is True
+    assert len(first["bars"]) == 80
+    assert first["value"] == bars[-1]["close"]
+    assert cache_path.is_file()
+
+    class OfflineClient:
+        def get(self, url, params=None, headers=None):
+            raise httpx.ConnectError("provider offline")
+
+    second = market_bridge._fetch_biquote_dxy(OfflineClient(), now + 60_000)
+    assert second["status"] == "HISTORY_ONLY"
+    assert len(second["bars"]) == 80
+    assert second["value"] == bars[-1]["close"]
