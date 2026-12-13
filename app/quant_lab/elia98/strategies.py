@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from typing import Any
 import math
 from .macro_context import annotate_engine_outputs
+from .macro_context import annotate_engine_outputs
 import uuid
 
 ENGINES = (
@@ -199,4 +200,4 @@ def run_all_engines(snapshot: dict[str,Any]) -> list[dict[str,Any]]:
             for idx in range(8):
                 outputs.append(_evaluate(idx,symbol,horizon,series,quote,
                                          snapshot.get("snapshot_id"),higher))
-    return outputs
+    return annotate_engine_outputs(outputs, snapshot)
