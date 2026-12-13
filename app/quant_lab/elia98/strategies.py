@@ -89,12 +89,13 @@ def _signal(engine_id: str, name: str, symbol: str, horizon: str, side: str,
         "symbol":symbol,"horizon":horizon,"side":side,"status":side,
         "confidence":round(max(0.50,min(0.82,confidence)),3),
         "confidence_type":"HEURISTIC_UNCALIBRATED_SCORE_NOT_PROBABILITY",
+        "confidence_type":"HEURISTIC_UNCALIBRATED_SCORE_NOT_PROBABILITY",
         "entry":round(entry,6),"stop_loss":round(stop,6),
         "take_profits":[round(x,6) for x in targets],
         "risk_distance":round(risk,6),"spread_pips":spread_pips,
         "reason_code":"STRATEGY_CONDITIONS_MET","reason":reason,
         "warnings":["STRATEGY_NOT_YET_EMPIRICALLY_VALIDATED","NO_BROKER_EXECUTION"],
-        "snapshot_id":snapshot_id,"valid_until_ms":None,"execution_enabled":False,
+        "snapshot_id":snapshot_id,"valid_until_ms":valid_until_ms,"execution_enabled":False,
     }
 
 
