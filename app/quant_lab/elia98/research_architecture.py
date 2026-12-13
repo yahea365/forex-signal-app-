@@ -12,8 +12,9 @@ DISCIPLINES = (
     "Mathematics, geometry and calculus",
     "Probability, statistics and information theory",
     "Physics and dynamical systems",
-    "Signal processing, frequency analysis and computational intelligence",
-    "Economics, macro context and decision science",
+    "Probability, statistics and information theory",
+    "Signal processing and frequency analysis",
+    "Computational intelligence",
 )
 
 # The user-defined architecture has 12 research axes crossed with five
