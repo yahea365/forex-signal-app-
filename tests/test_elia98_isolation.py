@@ -3,17 +3,32 @@ from fastapi.testclient import TestClient
 
 from app.quant_lab.elia98.router import build_status, router
 from app.quant_lab.elia98.research_manifest import get_research_manifest
+from app.quant_lab.elia98.strategies import run_all_engines, ENGINES
 
 
-def test_elia98_status_is_eight_engines_and_48_independent_wait_outputs():
+def test_all_eight_engines_are_registered_and_48_outputs_exist():
     status = build_status()
     assert status["engine_count"] == 8
     assert status["output_count"] == 48
+    assert status["active_engine_count"] == 8
     assert len({engine["engine_id"] for engine in status["engines"]}) == 8
-    assert all(item["status"] == "WAIT" for item in status["outputs"])
+    assert all(engine["enabled"] for engine in status["engines"])
+    assert all(item["side"] == "WAIT" for item in status["outputs"])
+    assert all(item["evaluated"] is False for item in status["outputs"])
     assert all(item["execution_enabled"] is False for item in status["outputs"])
-    assert status["execution_enabled"] is False
     assert status["can_modify_elia_quant_signals"] is False
+
+
+def test_invalid_snapshot_fails_closed_for_all_48_engine_horizon_outputs():
+    outputs = run_all_engines({"data_valid": False})
+    assert len(outputs) == 48
+    assert len({(x["engine_id"], x["symbol"], x["horizon"]) for x in outputs}) == 48
+    assert all(x["side"] == "WAIT" and x["evaluated"] is False for x in outputs)
+
+
+def test_strategy_engine_registry_has_eight_distinct_implementations():
+    assert len(ENGINES) == 8
+    assert len({entry[2] for entry in ENGINES}) == 8
 
 
 def test_research_manifest_preserves_audit_status_without_false_approval():
