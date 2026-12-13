@@ -67,10 +67,10 @@ app = FastAPI(title="ELIA QUANT Research API", version=MODEL_VERSION,
               description="ELIA QUANT analysis with separately authenticated MT4 execution bridge.")
 app.include_router(mt4_execution_router)
 
-    # BEGIN OPTIONAL ELIA98 MODULE
-    from .elia98.router import router as elia98_router
-    app.include_router(elia98_router)
-    # END OPTIONAL ELIA98 MODULE
+# BEGIN OPTIONAL ELIA98 MODULE
+from .elia98.router import router as elia98_router
+app.include_router(elia98_router)
+# END OPTIONAL ELIA98 MODULE
 
 # Server-side market polling: keeps the latest validated read-only snapshot fresh
 # even when no phone/browser is currently open.
