@@ -185,7 +185,14 @@ class BiQuoteMarketData:
         recent = result[-60:]
         for previous, current in zip(recent, recent[1:]):
             delta = current["ts"] - previous["ts"]
-            if delta <= 0 or delta > 3 * duration:
+            previous_day = datetime.fromtimestamp(previous["ts"] / 1000, timezone.utc).weekday()
+            current_day = datetime.fromtimestamp(current["ts"] / 1000, timezone.utc).weekday()
+            normal_gap = delta <= 3 * duration
+            weekend_gap = (
+                previous_day == 4 and current_day in (6, 0)
+                and delta <= 72 * 3_600_000 + duration
+            )
+            if delta <= 0 or not (normal_gap or weekend_gap):
                 raise MarketDataError(f"{symbol} {timeframe} candle sequence has a gap or duplicate.")
         return result[-200:]
 
