@@ -6,6 +6,8 @@ left unresolved. No live trading or ELIA QUANT state is modified here.
 """
 from __future__ import annotations
 
+from .research_architecture import get_research_architecture
+
 RESEARCH_MANIFEST = {
     "manifest_id": "ELIA98-RESEARCH-2026-12-13",
     "revision_date": "2026-12-13",
@@ -171,4 +173,6 @@ RESEARCH_MANIFEST = {
 def get_research_manifest() -> dict:
     """Return a fresh JSON-safe copy of the audit ledger."""
     import copy
-    return copy.deepcopy(RESEARCH_MANIFEST)
+    manifest = copy.deepcopy(RESEARCH_MANIFEST)
+    manifest["research_architecture"] = get_research_architecture()
+    return manifest
