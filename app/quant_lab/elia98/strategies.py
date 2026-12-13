@@ -64,7 +64,7 @@ def _wait(engine_id: str, name: str, symbol: str, horizon: str, reason: str,
         "symbol":symbol,"horizon":horizon,"side":"WAIT","status":"WAIT",
         "confidence":None,"entry":None,"stop_loss":None,"take_profits":[],
         "reason_code":"NO_VALID_SETUP","reason":reason,"warnings":[],
-        "snapshot_id":snapshot_id,"valid_until_ms":valid_until_ms,"execution_enabled":False,
+        "snapshot_id":snapshot_id,"valid_until_ms":None,"execution_enabled":False,
     }
 
 
