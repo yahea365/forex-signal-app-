@@ -295,6 +295,69 @@ def _get_json(client: httpx.Client, url: str, params: dict | None = None,
     return payload
 
 
+
+def _merge_persisted_pair_candles(snapshot: dict[str, Any], report: dict[str, Any],
+                                  now_ms: int) -> dict[str, Any]:
+    """Keep validated EURUSD/GBPUSD OHLC history server-side across holidays and feed outages."""
+    cache_path = Path(os.environ.get(
+        "ELIA_QUANT_FX_HISTORY_CACHE", "/data/elia_quant_fx_candle_history.json"))
+    cache: dict[str, Any] = {}
+    try:
+        loaded = json.loads(cache_path.read_text(encoding="utf-8"))
+        if isinstance(loaded, dict):
+            cache = loaded
+    except (OSError, ValueError, TypeError):
+        pass
+
+    cached_root = cache.get("bars") if isinstance(cache.get("bars"), dict) else {}
+    merged_root: dict[str, Any] = {}
+    counts: dict[str, dict[str, int]] = {}
+    for symbol in ("EURUSD", "GBPUSD"):
+        merged_root[symbol] = {}
+        counts[symbol] = {}
+        symbol_root = (snapshot.get("bars") or {}).get(symbol) or {}
+        for timeframe in TIMEFRAMES:
+            duration = FRAME_MS[timeframe]
+            by_ts: dict[int, dict[str, Any]] = {}
+            cached_rows = ((cached_root.get(symbol) or {}).get(timeframe) or [])
+            live_rows = symbol_root.get(timeframe) if isinstance(symbol_root.get(timeframe), list) else []
+            for row in list(cached_rows) + list(live_rows):
+                if not isinstance(row, dict) or row.get("complete") is False:
+                    continue
+                try:
+                    ts = int(row["ts"])
+                    o, h, low, close = (float(row[k]) for k in ("open", "high", "low", "close"))
+                except (KeyError, TypeError, ValueError, OverflowError):
+                    continue
+                if (ts <= 0 or ts + duration > now_ms
+                        or not 0 < low <= min(o, close) <= max(o, close) <= h):
+                    continue
+                by_ts[ts] = {"ts": ts, "open": o, "high": h, "low": low,
+                             "close": close, "complete": True}
+            rows = [by_ts[k] for k in sorted(by_ts)][-500:]
+            merged_root[symbol][timeframe] = rows
+            counts[symbol][timeframe] = len(rows)
+            snapshot.setdefault("bars", {}).setdefault(symbol, {})[timeframe] = rows
+            if rows:
+                report.setdefault("candles", {}).setdefault(symbol, {})[timeframe] = {
+                    "state": "READY", "count": len(rows),
+                    "source": "ELIA TRADE validated OHLC + persistent holiday history",
+                    "last_bar_ts": rows[-1]["ts"],
+                }
+
+    try:
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = cache_path.with_suffix(cache_path.suffix + ".tmp")
+        temporary.write_text(json.dumps({
+            "updated_at_ms": now_ms, "source": "validated closed ELIA TRADE OHLC",
+            "bars": merged_root,
+        }, ensure_ascii=False), encoding="utf-8")
+        temporary.replace(cache_path)
+    except OSError:
+        pass
+    return {"state": "READY" if any(n for frames in counts.values() for n in frames.values()) else "EMPTY",
+            "counts": counts, "cache_path": str(cache_path)}
+
 def _fetch_biquote_dxy(client: httpx.Client, now_ms: int) -> dict[str, Any]:
     """Return real DXY H1 candles from provider or persistent history, even while closed."""
     cache_path = Path(os.environ.get(
@@ -659,6 +722,8 @@ def build_readonly_snapshot() -> dict[str, Any]:
         report.setdefault("context", {})["news_fallback"] = {
             "state": "UNAVAILABLE", "reason": type(exc).__name__, "used": False,
         }
+
+    _merge_persisted_pair_candles(snapshot, report, int(time.time() * 1000))
 
     history_now_ms = int(time.time() * 1000)
     report["predictive_history"] = _refresh_predictive_m15_history(snapshot, history_now_ms)
