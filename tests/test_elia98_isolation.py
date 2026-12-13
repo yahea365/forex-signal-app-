@@ -111,6 +111,8 @@ def test_valid_synthetic_fixture_runs_all_48_independent_engine_slots():
 def test_research_architecture_enumerates_60_144_and_70_without_inventing_labels():
     from app.quant_lab.elia98.research_architecture import get_research_architecture
     architecture = get_research_architecture()
+    assert architecture["disciplinary_architecture"]["discipline_count"] == 5
+    assert len(architecture["disciplinary_architecture"]["disciplines"]) == 5
     assert architecture["disciplinary_architecture"]["cell_count"] == 60
     assert len(architecture["disciplinary_architecture"]["cells"]) == 60
     assert architecture["interaction_matrix"]["cell_count"] == 144
