@@ -15,7 +15,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 
-from .engine_contracts import build_decisions, build_engine_outputs, engine_registry
+from .engine_contracts import build_decisions
+from .strategies import ENGINES, run_all_engines
 from .market_data import BiQuoteMarketData, MarketDataError
 from .research_manifest import get_research_manifest
 
@@ -31,21 +32,26 @@ def build_status() -> dict:
     snapshot = _last_snapshot
     data_valid = bool(snapshot and snapshot.get("data_valid") is True)
     snapshot_id = snapshot.get("snapshot_id") if data_valid else None
-    outputs = build_engine_outputs(
-        data_valid=data_valid,
-        snapshot_id=snapshot_id,
-        created_at_ms=now_ms,
-    )
+    outputs = run_all_engines(snapshot) if snapshot else run_all_engines({"data_valid": False})
+    registry = [
+        {"engine_id": engine_id, "name": name, "independent": True,
+         "enabled": True, "implementation_status": "IMPLEMENTED",
+         "evaluation_status": "EXECUTED_ON_EACH_VALID_SNAPSHOT",
+         "identity_status": "NEW_OPERATIONAL_STRATEGY_NOT_HISTORICAL_METHOD",
+         "method_mapping_status": "NOT_CLAIMED", "method_ids": [],
+         "execution_enabled": False}
+        for engine_id, name, _ in ENGINES
+    ]
     decisions = build_decisions(engine_outputs=outputs, data_valid=data_valid)
     market = MARKET_DATA.status()
     return {
         "module": "ELIA 98",
-        "module_version": "1.0.0-integrated-contracts",
-        "state": "WAIT" if not data_valid else "RESEARCH_SPECS_PENDING",
+        "module_version": "1.1.0-eight-engines",
+        "state": "WAIT_DATA" if not data_valid else "EIGHT_ENGINES_EXECUTED",
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "engine_count": len(engine_registry()),
+        "engine_count": len(registry),
         "output_count": len(outputs),
-        "engines": engine_registry(),
+        "engines": registry,
         "outputs": outputs,
         "decisions": decisions,
         "market_data": {
@@ -61,6 +67,8 @@ def build_status() -> dict:
         },
         "data_valid": data_valid,
         "signal_store": "ELIA98_ONLY_NOT_CONNECTED",
+        "engine_evaluations": sum(1 for item in outputs if item.get("evaluated")),
+        "active_engine_count": len(registry),
         "execution_enabled": False,
         "can_modify_elia_quant_signals": False,
     }
