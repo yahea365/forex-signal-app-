@@ -1,0 +1,174 @@
+"""ELIA 98 research ledger reconstructed from the 2026-12-13 audit session.
+
+This is a provenance/status catalogue, not a claim that every research idea has
+passed empirical validation. Unknown historical identities are intentionally
+left unresolved. No live trading or ELIA QUANT state is modified here.
+"""
+from __future__ import annotations
+
+RESEARCH_MANIFEST = {
+    "manifest_id": "ELIA98-RESEARCH-2026-12-13",
+    "revision_date": "2026-12-13",
+    "project": "ELIA 98",
+    "research_scope": {
+        "disciplinary_architecture": "5x12",
+        "method_registry": "METHOD-001..METHOD-070",
+        "method_matrix": "12x12",
+        "engine_count": 8,
+        "horizons": ["SCALP", "SWING", "MULTI-DAY"],
+        "symbols": ["EURUSD", "GBPUSD"],
+        "output_contract": [
+            "BUY/SELL/WAIT", "entry", "stop_loss", "TP1", "TP2", "TP3",
+            "confidence", "validity", "reason", "invalidation",
+            "snapshot_provenance"
+        ],
+    },
+    "scientific_families": [
+        {
+            "family": 1,
+            "name": "Mathematics, geometry and calculus",
+            "status": "RESEARCH_FRAMEWORK_RETAINED",
+            "scope": ["price geometry", "calculus", "continuous path analysis",
+                      "Fibonacci research", "Price Action research"],
+        },
+        {
+            "family": 2,
+            "name": "Probability, statistics and information theory",
+            "status": "RESEARCH_FRAMEWORK_RETAINED",
+            "scope": ["probabilistic forecasting", "statistical inference",
+                      "information-theoretic path selection", "calibration"],
+        },
+        {
+            "family": 3,
+            "name": "Physics and dynamical systems",
+            "status": "RESEARCH_FRAMEWORK_RETAINED",
+            "scope": ["continuous motion", "jumps", "regime switching",
+                      "path dynamics", "multi-resolution coherence"],
+        },
+        {
+            "family": 4,
+            "name": "Signal processing, frequency analysis and computational intelligence",
+            "status": "RESEARCH_FRAMEWORK_RETAINED",
+            "scope": ["signal/frequency processing", "computational intelligence",
+                      "feature and model evaluation"],
+        },
+        {
+            "family": 5,
+            "name": "Economics, macro context and decision science",
+            "status": "RESEARCH_FRAMEWORK_RETAINED",
+            "scope": ["currency factors", "news", "DXY", "decision and risk context"],
+        },
+    ],
+    "method_identity_ledger": {
+        "METHOD-001..007": {
+            "status": "TITLE_RECOVERED_CONCEPTUAL_AUDIT",
+            "note": "Historical titles were recovered; experimental validation is not established by this ledger.",
+        },
+        "METHOD-008..012": {
+            "status": "UNRESOLVED",
+            "note": "Do not infer, rename, or assign substitute historical identities.",
+        },
+        "METHOD-013..036": {
+            "status": "PARTIAL_PROVENANCE",
+            "note": "Prior records indicate earlier title recovery, but the complete title list is not available in the retrieved audit evidence.",
+        },
+        "METHOD-037..048": {
+            "status": "CONFLICT_REVIEW_REQUIRED",
+            "note": "Historical attribution conflicts remain to be resolved.",
+        },
+        "METHOD-049..058": {
+            "status": "NOT_RECONSTRUCTED_IN_THIS_LEDGER",
+            "note": "No identity or approval is inferred.",
+        },
+        "METHOD-059": {"status": "CONCEPTUALLY_AUDITED", "name": "Optimal Transport"},
+        "METHOD-060": {"status": "CONCEPTUALLY_AUDITED", "name": "Functional Data Analysis"},
+        "METHOD-061": {"status": "CONCEPTUALLY_AUDITED", "name": "Path-Dependent Risk and Drawdown"},
+        "METHOD-062": {"status": "CONCEPTUALLY_AUDITED", "name": "Multi-Asset Joint Trajectory Modeling"},
+        "METHOD-063": {"status": "CONCEPTUALLY_AUDITED", "name": "Causal Discovery"},
+        "METHOD-064": {"status": "CONCEPTUALLY_AUDITED", "name": "Information-Theoretic Path Selection"},
+        "METHOD-065": {"status": "THEORETICAL_COMPLEMENT", "name": "Adaptive Horizon"},
+        "METHOD-066": {"status": "THEORETICAL_COMPLEMENT", "name": "Conditional Path Calibration"},
+        "METHOD-067": {"status": "THEORETICAL_COMPLEMENT", "name": "Optimal Stopping"},
+        "METHOD-068": {"status": "THEORETICAL_COMPLEMENT", "name": "Online Drift Detection"},
+        "METHOD-069": {"status": "THEORETICAL_COMPLEMENT", "name": "Execution-Aware Path Modeling"},
+        "METHOD-070": {"status": "THEORETICAL_COMPLEMENT", "name": "Multi-Resolution Coherence"},
+    },
+    "additional_research_blocks": [
+        {"name": "Causal Machine Learning, Causal Discovery and Counterfactual Reasoning",
+         "status": "THEORETICAL_RESEARCH_BLOCK",
+         "scope": ["DML", "Causal Forests", "Meta-Learners", "Instrumental Variables",
+                   "Difference-in-Differences", "Regression Discontinuity",
+                   "Synthetic Control", "Mediation", "Heterogeneous Treatment Effects",
+                   "Causal Policy Learning", "Causal Domain Adaptation",
+                   "Invariant Causal Prediction"]},
+        {"name": "Swarm Intelligence, Collective Intelligence and Evolutionary Optimization",
+         "status": "THEORETICAL_META_OPTIMIZATION_LAYER",
+         "scope": ["PSO", "ACO", "Artificial Bee Colony", "Genetic Algorithms",
+                   "Differential Evolution", "Neuroevolution"],
+         "constraint": "Not a ninth engine and not a replacement for the eight independent engines."},
+        {"name": "Fibonacci and Price Action",
+         "status": "RESEARCH_CANDIDATE_NOT_EMPIRICALLY_APPROVED",
+         "constraint": "May be researched as inputs; must not dominate or replace the 5x12 multidisciplinary architecture."},
+        {"name": "Price C FiboGroup",
+         "status": "UNVERIFIED_NOT_AUDITED",
+         "constraint": "Exact identity, definition, formula and source were not recoverable in the audit evidence; do not claim approval or implement as an established model."},
+    ],
+    "audit_and_acceptance": {
+        "audit_stages": "AUDIT-001..AUDIT-104",
+        "status_of_AUDIT-096..104": "SPECIFIED_THEORETICAL_NOT_EXECUTED_OR_EMPIRICALLY_ACCEPTED",
+        "known_AUDIT-096_scope": [
+            "historical method recovery", "OHLC/Bid/Ask/Spread/Tick validation",
+            "slippage and transaction costs", "news and DXY", "volatility and session context",
+            "point-in-time controls", "baseline freeze", "reproducible experiment identity",
+            "staged tests", "acceptance metrics"
+        ],
+        "known_AUDIT-097..104_scope": [
+            "dual-software benchmark", "shared snapshot and signal contract",
+            "shadow comparison", "release gate", "dependency elimination",
+            "independent data pipeline", "eight-engine specification",
+            "Android/backend validation", "first live-comparison gate"
+        ],
+        "acceptance_gates": [
+            "historical identity and provenance",
+            "data quality and point-in-time integrity",
+            "mathematical and implementation correctness",
+            "reproducible out-of-sample evidence",
+            "operational and release safety"
+        ],
+        "test_inventory": {
+            "designed_tests": 31,
+            "experimentally_validated_tests_recorded": 0,
+            "overall_empirical_status": "NOT_VALIDATED"
+        },
+        "required_status_vocabulary": [
+            "SPECIFIED", "IMPLEMENTED", "EXECUTED", "REPRODUCED", "ACCEPTED"
+        ],
+    },
+    "market_and_system_constraints": {
+        "data": "Read-only BiQuote live EURUSD/GBPUSD quotes and public Dukascopy history",
+        "timeframes": ["M5", "M15", "H1", "H4", "D1", "W1"],
+        "validation": ["timestamp freshness", "closed OHLC bars", "Bid/Ask",
+                       "spread", "tick provenance", "slippage", "costs"],
+        "macro_context": ["DXY", "economic news", "currency strength", "volatility", "session"],
+        "no_synthetic_prices": True,
+        "no_fabricated_signals": True,
+        "no_broker_orders": True,
+        "no_automatic_execution": True,
+        "ELIA_QUANT_immutable": True,
+        "independent_signal_history_and_settings": True,
+    },
+    "engine_policy": {
+        "engines": [f"ENGINE-{i:02d}" for i in range(1, 9)],
+        "independence_required": True,
+        "all_engines_must_be_evaluated_when_inputs_are_valid": True,
+        "wait_is_a_valid_engine_result_not_deactivation": True,
+        "outputs_per_full_run": 48,
+        "empirical_accuracy_claim": "PROHIBITED_UNTIL_REPRODUCIBLE_OUT_OF_SAMPLE_VALIDATION",
+        "historical_METHOD_mapping": "UNRESOLVED_UNLESS_PRIMARY_EVIDENCE_RECOVERED",
+    },
+}
+
+def get_research_manifest() -> dict:
+    """Return a fresh JSON-safe copy of the audit ledger."""
+    import copy
+    return copy.deepcopy(RESEARCH_MANIFEST)
