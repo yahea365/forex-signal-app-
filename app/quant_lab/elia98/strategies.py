@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 import math
+from .macro_context import annotate_engine_outputs
 import uuid
 
 ENGINES = (
@@ -188,7 +189,7 @@ def run_all_engines(snapshot: dict[str,Any]) -> list[dict[str,Any]]:
             for horizon in HORIZON_FRAMES:
                 for engine_id,name,_ in ENGINES:
                     outputs.append(_wait(engine_id,name,symbol,horizon,"اسنپ‌شات بازار معتبر نیست؛ امکان محاسبهٔ معتبر وجود ندارد.",None,evaluated=False))
-        return outputs
+        return annotate_engine_outputs(outputs, snapshot)
     bars_map=snapshot.get("bars") or {}; quotes=snapshot.get("quotes") or {}
     for symbol in SYMBOLS:
         quote=quotes.get(symbol) or {}
