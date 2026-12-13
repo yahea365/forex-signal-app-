@@ -5,7 +5,6 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = [
-    "Makefile",
     "app/quant_lab/elia98/__init__.py",
     "app/quant_lab/elia98/router.py",
     "app/quant_lab/mobile/elia98.html",
@@ -53,6 +52,22 @@ def main() -> int:
         path = ROOT / relative
         if path.is_file():
             path.unlink()
+    makefile = ROOT / "Makefile"
+    if makefile.is_file():
+        lines = makefile.read_text(encoding="utf-8").splitlines()
+        kept = []
+        skipping = False
+        for line in lines:
+            if line.strip() == "# BEGIN OPTIONAL ELIA98 MAKE TARGET":
+                skipping = True
+                continue
+            if line.strip() == "# END OPTIONAL ELIA98 MAKE TARGET":
+                skipping = False
+                continue
+            if not skipping:
+                kept.append(line)
+        if kept != lines:
+            makefile.write_text("\n".join(kept).rstrip() + "\n", encoding="utf-8")
     module_dir = ROOT / "app/quant_lab/elia98"
     if module_dir.is_dir() and not any(module_dir.iterdir()):
         module_dir.rmdir()
