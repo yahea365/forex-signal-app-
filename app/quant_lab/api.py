@@ -34,7 +34,7 @@ if str(APP_DIR) not in sys.path:
 from .engine import forecast_snapshot, MODEL_VERSION
 from .forward_ledger import record_forecast, resolve_forecast, ledger_metrics
 from .predictive_models import predict_from_trained_artifacts
-from .market_bridge import build_readonly_snapshot, refresh_research_history_cache
+from .market_bridge import build_readonly_snapshot, refresh_research_history_cache, refresh_biquote_calendar
 from .auto_signal_history import (update_signal_history, list_signal_history, record_scan,
                                     list_scan_history, record_signal_decisions)
 from .observer import (record_candidates as observer_record_candidates,
@@ -679,6 +679,23 @@ def quant_scan_history(limit: int = 100) -> dict[str, Any]:
 def quant_signal_history(limit: int = 100, since_ms: int = 0) -> dict[str, Any]:
     """Return persistent automatic signal history and TP/SL lifecycle."""
     return list_signal_history(limit=limit, since_ms=since_ms)
+
+@app.post("/api/quant/news/refresh")
+def quant_news_refresh() -> dict[str, Any]:
+    """Force-refresh the public BiQuote calendar and persist the active-week view."""
+    try:
+        provider_news = refresh_biquote_calendar(force_refresh=True)
+        weekly_news = sync_weekly_news(provider_news)
+        if isinstance(_market_cache.get("snapshot"), dict):
+            _market_cache["snapshot"]["news"] = weekly_news
+            _market_cache["updated_at_ms"] = int(time.time() * 1000)
+            _market_cache["last_error"] = None
+            _persist_market_cache(_market_cache)
+        return {"news": weekly_news, "provider": "BiQuote Economic Calendar",
+                "provider_checked_at": provider_news.get("checked_at"),
+                "coverage_complete": bool(provider_news.get("coverage_complete")),
+                "execution_enabled": False}
+
 
 @app.get("/api/quant/news/week")
 def quant_news_week() -> dict[str, Any]:
