@@ -60,3 +60,13 @@ footer{text-align:center;color:#91a5bd;font-size:11px;margin-top:20px}
  .elia98-output-row .signal-side{font-size:20px!important;min-width:88px!important;padding:11px 12px!important}
  .elia98-output-row .price-cell strong{font-size:17px!important}
 }
+
+/* Price emphasis shared by every ELIA 98 directional signal row. */
+.elia98-output-row .price-grid{gap:10px!important}
+.elia98-output-row .price-cell.entry{border:2px solid #547da9;background:linear-gradient(145deg,#142c46,#102033)}
+.elia98-output-row .price-cell.entry strong{color:#d8ecff!important;font-size:21px!important}
+.elia98-output-row .price-cell.stop{border:2px solid #ff526d!important;background:linear-gradient(145deg,#4a1725,#281522)!important}
+.elia98-output-row .price-cell.stop strong{color:#ff8797!important;font-size:21px!important}
+.elia98-output-row .price-cell.target{border:2px solid #26b879!important;background:linear-gradient(145deg,#103e2e,#10291f)!important}
+.elia98-output-row .price-cell.target strong{color:#78f0b4!important;font-size:20px!important}
+@media(max-width:520px){.elia98-output-row .price-cell strong{font-size:19px!important}.elia98-output-row .price-cell small{font-size:13px!important}}
