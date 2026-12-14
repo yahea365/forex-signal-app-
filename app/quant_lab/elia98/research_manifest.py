@@ -117,6 +117,33 @@ RESEARCH_MANIFEST = {
          "status": "UNVERIFIED_NOT_AUDITED",
          "constraint": "Exact identity, definition, formula and source were not recoverable in the audit evidence; do not claim approval or implement as an established model."},
     ],
+    "scientific_acceptance_gates": [
+        {
+            "gate": "MATHEMATICAL_VALIDITY",
+            "required_evidence": "Exact definitions, dimensional consistency, derivation, numerical stability and reproducible implementation tests.",
+            "status": "NOT_ASSESSED"
+        },
+        {
+            "gate": "STATISTICAL_VALIDITY",
+            "required_evidence": "Predefined hypotheses, adequate sample size, uncertainty intervals, multiple-testing controls and robustness checks.",
+            "status": "NOT_ASSESSED"
+        },
+        {
+            "gate": "OUT_OF_SAMPLE_AND_INFORMATION_VALUE",
+            "required_evidence": "Chronological out-of-sample evaluation, leakage controls, baselines, ablation and conditional information-gain evidence.",
+            "status": "NOT_ASSESSED"
+        },
+        {
+            "gate": "TEMPORAL_INTEGRITY",
+            "required_evidence": "Point-in-time data, timestamp ordering, label-horizon purging/embargo where required, and no future-data leakage.",
+            "status": "NOT_ASSESSED"
+        },
+        {
+            "gate": "ECONOMIC_VALIDITY",
+            "required_evidence": "Net results after spread, commission, slippage and swap/funding where applicable, with execution constraints and drawdown reported.",
+            "status": "NOT_ASSESSED"
+        }
+    ],
     "audit_and_acceptance": {
         "audit_stages": "AUDIT-001..AUDIT-176 (latest documented stage)",
         "latest_documented_stage": "AUDIT-176",
