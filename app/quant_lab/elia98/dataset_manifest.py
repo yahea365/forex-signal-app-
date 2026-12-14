@@ -178,3 +178,56 @@ def archive_day_refs_from_rows(rows: Sequence[dict]) -> tuple[ArchiveDayRef, ...
     for item in result:
         item.validate()
     return result
+
+
+def build_archive_coverage_report(
+    rows: Sequence[dict],
+    *,
+    symbols: Sequence[str],
+    start_date_utc: str,
+    end_date_utc: str,
+) -> dict:
+    """Check that every requested symbol/day has an explicit archive result.
+
+    This proves ledger coverage only. NOT_FOUND and EMPTY days remain visible
+    and do not count as market observations or as a complete usable tick sample.
+    """
+    try:
+        start = date.fromisoformat(start_date_utc)
+        end = date.fromisoformat(end_date_utc)
+    except (TypeError, ValueError):
+        raise ValueError("INVALID_ARCHIVE_COVERAGE_DATE")
+    if end < start:
+        raise ValueError("INVALID_ARCHIVE_COVERAGE_RANGE")
+    selected = tuple(str(symbol).upper() for symbol in symbols)
+    if not selected or len(selected) != len(set(selected)) or any(
+        symbol not in {"EURUSD", "GBPUSD"} for symbol in selected
+    ):
+        raise ValueError("INVALID_ARCHIVE_COVERAGE_SYMBOLS")
+    expected_dates = []
+    current = start
+    while current <= end:
+        expected_dates.append(current.isoformat())
+        current = date.fromordinal(current.toordinal() + 1)
+    expected = {(symbol, day) for symbol in selected for day in expected_dates}
+    refs = archive_day_refs_from_rows(rows)
+    actual = {(row.symbol, row.archive_date_utc) for row in refs}
+    missing = sorted(expected - actual)
+    unexpected = sorted(actual - expected)
+    if unexpected:
+        raise ValueError("UNEXPECTED_ARCHIVE_DAY")
+    counts = {
+        status: sum(1 for row in refs if row.archive_status == status)
+        for status in ("DOWNLOADED", "EMPTY", "NOT_FOUND")
+    }
+    return {
+        "start_date_utc": start.isoformat(),
+        "end_date_utc": end.isoformat(),
+        "symbols": list(selected),
+        "expected_day_count": len(expected),
+        "accounted_day_count": len(actual),
+        "missing_entries": [{"symbol": symbol, "date": day} for symbol, day in missing],
+        "status_counts": counts,
+        "ledger_coverage_accounted": not missing,
+        "usable_tick_data_complete": False,
+    }
