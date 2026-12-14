@@ -116,3 +116,30 @@ def test_duplicate_archive_day_is_rejected():
     )
     with pytest.raises(ValueError, match="DUPLICATE_ARCHIVE_DAY"):
         m.validate()
+
+
+def test_archive_day_rows_convert_directly_into_manifest_refs():
+    from app.quant_lab.elia98.dataset_manifest import archive_day_refs_from_rows
+    rows = [{
+        "symbol": "EURUSD", "archive_date_utc": "2026-01-03",
+        "archive_url": "https://data.example/EURUSD/2026-00-03_ticks.bi5",
+        "http_status": 200, "archive_status": "DOWNLOADED",
+        "retrieved_at_ms": 1234, "payload_sha256": "d" * 64,
+        "ticks": [], "eligible_tick_count": 0,
+    }]
+    refs = archive_day_refs_from_rows(rows)
+    assert len(refs) == 1
+    assert refs[0].payload_sha256 == "d" * 64
+    assert refs[0].archive_status == "DOWNLOADED"
+
+
+def test_archive_day_rows_reject_unknown_status():
+    from app.quant_lab.elia98.dataset_manifest import archive_day_refs_from_rows
+    rows = [{
+        "symbol": "EURUSD", "archive_date_utc": "2026-01-03",
+        "archive_url": "https://data.example/file.bi5",
+        "http_status": 200, "archive_status": "NO_ELIGIBLE_TICKS",
+        "retrieved_at_ms": 1234, "payload_sha256": "d" * 64,
+    }]
+    with pytest.raises(ValueError, match="UNSUPPORTED_ARCHIVE_STATUS"):
+        archive_day_refs_from_rows(rows)
