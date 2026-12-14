@@ -56,7 +56,9 @@ def main() -> int:
         source = path.read_text(encoding="utf-8")
         for block in required_blocks:
             source = source.replace(block, "")
-        if relative == "app/quant_lab/mobile/index.html":\n            source = source.replace("<span>۱۶ بخش تخصصی</span>", "<span>۱۵ بخش تخصصی</span>")\n        path.write_text(source, encoding="utf-8")
+        if relative == "app/quant_lab/mobile/index.html":
+            source = source.replace("<span>۱۶ بخش تخصصی</span>", "<span>۱۵ بخش تخصصی</span>")
+        path.write_text(source, encoding="utf-8")
 
     # Remove the complete optional package and its UI assets/tests only.
     optional_paths = [
