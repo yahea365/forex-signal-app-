@@ -139,7 +139,8 @@ def iter_dukascopy_archive_days(
                         yield {
                             "symbol": symbol, "archive_date_utc": day.isoformat(),
                             "archive_url": archive_url, "http_status": status,
-                            "archive_status": "DOWNLOADED" if valid_ticks else "NO_ELIGIBLE_TICKS",
+                            "archive_status": "DOWNLOADED",
+                            "eligible_tick_count": len(valid_ticks),
                             "retrieved_at_ms": retrieved_at_ms,
                             "payload_sha256": payload_sha256,
                             "etag": response.headers.get("ETag") if hasattr(response, "headers") else None,
