@@ -6,7 +6,7 @@ estimate probabilities, execute orders, or assert scientific acceptance.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable, Literal, Mapping, Sequence
+from typing import Iterable, Literal, Sequence
 
 Side = Literal["BUY", "SELL"]
 Horizon = Literal["SCALP", "SWING", "MULTI_DAY"]
@@ -72,20 +72,26 @@ class LabelInterval:
 
 def first_executable_entry(
     quotes: Iterable[Quote], *, decision_ms: int, decision_available_ms: int,
-    max_wait_ms: int, side: Side,
+    max_wait_ms: int, max_quote_age_ms: int, side: Side,
 ) -> tuple[Quote | None, float | None, str]:
-    """Select the earliest quote strictly after decision and available by cutoff."""
+    """Choose the first quote as it becomes available, never by event-time hindsight."""
     if max_wait_ms <= 0:
         raise ValueError("ENTRY_WAIT_LIMIT_UNRESOLVED")
+    if max_quote_age_ms <= 0:
+        raise ValueError("MAX_QUOTE_AGE_UNRESOLVED")
     eligible = []
     for quote in quotes:
         quote.validate()
-        if quote.event_ts_ms > decision_ms and quote.available_ts_ms <= decision_available_ms + max_wait_ms:
-            if quote.event_ts_ms <= decision_ms + max_wait_ms:
-                eligible.append(quote)
+        if (
+            quote.event_ts_ms > decision_ms
+            and quote.available_ts_ms > decision_available_ms
+            and quote.available_ts_ms <= decision_available_ms + max_wait_ms
+            and quote.available_ts_ms - quote.event_ts_ms <= max_quote_age_ms
+        ):
+            eligible.append(quote)
     if not eligible:
         return None, None, "NO_ENTRY"
-    chosen = min(eligible, key=lambda q: (q.event_ts_ms, q.available_ts_ms, q.quote_id))
+    chosen = min(eligible, key=lambda q: (q.available_ts_ms, q.event_ts_ms, q.quote_id))
     return chosen, (chosen.ask if side == "BUY" else chosen.bid), "ENTRY_SELECTED"
 
 
