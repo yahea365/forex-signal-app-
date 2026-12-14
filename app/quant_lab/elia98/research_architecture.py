@@ -36,7 +36,7 @@ MATRIX_CELLS = tuple(
     for row in MATRIX_AXES for col in MATRIX_AXES
 )
 
-KNOWN_METHOD_NAMES = {
+RECORDED_RESEARCH_LABELS = {
     1: "Log Returns",
     2: "Velocity",
     3: "Acceleration",
@@ -79,7 +79,8 @@ def _method_status(number: int) -> tuple[str, str]:
 METHOD_REGISTRY = tuple(
     {
         "method_id": f"METHOD-{i:03d}",
-        "historical_name": KNOWN_METHOD_NAMES.get(i),
+        "historical_name": {1: "Log Returns", 2: "Velocity", 3: "Acceleration", 4: "Jerk", 5: "Integral of Motion", 6: "Area Deviation", 7: "Curvature"}.get(i),
+        "research_label": RECORDED_RESEARCH_LABELS.get(i),
         "status": _method_status(i)[0],
         "provenance_note": _method_status(i)[1],
         "implementation_status": "NOT_CONNECTED_TO_ENGINE",
