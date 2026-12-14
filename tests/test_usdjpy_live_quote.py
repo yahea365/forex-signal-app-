@@ -86,3 +86,52 @@ def test_biquote_usdjpy_tick_rejects_stale_or_mismatched_response():
 
     with pytest.raises(ValueError):
         market_bridge._fetch_biquote_usdjpy_quote(Client(), now)
+
+
+def test_swissquote_usdjpy_quote_uses_fresh_standard_bid_ask():
+    import pytest
+    now = 1_800_000_000_000
+    class Response:
+        def raise_for_status(self): return None
+        def json(self):
+            return [
+                {"ts": now-5_000, "topo": {"platform": "MT4", "server": "Live1"},
+                 "spreadProfilePrices": [
+                    {"spreadProfile": "Premium", "bid": "155.211", "ask": "155.221"},
+                    {"spreadProfile": "Standard", "bid": "155.210", "ask": "155.222"},
+                 ]},
+                {"ts": now-2_000, "topo": {"platform": "MT5", "server": "Live2"},
+                 "spreadProfilePrices": [
+                    {"spreadProfile": "Premium", "bid": "155.213", "ask": "155.223"},
+                    {"spreadProfile": "Standard", "bid": "155.212", "ask": "155.224"},
+                 ]},
+            ]
+    class Client:
+        def get(self, url, headers=None):
+            assert url.endswith("/USD/JPY")
+            return Response()
+
+    quote = market_bridge._fetch_swissquote_usdjpy_quote(Client(), now)
+    assert quote["symbol"] == "USDJPY"
+    assert quote["bid"] == 155.212
+    assert quote["ask"] == 155.224
+    assert quote["ts"] == now-2_000
+    assert quote["source"] == "Swissquote:MT5/Live2/Standard"
+    assert quote["spread_pips"] == 1.2
+
+
+def test_swissquote_usdjpy_rejects_stale_timestamps():
+    import pytest
+    now = 1_800_000_000_000
+    class Response:
+        def raise_for_status(self): return None
+        def json(self):
+            return [{"ts": now-45_000, "topo": {"platform": "MT5", "server": "Live1"},
+                     "spreadProfilePrices": [
+                        {"spreadProfile": "Standard", "bid": "155.212", "ask": "155.224"}
+                     ]}]
+    class Client:
+        def get(self, url, headers=None): return Response()
+
+    with pytest.raises(ValueError):
+        market_bridge._fetch_swissquote_usdjpy_quote(Client(), now)

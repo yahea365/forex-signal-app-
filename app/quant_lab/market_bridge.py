@@ -578,6 +578,67 @@ def _fetch_biquote_fx_candles(client: httpx.Client, symbol: str,
     return result[-200:]
 
 
+def _fetch_swissquote_usdjpy_quote(client: httpx.Client, now_ms: int) -> dict[str, Any]:
+    """Fetch a fresh USDJPY bid/ask from Swissquote's public BBO feed."""
+    response = client.get(
+        "https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/USD/JPY",
+        headers={"Accept": "application/json"},
+    )
+    response.raise_for_status()
+    payload = response.json()
+    if not isinstance(payload, list):
+        raise ValueError("Swissquote BBO response is not a list")
+    candidates = []
+    import math
+    for row in payload:
+        if not isinstance(row, dict):
+            continue
+        ts = _timestamp(row.get("ts") or row.get("timestamp"))
+        if ts is None:
+            continue
+        age_ms = int(now_ms) - ts
+        if age_ms < 0 or age_ms > 30_000:
+            continue
+        topology = row.get("topo") if isinstance(row.get("topo"), dict) else {}
+        platform = str(topology.get("platform") or "UNKNOWN").strip()
+        server = str(topology.get("server") or "UNKNOWN").strip()
+        profiles = row.get("spreadProfilePrices")
+        if not isinstance(profiles, list):
+            continue
+        # Prefer the Standard profile; only use another named profile when the
+        # public feed does not publish Standard for this server.
+        ordered = sorted(
+            (item for item in profiles if isinstance(item, dict)),
+            key=lambda item: (
+                0 if str(item.get("spreadProfile") or "").lower() == "standard" else
+                1 if str(item.get("spreadProfile") or "").lower() == "premium" else
+                2 if str(item.get("spreadProfile") or "").lower() == "prime" else 3
+            ),
+        )
+        for profile in ordered:
+            try:
+                bid, ask = float(profile.get("bid")), float(profile.get("ask"))
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if not (math.isfinite(bid) and math.isfinite(ask) and 0 < bid < ask):
+                continue
+            profile_name = str(profile.get("spreadProfile") or "DEFAULT").strip()
+            platform_rank = 1 if platform.upper() == "MT5" else 0
+            candidates.append((ts, platform_rank, profile_name, platform, server, bid, ask))
+            break
+    if not candidates:
+        raise ValueError("Swissquote has no fresh, valid USDJPY bid/ask")
+    ts, _rank, profile_name, platform, server, bid, ask = max(
+        candidates, key=lambda item: (item[0], item[1])
+    )
+    return {
+        "symbol": "USDJPY", "bid": bid, "ask": ask, "ts": ts,
+        "source": f"Swissquote:{platform}/{server}/{profile_name}",
+        "provider": "Swissquote", "market_state": "open",
+        "spread_pips": round((ask - bid) / 0.01, 3),
+    }
+
+
 def _fetch_biquote_usdjpy_quote(client: httpx.Client, now_ms: int) -> dict[str, Any]:
     """Fetch a fresh, attributed USDJPY top-of-book quote from BiQuote."""
     payload = _get_json(client, "https://biquote.io/api/USDJPY", {"allowStale": "false"})
@@ -704,6 +765,12 @@ def build_readonly_snapshot() -> dict[str, Any]:
             jpy_quote = _fetch_biquote_usdjpy_quote(client, int(time.time() * 1000))
         except Exception as biquote_exc:
             quote_error = f"BIQUOTE_{type(biquote_exc).__name__}"
+        if jpy_quote is None:
+            try:
+                jpy_quote = _fetch_swissquote_usdjpy_quote(client, int(time.time() * 1000))
+                quote_error = None
+            except Exception as swissquote_exc:
+                quote_error = f"SWISSQUOTE_{type(swissquote_exc).__name__}"
         if jpy_quote is None:
             try:
                 try:
