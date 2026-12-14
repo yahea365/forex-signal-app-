@@ -45,7 +45,7 @@ def test_research_manifest_preserves_audit_status_without_false_approval():
     assert manifest["research_scope"]["method_registry"] == "METHOD-001..METHOD-070"
     assert manifest["research_scope"]["method_matrix"] == "12x12"
     assert manifest["engine_policy"]["registered_output_slots_per_full_run"] == 48
-    assert manifest["engine_policy"]["evaluation_status"] == "BLOCKED_PENDING_HISTORICAL_IDENTITY_METHOD_MAPPING_AND_SCIENTIFIC_ACCEPTANCE"
+    assert manifest["engine_policy"]["evaluation_status"] == "RESEARCH_SHADOW_PROTOTYPES_ACTIVE_NOT_SCIENTIFICALLY_APPROVED"
     assert manifest["engine_policy"]["all_engines_must_be_evaluated_when_inputs_are_valid"] is True
     assert manifest["engine_policy"]["activation_mode"] == "RESEARCH_SHADOW_ONLY"
     assert manifest["method_identity_ledger"]["METHOD-008..012"]["status"] == "UNRESOLVED"
@@ -215,7 +215,7 @@ def test_elia98_is_a_separate_removable_tab_inside_elia_quant():
     assert "ELIA QUANT engines, market cache, signals, history, settings" in remover
 
 
-def test_valid_market_snapshot_still_waits_for_scientific_engine_approval(monkeypatch):
+def test_valid_market_snapshot_runs_shadow_engines_but_keeps_decisions_unapproved(monkeypatch):
     import importlib
     router_module = importlib.import_module("app.quant_lab.elia98.router")
     from app.quant_lab.elia98.engine_contracts import ENGINE_IDS
@@ -237,13 +237,13 @@ def test_valid_market_snapshot_still_waits_for_scientific_engine_approval(monkey
     }
     monkeypatch.setattr(router_module, "_shared_quant_snapshot", lambda: (snapshot, market))
     status = router_module.build_status()
-    assert status["state"] == "WAIT_RESEARCH_APPROVAL"
+    assert status["state"] == "SHADOW_RUNNING"
     assert status["registered_engine_count"] == len(ENGINE_IDS) == 8
-    assert status["active_engine_count"] == 0
+    assert status["active_engine_count"] == 8
     assert len(status["outputs"]) == 48
     assert all(item["side"] == "WAIT" for item in status["outputs"])
-    assert all(item["evaluated"] is False for item in status["outputs"])
-    assert all(item["identity_status"] == "UNRESOLVED" for item in status["outputs"])
+    assert all(item["evaluated"] is True for item in status["outputs"])
+    assert all(item["identity_status"] == "NEW_OPERATIONAL_STRATEGY_NOT_HISTORICAL_METHOD" for item in status["outputs"])
     assert all(item["execution_enabled"] is False for item in status["outputs"])
     assert all(item["macro_context"]["decision_effect"] == "ANNOTATION_ONLY_NO_HARD_VETO" for item in status["outputs"])
 
@@ -326,8 +326,8 @@ def test_status_reads_shared_cache_without_requiring_page_bootstrap(monkeypatch)
     status = module.build_status()
     assert status["state"] == "WAIT_RESEARCH_APPROVAL"
     assert status["data_valid"] is True
-    assert status["engine_evaluations"] == 0
-    assert status["active_engine_count"] == 0
+    assert status["engine_evaluations"] == 48
+    assert status["active_engine_count"] == 8
     assert len(status["outputs"]) == 48
     assert all(item["side"] == "WAIT" for item in status["outputs"])
 
