@@ -22,8 +22,66 @@ from .research_manifest import get_research_manifest
 
 router = APIRouter(tags=["ELIA 98 isolated module"])
 MOBILE_DIR = Path(__file__).resolve().parents[1] / "mobile"
-MARKET_DATA = BiQuoteMarketData()
+# ELIA98 reads the existing ELIA QUANT in-process read-only market cache.
+# Import is lazy to avoid api.py -> router.py startup import recursion.
 _last_snapshot: dict[str, Any] | None = None
+
+
+def _shared_quant_snapshot() -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    try:
+        from .. import api as quant_api
+        cache = getattr(quant_api, "_market_cache", {}) or {}
+        source = cache.get("snapshot")
+        report = cache.get("report") if isinstance(cache.get("report"), dict) else {}
+        received = cache.get("updated_at_ms") or (source or {}).get("now_ms")
+        if not isinstance(source, dict) or not isinstance(received, int):
+            return None, {"state": "WAIT", "reason": "ELIA_QUANT_SHARED_SNAPSHOT_UNAVAILABLE",
+                          "read_only": True, "execution_enabled": False}
+        bars_root = source.get("bars") if isinstance(source.get("bars"), dict) else {}
+        pair_bars = {symbol: (bars_root.get(symbol) or {}) for symbol in ("EURUSD", "GBPUSD")}
+        quotes_root = source.get("quotes") if isinstance(source.get("quotes"), dict) else {}
+        pair_quotes = {symbol: quotes_root[symbol] for symbol in ("EURUSD", "GBPUSD")
+                       if isinstance(quotes_root.get(symbol), dict)}
+        candle_report = report.get("candles") if isinstance(report.get("candles"), dict) else {}
+        quote_report = report.get("quotes") if isinstance(report.get("quotes"), dict) else {}
+        candles_ready = all(
+            len(pair_bars.get(symbol, {}).get(frame, [])) >= 60
+            for symbol in ("EURUSD", "GBPUSD")
+            for frame in ("M5", "M15", "H1", "H4", "D1")
+        )
+        quotes_ready = all(
+            symbol in pair_quotes and
+            (quote_report.get(symbol) or {}).get("state") == "FRESH"
+            for symbol in ("EURUSD", "GBPUSD")
+        )
+        normalized = {
+            "provider": "ELIA_QUANT_SHARED_READ_ONLY",
+            "snapshot_id": str(cache.get("updated_at_ms") or received),
+            "received_at_ms": int(received),
+            "quotes": pair_quotes,
+            "bars": pair_bars,
+            "dxy": source.get("dxy") if isinstance(source.get("dxy"), dict) else {},
+            "news": source.get("news") if isinstance(source.get("news"), dict) else {},
+            "data_valid": bool(quotes_ready and candles_ready),
+            "execution_enabled": False,
+            "read_only": True,
+        }
+        status = {
+            "state": "READY" if normalized["data_valid"] else "PARTIAL",
+            "provider": "ELIA_QUANT_SHARED_READ_ONLY",
+            "quotes": quote_report,
+            "candles": candle_report,
+            "dxy": (report.get("context") or {}).get("dxy", {}).get("state", "unknown"),
+            "news": (report.get("context") or {}).get("news", {}).get("state", "unknown"),
+            "snapshot_id": normalized["snapshot_id"],
+            "last_success_ms": received,
+            "read_only": True,
+            "execution_enabled": False,
+        }
+        return normalized, status
+    except Exception as exc:
+        return None, {"state": "WAIT", "reason": type(exc).__name__,
+                      "read_only": True, "execution_enabled": False}
 
 
 def build_status() -> dict:
@@ -43,7 +101,7 @@ def build_status() -> dict:
         for engine_id, name, _ in ENGINES
     ]
     decisions = build_decisions(engine_outputs=outputs, data_valid=data_valid)
-    market = MARKET_DATA.status()
+    _shared, market = _shared_quant_snapshot()
     return {
         "module": "ELIA 98",
         "module_version": "1.1.0-eight-engines",
@@ -94,13 +152,13 @@ def elia98_status() -> dict:
 
 @router.get("/api/elia98/market-status", name="elia98_market_status")
 def elia98_market_status() -> dict:
-    """Fetch only current public BiQuote quotes; no writes and no ELIA QUANT coupling."""
-    MARKET_DATA.fetch_quotes()
-    status = MARKET_DATA.status()
+    """Read the exact shared ELIA QUANT cache; never fetch a parallel feed."""
+    _snapshot, status = _shared_quant_snapshot()
     return {
-        "provider": "BiQuote",
-        "state": status.get("state"),
+        "provider": "ELIA_QUANT_SHARED_READ_ONLY",
+        "state": status.get("state", "WAIT"),
         "quotes": status.get("quotes", {}),
+        "reason": status.get("reason"),
         "read_only": True,
         "execution_enabled": False,
     }
@@ -108,22 +166,20 @@ def elia98_market_status() -> dict:
 
 @router.get("/api/elia98/market-snapshot", name="elia98_market_snapshot")
 def elia98_market_snapshot() -> dict:
-    """Fetch and validate quotes, closed candles, DXY and calendar from BiQuote."""
+    """Expose the current ELIA QUANT read-only cache without a second provider poll."""
     global _last_snapshot
-    try:
-        snapshot = MARKET_DATA.fetch_snapshot()
-    except MarketDataError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    snapshot, status = _shared_quant_snapshot()
+    if snapshot is None:
+        raise HTTPException(status_code=503, detail=status.get("reason", "ELIA_QUANT_SHARED_SNAPSHOT_UNAVAILABLE"))
     _last_snapshot = snapshot
-    status = MARKET_DATA.status()
     return {
-        "provider": "BiQuote",
+        "provider": snapshot.get("provider"),
         "snapshot_id": snapshot.get("snapshot_id"),
         "data_valid": snapshot.get("data_valid") is True,
-        "quotes": status.get("quotes", {}),
+        "quotes": snapshot.get("quotes", {}),
         "candles": status.get("candles", {}),
-        "dxy": status.get("dxy"),
-        "news": status.get("news"),
+        "dxy": snapshot.get("dxy"),
+        "news": snapshot.get("news"),
         "received_at_ms": snapshot.get("received_at_ms"),
         "read_only": True,
         "execution_enabled": False,
