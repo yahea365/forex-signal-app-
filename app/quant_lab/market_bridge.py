@@ -42,6 +42,15 @@ _m5_history_lock = threading.Lock()
 # market snapshot polling cycles. Tests and deployments may inject a client.
 _biquote_calendar_client: Any | None = None
 
+def refresh_biquote_calendar(force_refresh: bool = False) -> dict[str, Any]:
+    """Fetch BiQuote calendar, optionally bypassing its five-minute cache."""
+    global _biquote_calendar_client
+    if _biquote_calendar_client is None:
+        from biquote_calendar_client import BiQuoteCalendarClient
+        _biquote_calendar_client = BiQuoteCalendarClient()
+    return _biquote_calendar_client.fetch(force_refresh=force_refresh)
+
+
 
 def _load_m15_history_cache() -> dict[str, Any]:
     global _m15_history_cache
@@ -850,12 +859,7 @@ def build_readonly_snapshot() -> dict[str, Any]:
     # key or may return an incomplete schedule. Reuse a process-wide client so its
     # five-minute cache and quota protection survive polling cycles.
     try:
-        calendar_client = globals().get("_biquote_calendar_client")
-        if calendar_client is None:
-            from biquote_calendar_client import BiQuoteCalendarClient
-            calendar_client = BiQuoteCalendarClient()
-            globals()["_biquote_calendar_client"] = calendar_client
-        fallback_news = calendar_client.fetch(now_ms=int(time.time() * 1000))
+        fallback_news = refresh_biquote_calendar()
         fallback_events = fallback_news.get("events") if isinstance(fallback_news, dict) else []
         current_news = snapshot.get("news") if isinstance(snapshot.get("news"), dict) else {}
         current_events = current_news.get("events") if isinstance(current_news.get("events"), list) else []
