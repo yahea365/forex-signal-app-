@@ -182,9 +182,11 @@ RESEARCH_MANIFEST = {
     "engine_policy": {
         "engines": [f"ENGINE-{i:02d}" for i in range(1, 9)],
         "independence_required": True,
-        "all_engines_must_be_evaluated_when_inputs_are_valid": True,
+        "all_engines_must_be_evaluated_when_inputs_are_valid": False,
+        "evaluation_status": "BLOCKED_PENDING_HISTORICAL_IDENTITY_METHOD_MAPPING_AND_SCIENTIFIC_ACCEPTANCE",
+        "registered_slots_are_not_active_engines": True,
         "wait_is_a_valid_engine_result_not_deactivation": True,
-        "outputs_per_full_run": 48,
+        "registered_output_slots_per_full_run": 48,
         "empirical_accuracy_claim": "PROHIBITED_UNTIL_REPRODUCIBLE_OUT_OF_SAMPLE_VALIDATION",
         "historical_METHOD_mapping": "UNRESOLVED_UNLESS_PRIMARY_EVIDENCE_RECOVERED",
     },
