@@ -84,3 +84,24 @@ def test_sell_targets_use_ask_exit_price(tmp_path, monkeypatch):
     result = history.update_signal_history({}, {"quotes": {"EURUSD": {"bid": 1.0970, "ask": 1.0972}}}, db)
     assert result["transitions"][0]["status"] == "TP2_DONE"
     assert history.list_signal_history(path=db)["open"] == 0
+
+
+def test_tp_touch_takes_precedence_over_exit_committee_action(tmp_path, monkeypatch):
+    from app.quant_lab import exit_committee as committee
+
+    monkeypatch.setattr(
+        committee, "evaluate_exit_committee",
+        lambda *args, **kwargs: {
+            "version": "test", "state": "EXIT", "action": "EXIT_NOW",
+            "action_label_fa": "test exit", "components": {},
+            "execution_enabled": False, "broker_order_sent": False,
+        },
+    )
+    monkeypatch.setattr(history.time, "time", lambda: 1_800_000_000)
+    db = str(tmp_path / "signals.sqlite3")
+    initial = {"quotes": {"EURUSD": {"bid": 1.1000, "ask": 1.1002}}}
+    history.update_signal_history(_analysis(), initial, db)
+    target_quote = {"quotes": {"EURUSD": {"bid": 1.1015, "ask": 1.1017}}}
+    result = history.update_signal_history({}, target_quote, db)
+    assert result["transition_count"] == 1
+    assert result["transitions"][0]["status"] == "TP1"
