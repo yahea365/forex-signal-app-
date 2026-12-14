@@ -50,3 +50,19 @@ def test_discipline_family_order_matches_research_manifest():
     assert architecture["disciplines"] == [family["name"] for family in manifest_families]
     assert architecture["cells"][0]["discipline"] == manifest_families[0]["name"]
     assert architecture["cells"][1]["discipline"] == manifest_families[1]["name"]
+
+
+def test_five_scientific_acceptance_gates_are_explicit_and_unapproved():
+    from app.quant_lab.elia98.research_manifest import RESEARCH_MANIFEST
+
+    gates = RESEARCH_MANIFEST["scientific_acceptance_gates"]
+    assert [gate["gate"] for gate in gates] == [
+        "MATHEMATICAL_VALIDITY",
+        "STATISTICAL_VALIDITY",
+        "OUT_OF_SAMPLE_AND_INFORMATION_VALUE",
+        "TEMPORAL_INTEGRITY",
+        "ECONOMIC_VALIDITY",
+    ]
+    assert len(gates) == 5
+    assert all(gate["status"] == "NOT_ASSESSED" for gate in gates)
+    assert all(gate["required_evidence"] for gate in gates)
