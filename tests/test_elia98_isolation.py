@@ -173,3 +173,22 @@ def test_engine_outputs_include_macro_context_for_each_valid_snapshot_slot():
     assert all(item["macro_context"]["decision_effect"] == "ANNOTATION_ONLY_NO_HARD_VETO"
                for item in outputs)
     assert all(item["execution_enabled"] is False for item in outputs)
+
+
+def test_elia98_is_a_separate_removable_tab_inside_elia_quant():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    shell = (root / "app/quant_lab/mobile/index.html").read_text(encoding="utf-8")
+    api = (root / "app/quant_lab/api.py").read_text(encoding="utf-8")
+    remover = (root / "scripts/remove_elia98.py").read_text(encoding="utf-8")
+
+    assert 'data-tab="elia98"' in shell
+    assert 'data-panel="elia98"' in shell
+    assert 'src="/elia98"' in shell
+    assert "# BEGIN OPTIONAL ELIA98 NAV" in shell
+    assert "# BEGIN OPTIONAL ELIA98 PANEL" in shell
+    assert "# BEGIN OPTIONAL ELIA98 MODULE" in api
+    assert "shutil.rmtree(path)" in remover
+    assert 'glob("test_elia98_*.py")' in remover
+    assert "app/quant_lab/elia98" in remover
+    assert "ELIA QUANT engines, market cache, signals, history, settings" in remover
