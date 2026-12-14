@@ -18,6 +18,7 @@ import httpx
 
 SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY")
 PRIMARY_FX_SYMBOLS = ("EURUSD", "GBPUSD")
+ACTIVE_FX_SYMBOLS = SYMBOLS
 TIMEFRAMES = ("M5", "M15", "H1", "H4", "D1")
 FRAME_MS = {"M5": 300_000, "M15": 900_000, "H1": 3_600_000,
             "H4": 14_400_000, "D1": 86_400_000}
@@ -364,7 +365,7 @@ def _get_json(client: httpx.Client, url: str, params: dict | None = None,
 
 def _merge_persisted_pair_candles(snapshot: dict[str, Any], report: dict[str, Any],
                                   now_ms: int) -> dict[str, Any]:
-    """Keep validated EURUSD/GBPUSD OHLC history server-side across holidays and feed outages."""
+    """Persist validated OHLC history for every active FX symbol across holidays and feed outages."""
     cache_path = Path(os.environ.get(
         "ELIA_QUANT_FX_HISTORY_CACHE", "/data/elia_quant_fx_candle_history.json"))
     cache: dict[str, Any] = {}
@@ -378,7 +379,7 @@ def _merge_persisted_pair_candles(snapshot: dict[str, Any], report: dict[str, An
     cached_root = cache.get("bars") if isinstance(cache.get("bars"), dict) else {}
     merged_root: dict[str, Any] = {}
     counts: dict[str, dict[str, int]] = {}
-    for symbol in ("EURUSD", "GBPUSD"):
+    for symbol in ACTIVE_FX_SYMBOLS:
         merged_root[symbol] = {}
         counts[symbol] = {}
         symbol_root = (snapshot.get("bars") or {}).get(symbol) or {}
@@ -715,7 +716,7 @@ def build_readonly_snapshot() -> dict[str, Any]:
     }
     timeout = httpx.Timeout(12.0, connect=5.0)
     with httpx.Client(timeout=timeout, follow_redirects=False) as client:
-        for symbol in PRIMARY_FX_SYMBOLS:
+        for symbol in ACTIVE_FX_SYMBOLS:
             report["candles"][symbol] = {}
             for timeframe in TIMEFRAMES:
                 try:
@@ -812,8 +813,10 @@ def build_readonly_snapshot() -> dict[str, Any]:
                 "state": "FRESH", "age_ms": max(0, int(time.time() * 1000) - int(jpy_quote["ts"])),
                 "spread_pips": jpy_quote["spread_pips"], "source": jpy_quote["source"],
             }
-            report["candles"]["USDJPY"] = {}
+            report["candles"].setdefault("USDJPY", {})
             for timeframe in TIMEFRAMES:
+                if snapshot["bars"]["USDJPY"].get(timeframe):
+                    continue
                 try:
                     clean = _fetch_biquote_fx_candles(
                         client, "USDJPY", timeframe, int(time.time() * 1000),
@@ -924,11 +927,10 @@ def build_readonly_snapshot() -> dict[str, Any]:
     snapshot["now_ms"] = int(time.time() * 1000)
     _revalidate_snapshot_quotes(snapshot, report, snapshot["now_ms"])
 
-    # BiQuote's documented FX feed covers EURUSD and GBPUSD. USDJPY is
-    # optional research coverage supplied separately by Dukascopy, and must
-    # never make the two required pairs appear unavailable.
+    # All three symbols are active signal pairs. USDJPY shares the same
+    # quote/candle readiness contract; no stale or synthetic fallback.
     required_timeframes = [
-        (sym, tf) for sym in PRIMARY_FX_SYMBOLS for tf in TIMEFRAMES
+        (sym, tf) for sym in ACTIVE_FX_SYMBOLS for tf in TIMEFRAMES
     ]
     candle_ready = sum(
         1 for sym, tf in required_timeframes
@@ -943,18 +945,16 @@ def build_readonly_snapshot() -> dict[str, Any]:
     }
     report["ready_timeframes"] = candle_ready
     report["total_timeframes"] = len(required_timeframes)
-    report["optional_timeframes"] = [
-        f"USDJPY:{tf}" for tf in TIMEFRAMES
-        if report.get("candles", {}).get("USDJPY", {}).get(tf, {}).get("state") == "READY"
-    ]
-    report["optional_ready_timeframes"] = len(report["optional_timeframes"])
+    report["optional_timeframes"] = []
+    report["optional_ready_timeframes"] = 0
     report["fresh_quotes"] = quotes_ready
-    primary_quotes_ready = sum(1 for sym in PRIMARY_FX_SYMBOLS
-                                if report["quotes"].get(sym, {}).get("state") == "FRESH")
-    report["primary_quotes_ready"] = primary_quotes_ready
-    # USDJPY is an optional additional live pair; its absence must not mark
-    # the existing EURUSD/GBPUSD data service unhealthy.
-    report["state"] = "READY" if candle_ready == len(required_timeframes) and primary_quotes_ready == len(PRIMARY_FX_SYMBOLS) else "PARTIAL"
+    active_quotes_ready = sum(1 for sym in ACTIVE_FX_SYMBOLS
+                               if report["quotes"].get(sym, {}).get("state") == "FRESH")
+    report["primary_quotes_ready"] = sum(1 for sym in PRIMARY_FX_SYMBOLS
+                                          if report["quotes"].get(sym, {}).get("state") == "FRESH")
+    report["active_quotes_ready"] = active_quotes_ready
+    report["active_symbols"] = list(ACTIVE_FX_SYMBOLS)
+    report["state"] = "READY" if candle_ready == len(required_timeframes) and active_quotes_ready == len(ACTIVE_FX_SYMBOLS) else "PARTIAL"
     report["snapshot_created_at"] = snapshot["now_ms"]
     report["note"] = ("قیمت و کندل از BiQuote، تاریخچه تکمیلی از Dukascopy؛ "
                       "هیچ وابستگی یا درخواست شبکه‌ای به ELIA TRADE وجود ندارد. داده ناقص مصنوعی تکمیل نمی‌شود.")
