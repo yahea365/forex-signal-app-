@@ -808,7 +808,12 @@ def build_readonly_snapshot() -> dict[str, Any]:
     report["total_timeframes"] = len(required_timeframes)
     report["optional_timeframes"] = []
     report["fresh_quotes"] = quotes_ready
-    report["state"] = "READY" if candle_ready == len(required_timeframes) and quotes_ready == len(PRIMARY_FX_SYMBOLS) else "PARTIAL"
+    primary_quotes_ready = sum(1 for sym in PRIMARY_FX_SYMBOLS
+                                if report["quotes"].get(sym, {}).get("state") == "FRESH")
+    report["primary_quotes_ready"] = primary_quotes_ready
+    # USDJPY is an optional additional live pair; its absence must not mark
+    # the existing EURUSD/GBPUSD data service unhealthy.
+    report["state"] = "READY" if candle_ready == len(required_timeframes) and primary_quotes_ready == len(PRIMARY_FX_SYMBOLS) else "PARTIAL"
     report["snapshot_created_at"] = snapshot["now_ms"]
     report["note"] = ("قیمت و کندل از BiQuote، تاریخچه تکمیلی از Dukascopy؛ "
                       "هیچ وابستگی یا درخواست شبکه‌ای به ELIA TRADE وجود ندارد. داده ناقص مصنوعی تکمیل نمی‌شود.")
