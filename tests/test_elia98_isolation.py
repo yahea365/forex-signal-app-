@@ -2,7 +2,6 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.quant_lab.elia98.router import build_status, router
-from app.quant_lab.elia98.engine_contracts import engine_registry
 from app.quant_lab.elia98.research_manifest import get_research_manifest
 from app.quant_lab.elia98.strategies import run_all_engines, ENGINES
 
@@ -20,7 +19,6 @@ def test_all_eight_engines_are_registered_and_48_outputs_exist():
     assert all(item["side"] == "WAIT" for item in status["outputs"])
     assert all(item["evaluated"] is False for item in status["outputs"])
     assert all(item["execution_enabled"] is False for item in status["outputs"])
-    assert all(item["evaluated"] is False for item in status["outputs"])
     assert all(item["method_mapping_status"] == "UNRESOLVED" for item in status["outputs"])
     assert status["can_modify_elia_quant_signals"] is False
 
@@ -203,7 +201,8 @@ def test_elia98_is_a_separate_removable_tab_inside_elia_quant():
 
 
 def test_valid_market_snapshot_still_waits_for_scientific_engine_approval(monkeypatch):
-    from app.quant_lab.elia98 import router as router_module
+    import importlib
+    router_module = importlib.import_module("app.quant_lab.elia98.router")
     from app.quant_lab.elia98.engine_contracts import ENGINE_IDS
     snapshot = {
         "data_valid": True,
