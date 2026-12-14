@@ -55,7 +55,7 @@ Added tests for:
 
 - Per-tick archive provenance: IMPLEMENTED on isolated branch.
 - Network-gap fail-closed behavior: IMPLEMENTED on isolated branch.
-- Malformed archive guard and regression tests: ADDED; CI RUN PENDING.
+- Malformed archive guard and regression tests: ADDED; CI: first run exposed one fixture-only failure (January archive path encoded with the wrong zero-based month); 58 other tests passed. The fixture was corrected to Dukascopy's zero-based month path. A post-correction CI result has not yet been observed.
 - Push-trigger coverage: UPDATED.
 - Historical availability reconstruction: UNRESOLVED.
 - Dataset completeness: NOT ESTABLISHED.
