@@ -32,7 +32,7 @@ def test_signal_does_not_expire_just_because_time_passes_or_quote_is_missing(tmp
     db = str(tmp_path / "signals.sqlite3")
     initial = {"quotes": {"EURUSD": {"bid": 1.1000, "ask": 1.1002}}}
     history.update_signal_history(_analysis(), initial, db)
-    clock["now"] += 24 * 60 * 60
+    clock["now"] += 365 * 24 * 60 * 60
     result = history.update_signal_history({}, {"quotes": {}}, db)
     assert result["transition_count"] == 0
     assert history.list_signal_history(path=db)["open"] == 1
