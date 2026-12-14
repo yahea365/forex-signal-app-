@@ -298,7 +298,7 @@ def test_binary_probability_without_down_and_flat_is_not_enough_for_sell():
     engine = ScalpDecisionEngine(ScalpConfig(atr_percentile_min=0.0, atr_percentile_max=100.0))
     decision = engine.decide(ctx)
     assert decision.action == "NO_TRADE"
-    assert decision.reason_codes == ["NO_VALIDATED_THREE_CLASS_PROBABILITY"]
+    assert decision.reason_codes == ["INVALID_MODEL_PROBABILITIES"]
 
 
 def test_scalp_model_gate_reports_standard_multiclass_brier_scale():
