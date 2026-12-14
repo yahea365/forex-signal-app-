@@ -240,3 +240,47 @@ def test_bid_ask_iterator_fails_closed_on_network_gap():
     with pytest.raises(RuntimeError, match="DUKASCOPY_ARCHIVE_DAY_FETCH_FAILED"):
         list(iter_dukascopy_bid_ask_ticks(
             symbols=("EURUSD",), days=1, now_ms=now, client=BrokenClient()))
+
+
+def test_archive_day_iterator_preserves_missing_and_downloaded_day_ledger():
+    from app.dukascopy_history_provider import iter_dukascopy_archive_days
+    now = int(datetime(2026, 1, 3, 0, 0, 3, tzinfo=timezone.utc).timestamp() * 1000)
+    payload = lzma.compress(struct.pack(">IIIff", 1000, 108010, 108000, 1.0, 1.0))
+    class Response:
+        def __init__(self, status):
+            self.status_code = status
+            self.content = payload if status == 200 else b""
+            self.headers = {"ETag": "etag-1"}
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise RuntimeError("unexpected status")
+    class Client:
+        def get(self, url, **kwargs):
+            return Response(404 if "/00/02_" in url else 200)
+    rows = list(iter_dukascopy_archive_days(
+        symbols=("EURUSD",), days=2, now_ms=now, client=Client()))
+    assert [row["archive_status"] for row in rows] == ["NOT_FOUND", "DOWNLOADED"]
+    assert rows[0]["payload_sha256"] is None
+    assert rows[0]["ticks"] == []
+    assert len(rows[1]["ticks"]) == 1
+    assert rows[1]["retrieved_at_ms"] > 0
+    assert len(rows[1]["payload_sha256"]) == 64
+    assert rows[1]["etag"] == "etag-1"
+
+
+def test_archive_day_iterator_records_empty_successful_archive():
+    from app.dukascopy_history_provider import iter_dukascopy_archive_days
+    now = int(datetime(2026, 1, 3, 0, 0, 3, tzinfo=timezone.utc).timestamp() * 1000)
+    class Response:
+        status_code = 200
+        content = b""
+        headers = {}
+        def raise_for_status(self): return None
+    class Client:
+        def get(self, *args, **kwargs): return Response()
+    rows = list(iter_dukascopy_archive_days(
+        symbols=("EURUSD",), days=1, now_ms=now, client=Client()))
+    assert len(rows) == 1
+    assert rows[0]["archive_status"] == "EMPTY"
+    assert rows[0]["ticks"] == []
+    assert rows[0]["payload_sha256"] is not None
