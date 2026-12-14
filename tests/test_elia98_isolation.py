@@ -33,6 +33,7 @@ def test_invalid_snapshot_fails_closed_for_all_48_engine_horizon_outputs():
 def test_strategy_engine_registry_has_eight_distinct_implementations():
     assert len(ENGINES) == 8
     assert len({entry[2] for entry in ENGINES}) == 8
+    # Prototype code remains disconnected from the production status/decision API.
 
 
 def test_research_manifest_preserves_audit_status_without_false_approval():
@@ -40,7 +41,9 @@ def test_research_manifest_preserves_audit_status_without_false_approval():
     assert manifest["research_scope"]["disciplinary_architecture"] == "5x12"
     assert manifest["research_scope"]["method_registry"] == "METHOD-001..METHOD-070"
     assert manifest["research_scope"]["method_matrix"] == "12x12"
-    assert manifest["engine_policy"]["outputs_per_full_run"] == 48
+    assert manifest["engine_policy"]["registered_output_slots_per_full_run"] == 48
+    assert manifest["engine_policy"]["evaluation_status"] == "BLOCKED_PENDING_HISTORICAL_IDENTITY_METHOD_MAPPING_AND_SCIENTIFIC_ACCEPTANCE"
+    assert manifest["engine_policy"]["all_engines_must_be_evaluated_when_inputs_are_valid"] is False
     assert manifest["method_identity_ledger"]["METHOD-008..012"]["status"] == "UNRESOLVED"
     assert manifest["method_identity_ledger"]["METHOD-059"]["name"] == "Optimal Transport"
     assert manifest["additional_research_blocks"][-1]["status"] == "UNVERIFIED_NOT_AUDITED"
