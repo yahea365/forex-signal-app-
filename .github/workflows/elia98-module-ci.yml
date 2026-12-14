@@ -20,6 +20,8 @@ on:
       - "app/quant_lab/api.py"
       - "app/quant_lab/mobile/**"
       - "tests/test_elia98_isolation.py"
+      - "tests/test_elia98_label_contracts.py"
+      - "tests/test_elia98_dataset_manifest.py"
       - "scripts/remove_elia98.py"
       - "Makefile"
       - ".github/workflows/elia98-module-ci.yml"
