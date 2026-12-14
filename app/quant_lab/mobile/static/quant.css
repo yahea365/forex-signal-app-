@@ -791,3 +791,9 @@ body[data-theme="light-premium"] .home-page-tile small{color:#60748d}
 .currency-impact-ribbon.up b,.currency-impact-ribbon.up strong{color:#35d69a}
 .currency-impact-ribbon.down{border-right-color:#ff596b}
 .currency-impact-ribbon.down b,.currency-impact-ribbon.down strong{color:#ff596b}
+
+
+/* Strict page isolation: dashboard-only hero is hidden on specialist pages.
+   The currency-impact ribbon remains the explicitly shared global component. */
+body:not([data-active-tab="analysis"]) .hero[data-shared-scope="home-only"]{display:none!important}
+body[data-active-tab="analysis"] .hero[data-shared-scope="home-only"]{display:block}
