@@ -170,3 +170,60 @@ def test_bid_ask_decoder_uses_jpy_price_scale():
     ticks = _decode_day_bid_ask(lzma.compress(raw), base, point=1000, symbol="USDJPY")
     assert ticks[0]["bid"] == 155.113
     assert ticks[0]["ask"] == 155.123
+
+
+def test_bid_ask_iterator_records_archive_retrieval_provenance():
+    import hashlib
+    from app.dukascopy_history_provider import iter_dukascopy_bid_ask_ticks
+    now = int(datetime(2026, 1, 3, 0, 0, 3, tzinfo=timezone.utc).timestamp() * 1000)
+    payload = lzma.compress(struct.pack(">IIIff", 1000, 108010, 108000, 1.0, 1.0))
+    class Response:
+        status_code = 200
+        content = payload
+        headers = {"ETag": '"abc123"', "Last-Modified": "Sat, 03 Jan 2026 00:00:00 GMT"}
+        def raise_for_status(self): return None
+    class Client:
+        def get(self, *args, **kwargs): return Response()
+    ticks = list(iter_dukascopy_bid_ask_ticks(
+        symbols=("EURUSD",), days=1, now_ms=now, client=Client()))
+    tick = ticks[0]
+    assert tick["archive_date_utc"] == "2026-01-03"
+    assert tick["archive_url"].endswith("/EURUSD/2026/00/03_ticks.bi5")
+    assert tick["archive_http_status"] == 200
+    assert tick["archive_retrieved_at_ms"] > 0
+    assert tick["archive_payload_sha256"] == hashlib.sha256(payload).hexdigest()
+    assert tick["archive_etag"] == '"abc123"'
+    assert tick["archive_last_modified"] == "Sat, 03 Jan 2026 00:00:00 GMT"
+    assert tick["availability_ts_ms"] is None
+
+
+def test_bid_ask_decoder_rejects_malformed_record_length():
+    import pytest
+    from app.dukascopy_history_provider import _decode_day_bid_ask
+    with pytest.raises(ValueError, match="invalid Dukascopy BI5 record length"):
+        _decode_day_bid_ask(lzma.compress(b"not-a-full-record"), 1767225600000)
+
+
+def test_bid_ask_iterator_skips_missing_archive_day_and_continues():
+    from app.dukascopy_history_provider import iter_dukascopy_bid_ask_ticks
+    now = int(datetime(2026, 1, 3, 0, 0, 3, tzinfo=timezone.utc).timestamp() * 1000)
+    payload = lzma.compress(struct.pack(">IIIff", 1000, 108010, 108000, 1.0, 1.0))
+    class Response:
+        def __init__(self, status):
+            self.status_code = status
+            self.content = payload if status == 200 else b""
+            self.headers = {}
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise RuntimeError("unexpected status")
+    class Client:
+        def __init__(self): self.days = []
+        def get(self, url, **kwargs):
+            self.days.append(url.rsplit("/", 1)[-1][:2])
+            return Response(404 if "/01/02_" in url else 200)
+    client = Client()
+    ticks = list(iter_dukascopy_bid_ask_ticks(
+        symbols=("EURUSD",), days=2, now_ms=now, client=client))
+    assert len(client.days) == 2
+    assert len(ticks) == 1
+    assert ticks[0]["archive_date_utc"] == "2026-01-03"
