@@ -115,6 +115,7 @@ def test_first_touch_rejects_reversed_barrier_geometry():
 
 
 def test_first_touch_replay_rejects_non_finite_tick_and_barrier_prices():
+    from app.quant_lab.elia98.tick_replay import first_touch_on_tick_stream
     with pytest.raises(ValueError, match="INVALID_TICK_PRICE"):
         first_touch_on_tick_stream(
             [{"tick_id": "nan", "event_ts_ms": 2, "bid": float("nan"), "ask": 1.2}],
