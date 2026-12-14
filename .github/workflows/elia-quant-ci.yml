@@ -82,7 +82,7 @@ on:
       - "tests/test_dukascopy_history_provider.py"
       - ".github/workflows/elia-quant-ci.yml"
   pull_request:
-    branches: [baseline/elia-quant-1.4.1-approved-20261213, fix/elia-quant-independent-market-feed-20261214, elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.7-audit-repairs, repair/elia-quant-auditor-usdjpy-timeouts-20261211]
+    branches: [fix/elia-quant-thesis-risk-allocation-20261214, baseline/elia-quant-1.4.1-approved-20261213, fix/elia-quant-independent-market-feed-20261214, elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.7-audit-repairs, repair/elia-quant-auditor-usdjpy-timeouts-20261211]
   workflow_dispatch:
 
 concurrency:
