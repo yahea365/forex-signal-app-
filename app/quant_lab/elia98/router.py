@@ -23,7 +23,6 @@ router = APIRouter(tags=["ELIA 98 isolated module"])
 MOBILE_DIR = Path(__file__).resolve().parents[1] / "mobile"
 # ELIA98 reads the existing ELIA QUANT in-process read-only market cache.
 # Import is lazy to avoid api.py -> router.py startup import recursion.
-_last_snapshot: dict[str, Any] | None = None
 
 
 def _shared_quant_snapshot(cache: dict[str, Any] | None = None) -> tuple[dict[str, Any] | None, dict[str, Any]]:
@@ -90,7 +89,7 @@ def _shared_quant_snapshot(cache: dict[str, Any] | None = None) -> tuple[dict[st
 def build_status() -> dict:
     """Expose eight registered WAIT-only research slots until scientific approval."""
     now_ms = int(time.time() * 1000)
-    snapshot = _last_snapshot
+    snapshot, market = _shared_quant_snapshot()
     data_valid = bool(snapshot and snapshot.get("data_valid") is True)
     snapshot_id = snapshot.get("snapshot_id") if data_valid else None
     outputs = build_engine_outputs(
@@ -101,7 +100,6 @@ def build_status() -> dict:
     outputs = annotate_engine_outputs(outputs, snapshot or {})
     registry = engine_registry()
     decisions = build_decisions(engine_outputs=outputs, data_valid=data_valid)
-    _shared, market = _shared_quant_snapshot()
     return {
         "module": "ELIA 98",
         "module_version": "1.1.1-wait-until-scientific-approval",
@@ -169,11 +167,9 @@ def elia98_market_status() -> dict:
 @router.get("/api/elia98/market-snapshot", name="elia98_market_snapshot")
 def elia98_market_snapshot() -> dict:
     """Expose the current ELIA QUANT read-only cache without a second provider poll."""
-    global _last_snapshot
     snapshot, status = _shared_quant_snapshot()
     if snapshot is None:
         raise HTTPException(status_code=503, detail=status.get("reason", "ELIA_QUANT_SHARED_SNAPSHOT_UNAVAILABLE"))
-    _last_snapshot = snapshot
     return {
         "provider": snapshot.get("provider"),
         "snapshot_id": snapshot.get("snapshot_id"),
