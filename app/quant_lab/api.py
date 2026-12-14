@@ -65,6 +65,8 @@ _scalp_latest: dict[str, Any] = {"state":"WAITING_FOR_SCAN","execution_enabled":
 
 _artifact_sync_task: asyncio.Task | None = None
 _artifact_sync_state: dict[str, Any] = {"state":"NOT_STARTED","execution_enabled":False}
+_news_refresh_task: asyncio.Task | None = None
+_news_refresh_state: dict[str, Any] = {"state":"NOT_STARTED","last_success_ms":None,"last_error":None}
 
 app = FastAPI(title="ELIA QUANT Research API", version=MODEL_VERSION,
               description="ELIA QUANT analysis with separately authenticated MT4 execution bridge.")
@@ -536,9 +538,47 @@ async def _artifact_sync_loop() -> None:
         await asyncio.sleep(interval)
 
 
+async def _news_refresh_loop() -> None:
+    """Refresh BiQuote independently of the phone UI and market-snapshot cadence."""
+    try:
+        interval = max(60, int(os.environ.get("ELIA_QUANT_NEWS_REFRESH_SECONDS", "300")))
+    except (TypeError, ValueError, OverflowError):
+        interval = 300
+    global _news_refresh_state, _market_cache
+    while True:
+        try:
+            provider_news = await asyncio.to_thread(refresh_biquote_calendar, True)
+            events = provider_news.get("events") if isinstance(provider_news, dict) else None
+            if not isinstance(events, list):
+                raise ValueError("BiQuote calendar response has no events list")
+            weekly_news = await asyncio.to_thread(sync_weekly_news, provider_news)
+            if isinstance(_market_cache.get("snapshot"), dict):
+                _market_cache["snapshot"]["news"] = weekly_news
+                _market_cache["updated_at_ms"] = int(time.time() * 1000)
+                _market_cache["last_error"] = None
+                await asyncio.to_thread(_persist_market_cache, _market_cache)
+            _news_refresh_state = {
+                "state": "UPDATED", "last_success_ms": int(time.time() * 1000),
+                "event_count": len(events),
+                "coverage_complete": bool(provider_news.get("coverage_complete")),
+                "provider_checked_at": provider_news.get("checked_at"),
+                "last_error": None, "execution_enabled": False,
+            }
+            logger.info("automatic_news_refresh events=%s coverage=%s",
+                        len(events), _news_refresh_state["coverage_complete"])
+        except Exception as exc:
+            _news_refresh_state = {
+                **_news_refresh_state, "state": "STALE_OR_UNAVAILABLE",
+                "last_error": type(exc).__name__, "last_attempt_ms": int(time.time() * 1000),
+                "execution_enabled": False,
+            }
+            logger.exception("automatic_news_refresh_failed")
+        await asyncio.sleep(interval)
+
+
 @app.on_event("startup")
 async def start_market_polling() -> None:
-    global _market_refresh_task, _market_cache, _artifact_sync_task
+    global _market_refresh_task, _market_cache, _artifact_sync_task, _news_refresh_task
     global _auto_signal_cache
     try:
         if AUTO_SIGNAL_PATH.is_file():
@@ -566,11 +606,18 @@ async def start_market_polling() -> None:
         _artifact_sync_task = asyncio.create_task(_artifact_sync_loop())
     if _market_refresh_task is None or _market_refresh_task.done():
         _market_refresh_task = asyncio.create_task(_market_poll_loop())
+    if _news_refresh_task is None or _news_refresh_task.done():
+        _news_refresh_task = asyncio.create_task(_news_refresh_loop())
 
 
 @app.on_event("shutdown")
 async def stop_market_polling() -> None:
-    global _market_refresh_task, _artifact_sync_task
+    global _market_refresh_task, _artifact_sync_task, _news_refresh_task
+    if _news_refresh_task is not None:
+        _news_refresh_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await _news_refresh_task
+        _news_refresh_task = None
     if _artifact_sync_task is not None:
         _artifact_sync_task.cancel()
         with suppress(asyncio.CancelledError):
@@ -698,6 +745,13 @@ def quant_news_refresh() -> dict[str, Any]:
     except Exception as exc:
         logger.exception("biquote_news_refresh_failed")
         raise HTTPException(status_code=503, detail="به‌روزرسانی اخبار اقتصادی در دسترس نیست.") from exc
+
+
+@app.get("/api/quant/news/status")
+def quant_news_status() -> dict[str, Any]:
+    return {**_news_refresh_state, "refresh_interval_seconds": max(
+        60, int(os.environ.get("ELIA_QUANT_NEWS_REFRESH_SECONDS", "300"))),
+        "execution_enabled": False}
 
 
 @app.get("/api/quant/news/week")
