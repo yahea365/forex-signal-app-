@@ -27,7 +27,7 @@ def test_canonical_identity_is_order_independent():
 
 def test_future_market_observation_is_rejected():
     with pytest.raises(ValueError, match="FUTURE_MARKET_OBSERVATION"):
-        manifest([rec(event=1001, available=1001)]).validate()
+        manifest([rec(event=1001, available=999)]).validate()
 
 
 def test_late_available_record_is_rejected():
@@ -59,3 +59,8 @@ def test_payload_hash_must_be_sha256_hex():
 def test_dxy_kind_requires_dxy_instrument():
     with pytest.raises(ValueError, match="DXY_STREAM_INSTRUMENT_MISMATCH"):
         manifest([rec(kind="dxy", instrument="EURUSD")]).validate()
+
+
+def test_empty_manifest_is_rejected():
+    with pytest.raises(ValueError, match="MANIFEST_RECORDS_REQUIRED"):
+        manifest([]).validate()
