@@ -7,7 +7,6 @@ on:
       - "app/quant_lab/elia98/**"
       - "app/dukascopy_history_provider.py"
       - "app/quant_lab/api.py"
-      - "app/dukascopy_history_provider.py"
       - "app/quant_lab/mobile/**"
       - "tests/test_elia98_isolation.py"
       - "tests/test_elia98_label_contracts.py"
@@ -23,6 +22,7 @@ on:
     branches: [feature/elia98-isolated-module-20261213, feature/elia98-research-integration-20261213]
     paths:
       - "app/quant_lab/elia98/**"
+      - "app/dukascopy_history_provider.py"
       - "app/quant_lab/api.py"
       - "app/quant_lab/mobile/**"
       - "tests/test_elia98_isolation.py"
