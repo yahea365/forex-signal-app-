@@ -6,6 +6,7 @@ estimate probabilities, execute orders, or assert scientific acceptance.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 from typing import Iterable, Literal, Sequence
 
 Side = Literal["BUY", "SELL"]
@@ -49,9 +50,13 @@ class Quote:
     quote_id: str
 
     def validate(self) -> None:
-        if self.event_ts_ms < 0 or self.available_ts_ms < self.event_ts_ms:
+        if (not isinstance(self.event_ts_ms, int) or isinstance(self.event_ts_ms, bool)
+                or not isinstance(self.available_ts_ms, int) or isinstance(self.available_ts_ms, bool)
+                or self.event_ts_ms < 0 or self.available_ts_ms < self.event_ts_ms):
             raise ValueError("INVALID_QUOTE_TIMESTAMPS")
-        if not self.quote_id or self.bid <= 0 or self.ask < self.bid:
+        if (not isinstance(self.quote_id, str) or not self.quote_id
+                or not math.isfinite(self.bid) or not math.isfinite(self.ask)
+                or self.bid <= 0 or self.ask < self.bid):
             raise ValueError("INVALID_QUOTE_PAYLOAD")
 
 
@@ -75,6 +80,12 @@ def first_executable_entry(
     max_wait_ms: int, max_quote_age_ms: int, side: Side,
 ) -> tuple[Quote | None, float | None, str]:
     """Choose the first quote as it becomes available, never by event-time hindsight."""
+    if side not in {"BUY", "SELL"}:
+        raise ValueError("INVALID_SIDE")
+    if (not isinstance(decision_ms, int) or isinstance(decision_ms, bool)
+            or not isinstance(decision_available_ms, int) or isinstance(decision_available_ms, bool)
+            or decision_ms < 0 or decision_available_ms < decision_ms):
+        raise ValueError("INVALID_DECISION_TIMESTAMPS")
     if max_wait_ms <= 0:
         raise ValueError("ENTRY_WAIT_LIMIT_UNRESOLVED")
     if max_quote_age_ms <= 0:
@@ -97,6 +108,8 @@ def first_executable_entry(
 
 def executable_exit_price(quote: Quote, *, side: Side) -> float:
     quote.validate()
+    if side not in {"BUY", "SELL"}:
+        raise ValueError("INVALID_SIDE")
     return quote.bid if side == "BUY" else quote.ask
 
 
@@ -105,8 +118,13 @@ def classify_ohlc_bar(
     target: float,
 ) -> Literal["STOP_ONLY", "TARGET_ONLY", "NO_TOUCH", "AMBIGUOUS_PATH"]:
     """Conservative path classifier; assumes OHLC range is for executable side prices."""
-    if not all(map(lambda x: isinstance(x, (int, float)), (high, low, stop, target))):
+    if side not in {"BUY", "SELL"}:
+        raise ValueError("INVALID_SIDE")
+    values = (high, low, stop, target)
+    if any(not isinstance(x, (int, float)) or isinstance(x, bool) for x in values):
         raise ValueError("NON_NUMERIC_BARRIER_OR_BAR")
+    if any(not math.isfinite(x) for x in values):
+        raise ValueError("NON_FINITE_BARRIER_OR_BAR")
     if low > high or min(low, high, stop, target) <= 0:
         raise ValueError("INVALID_BAR_OR_BARRIER")
     if side == "BUY":
