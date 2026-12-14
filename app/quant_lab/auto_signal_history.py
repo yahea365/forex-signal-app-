@@ -163,6 +163,7 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
             prior_exit = raw.get("exit_committee") or {}
             candidate = ((exit_committee.get("components") or {}).get("atr_chandelier") or {}).get("candidate_stop")
             proposed_stop = _finite_price(candidate)
+            accepted_stop = False
             # A trailing update may cross entry after profit protection, but it may
             # only tighten: BUY stop never moves down; SELL stop never moves up.
             if proposed_stop is not None and stop is not None:
@@ -170,12 +171,15 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                             else proposed_stop <= float(stop))
                 if improves:
                     stop = proposed_stop
+                    accepted_stop = True
+                else:
+                    exit_committee["candidate_stop_rejected"] = True
             raw["exit_committee"] = exit_committee
             con.execute("UPDATE signals SET stop_loss=?,raw_json=?,updated_ms=? WHERE id=?",
                         (stop, json.dumps(raw, ensure_ascii=False), now, row["id"]))
             changed = (prior_exit.get("action") != exit_committee.get("action")
-                       or (proposed_stop is not None and
-                           (row["stop_loss"] is None or abs(proposed_stop - float(row["stop_loss"])) > 1e-10)))
+                       or (accepted_stop and
+                           (row["stop_loss"] is None or abs(stop - float(row["stop_loss"])) > 1e-10)))
             if changed and exit_committee.get("state") not in ("HOLD", "UNAVAILABLE", None):
                 event_type = ("EXIT_NOW" if exit_committee.get("action") == "EXIT_NOW"
                               else "EXIT_COMMITTEE_UPDATE")
