@@ -23,7 +23,7 @@ def _make_fixture(root: Path, *, valid_markers: bool = True) -> Path:
     mobile.parent.mkdir(parents=True, exist_ok=True)
     mobile.write_text(
         " <!-- BEGIN OPTIONAL ELIA98 NAV -->\n <button type=\"button\" data-tab=\"elia98\" role=\"tab\" aria-selected=\"false\">ایلیا ۹۸</button>\n <!-- END OPTIONAL ELIA98 NAV -->\n"
-        " <!-- BEGIN OPTIONAL ELIA98 HOME TILE -->\n <button type=\"button\" class=\"home-page-tile\" data-home-tab=\"elia98\"><span class=\"home-tile-icon\">🔬</span><span><b>ایلیا ۹۸</b><small>پژوهش مستقل و دفتر ممیزی علمی</small></span><i>←</i></button>\n <!-- END OPTIONAL ELIA98 HOME TILE -->\n"
+        " <!-- BEGIN OPTIONAL ELIA98 HOME TILE -->\n   <button type=\"button\" class=\"home-page-tile\" data-home-tab=\"elia98\"><span class=\"home-tile-icon\">🔬</span><span><b>ایلیا ۹۸</b><small>پژوهش مستقل و دفتر ممیزی علمی</small></span><i>←</i></button>\n <!-- END OPTIONAL ELIA98 HOME TILE -->\n"
         " <!-- BEGIN OPTIONAL ELIA98 PANEL -->\n<section id=\"panel-elia98\" role=\"tabpanel\" data-panel=\"elia98\" hidden>\n <div class=\"panel elia98-launch-panel\"><h2>ELIA 98</h2><p class=\"muted\">محیط مستقل پژوهش و تحلیل؛ جدا از سیگنال‌های ELIA QUANT.</p><iframe title=\"ELIA 98\" src=\"/elia98\" loading=\"lazy\" referrerpolicy=\"same-origin\" style=\"width:100%;height:1100px;border:0;border-radius:12px;background:#081321\"></iframe></div>\n</section>\n <!-- END OPTIONAL ELIA98 PANEL -->\n"
         if valid_markers else "<main>core only</main>",
         encoding="utf-8",
