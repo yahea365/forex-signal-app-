@@ -114,8 +114,10 @@ def iter_dukascopy_bid_ask_ticks(
                                 yield tick
                     elif response.status_code not in (404, 410):
                         response.raise_for_status()
-                except (httpx.TimeoutException, httpx.NetworkError):
-                    pass
+                except (httpx.TimeoutException, httpx.NetworkError) as exc:
+                    # Research archives must fail closed: silently skipping a day
+                    # would create an undocumented hole in the replay sample.
+                    raise RuntimeError("DUKASCOPY_ARCHIVE_DAY_FETCH_FAILED") from exc
                 day += timedelta(days=1)
     finally:
         if owns:
