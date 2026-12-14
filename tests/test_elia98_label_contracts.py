@@ -87,3 +87,35 @@ def test_entry_rejects_stale_quote_and_late_availability():
         max_wait_ms=500, max_quote_age_ms=200, side="BUY",
     )
     assert (quote, price, status) == (None, None, "NO_ENTRY")
+
+
+def test_non_finite_quote_prices_are_rejected():
+    with pytest.raises(ValueError, match="INVALID_QUOTE_PAYLOAD"):
+        executable_exit_price(
+            Quote(10, 10, float("nan"), 1.2, "nan-bid"), side="BUY"
+        )
+    with pytest.raises(ValueError, match="INVALID_QUOTE_PAYLOAD"):
+        executable_exit_price(
+            Quote(10, 10, 1.2, float("inf"), "inf-ask"), side="SELL"
+        )
+
+
+def test_entry_and_exit_reject_unknown_side():
+    with pytest.raises(ValueError, match="INVALID_SIDE"):
+        first_executable_entry(
+            [], decision_ms=10, decision_available_ms=10,
+            max_wait_ms=100, max_quote_age_ms=100, side="HOLD",
+        )
+    with pytest.raises(ValueError, match="INVALID_SIDE"):
+        executable_exit_price(Quote(10, 10, 1.1, 1.2, "q"), side="HOLD")
+
+
+def test_ohlc_classifier_rejects_non_finite_values_and_invalid_side():
+    with pytest.raises(ValueError, match="NON_FINITE_BARRIER_OR_BAR"):
+        classify_ohlc_bar(
+            side="BUY", high=float("nan"), low=1.0, stop=0.9, target=1.1
+        )
+    with pytest.raises(ValueError, match="INVALID_SIDE"):
+        classify_ohlc_bar(
+            side="HOLD", high=1.1, low=1.0, stop=0.9, target=1.2
+        )
