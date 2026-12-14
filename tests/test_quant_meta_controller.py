@@ -242,3 +242,13 @@ def test_core_scalp_is_quarantined_as_watchlist_and_never_promoted():
     assert decision["decision"] != "ACTIVE"
     assert signal["promotion"]["status"] == "QUARANTINED"
 
+
+
+def test_single_symbol_thesis_keeps_full_one_unit_share():
+    symbols = {"EURUSD": {"signals": [_sig("SELL")]}}
+    result = apply_meta_controller(symbols, {"quotes": {}}, 1000, prior_signals={})
+    signal = symbols["EURUSD"]["signals"][0]
+    assert result["theses"][0]["risk_budget_units"] == 1
+    assert result["theses"][0]["risk_budget_share_per_symbol"] == 1.0
+    assert signal["thesis"]["risk_budget_share"] == 1.0
+    assert signal["risk_governance"]["risk_budget_multiplier"] == 1.0
