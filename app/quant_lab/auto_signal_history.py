@@ -79,7 +79,6 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
             new_status = status
             reason = None
             raw = json.loads(row["raw_json"])
-            ttl = max(1, int(raw.get("expires_minutes") or 1440))
             # Evaluate the operational Exit Committee on every fresh quote cycle.
             # Actions are surfaced as phone/dashboard alerts; no broker order is sent.
             exit_committee = None
@@ -126,8 +125,6 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
             price = _price(snapshot, row["symbol"], row["direction"])
             if exit_committee.get("action") == "EXIT_NOW" and price is not None:
                 new_status, reason = "EXIT_BY_COMMITTEE", str(exit_committee.get("action_label_fa") or "خروج توسط کمیته خروج")
-            elif now - int(row["created_ms"]) >= ttl * 60_000:
-                new_status, reason = "EXPIRED", "اعتبار زمانی سیگنال پایان یافت"
             elif price is None:
                 continue
             # Conservative ordering: a quote beyond SL is recorded as SL.
