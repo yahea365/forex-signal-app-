@@ -98,6 +98,7 @@ def iter_dukascopy_bid_ask_ticks(
                             response.content, int(dt.timestamp() * 1000),
                             point=point, symbol=symbol,
                         )
+                        ticks.sort(key=lambda tick: (tick["event_ts_ms"], tick["tick_id"]))
                         for tick in ticks:
                             if tick["event_ts_ms"] <= now_ms:
                                 yield tick
