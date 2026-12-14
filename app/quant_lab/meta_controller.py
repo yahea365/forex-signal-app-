@@ -164,7 +164,9 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
             if soft_vetoes: beta_multiplier = min(beta_multiplier, 0.5)
             # Preserve regime-router and volatility reductions attached upstream.
             existing_risk = signal.get("risk_governance") if isinstance(signal.get("risk_governance"), dict) else {}
-            upstream_multiplier = _number(existing_risk.get("risk_budget_multiplier")) or 1.0
+            upstream_multiplier = _number(existing_risk.get("risk_budget_multiplier"))
+            if upstream_multiplier is None:
+                upstream_multiplier = 1.0
             multiplier = min(upstream_multiplier, beta_multiplier)
             signal["risk_governance"] = {**existing_risk,
                 "regime_extreme": beta_multiplier < 1, "risk_budget_multiplier": multiplier,
