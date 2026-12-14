@@ -118,7 +118,25 @@ RESEARCH_MANIFEST = {
          "constraint": "Exact identity, definition, formula and source were not recoverable in the audit evidence; do not claim approval or implement as an established model."},
     ],
     "audit_and_acceptance": {
-        "audit_stages": "AUDIT-001..AUDIT-104",
+        "audit_stages": "AUDIT-001..AUDIT-176 (latest documented stage)",
+        "latest_documented_stage": "AUDIT-176",
+        "latest_stage_record": {
+            "status": "IMPLEMENTED_ON_ISOLATED_BRANCH",
+            "scope": [
+                "expected EURUSD/GBPUSD symbol-by-UTC-day archive grid",
+                "missing symbol/day and unexpected date detection",
+                "separate DOWNLOADED, EMPTY and NOT_FOUND counts",
+                "ledger accounting is not usable tick-data completeness"
+            ],
+            "remaining": [
+                "persistent immutable archive ledger and raw tick dataset",
+                "decoder validation across independent fixtures",
+                "trading-session and market-closure reconciliation",
+                "historical availability reconstruction",
+                "cost-aware replay and out-of-sample scientific validation"
+            ],
+            "scientific_acceptance": "NOT_ACCEPTED"
+        },
         "status_of_AUDIT-096..104": "SPECIFIED_THEORETICAL_NOT_EXECUTED_OR_EMPIRICALLY_ACCEPTED",
         "known_AUDIT-096_scope": [
             "historical method recovery", "OHLC/Bid/Ask/Spread/Tick validation",
