@@ -12,7 +12,9 @@ Scope: bind daily archive retrieval provenance to canonical dataset identity. No
 - Duplicate symbol/day entries are rejected.
 - Canonical dataset identity includes archive symbol, date, URL, HTTP status, day status, and exact payload SHA-256.
 - Archive retrieval timestamp is retained as audit metadata but excluded from canonical identity, so re-downloading identical archive bytes does not create a different dataset identity solely because the retrieval time changed.
-- Added tests for archive identity contribution, retrieval-time invariance, explicit missing-day representation, and duplicate-day rejection.
+- Added `archive_day_refs_from_rows` to convert archive iterator results directly into validated manifest records.
+- Separated archive download status from the number of ticks eligible at a decision timestamp: a successfully downloaded current-day file remains `DOWNLOADED` even if it contains no tick yet eligible as-of that decision.
+- Added tests for archive identity contribution, retrieval-time invariance, explicit missing-day representation, duplicate-day rejection, and direct iterator-to-manifest conversion.
 - Corrected workflow push filters so changes to the Dukascopy archive provider run the isolated-module CI.
 
 ## Scientific boundaries
@@ -28,7 +30,7 @@ Scope: bind daily archive retrieval provenance to canonical dataset identity. No
 - Archive-day manifest schema: IMPLEMENTED on isolated branch.
 - Canonical identity integration: IMPLEMENTED on isolated branch.
 - Regression tests: ADDED.
-- CI: latest run must pass before this audit is considered green.
+- CI: previous AUDIT-174 run passed all 59 tests and Docker build; AUDIT-175 changes have a new run pending.
 - Historical availability and dataset completeness: UNRESOLVED.
 - Scientific acceptance: NOT ACCEPTED.
 - ELIA QUANT core, main branch and Railway production: UNCHANGED.
