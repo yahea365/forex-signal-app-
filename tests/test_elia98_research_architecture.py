@@ -66,3 +66,22 @@ def test_five_scientific_acceptance_gates_are_explicit_and_unapproved():
     assert len(gates) == 5
     assert all(gate["status"] == "NOT_ASSESSED" for gate in gates)
     assert all(gate["required_evidence"] for gate in gates)
+
+
+def test_conceptual_research_labels_are_not_misrepresented_as_historical_titles():
+    manifest = get_research_architecture()
+    methods = {row["method_id"]: row for row in manifest["methods"]}
+
+    for number in range(1, 8):
+        row = methods[f"METHOD-{number:03d}"]
+        assert row["historical_name"] is not None
+
+    for number in range(8, 59):
+        row = methods[f"METHOD-{number:03d}"]
+        assert row["historical_name"] is None
+
+    for number in range(59, 71):
+        row = methods[f"METHOD-{number:03d}"]
+        assert row["historical_name"] is None
+        assert row["research_label"] is not None
+        assert row["status"] in {"CONCEPTUALLY_AUDITED", "THEORETICAL_COMPLEMENT"}
