@@ -339,10 +339,16 @@ async function loadLatestMarketData(){
    parts.push(sym+': '+['M5','M15','H1','H4','D1'].map(tf=>tf+' '+((((snapshot.bars||{})[sym]||{})[tf]||[]).length||((frames[tf]||{}).count||0))).join(' · '));
   }
   const q=report.fresh_quotes||0;
+  const quoteDetails=['EURUSD','GBPUSD','USDJPY'].map(sym=>{
+   const item=(report.quotes||{})[sym]||{};
+   return sym+': '+(item.state==='FRESH'
+    ? 'قیمت زنده · '+(item.source||'منبع ثبت نشده')+' · '+Math.max(0,Math.round(Number(item.age_ms||0)/1000))+'s'
+    : 'WAIT · '+(item.reason||'Bid/Ask معتبر دریافت نشده'));
+  });
   const updated=result.updated_at_ms?new Date(result.updated_at_ms).toLocaleTimeString('fa-IR'):'نامشخص';
   const age=Math.max(0,Math.round((result.cache_age_ms||0)/1000));
   const historical=age>Math.max(180,(Number(result.poll_interval_seconds)||60)*3)||q===0;
-  $('dataFreshness').innerHTML='<b class="'+(historical?'wait':'goodText')+'">'+(historical?'نمایش تاریخچه معتبر بازار · داده زنده فعلاً در دسترس نیست':'داده بازار زنده و آماده است')+'</b><div class="small">آخرین دریافت سرور: '+escapeHtml(updated)+' · سن آخرین دریافت: '+age+' ثانیه · به‌روزرسانی خودکار هر '+(result.poll_interval_seconds||60)+' ثانیه</div><div class="small">کندل‌های تاریخی حفظ شده‌اند؛ قیمت یا کندل مصنوعی ساخته نمی‌شود.</div><div class="small">کندل آماده: '+(report.ready_timeframes||0)+'/10 · قیمت تازه: '+q+'/3</div><div class="small">'+escapeHtml(parts.join(' | '))+'</div>';
+  $('dataFreshness').innerHTML='<b class="'+(historical?'wait':'goodText')+'">'+(historical?'نمایش تاریخچه معتبر بازار · داده زنده فعلاً در دسترس نیست':'داده بازار زنده و آماده است')+'</b><div class="small">آخرین دریافت سرور: '+escapeHtml(updated)+' · سن آخرین دریافت: '+age+' ثانیه · به‌روزرسانی خودکار هر '+(result.poll_interval_seconds||60)+' ثانیه</div><div class="small">کندل‌های تاریخی حفظ شده‌اند؛ قیمت یا کندل مصنوعی ساخته نمی‌شود.</div><div class="small">کندل آماده: '+(report.ready_timeframes||0)+'/10 · قیمت تازه: '+q+'/3</div><div class="small">وضعیت Bid/Ask: '+escapeHtml(quoteDetails.join(' | '))+'</div><div class="small">'+escapeHtml(parts.join(' | '))+'</div>';
   loadLatestAutomaticSignals();
  }catch(e){
   const saved=readMarketHistory();
