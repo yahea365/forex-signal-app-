@@ -15,7 +15,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 
-from .engine_contracts import build_decisions, build_engine_outputs, engine_registry
+from .engine_contracts import build_decisions
+from .strategies import ENGINES, run_all_engines
 from .macro_context import annotate_engine_outputs
 from .research_manifest import get_research_manifest
 
@@ -92,22 +93,36 @@ def build_status() -> dict:
     snapshot, market = _shared_quant_snapshot()
     data_valid = bool(snapshot and snapshot.get("data_valid") is True)
     snapshot_id = snapshot.get("snapshot_id") if data_valid else None
-    outputs = build_engine_outputs(
-        data_valid=data_valid,
-        snapshot_id=snapshot_id,
-        created_at_ms=now_ms,
-    )
+    # Run all eight prototype engines in isolated shadow mode on the exact shared snapshot.
+    # Their outputs are research candidates only; decision aggregation and execution remain disabled.
+    outputs = run_all_engines(snapshot or {"data_valid": False})
     outputs = annotate_engine_outputs(outputs, snapshot or {})
-    registry = engine_registry()
+    registry = [
+        {
+            "engine_id": engine_id,
+            "name": name,
+            "independent": True,
+            "enabled": True,
+            "mode": "RESEARCH_SHADOW",
+            "implementation_status": "PROTOTYPE_SHADOW_ACTIVE",
+            "identity_status": "NEW_PROTOTYPE_NOT_HISTORICAL_ENGINE",
+            "method_mapping_status": "NOT_CLAIMED",
+            "method_ids": [],
+            "scientific_status": "NOT_VALIDATED",
+            "execution_enabled": False,
+        }
+        for engine_id, name, _key in ENGINES
+    ]
     decisions = build_decisions(engine_outputs=outputs, data_valid=data_valid)
     return {
         "module": "ELIA 98",
         "module_version": "1.1.1-wait-until-scientific-approval",
-        "state": "WAIT_RESEARCH_APPROVAL" if data_valid else "WAIT_DATA",
+        "state": "SHADOW_RUNNING" if data_valid else "WAIT_DATA",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "engine_count": len(registry),
         "registered_engine_count": len(registry),
-        "active_engine_count": 0,
+        "active_engine_count": len(registry),
+        "engine_mode": "RESEARCH_SHADOW_ONLY",
         "output_count": len(outputs),
         "engines": registry,
         "outputs": outputs,
@@ -125,7 +140,8 @@ def build_status() -> dict:
         },
         "data_valid": data_valid,
         "signal_store": "ELIA98_ONLY_NOT_CONNECTED",
-        "engine_evaluations": 0,
+        "engine_evaluations": sum(1 for item in outputs if item.get("evaluated") is True),
+        "shadow_mode": True,
         "execution_enabled": False,
         "can_modify_elia_quant_signals": False,
     }
