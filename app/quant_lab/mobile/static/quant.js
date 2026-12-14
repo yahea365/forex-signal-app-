@@ -455,7 +455,7 @@ function scheduleQuantNewsAlerts(events){
  if(!bridge||typeof bridge.scheduleNotification!=='function')return;
  try{if(!bridge.hasNotificationPermission()){bridge.requestNotificationPermission();return;}}catch(_){return;}
  let saved={};try{saved=JSON.parse(localStorage.getItem('elia_quant_news_alert_keys')||'{}')||{};}catch(_){}
- const now=Date.now(),windows=[480,60,30,5,2],desired={};
+ const now=Date.now(),windows=[480,60,30,15,2],desired={};
  for(const event of events){
   if(newsImpact(event)!=='high')continue;
   const currency=String(event.currency||event.country||'').toUpperCase();
@@ -639,7 +639,7 @@ function renderNewsPage(data){
   const actual=e.actual??'—',forecast=e.forecast??'—',previous=e.previous??'—';
   return '<article class="news-event-card impact-'+impact+'"><div class="news-card-head"><strong>'+escapeHtml(e.name||e.title||'رویداد اقتصادی')+'</strong><b>'+label+'</b></div><div class="small">'+currency+' · مرتبط با '+pairs+' · '+escapeHtml(date)+'</div><div class="news-countdown">'+escapeHtml(countdown)+'</div><div class="news-values"><span>واقعی: '+escapeHtml(actual)+'</span><span>پیش‌بینی: '+escapeHtml(forecast)+'</span><span>قبلی: '+escapeHtml(previous)+'</span></div><div class="small">اثر خبر باید با دادهٔ واقعی و واکنش قیمت ارزیابی شود؛ این رویداد به‌تنهایی سیگنال را مسدود نمی‌کند.</div></article>';
  }).join('');
- const alertNote=window.FXAndroidBridge?'هشدارهای بومی خبرهای پراثر در پنجره‌های ۸ ساعت، ۱ ساعت، ۳۰، ۵ و ۲ دقیقه قبل از انتشار زمان‌بندی می‌شوند.':'برای هشدار صفحه‌قفل، برنامهٔ اندروید و مجوز اعلان لازم است.';
+ const alertNote=window.FXAndroidBridge?'هشدارهای بومی خبرهای پراثر در پنجره‌های ۸ ساعت، ۱ ساعت، ۳۰، ۱۵ و ۲ دقیقه قبل از انتشار زمان‌بندی می‌شوند.':'برای هشدار صفحه‌قفل، برنامهٔ اندروید و مجوز اعلان لازم است.';
  $('newsPageOutput').innerHTML=header+ribbonHtml+cards+'<div class="small news-alert-note">'+alertNote+'</div>';
 }
 function renderMarketPages(data){if(!data)return;renderGlobalNewsImpact(data);renderGlobalCurrencyImpact(data);
