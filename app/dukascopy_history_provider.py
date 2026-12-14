@@ -5,7 +5,7 @@ Only closed candles are returned. This module is read-only and never places orde
 """
 from __future__ import annotations
 from datetime import datetime, timedelta, timezone
-import lzma, struct, time
+import hashlib, lzma, struct, time
 from typing import Any
 import httpx
 
@@ -94,6 +94,9 @@ def iter_dukascopy_bid_ask_ticks(
                 try:
                     response = http.get(_daily_url(symbol, dt))
                     if response.status_code == 200 and response.content:
+                        retrieved_at_ms = int(time.time() * 1000)
+                        archive_sha256 = hashlib.sha256(response.content).hexdigest()
+                        archive_url = _daily_url(symbol, dt)
                         ticks = _decode_day_bid_ask(
                             response.content, int(dt.timestamp() * 1000),
                             point=point, symbol=symbol,
@@ -101,6 +104,13 @@ def iter_dukascopy_bid_ask_ticks(
                         ticks.sort(key=lambda tick: (tick["event_ts_ms"], tick["tick_id"]))
                         for tick in ticks:
                             if tick["event_ts_ms"] <= now_ms:
+                                tick["archive_date_utc"] = day.isoformat()
+                                tick["archive_url"] = archive_url
+                                tick["archive_http_status"] = response.status_code
+                                tick["archive_retrieved_at_ms"] = retrieved_at_ms
+                                tick["archive_payload_sha256"] = archive_sha256
+                                tick["archive_etag"] = response.headers.get("ETag") if hasattr(response, "headers") else None
+                                tick["archive_last_modified"] = response.headers.get("Last-Modified") if hasattr(response, "headers") else None
                                 yield tick
                     elif response.status_code not in (404, 410):
                         response.raise_for_status()
