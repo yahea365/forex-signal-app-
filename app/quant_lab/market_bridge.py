@@ -593,20 +593,15 @@ def _fetch_swissquote_usdjpy_quote(client: httpx.Client, now_ms: int) -> dict[st
     for row in payload:
         if not isinstance(row, dict):
             continue
-        ts = _timestamp(row.get("ts") or row.get("timestamp"))
-        if ts is None:
-            continue
-        age_ms = int(now_ms) - ts
-        if age_ms < 0 or age_ms > 30_000:
-            continue
         topology = row.get("topo") if isinstance(row.get("topo"), dict) else {}
         platform = str(topology.get("platform") or "UNKNOWN").strip()
         server = str(topology.get("server") or "UNKNOWN").strip()
         profiles = row.get("spreadProfilePrices")
         if not isinstance(profiles, list):
             continue
-        # Prefer the Standard profile; only use another named profile when the
-        # public feed does not publish Standard for this server.
+        # Public Swissquote variants place the source timestamp either on the
+        # row or on each spreadProfilePrices entry; prefer the profile timestamp.
+        # Standard is preferred; Premium/Prime are fallbacks when Standard is absent.
         ordered = sorted(
             (item for item in profiles if isinstance(item, dict)),
             key=lambda item: (
@@ -616,6 +611,13 @@ def _fetch_swissquote_usdjpy_quote(client: httpx.Client, now_ms: int) -> dict[st
             ),
         )
         for profile in ordered:
+            ts = _timestamp(profile.get("ts") or profile.get("timestamp")
+                            or row.get("ts") or row.get("timestamp"))
+            if ts is None:
+                continue
+            age_ms = int(now_ms) - ts
+            if age_ms < 0 or age_ms > 30_000:
+                continue
             try:
                 bid, ask = float(profile.get("bid")), float(profile.get("ask"))
             except (TypeError, ValueError, OverflowError):

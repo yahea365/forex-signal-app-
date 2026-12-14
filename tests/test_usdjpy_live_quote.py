@@ -95,15 +95,15 @@ def test_swissquote_usdjpy_quote_uses_fresh_standard_bid_ask():
         def raise_for_status(self): return None
         def json(self):
             return [
-                {"ts": now-5_000, "topo": {"platform": "MT4", "server": "Live1"},
+                {"topo": {"platform": "MT4", "server": "Live1"},
                  "spreadProfilePrices": [
-                    {"spreadProfile": "Premium", "bid": "155.211", "ask": "155.221"},
-                    {"spreadProfile": "Standard", "bid": "155.210", "ask": "155.222"},
+                    {"ts": now-5_000, "spreadProfile": "Premium", "bid": "155.211", "ask": "155.221"},
+                    {"ts": now-5_000, "spreadProfile": "Standard", "bid": "155.210", "ask": "155.222"},
                  ]},
-                {"ts": now-2_000, "topo": {"platform": "MT5", "server": "Live2"},
+                {"topo": {"platform": "MT5", "server": "Live2"},
                  "spreadProfilePrices": [
-                    {"spreadProfile": "Premium", "bid": "155.213", "ask": "155.223"},
-                    {"spreadProfile": "Standard", "bid": "155.212", "ask": "155.224"},
+                    {"ts": now-2_000, "spreadProfile": "Premium", "bid": "155.213", "ask": "155.223"},
+                    {"ts": now-2_000, "spreadProfile": "Standard", "bid": "155.212", "ask": "155.224"},
                  ]},
             ]
     class Client:
@@ -126,9 +126,9 @@ def test_swissquote_usdjpy_rejects_stale_timestamps():
     class Response:
         def raise_for_status(self): return None
         def json(self):
-            return [{"ts": now-45_000, "topo": {"platform": "MT5", "server": "Live1"},
+            return [{"topo": {"platform": "MT5", "server": "Live1"},
                      "spreadProfilePrices": [
-                        {"spreadProfile": "Standard", "bid": "155.212", "ask": "155.224"}
+                        {"ts": now-45_000, "spreadProfile": "Standard", "bid": "155.212", "ask": "155.224"}
                      ]}]
     class Client:
         def get(self, url, headers=None): return Response()
