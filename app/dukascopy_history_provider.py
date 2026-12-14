@@ -66,7 +66,7 @@ def fetch_dukascopy_latest_quote(*, symbol: str = "USDJPY",
                    tzinfo=timezone.utc)
     current_hour_ms = (now_ms // 3_600_000) * 3_600_000
     owns = client is None
-    http = client or httpx.Client(timeout=8.0, follow_redirects=True)
+    http = client or httpx.Client(timeout=httpx.Timeout(2.5, connect=1.5), follow_redirects=True)
     try:
         point = 1000 if selected.endswith("JPY") else POINT
         # Query only the current and immediately previous UTC hours.
@@ -182,7 +182,7 @@ def fetch_dukascopy_m15(*, days: int=14, now_ms: int|None=None,
     end=datetime.fromtimestamp(now_ms/1000,tz=timezone.utc).date()
     start=end-timedelta(days=days)
     owns=client is None
-    http=client or httpx.Client(timeout=20.0,follow_redirects=True)
+    http=client or httpx.Client(timeout=httpx.Timeout(3.0, connect=1.5),follow_redirects=True)
     result={}
     try:
         for symbol in SYMBOLS:

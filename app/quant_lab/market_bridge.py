@@ -241,7 +241,7 @@ def _refresh_m5_history_unlocked(snapshot: dict[str, Any], now_ms: int) -> dict[
         details[symbol] = {
             "state": "READY" if ready else "STALE" if combined else "UNAVAILABLE",
             "bars": len(combined),
-            "source": "Dukascopy real tick midpoint M5" if combined else None,
+            "source": "validated cached and live provider closed M5 bars" if combined else None,
             "latest_bar_ts": latest_ts or None,
             "age_ms": age_ms,
             "refresh_error": refresh_error,
@@ -622,7 +622,7 @@ def _fetch_swissquote_usdjpy_quote(client: httpx.Client, now_ms: int) -> dict[st
                 bid, ask = float(profile.get("bid")), float(profile.get("ask"))
             except (TypeError, ValueError, OverflowError):
                 continue
-            if not (math.isfinite(bid) and math.isfinite(ask) and 0 < bid < ask):
+            if not (math.isfinite(bid) and math.isfinite(ask) and 30 <= bid < ask <= 300):
                 continue
             profile_name = str(profile.get("spreadProfile") or "DEFAULT").strip()
             platform_rank = 1 if platform.upper() == "MT5" else 0
@@ -655,7 +655,7 @@ def _fetch_biquote_usdjpy_quote(client: httpx.Client, now_ms: int) -> dict[str, 
     except (TypeError, ValueError, OverflowError):
         provider_age_ms = None
     if (symbol != "USDJPY" or ts is None or not math.isfinite(bid) or not math.isfinite(ask)
-            or bid <= 0 or ask <= bid or payload.get("stale") is True
+            or bid < 30 or ask > 300 or ask <= bid or payload.get("stale") is True
             or payload.get("marketState") != "open" or age_ms is None
             or age_ms < 0 or age_ms > 30_000 or not source
             or (provider_age_ms is not None and
@@ -907,7 +907,11 @@ def build_readonly_snapshot() -> dict[str, Any]:
     }
     report["ready_timeframes"] = candle_ready
     report["total_timeframes"] = len(required_timeframes)
-    report["optional_timeframes"] = []
+    report["optional_timeframes"] = [
+        f"USDJPY:{tf}" for tf in TIMEFRAMES
+        if report.get("candles", {}).get("USDJPY", {}).get(tf, {}).get("state") == "READY"
+    ]
+    report["optional_ready_timeframes"] = len(report["optional_timeframes"])
     report["fresh_quotes"] = quotes_ready
     primary_quotes_ready = sum(1 for sym in PRIMARY_FX_SYMBOLS
                                 if report["quotes"].get(sym, {}).get("state") == "FRESH")

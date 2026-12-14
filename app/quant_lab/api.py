@@ -7,6 +7,7 @@ SQLite path configured by ELIA_QUANT_LEDGER_DB.
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import time
 from contextlib import suppress
@@ -33,7 +34,7 @@ if str(APP_DIR) not in sys.path:
 from .engine import forecast_snapshot, MODEL_VERSION
 from .forward_ledger import record_forecast, resolve_forecast, ledger_metrics
 from .predictive_models import predict_from_trained_artifacts
-from .market_bridge import build_readonly_snapshot
+from .market_bridge import build_readonly_snapshot, refresh_research_history_cache
 from .auto_signal_history import (update_signal_history, list_signal_history, record_scan,
                                     list_scan_history, record_signal_decisions)
 from .observer import (record_candidates as observer_record_candidates,
@@ -76,6 +77,7 @@ _auto_signal_cache: dict[str, Any] = {"state": "WAITING", "analysis": None, "upd
 _market_cache: dict[str, Any] = {"state": "WAITING", "snapshot": None, "report": None,
                                  "updated_at_ms": None, "last_error": None}
 _market_refresh_task: asyncio.Task | None = None
+_history_refresh_task: asyncio.Task | None = None
 _observer_last_fit_ms = 0
 # Bound expensive manual scans on the single-replica research service.
 _manual_scan_limiter = SlidingWindowLimiter(max_keys=8)
@@ -419,8 +421,18 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
         await _run_automatic_analysis_unlocked(snapshot, force=force)
 
 
+async def _background_research_history_refresh(snapshot: dict[str, Any]) -> None:
+    """Refresh optional history without blocking live quote publication."""
+    try:
+        result = await asyncio.to_thread(refresh_research_history_cache, snapshot)
+        logger.info("research_history_refresh_complete %s",
+                    json.dumps(result, ensure_ascii=False, sort_keys=True))
+    except Exception:
+        logger.exception("research_history_refresh_failed")
+
+
 async def _market_poll_loop() -> None:
-    global _market_cache
+    global _market_cache, _history_refresh_task
     while True:
         started = int(time.time() * 1000)
         try:
@@ -468,6 +480,14 @@ async def _market_poll_loop() -> None:
                 except Exception:
                     logger.exception("observer_counterfactual_quote_check_failed")
                 await _run_automatic_analysis(_market_cache["snapshot"])
+                # Slow Dukascopy backfills enrich research history only. Run
+                # them after live signals so a stalled history host cannot
+                # hold up quote publication or the main scan cycle.
+                if _history_refresh_task is None or _history_refresh_task.done():
+                    history_snapshot = copy.deepcopy(_market_cache["snapshot"])
+                    _history_refresh_task = asyncio.create_task(
+                        _background_research_history_refresh(history_snapshot)
+                    )
             else:
                 _market_cache["last_error"] = result.get("reason", "منبع داده آماده نیست")
                 _market_cache["last_attempt_ms"] = int(time.time() * 1000)

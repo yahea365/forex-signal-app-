@@ -22,8 +22,12 @@ class DirectBiQuoteClient:
         return self
     def __exit__(self, *args):
         return False
-    def get(self, url, params=None, headers=None):
+    def get(self, url, params=None, headers=None, **kwargs):
         now = int(time.time() * 1000)
+        if url.endswith("/api/USDJPY"):
+            return Response({"symbol": "USDJPY", "timestamp": datetime.now(timezone.utc).isoformat(),
+                             "bid": 155.213, "ask": 155.223, "source": "direct-test",
+                             "marketState": "open", "stale": False, "quoteAgeSeconds": 0})
         if url.endswith("/api/DXY"):
             return Response({"timestamp": datetime.now(timezone.utc).isoformat(),
                              "mid": 104.5, "source": "test", "marketState": "open",
@@ -39,12 +43,14 @@ class DirectBiQuoteClient:
                              "marketState": "open", "stale": False})
         bars = []
         for i in range(80):
-            close = 1.1 + i * 0.00001
+            is_jpy = "/api/USDJPY/" in url
+            close = (155.0 + i * 0.001) if is_jpy else (1.1 + i * 0.00001)
+            delta = 0.005 if is_jpy else 0.0001
             bars.append({
                 "openTime": datetime.fromtimestamp(
                     (now - (80-i)*interval_ms) / 1000, timezone.utc).isoformat(),
-                "open": close - 0.00002, "high": close + 0.0001,
-                "low": close - 0.0001, "close": close, "isOpen": False,
+                "open": close - delta*0.2, "high": close + delta,
+                "low": close - delta, "close": close, "isOpen": False,
             })
         return Response({"bars": bars})
 
@@ -64,10 +70,10 @@ def test_independent_feed_needs_no_elia_trade_secret_or_url(tmp_path, monkeypatc
                                 "event_at_ms": now_ms + 3_600_000, "name": "test"}]}
 
     monkeypatch.setattr(market_bridge, "_biquote_calendar_client", Calendar())
-    monkeypatch.setattr(market_bridge, "_refresh_predictive_m15_history",
-                        lambda snapshot, now_ms: {"symbols": {}, "cache_refreshed": False})
-    monkeypatch.setattr(market_bridge, "_refresh_m5_history",
-                        lambda snapshot, now_ms: {"symbols": {}, "state": "PARTIAL"})
+    monkeypatch.setattr(market_bridge, "M15_HISTORY_PATH", tmp_path / "m15-cache.json")
+    monkeypatch.setattr(market_bridge, "_m15_history_cache", None)
+    monkeypatch.setattr(market_bridge, "M5_HISTORY_PATH", tmp_path / "m5-cache.json")
+    monkeypatch.setattr(market_bridge, "_m5_history_cache", None)
 
     result = market_bridge.build_readonly_snapshot()
     assert result["state"] == "READY"
