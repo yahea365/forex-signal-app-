@@ -227,3 +227,16 @@ def test_bid_ask_iterator_skips_missing_archive_day_and_continues():
     assert len(client.days) == 2
     assert len(ticks) == 1
     assert ticks[0]["archive_date_utc"] == "2026-01-03"
+
+
+def test_bid_ask_iterator_fails_closed_on_network_gap():
+    import pytest
+    import httpx
+    from app.dukascopy_history_provider import iter_dukascopy_bid_ask_ticks
+    now = int(datetime(2026, 1, 3, 0, 0, 3, tzinfo=timezone.utc).timestamp() * 1000)
+    class BrokenClient:
+        def get(self, *args, **kwargs):
+            raise httpx.TimeoutException("simulated archive timeout")
+    with pytest.raises(RuntimeError, match="DUKASCOPY_ARCHIVE_DAY_FETCH_FAILED"):
+        list(iter_dukascopy_bid_ask_ticks(
+            symbols=("EURUSD",), days=1, now_ms=now, client=BrokenClient()))
