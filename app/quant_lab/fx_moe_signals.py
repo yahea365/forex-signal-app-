@@ -566,8 +566,9 @@ def enrich_fx_moe(market: Any, result: dict[str, Any], snapshot: dict[str, Any],
     if _num(getattr(market, "bid", 0)) <= 0 or _num(getattr(market, "ask", 0)) <= _num(getattr(market, "bid", 0)):
         return {"state": "WAIT", "reason": "quote_invalid", "symbol": symbol,
                 "execution_enabled": False, "signals_added": 0}
-    if _num(getattr(market, "data_age_seconds", 1e9)) > 90:
-        return {"state": "WAIT", "reason": "quote_stale", "symbol": symbol,
+    quote_age = _num(getattr(market, "data_age_seconds", 1e9), 1e9)
+    if quote_age < 0 or quote_age > 90:
+        return {"state": "WAIT", "reason": "quote_future_or_stale", "symbol": symbol,
                 "execution_enabled": False, "signals_added": 0}
     news_context = dict(news_context or {})
     news_context["now_ms"] = _num(snapshot.get("now_ms"))

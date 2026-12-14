@@ -109,11 +109,14 @@ def _attach_quality_diagnostics(analysis: dict[str, Any]) -> dict[str, Any]:
                 if not isinstance(signal, dict):
                     continue
                 signal.setdefault("symbol", symbol)
-                signal.setdefault("created_ms", now_ms)
+                # Stamp each emitted candidate with this scan's timestamp;
+                # inherited timestamps can otherwise make fresh signals look old.
+                signal["created_ms"] = now_ms
                 if signal.get("score") is not None:
                     # Do not call an uncalibrated score a win probability.
                     signal["score_display"] = format_score(signal.get("score"), scale_max=5.0)
             item["signals"] = dedupe_signals(rows, time_window_minutes=15)
+    analysis["generated_at_ms"] = now_ms
     try:
         analysis["quality_diagnostics"] = {
             "direction": DirectionDiagnostic().check(),

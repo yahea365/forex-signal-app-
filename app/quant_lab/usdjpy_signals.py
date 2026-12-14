@@ -170,7 +170,8 @@ def analyze_usdjpy(market: Any, snapshot: dict[str,Any] | None=None) -> dict[str
     symbol=str(getattr(market,"symbol","")).upper().replace("/","")
     if symbol!=SYMBOL:return {"state":"UNSUPPORTED_SYMBOL","symbol":symbol,"motors":{},"signals":[],"execution_enabled":False}
     bid,ask=_v(getattr(market,"bid",None)),_v(getattr(market,"ask",None))
-    if not bid or not ask or ask<=bid or _v(getattr(market,"data_age_seconds",1e9))>90:
+    quote_age=_v(getattr(market,"data_age_seconds",1e9))
+    if bid is None or ask is None or bid<=0 or ask<=bid or quote_age is None or quote_age<0 or quote_age>90:
         return {"state":"WAIT","reason":"FRESH_VALID_BID_ASK_REQUIRED","motors":{},"signals":[],"execution_enabled":False}
     h1,h4,m15=_bars(getattr(market,"h1",())),_bars(getattr(market,"h4",())),_bars(getattr(market,"m15",()))
     session_snapshot=dict(snapshot)

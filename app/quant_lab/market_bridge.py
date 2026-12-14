@@ -287,6 +287,49 @@ def _timestamp(value: Any) -> int | None:
         return None
 
 
+
+def _revalidate_snapshot_quotes(snapshot: dict[str, Any], report: dict[str, Any],
+                                now_ms: int, max_age_ms: int = 90_000) -> int:
+    """Recheck top-of-book quotes after all slow candle/history requests finish."""
+    import math
+
+    quotes = snapshot.get("quotes") if isinstance(snapshot.get("quotes"), dict) else {}
+    statuses = report.setdefault("quotes", {})
+    fresh = 0
+    for symbol in list(quotes):
+        quote = quotes.get(symbol)
+        reason = None
+        try:
+            if not isinstance(quote, dict):
+                raise ValueError("INVALID_QUOTE_OBJECT")
+            bid, ask = float(quote.get("bid")), float(quote.get("ask"))
+            ts = int(quote.get("ts"))
+            age_ms = int(now_ms) - ts
+            source = str(quote.get("source") or "").strip()
+            if not (math.isfinite(bid) and math.isfinite(ask) and 0 < bid < ask):
+                reason = "INVALID_BID_ASK"
+            elif ts <= 0 or age_ms < 0:
+                reason = "FUTURE_OR_INVALID_QUOTE_TIMESTAMP"
+            elif age_ms > max_age_ms:
+                reason = "QUOTE_EXPIRED_DURING_SNAPSHOT_BUILD"
+            elif not source or source.lower() == "unknown":
+                reason = "UNATTRIBUTED_QUOTE"
+        except (TypeError, ValueError, OverflowError):
+            age_ms = None
+            reason = "INVALID_QUOTE_METADATA"
+        if reason:
+            quotes.pop(symbol, None)
+            statuses[symbol] = {"state": "UNAVAILABLE", "reason": reason,
+                                "age_ms": age_ms}
+            continue
+        quote["age_ms"] = age_ms
+        statuses[symbol] = {**(statuses.get(symbol) or {}), "state": "FRESH",
+                            "age_ms": age_ms, "source": source}
+        fresh += 1
+    snapshot["quotes"] = quotes
+    return fresh
+
+
 def _get_json(client: httpx.Client, url: str, params: dict | None = None,
               extra_headers: dict[str, str] | None = None) -> dict:
     headers = {"Accept": "application/json", **(extra_headers or {})}
@@ -550,7 +593,10 @@ def build_readonly_snapshot() -> dict[str, Any]:
     report: dict[str, Any] = {
         "state": "PARTIAL", "source": "BiQuote + Dukascopy",
         "read_only": True, "write_requests": 0,
-        "candles": {}, "quotes": {}, "context": {},
+        "candles": {}, "quotes": {"USDJPY": {
+            "state": "UNAVAILABLE",
+            "reason": "NO_VALIDATED_TOP_OF_BOOK_PROVIDER",
+        }}, "context": {},
         "execution_enabled": False,
         "elia_trade_dependency": False,
 
@@ -607,7 +653,7 @@ def build_readonly_snapshot() -> dict[str, Any]:
                 import math
                 quote_now_ms = int(time.time() * 1000)
                 if (ts is None or not math.isfinite(bid) or not math.isfinite(ask)
-                        or bid <= 0 or ask < bid or q.get("stale") is True
+                        or bid <= 0 or ask <= bid or q.get("stale") is True
                         or q.get("marketState") != "open" or not 0 <= quote_now_ms-ts <= 30_000
                         or not str(q.get("source") or "").strip()):
                     raise ValueError("quote stale, closed, or unattributed")
@@ -711,6 +757,11 @@ def build_readonly_snapshot() -> dict[str, Any]:
                       "Dukascopy M5 history unavailable; no synthetic candles",
         }
 
+    # Revalidate quotes at the end: sequential candle/calendar/history calls can
+    # make a quote stale after its initial provider-response check.
+    snapshot["now_ms"] = int(time.time() * 1000)
+    _revalidate_snapshot_quotes(snapshot, report, snapshot["now_ms"])
+
     # BiQuote's documented FX feed covers EURUSD and GBPUSD. USDJPY is
     # optional research coverage supplied separately by Dukascopy, and must
     # never make the two required pairs appear unavailable.
@@ -728,7 +779,6 @@ def build_readonly_snapshot() -> dict[str, Any]:
     report["optional_timeframes"] = []
     report["fresh_quotes"] = quotes_ready
     report["state"] = "READY" if candle_ready == len(required_timeframes) and quotes_ready == len(PRIMARY_FX_SYMBOLS) else "PARTIAL"
-    snapshot["now_ms"] = int(time.time() * 1000)
     report["snapshot_created_at"] = snapshot["now_ms"]
     report["note"] = ("قیمت و کندل از BiQuote، تاریخچه تکمیلی از Dukascopy؛ "
                       "هیچ وابستگی یا درخواست شبکه‌ای به ELIA TRADE وجود ندارد. داده ناقص مصنوعی تکمیل نمی‌شود.")
