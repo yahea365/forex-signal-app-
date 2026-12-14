@@ -145,22 +145,23 @@ RESEARCH_MANIFEST = {
         }
     ],
     "audit_and_acceptance": {
-        "audit_stages": "AUDIT-001..AUDIT-176 (latest documented stage)",
-        "latest_documented_stage": "AUDIT-176",
+        "audit_stages": "AUDIT-001..AUDIT-177 (latest documented stage)",
+        "latest_documented_stage": "AUDIT-177",
         "latest_stage_record": {
-            "status": "IMPLEMENTED_ON_ISOLATED_BRANCH",
+            "status": "IMPLEMENTED_ON_ISOLATED_BRANCH_CI_PENDING",
             "scope": [
-                "expected EURUSD/GBPUSD symbol-by-UTC-day archive grid",
-                "missing symbol/day and unexpected date detection",
-                "separate DOWNLOADED, EMPTY and NOT_FOUND counts",
-                "ledger accounting is not usable tick-data completeness"
+                "harden label-contract input validation for horizon identity and duration types",
+                "reject non-numeric quote prices and non-integer sample timestamps",
+                "reject invalid stop/target ordering for BUY and SELL OHLC labels",
+                "add edge-case regression tests for fail-closed behavior",
+                "software-contract correctness is not historical experiment execution"
             ],
             "remaining": [
-                "persistent immutable archive ledger and raw tick dataset",
-                "decoder validation across independent fixtures",
-                "trading-session and market-closure reconciliation",
-                "historical availability reconstruction",
-                "cost-aware replay and out-of-sample scientific validation"
+                "CI verification of AUDIT-177 changes",
+                "implement and validate trading-time clock across session closures",
+                "complete event replay and immutable label records from verified bid/ask ticks",
+                "reconcile historical availability and point-in-time data vintages",
+                "run cost-aware walk-forward and untouched out-of-sample experiments"
             ],
             "scientific_acceptance": "NOT_ACCEPTED"
         },
