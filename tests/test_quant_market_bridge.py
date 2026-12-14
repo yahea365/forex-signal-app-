@@ -87,7 +87,6 @@ class FakeClient:
 def test_readonly_bridge_builds_two_pair_multiframe_snapshot(tmp_path, monkeypatch):
     monkeypatch.setenv("ELIA_QUANT_DXY_HISTORY_CACHE", str(tmp_path / "dxy.json"))
     monkeypatch.setenv("ELIA_QUANT_FX_HISTORY_CACHE", str(tmp_path / "fx.json"))
-    monkeypatch.setenv("ELIA_QUANT_FX_HISTORY_CACHE", str(tmp_path / "fx.json"))
     monkeypatch.setattr(market_bridge.httpx, "Client", FakeClient)
     def fake_predictive_history(snapshot, now_ms):
         for timeframe in ("M15", "H1", "H4", "D1"):
@@ -113,13 +112,13 @@ def test_readonly_bridge_builds_two_pair_multiframe_snapshot(tmp_path, monkeypat
     assert result["state"] == "READY"
     assert result["report"]["read_only"] is True
     assert result["report"]["write_requests"] == 0
-    assert result["report"]["ready_timeframes"] == 15
-    assert result["report"]["total_timeframes"] == 15
+    assert result["report"]["ready_timeframes"] == 10
+    assert result["report"]["total_timeframes"] == 10
     assert result["report"]["optional_timeframes"] == []
     for symbol in market_bridge.SYMBOLS:
         assert result["report"]["candles"][symbol]["M5"]["state"] == "READY"
         assert len(result["snapshot"]["bars"][symbol]["M5"]) == 60
-    assert result["report"]["fresh_quotes"] == 3
+    assert result["report"]["fresh_quotes"] == 2
     assert set(result["snapshot"]["bars"]) == {"EURUSD", "GBPUSD", "USDJPY"}
     assert result["snapshot"]["quotes"]["EURUSD"]["source"].startswith("BiQuote:")
     assert result["snapshot"]["dxy"]["trend"] == "BUY"
@@ -329,6 +328,6 @@ def test_bridge_does_not_require_elia_trade_url_or_token(tmp_path, monkeypatch):
                         lambda snapshot, now_ms: {"symbols": {}, "state": "PARTIAL"})
     result = market_bridge.build_readonly_snapshot()
     assert result["report"]["elia_trade_dependency"] is False
-    assert result["report"]["fresh_quotes"] == len(market_bridge.SYMBOLS)
-    assert result["report"]["ready_timeframes"] == len(market_bridge.SYMBOLS) * len(market_bridge.TIMEFRAMES)
+    assert result["report"]["fresh_quotes"] == len(market_bridge.PRIMARY_FX_SYMBOLS)
+    assert result["report"]["ready_timeframes"] == len(market_bridge.PRIMARY_FX_SYMBOLS) * len(market_bridge.TIMEFRAMES)
     assert result["snapshot"]["quotes"]["EURUSD"]["source"].startswith("BiQuote:")
