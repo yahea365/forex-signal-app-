@@ -1,9 +1,23 @@
 (function(){'use strict';
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function priceCell(label,value,kind){return '<div class="price-cell '+kind+'"><small>'+label+'</small><strong>'+esc(value??'—')+'</strong></div>';}
+function renderOutput(item){
+ const symbol=String(item.symbol||'').toUpperCase();
+ const pairClass=symbol==='EURUSD'?'eurusd':(symbol==='GBPUSD'?'gbpusd':'');
+ const pairLabel=symbol==='EURUSD'?'EUR/USD':(symbol==='GBPUSD'?'GBP/USD':symbol);
+ const side=String(item.side||'WAIT').toUpperCase();
+ const sideClass=side==='BUY'?'buy':(side==='SELL'?'sell':'wait');
+ const targets=Array.isArray(item.take_profits)?item.take_profits:[];
+ const prices=side==='WAIT'
+  ? '<div class="price-grid">'+priceCell('قیمت ورود','—','entry')+priceCell('حد ضرر (SL)','—','stop')+priceCell('هدف ۱ (TP1)','—','target')+priceCell('هدف ۲ (TP2)','—','target')+priceCell('هدف ۳ (TP3)','—','target')+'</div>'
+  : '<div class="price-grid">'+priceCell('قیمت ورود',item.entry,'entry')+priceCell('حد ضرر (SL)',item.stop_loss,'stop')+priceCell('هدف ۱ (TP1)',targets[0],'target')+priceCell('هدف ۲ (TP2)',targets[1],'target')+priceCell('هدف ۳ (TP3)',targets[2],'target')+'</div>';
+ const reason=item.reason?'<div class="reason">'+esc(item.reason)+'</div>':'';
+ const macro='<small>DXY: '+esc(item.macro_context?.dxy?.pair_alignment||'UNKNOWN')+' · خبر مهم نزدیک: '+esc(item.macro_context?.news?.high_impact_within_15m??0)+'</small>';
+ return '<article class="elia98-output-row"><div><div class="pair-name '+pairClass+'">'+esc(pairLabel)+' · '+esc(item.horizon||'')+'</div><small>'+esc(item.engine_id)+' · '+esc(item.engine_name||'')+'</small></div><span class="signal-side '+sideClass+'">'+esc(side)+'</span>'+macro+prices+reason+'</article>';
+}
 async function refreshResearchLedger(){
- const target=$('researchLedger');
- if(!target)return;
+ const target=$('researchLedger');if(!target)return;
  try{
   const response=await fetch('/api/elia98/research-manifest',{method:'GET',cache:'no-store',headers:{'Accept':'application/json'}});
   if(!response.ok)throw new Error('HTTP '+response.status);
@@ -37,7 +51,7 @@ async function refresh(){
   $('engineCount').textContent=String(data.engine_count??8);
   $('outputCount').textContent=String(data.output_count??48);
   $('engineGrid').innerHTML=(data.engines||[]).map(engine=>'<article class="elia98-engine"><div class="elia98-engine-head"><span>'+esc(engine.engine_id)+' · '+esc(engine.name||engine.engine_id)+'</span><span class="elia98-wait">'+esc(engine.mode==='RESEARCH_SHADOW'?'SHADOW فعال':(engine.implementation_status||'NOT_IMPLEMENTED'))+'</span></div><p>مستقل · اجرای پژوهشی روی داده مشترک · بدون معامله</p></article>').join('');
-  $('outputTable').innerHTML=(data.outputs||[]).map(item=>'<div class="elia98-output-row"><b>'+esc(item.engine_id)+' · '+esc(item.engine_name||'')+'</b><small>'+esc(item.symbol)+' · '+esc(item.horizon)+' · '+esc(item.reason||'')+'</small><small>DXY: '+esc(item.macro_context?.dxy?.pair_alignment||'UNKNOWN')+' · خبر مهم نزدیک: '+esc(item.macro_context?.news?.high_impact_within_15m??0)+'</small><span class="elia98-wait">'+esc(item.side||'WAIT')+'</span><small>ورود: '+esc(item.entry??'—')+' | حدضرر: '+esc(item.stop_loss??'—')+' | اهداف: '+esc((item.take_profits||[]).join(' / ')||'—')+'</small></div>').join('');
+  $('outputTable').innerHTML=(data.outputs||[]).map(renderOutput).join('');
  }catch(error){$('moduleState').textContent='اتصال وضعیت ناموفق';$('engineGrid').innerHTML='<p class="elia98-muted">وضعیت ماژول دریافت نشد؛ هیچ سیگنالی ساخته نشده است. '+esc(error.message)+'</p>';$('outputTable').innerHTML='';}
 }
 (async()=>{try{await fetch('/api/elia98/market-snapshot',{method:'GET',cache:'no-store'});}catch(_e){}await refresh();await refreshResearchLedger();})();
