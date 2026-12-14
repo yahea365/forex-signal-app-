@@ -771,6 +771,72 @@ def quant_trailing_stop_suggest(request: TrailingSuggestRequest) -> dict[str, An
     return result.to_dict()
 
 
+@app.get("/api/quant/trailing-stop/latest")
+def quant_trailing_stop_latest() -> dict[str, Any]:
+    """Automatically evaluate adaptive suggest-only trailing for current signals."""
+    analysis = _auto_signal_cache.get("analysis") or {}
+    snapshot = _market_cache.get("snapshot") or {}
+    quotes = snapshot.get("quotes") or {}
+    bars_by_symbol = snapshot.get("bars") or {}
+    suggestions = []
+    for symbol, item in (analysis.get("symbols") or {}).items():
+        if not isinstance(item, dict):
+            continue
+        for signal in item.get("signals") or []:
+            if not isinstance(signal, dict):
+                continue
+            direction = str(signal.get("direction") or "").upper()
+            entry = signal.get("entry")
+            stop = signal.get("current_stop", signal.get("stop_loss"))
+            if direction not in ("BUY", "SELL") or entry is None or stop is None:
+                continue
+            quote = quotes.get(symbol) or {}
+            try:
+                bid, ask = float(quote["bid"]), float(quote["ask"])
+                entry_value, stop_value = float(entry), float(stop)
+            except (KeyError, TypeError, ValueError, OverflowError):
+                continue
+            cycle = str(signal.get("cycle") or signal.get("engine") or "SCALP").upper()
+            timeframe = str(signal.get("timeframe") or
+                             ("M15" if cycle == "SCALP" else "H1" if cycle == "SWING" else "D1"))
+            rows = (bars_by_symbol.get(symbol) or {}).get(timeframe) or []
+            if len(rows) < 16:
+                continue
+            true_ranges = []
+            valid_rows = []
+            previous_close = None
+            for row in rows[-20:]:
+                try:
+                    high, low, close = float(row["high"]), float(row["low"]), float(row["close"])
+                    if min(high, low, close) <= 0 or high < low:
+                        continue
+                    tr = high - low if previous_close is None else max(
+                        high - low, abs(high - previous_close), abs(low - previous_close))
+                    true_ranges.append(tr)
+                    valid_rows.append((high, low))
+                    previous_close = close
+                except (KeyError, TypeError, ValueError, OverflowError):
+                    continue
+            if len(true_ranges) < 15:
+                continue
+            atr = sum(true_ranges[-14:]) / 14.0
+            recent = valid_rows[-5:]
+            swing_low = min(row[1] for row in recent)
+            swing_high = max(row[0] for row in recent)
+            signal_id = str(signal.get("signal_id") or signal.get("id") or
+                            f"{symbol}:{cycle}:{signal.get('created_ms') or signal.get('timestamp_ms') or 'latest'}")
+            result = evaluate_trailing_suggestion(TrailingInput(
+                signal_id=signal_id, pair=symbol, direction=direction,
+                entry=entry_value, current_stop=stop_value, initial_stop=float(signal.get("initial_stop") or stop_value),
+                bid=bid, ask=ask, atr=atr, swing_low=swing_low, swing_high=swing_high,
+                cost_buffer=max(0.0, ask - bid), timeframe=timeframe))
+            suggestions.append(result.to_dict())
+    return {"state":"READY" if suggestions else "WAITING_FOR_VALID_SIGNAL_AND_MARKET_DATA",
+            "mode":"SUGGEST_ONLY","activation":"ADAPTIVE","items":suggestions,
+            "execution_enabled":False,"broker_orders_enabled":False,
+            "manual_approval_required":True}
+
+
 @app.get("/api/quant/news-intelligence/latest")
 def quant_news_intelligence_latest() -> dict[str, Any]:
     """Return latest shadow-only pre/post news phase analysis."""
