@@ -59,7 +59,7 @@ def _wait(engine_id: str, name: str, symbol: str, horizon: str, reason: str,
           snapshot_id: str | None, evaluated: bool = True) -> dict[str, Any]:
     return {
         "engine_id":engine_id,"engine_name":name,"engine_version":"1.0.0",
-        "independent":True,"evaluated":evaluated,"implementation_status":"IMPLEMENTED",
+        "independent":True,"evaluated":evaluated,"implementation_status":"PROTOTYPE_SHADOW_ACTIVE",
         "identity_status":"NEW_OPERATIONAL_STRATEGY_NOT_HISTORICAL_METHOD",
         "method_mapping_status":"NOT_CLAIMED","method_ids":[],
         "symbol":symbol,"horizon":horizon,"side":"WAIT","status":"WAIT",
@@ -84,7 +84,7 @@ def _signal(engine_id: str, name: str, symbol: str, horizon: str, side: str,
         return _wait(engine_id,name,symbol,horizon,"ساختار قیمت و حدضرر معتبر نیست.",snapshot_id)
     return {
         "engine_id":engine_id,"engine_name":name,"engine_version":"1.0.0",
-        "independent":True,"evaluated":True,"implementation_status":"PROTOTYPE_NOT_APPROVED",
+        "independent":True,"evaluated":True,"implementation_status":"PROTOTYPE_SHADOW_ACTIVE",
         "identity_status":"NEW_OPERATIONAL_STRATEGY_NOT_HISTORICAL_METHOD",
         "method_mapping_status":"NOT_CLAIMED","method_ids":[],
         "symbol":symbol,"horizon":horizon,"side":side,"status":side,
@@ -94,7 +94,7 @@ def _signal(engine_id: str, name: str, symbol: str, horizon: str, side: str,
         "take_profits":[round(x,6) for x in targets],
         "risk_distance":round(risk,6),"spread_pips":spread_pips,
         "reason_code":"STRATEGY_CONDITIONS_MET","reason":reason,
-        "warnings":["PROTOTYPE_NOT_APPROVED","NOT_WIRED_TO_STATUS_OR_DECISION_API","STRATEGY_NOT_YET_EMPIRICALLY_VALIDATED","NO_BROKER_EXECUTION"],
+        "warnings":["RESEARCH_SHADOW_ONLY","NOT_SCIENTIFICALLY_APPROVED","NOT_HISTORICAL_METHOD_MAPPING","UNCALIBRATED_HEURISTIC_SCORE_NOT_PROBABILITY","NO_DECISION_AGGREGATION","NO_BROKER_EXECUTION"],
         "snapshot_id":snapshot_id,"valid_until_ms":valid_until_ms,"execution_enabled":False,
     }
 
