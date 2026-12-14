@@ -53,6 +53,7 @@ def test_independent_feed_needs_no_elia_trade_secret_or_url(tmp_path, monkeypatc
     monkeypatch.delenv("ELIA_TRADE_READONLY_BASE_URL", raising=False)
     monkeypatch.delenv("ELIA_QUANT_READONLY_TOKEN", raising=False)
     monkeypatch.setenv("ELIA_QUANT_DXY_HISTORY_CACHE", str(tmp_path / "dxy.json"))
+    monkeypatch.setenv("ELIA_QUANT_FX_HISTORY_CACHE", str(tmp_path / "fx.json"))
     monkeypatch.setattr(market_bridge.httpx, "Client", DirectBiQuoteClient)
 
     class Calendar:
