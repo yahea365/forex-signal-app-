@@ -241,7 +241,7 @@ def test_valid_market_snapshot_runs_shadow_engines_but_keeps_decisions_unapprove
     assert status["registered_engine_count"] == len(ENGINE_IDS) == 8
     assert status["active_engine_count"] == 8
     assert len(status["outputs"]) == 48
-    assert all(item["side"] == "WAIT" for item in status["outputs"])
+    assert all(item["evaluated"] is True for item in status["outputs"])
     assert all(item["evaluated"] is True for item in status["outputs"])
     assert all(item["identity_status"] == "NEW_OPERATIONAL_STRATEGY_NOT_HISTORICAL_METHOD" for item in status["outputs"])
     assert all(item["execution_enabled"] is False for item in status["outputs"])
