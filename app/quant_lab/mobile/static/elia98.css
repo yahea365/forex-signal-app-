@@ -70,3 +70,27 @@ footer{text-align:center;color:#91a5bd;font-size:11px;margin-top:20px}
 .elia98-output-row .price-cell.target{border:2px solid #26b879!important;background:linear-gradient(145deg,#103e2e,#10291f)!important}
 .elia98-output-row .price-cell.target strong{color:#78f0b4!important;font-size:20px!important}
 @media(max-width:520px){.elia98-output-row .price-cell strong{font-size:19px!important}.elia98-output-row .price-cell small{font-size:13px!important}}
+
+
+/* ELIA 98 — readable signal cards on narrow Android screens. */
+.elia98-output-row{padding:19px!important;border-width:2px!important;border-radius:17px!important;gap:12px!important}
+.elia98-output-row .pair-name{font-size:19px!important;font-weight:1000!important}
+.elia98-output-row .signal-identity>small,.elia98-output-row>small{font-size:15px!important;line-height:1.9!important}
+.elia98-output-row .signal-side{font-size:22px!important;min-width:94px!important;padding:10px 14px!important;border-width:2px!important}
+.elia98-output-row.signal-buy{border:2px solid #27d28d!important;background:linear-gradient(140deg,rgba(12,82,53,.54),#13243a 75%)!important}
+.elia98-output-row.signal-sell{border:2px solid #ff526d!important;background:linear-gradient(140deg,rgba(100,20,39,.52),#13243a 75%)!important}
+.elia98-output-row.signal-wait{border:2px solid #d6a743!important}
+.elia98-output-row .price-grid{gap:10px!important}
+.elia98-output-row .price-cell{padding:13px!important;border-radius:12px!important}
+.elia98-output-row .price-cell small{font-size:14px!important;font-weight:800!important}
+.elia98-output-row .price-cell.entry strong{font-size:22px!important;color:#e3f1ff!important}
+.elia98-output-row .price-cell.stop strong{font-size:22px!important;color:#ff8797!important}
+.elia98-output-row .price-cell.target strong{font-size:22px!important;color:#80f2b4!important}
+.elia98-output-row .reason{font-size:15px!important;line-height:2!important}
+@media(max-width:520px){
+ .elia98-output-row{padding:16px 13px!important;grid-template-columns:minmax(0,1fr) auto!important}
+ .elia98-output-row .pair-name{font-size:18px!important}
+ .elia98-output-row .signal-side{font-size:20px!important;min-width:82px!important}
+ .elia98-output-row .price-grid{grid-template-columns:1fr!important}
+ .elia98-output-row .price-cell.entry strong,.elia98-output-row .price-cell.stop strong,.elia98-output-row .price-cell.target strong{font-size:20px!important}
+}
