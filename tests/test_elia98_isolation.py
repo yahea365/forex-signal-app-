@@ -322,3 +322,11 @@ def test_status_reads_shared_cache_without_requiring_page_bootstrap(monkeypatch)
     assert status["active_engine_count"] == 0
     assert len(status["outputs"]) == 48
     assert all(item["side"] == "WAIT" for item in status["outputs"])
+
+
+def test_mobile_ui_never_labels_unapproved_engines_as_implemented():
+    from pathlib import Path
+    script = (Path(__file__).resolve().parents[1] /
+              "app/quant_lab/mobile/static/elia98.js").read_text(encoding="utf-8")
+    assert "engine.implementation_status||'NOT_IMPLEMENTED'" in script
+    assert "engine.implementation_status||'IMPLEMENTED'" not in script
