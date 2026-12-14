@@ -1,7 +1,7 @@
-"""Eight independent operational research engines for ELIA 98.
+"""Eight isolated strategy prototypes retained for offline research tests only.
 
-These are newly specified strategy implementations, not recovered METHOD-001..070
-identities. They execute independently and fail closed to WAIT on invalid inputs.
+They are not connected to the ELIA 98 status/decision API and are not approved
+operational engines. They are not recovered METHOD-001..070 identities.
 No order execution, external state writes, or ELIA QUANT signal-store coupling.
 """
 from __future__ import annotations
@@ -84,18 +84,17 @@ def _signal(engine_id: str, name: str, symbol: str, horizon: str, side: str,
         return _wait(engine_id,name,symbol,horizon,"ساختار قیمت و حدضرر معتبر نیست.",snapshot_id)
     return {
         "engine_id":engine_id,"engine_name":name,"engine_version":"1.0.0",
-        "independent":True,"evaluated":True,"implementation_status":"IMPLEMENTED",
+        "independent":True,"evaluated":True,"implementation_status":"PROTOTYPE_NOT_APPROVED",
         "identity_status":"NEW_OPERATIONAL_STRATEGY_NOT_HISTORICAL_METHOD",
         "method_mapping_status":"NOT_CLAIMED","method_ids":[],
         "symbol":symbol,"horizon":horizon,"side":side,"status":side,
         "confidence":round(max(0.50,min(0.82,confidence)),3),
         "confidence_type":"HEURISTIC_UNCALIBRATED_SCORE_NOT_PROBABILITY",
-        "confidence_type":"HEURISTIC_UNCALIBRATED_SCORE_NOT_PROBABILITY",
         "entry":round(entry,6),"stop_loss":round(stop,6),
         "take_profits":[round(x,6) for x in targets],
         "risk_distance":round(risk,6),"spread_pips":spread_pips,
         "reason_code":"STRATEGY_CONDITIONS_MET","reason":reason,
-        "warnings":["STRATEGY_NOT_YET_EMPIRICALLY_VALIDATED","NO_BROKER_EXECUTION"],
+        "warnings":["PROTOTYPE_NOT_APPROVED","NOT_WIRED_TO_STATUS_OR_DECISION_API","STRATEGY_NOT_YET_EMPIRICALLY_VALIDATED","NO_BROKER_EXECUTION"],
         "snapshot_id":snapshot_id,"valid_until_ms":valid_until_ms,"execution_enabled":False,
     }
 
