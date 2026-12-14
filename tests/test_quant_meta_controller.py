@@ -100,12 +100,19 @@ def test_beta_extreme_halves_risk_budget_without_execution():
 
 
 def test_eurusd_and_gbpusd_sell_share_one_usd_strength_thesis():
-    symbols = {"EURUSD": {"signals": [_sig("SELL")]},
+    symbols = {"EURUSD": {"signals": [_sig("SELL", 1.1000, 1.1020, [1.0980, 1.0960, 1.0940])]},
                "GBPUSD": {"signals": [_sig("SELL", 1.2500, 1.2520, [1.2480, 1.2460, 1.2440])]}}
     result = apply_meta_controller(symbols, {"quotes": {}}, 1000, prior_signals={})
     assert result["summary"]["independent_thesis_count"] == 1
     assert result["theses"][0]["thesis_id"] == "USD_STRENGTH"
     assert result["theses"][0]["risk_budget_units"] == 1
+    assert result["theses"][0]["risk_budget_share_per_symbol"] == 0.5
+    assert symbols["EURUSD"]["signals"][0]["thesis"]["risk_budget_share"] == 0.5
+    assert symbols["GBPUSD"]["signals"][0]["thesis"]["risk_budget_share"] == 0.5
+    assert symbols["EURUSD"]["signals"][0]["risk_governance"]["risk_budget_multiplier"] == 0.5
+    assert symbols["GBPUSD"]["signals"][0]["risk_governance"]["risk_budget_multiplier"] == 0.5
+    assert result["decisions"][0]["risk_budget_multiplier"] == 0.5
+    assert result["decisions"][1]["risk_budget_multiplier"] == 0.5
 
 
 def test_meta_controller_preserves_upstream_router_volatility_budget():
@@ -235,3 +242,22 @@ def test_core_scalp_is_quarantined_as_watchlist_and_never_promoted():
     assert decision["decision"] != "ACTIVE"
     assert signal["promotion"]["status"] == "QUARANTINED"
 
+
+
+def test_single_symbol_thesis_keeps_full_one_unit_share():
+    symbols = {"EURUSD": {"signals": [_sig("SELL", 1.1000, 1.1020, [1.0980, 1.0960, 1.0940])]}}
+    result = apply_meta_controller(symbols, {"quotes": {}}, 1000, prior_signals={})
+    signal = symbols["EURUSD"]["signals"][0]
+    assert result["theses"][0]["risk_budget_units"] == 1
+    assert result["theses"][0]["risk_budget_share_per_symbol"] == 1.0
+    assert signal["thesis"]["risk_budget_share"] == 1.0
+    assert signal["risk_governance"]["risk_budget_multiplier"] == 1.0
+
+
+def test_thesis_allocation_never_increases_explicit_zero_risk_budget():
+    signal = _sig("SELL", 1.1000, 1.1020, [1.0980, 1.0960, 1.0940])
+    signal["risk_governance"] = {"risk_budget_multiplier": 0.0, "execution_enabled": False}
+    symbols = {"EURUSD": {"signals": [signal]}}
+    result = apply_meta_controller(symbols, {"quotes": {}}, 1000, prior_signals={})
+    assert symbols["EURUSD"]["signals"][0]["risk_governance"]["risk_budget_multiplier"] == 0.0
+    assert result["decisions"][0]["risk_budget_multiplier"] == 0.0

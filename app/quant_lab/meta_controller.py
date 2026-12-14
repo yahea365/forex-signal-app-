@@ -63,6 +63,7 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
         require_corroboration=True,
     )
     thesis_groups: dict[str, list[dict[str, Any]]] = {}
+    thesis_signal_refs: dict[str, list[dict[str, Any]]] = {}
     for symbol, item in symbols.items():
         if not isinstance(item, dict): continue
         prepared = []
@@ -163,7 +164,9 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
             if soft_vetoes: beta_multiplier = min(beta_multiplier, 0.5)
             # Preserve regime-router and volatility reductions attached upstream.
             existing_risk = signal.get("risk_governance") if isinstance(signal.get("risk_governance"), dict) else {}
-            upstream_multiplier = _number(existing_risk.get("risk_budget_multiplier")) or 1.0
+            upstream_multiplier = _number(existing_risk.get("risk_budget_multiplier"))
+            if upstream_multiplier is None:
+                upstream_multiplier = 1.0
             multiplier = min(upstream_multiplier, beta_multiplier)
             signal["risk_governance"] = {**existing_risk,
                 "regime_extreme": beta_multiplier < 1, "risk_budget_multiplier": multiplier,
@@ -260,7 +263,9 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                 record["observer_feedback"] = {"calibration_state": "UNAVAILABLE",
                     "policy": "ANNOTATION_ONLY_NO_AUTOMATIC_VETO_TUNING", "execution_enabled": False}
             decisions.append(record)
-            if state != "REJECTED": thesis_groups.setdefault(thesis, []).append(record)
+            if state != "REJECTED":
+                thesis_groups.setdefault(thesis, []).append(record)
+                thesis_signal_refs.setdefault(thesis, []).append(signal)
             signal["meta_decision"] = {"state": state, "vetoed": state == "REJECTED", "reason_codes": reasons,
                 "motor_id": motor, "observer_feedback": record["observer_feedback"], "execution_enabled": False}
             if state == "REJECTED": summary["vetoed"] += 1
@@ -271,5 +276,32 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                 if state == "ACTIVE": summary.setdefault("active", 0); summary["active"] += 1
                 active.append(signal)
         item["signals"] = active
-    theses = [{"thesis_id": key, "rendered_signals": len(rows), "independent_thesis_count": 1, "risk_budget_units": 1, "symbols": sorted({r["symbol"] for r in rows}), "risk_budget_multiplier": min(r["risk_budget_multiplier"] for r in rows)} for key, rows in sorted(thesis_groups.items())]
+    theses = []
+    for key, rows in sorted(thesis_groups.items()):
+        thesis_symbols = sorted({r["symbol"] for r in rows})
+        # EURUSD/GBPUSD outputs sharing one USD thesis share a single risk unit.
+        share = 1.0 / max(1, len(thesis_symbols))
+        for record in rows:
+            current_record_budget = _number(record.get("risk_budget_multiplier"))
+            if current_record_budget is None:
+                current_record_budget = 1.0
+            record["risk_budget_multiplier"] = round(min(current_record_budget, share), 4)
+        for signal in thesis_signal_refs.get(key, []):
+            thesis_meta = signal.setdefault("thesis", {})
+            thesis_meta["risk_budget_units"] = 1
+            thesis_meta["risk_budget_share"] = round(share, 4)
+            risk = signal.get("risk_governance") if isinstance(signal.get("risk_governance"), dict) else {}
+            current_signal_budget = _number(risk.get("risk_budget_multiplier"))
+            if current_signal_budget is None:
+                current_signal_budget = 1.0
+            risk["risk_budget_multiplier"] = round(min(current_signal_budget, share), 4)
+            risk["thesis_risk_share"] = round(share, 4)
+            risk["execution_enabled"] = False
+            signal["risk_governance"] = risk
+        theses.append({
+            "thesis_id": key, "rendered_signals": len(rows),
+            "independent_thesis_count": 1, "risk_budget_units": 1,
+            "symbols": thesis_symbols, "risk_budget_share_per_symbol": round(share, 4),
+            "risk_budget_multiplier": min(r["risk_budget_multiplier"] for r in rows),
+        })
     return {"version": "elia-meta-controller-v2", "mode": "GOVERNED_RESEARCH_NO_EXECUTION", "summary": {**summary, "rendered_signal_count": summary["received"], "independent_thesis_count": len(thesis_groups)}, "decisions": decisions, "theses": theses, "hard_veto_codes": sorted(HARD_VETOES), "watchlist_codes": ["ANTI_CHASING_ENTRY"], "execution_enabled": False}
