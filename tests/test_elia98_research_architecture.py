@@ -40,3 +40,13 @@ def test_five_by_twelve_and_twelve_by_twelve_are_fully_accounted():
     assert matrix["cell_count"] == 144
     assert len(matrix["cells"]) == 144
     assert all(cell["relation"] is None for cell in matrix["cells"])
+
+
+def test_discipline_family_order_matches_research_manifest():
+    from app.quant_lab.elia98.research_manifest import RESEARCH_MANIFEST
+
+    architecture = get_research_architecture()["disciplinary_architecture"]
+    manifest_families = RESEARCH_MANIFEST["scientific_families"]
+    assert architecture["disciplines"] == [family["name"] for family in manifest_families]
+    assert architecture["cells"][0]["discipline"] == manifest_families[0]["name"]
+    assert architecture["cells"][1]["discipline"] == manifest_families[1]["name"]
