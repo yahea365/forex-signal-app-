@@ -280,17 +280,19 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
         # EURUSD/GBPUSD outputs sharing one USD thesis share a single risk unit.
         share = 1.0 / max(1, len(thesis_symbols))
         for record in rows:
-            record["risk_budget_multiplier"] = round(
-                min(float(record.get("risk_budget_multiplier") or 1.0), share), 4
-            )
+            current_record_budget = _number(record.get("risk_budget_multiplier"))
+            if current_record_budget is None:
+                current_record_budget = 1.0
+            record["risk_budget_multiplier"] = round(min(current_record_budget, share), 4)
         for signal in thesis_signal_refs.get(key, []):
             thesis_meta = signal.setdefault("thesis", {})
             thesis_meta["risk_budget_units"] = 1
             thesis_meta["risk_budget_share"] = round(share, 4)
             risk = signal.get("risk_governance") if isinstance(signal.get("risk_governance"), dict) else {}
-            risk["risk_budget_multiplier"] = round(
-                min(float(risk.get("risk_budget_multiplier") or 1.0), share), 4
-            )
+            current_signal_budget = _number(risk.get("risk_budget_multiplier"))
+            if current_signal_budget is None:
+                current_signal_budget = 1.0
+            risk["risk_budget_multiplier"] = round(min(current_signal_budget, share), 4)
             risk["thesis_risk_share"] = round(share, 4)
             risk["execution_enabled"] = False
             signal["risk_governance"] = risk
