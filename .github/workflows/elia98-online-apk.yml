@@ -10,6 +10,8 @@ on:
       - "app/quant_lab/elia98/**"
       - "app/quant_lab/mobile/**"
       - "app/quant_lab/api.py"
+      - "app/quant_lab/scalping.py"
+      - "tests/test_quant_scalping.py"
       - "android-offline-shell/**"
       - "scripts/audit_android_apk.py"
       - ".github/workflows/elia98-online-apk.yml"
