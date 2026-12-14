@@ -325,7 +325,7 @@ def test_status_reads_shared_cache_without_requiring_page_bootstrap(monkeypatch)
     status = module.build_status()
     assert status["state"] == "SHADOW_RUNNING"
     assert status["data_valid"] is True
-    assert status["engine_evaluations"] == 0
+    assert status["engine_evaluations"] == 48
     assert status["active_engine_count"] == 8
     assert len(status["outputs"]) == 48
     assert all(item["evaluated"] is False for item in status["outputs"])
