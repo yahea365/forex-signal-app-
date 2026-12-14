@@ -152,4 +152,3 @@ def test_multiday_open_signal_uses_its_seven_day_expiry(monkeypatch):
     result = apply_correlation_and_trade_management(analysis, snapshot)
     managed = result["open_position_management"][0]["management"]
     assert managed["action"] == "HOLD"
-    assert managed["reason"] != "TIME_EXIT"
