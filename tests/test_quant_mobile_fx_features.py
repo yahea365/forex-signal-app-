@@ -33,10 +33,10 @@ def test_quant_news_ui_scopes_events_and_schedules_native_pre_release_alerts():
 def test_quant_bundle_version_is_bumped_for_engine_repair_release():
     html = (ROOT / "app" / "quant_lab" / "mobile" / "index.html").read_text(encoding="utf-8")
     workflow = (ROOT / ".github" / "workflows" / "elia-quant-android.yml").read_text(encoding="utf-8")
-    assert "1.4.0" in html
+    assert "1.4.1" in html
     assert "1.3.1" not in html
-    assert "PfxVersionCode=26" in workflow
-    assert "PfxVersionName=1.4.0" in workflow
+    assert "PfxVersionCode=28" in workflow
+    assert "PfxVersionName=1.4.1" in workflow
 
 
 def test_news_ui_includes_thirty_minute_three_color_impact_ribbon():
@@ -52,7 +52,7 @@ def test_news_ui_includes_thirty_minute_three_color_impact_ribbon():
 def test_global_news_impact_ribbon_is_present_and_refreshed_outside_news_tab():
     html = (ROOT / "app" / "quant_lab" / "mobile" / "index.html").read_text(encoding="utf-8")
     js = (ROOT / "app" / "quant_lab" / "mobile" / "static" / "quant.js").read_text(encoding="utf-8")
-    assert 'id="globalNewsImpactBanner"' in html
+    assert 'id="newsUpcomingImpactBanner"' in html
     assert "function renderGlobalNewsImpact(data)" in js
     assert "renderGlobalNewsImpact(data)" in js
 
@@ -72,7 +72,7 @@ def test_quant_draw_theme_vazirmatn_and_entry_button():
     html = (ROOT / "app" / "quant_lab" / "mobile" / "index.html").read_text(encoding="utf-8")
     css = (ROOT / "app" / "quant_lab" / "mobile" / "static" / "quant.css").read_text(encoding="utf-8")
     js = (ROOT / "app" / "quant_lab" / "mobile" / "static" / "quant.js").read_text(encoding="utf-8")
-    assert 'value="quant-draw"' in html and 'id="qdEnter"' in html
+    assert 'value="quant-draw"' in html and 'id="eliaThemeSelect"' in html
     assert 'font-family:"Vazirmatn"' in css and (ROOT / "app" / "quant_lab" / "mobile" / "static" / "Vazirmatn.woff2").stat().st_size > 10000
     assert "stroke-dashoffset" in css and "qd-card.buy" in css and "qd-card.sell" in css and "qd-card.wait" in css
     assert "'quant-draw'" in js and "@media(max-width:520px){.qd-landing" in css
