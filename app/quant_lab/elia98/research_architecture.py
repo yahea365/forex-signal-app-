@@ -1,8 +1,8 @@
 """Traceable research architecture for ELIA 98.
 
-The 12x5 and 12x12 layouts are represented explicitly without fabricating
-historical axis labels or matrix relationships that are absent from recovered
-primary notes. Unresolved cells remain visible and machine-auditable.
+The historical framework is represented as five discipline families × twelve
+research axes (5×12 = 60 cells). The twelve original axis labels and 12×12
+matrix relationships remain unresolved until recovered from primary notes.
 """
 from __future__ import annotations
 
@@ -16,8 +16,8 @@ DISCIPLINES = (
     "Computational intelligence",
 )
 
-# The user-defined architecture has 12 research axes crossed with five
-# disciplines (12x5 = 60 cells). Axis labels must be recovered, not guessed.
+# The recovered framework orientation is five discipline families × twelve
+# research axes (5×12 = 60). Axis labels must be recovered, not guessed.
 AXES = tuple({"axis_id": f"AXIS-{i:02d}", "historical_label": None,
               "identity_status": "UNRESOLVED_PRIMARY_NOTES_REQUIRED"}
              for i in range(1, 13))
@@ -37,6 +37,13 @@ MATRIX_CELLS = tuple(
 )
 
 KNOWN_METHOD_NAMES = {
+    1: "Log Returns",
+    2: "Velocity",
+    3: "Acceleration",
+    4: "Jerk",
+    5: "Integral of Motion",
+    6: "Area Deviation",
+    7: "Curvature",
     59: "Optimal Transport",
     60: "Functional Data Analysis",
     61: "Path-Dependent Risk and Drawdown",
@@ -54,8 +61,8 @@ KNOWN_METHOD_NAMES = {
 
 def _method_status(number: int) -> tuple[str, str]:
     if number <= 7:
-        return ("TITLE_RECOVERED_TEXT_NOT_PRESENT_IN_CURRENT_RETRIEVAL",
-                "Prior audit records say the exact title was recovered; retrieve its primary record before restoring the title text.")
+        return ("TITLE_RECOVERED_CONCEPTUAL_AUDIT",
+                "Historical title recovered from prior research record; empirical validation is not established by this registry.")
     if number <= 12:
         return ("UNRESOLVED", "Historical identity is unresolved; do not infer or rename.")
     if number <= 36:
@@ -85,12 +92,12 @@ METHOD_REGISTRY = tuple(
 
 def get_research_architecture() -> dict:
     return deepcopy({
-        "orientation": "12_AXES_X_5_DISCIPLINES",
+        "orientation": "5_DISCIPLINE_FAMILIES_X_12_RESEARCH_AXES",
         "disciplinary_architecture": {
-            "axis_count": 12, "discipline_count": 5, "cell_count": 60,
+            "family_count": 5, "axis_count": 12, "discipline_count": 5, "cell_count": 60,
             "disciplines": list(DISCIPLINES), "axes": list(AXES),
             "cells": list(DISCIPLINARY_CELLS),
-            "status": "STRUCTURE_ENUMERATED_LABELS_PENDING_SOURCE_RECOVERY",
+            "status": "5X12_STRUCTURE_ENUMERATED_12_AXIS_LABELS_PENDING_SOURCE_RECOVERY",
         },
         "interaction_matrix": {
             "rows": 12, "columns": 12, "cell_count": 144,
