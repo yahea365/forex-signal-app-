@@ -41,6 +41,8 @@ def test_research_manifest_preserves_audit_status_without_false_approval():
     assert manifest["method_identity_ledger"]["METHOD-059"]["name"] == "Optimal Transport"
     assert manifest["additional_research_blocks"][-1]["status"] == "UNVERIFIED_NOT_AUDITED"
     assert manifest["audit_and_acceptance"]["test_inventory"]["experimentally_validated_tests_recorded"] == 0
+    assert manifest["audit_and_acceptance"]["latest_documented_stage"] == "AUDIT-176"
+    assert manifest["audit_and_acceptance"]["latest_stage_record"]["scientific_acceptance"] == "NOT_ACCEPTED"
 
 
 def test_elia98_router_exposes_read_only_status_manifest_and_page():
