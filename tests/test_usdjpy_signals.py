@@ -35,6 +35,9 @@ def test_usdjpy_uses_jpy_pip_and_three_decimals():
             assert s["take_profits"][0] < s["entry"] < s["stop_loss"]
             assert s["take_profits"] == sorted(s["take_profits"], reverse=True)
         assert s["motor_marker"] == s["engine"]
+        assert s["score_kind"] == "ENGINE_STRENGTH_UNCALIBRATED"
+        assert -1.0 <= s["engine_score_raw"] <= 1.0
+        assert s["score_scale_max"] == 5.0
         assert s["execution_enabled"] is False
 
 

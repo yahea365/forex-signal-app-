@@ -117,6 +117,15 @@ def _attach_quality_diagnostics(analysis: dict[str, Any]) -> dict[str, Any]:
                 if signal.get("score") is not None:
                     # Do not call an uncalibrated score a win probability.
                     signal["score_display"] = format_score(signal.get("score"), scale_max=5.0)
+                    if signal.get("score_kind") == "ENGINE_STRENGTH_UNCALIBRATED":
+                        # USDJPY's 0..5 value is a transformed motor-strength
+                        # score, not a directional probability or win rate.
+                        signal["score_display"]["display"] = (
+                            f"{float(signal['score']):.2f} / 5.00 · قدرت موتور "
+                            "(مقیاس پژوهشی؛ نه احتمال برد)"
+                        )
+                        signal["score_display"]["confidence_pct"] = None
+                        signal["score_display"]["is_probability"] = False
             item["signals"] = dedupe_signals(rows, time_window_minutes=15)
     analysis["generated_at_ms"] = now_ms
     try:
