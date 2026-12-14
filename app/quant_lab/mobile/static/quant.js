@@ -189,7 +189,14 @@ async function loadScalping(){
   const symbols=latest.symbols||{};
   const rows=Object.entries(symbols).map(([pair,item])=>{
    const d=item.decision||{},t=d.target||{},reason=(d.reason_codes||[]).join(', ')||'بدون دلیل ثبت‌شده';
-   return '<div class="core"><strong>'+escapeHtml(pair)+' · '+escapeHtml(d.action||'WAIT')+' · '+escapeHtml(item.signal_status||'WAIT')+'</strong><div class="row"><b>اطمینان: '+(d.confidence==null?'—':(Number(d.confidence)*100).toFixed(1)+'٪')+'</b><span>معاملات باز: '+escapeHtml(item.open_count??0)+'</span></div><div class="small">علت: '+escapeHtml(reason)+'</div><div class="small">TP: '+(t.tp_pips==null?'—':Number(t.tp_pips).toFixed(1)+' pip')+' · SL: '+(t.sl_pips==null?'—':Number(t.sl_pips).toFixed(1)+' pip')+' · اسپرد: '+(d.ctx_snapshot?.spread_pips??'—')+'</div><div class="small">مدل احتمال معتبر: '+(item.model_probability_available?'موجود':'در دسترس نیست؛ رأی اسکالپ صادر نمی‌شود')+'</div></div>';
+   const readiness=item.readiness||{},digits=pair==='USDJPY'?3:5;
+   const price=(v)=>v==null?'—':Number(v).toFixed(digits);
+   const basis=d.ctx_snapshot?.signal_basis||'';
+   const diagnostic=[readiness.data_reason,readiness.model_reason,basis].filter(Boolean).join(' · ');
+   const side=String(d.action||'WAIT').toLowerCase();
+   const levels=t.entry==null?'':'<div class="scalp-levels"><span class="scalp-entry">ورود: '+price(t.entry)+'</span><span class="scalp-stop">حد ضرر: '+price(t.sl_price)+'</span><span class="scalp-target">هدف: '+price(t.tp_price)+'</span></div>';
+   const modelText=item.model_probability_available?'مدل آماری معتبر موجود است':'مدل آماری معتبر موجود نیست؛ مسیر فنی مستقل بررسی می‌شود و احتمال ساختگی تولید نمی‌شود';
+   return '<div class="core scalp-decision-card scalp-'+side+'"><strong>'+escapeHtml(pair)+' · '+escapeHtml(d.action||'WAIT')+' · '+escapeHtml(item.signal_status||'WAIT')+'</strong><div class="row"><b>اطمینان: '+(d.confidence==null?'—':(Number(d.confidence)*100).toFixed(1)+'٪')+'</b><span>معاملات باز: '+escapeHtml(item.open_count??0)+'</span></div>'+levels+'<div class="small">علت: '+escapeHtml(reason)+'</div><div class="small">TP: '+(t.tp_pips==null?'—':Number(t.tp_pips).toFixed(1)+' pip')+' · SL: '+(t.sl_pips==null?'—':Number(t.sl_pips).toFixed(1)+' pip')+' · اسپرد: '+(d.ctx_snapshot?.spread_pips??'—')+'</div><div class="small">'+escapeHtml(modelText)+'</div>'+(diagnostic?'<div class="small">تشخیص داده/مدل: '+escapeHtml(diagnostic)+'</div>':'')+'</div>';
   }).join('');
   const m=health.summary||{};
   $('scalpingHealth').textContent='نمونه بسته‌شده: '+(m.n||0)+' · Expectancy: '+(m.expectancy_pips??'—')+' pip · وضعیت: '+(health.healthy?'قابل ارزیابی':'نیازمند نمونه بیشتر/اصلاح');
