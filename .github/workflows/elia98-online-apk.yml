@@ -1,0 +1,112 @@
+name: ELIA QUANT 1.4.2 — ELIA 98 online APK gate
+
+on:
+  push:
+    branches:
+      - feature/elia98-isolated-module-20261213
+    paths:
+      - "app/quant_lab/elia98/**"
+      - "app/quant_lab/mobile/**"
+      - "app/quant_lab/api.py"
+      - "android-offline-shell/**"
+      - "scripts/audit_android_apk.py"
+      - ".github/workflows/elia98-online-apk.yml"
+  pull_request:
+    branches:
+      - release/elia-quant-1.4.2-news-alerts-trailing-staging-20261214
+    paths:
+      - "app/quant_lab/elia98/**"
+      - "app/quant_lab/mobile/**"
+      - "app/quant_lab/api.py"
+      - "android-offline-shell/**"
+      - "scripts/audit_android_apk.py"
+      - ".github/workflows/elia98-online-apk.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: elia98-online-apk-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  build-online-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ELIA98_STAGING_ORIGIN: https://elia-quant-1-3-7-staging-production.up.railway.app
+    steps:
+      - uses: actions/checkout@v4
+      - name: Gate on live staging page and ELIA 98 API
+        shell: bash
+        run: |
+          set -euo pipefail
+          for endpoint in /healthz /elia98 /api/elia98/status /api/elia98/research-manifest; do
+            code="$(curl --silent --show-error --location --output /tmp/elia98-response --write-out '%{http_code}' --max-time 20 "${ELIA98_STAGING_ORIGIN}${endpoint}")"
+            echo "${endpoint}: HTTP ${code}"
+            if [ "${code}" != "200" ]; then
+              echo "Staging is not ready for an online ELIA 98 APK; refusing to build a misleading app."
+              head -c 1000 /tmp/elia98-response || true
+              exit 1
+            fi
+          done
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          payload=json.loads(Path('/tmp/elia98-response').read_text())
+          print('research manifest response parsed:', isinstance(payload, dict))
+          PY
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android SDK components
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build ELIA QUANT online APK
+        working-directory: android-offline-shell
+        run: |
+          gradle --no-daemon assembleOnlineRelease \
+            -PfxApplicationId=app.elia.quant \
+            -PfxAppName="ELIA QUANT" \
+            -PfxVersionCode=29 -PfxVersionName=1.4.2 \
+            -PfxApiBaseUrl="$ELIA98_STAGING_ORIGIN"
+      - name: Audit package, internet permission, signature and checksum
+        run: |
+          python scripts/audit_android_apk.py \
+            android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk \
+            --app-id app.elia.quant --sdk "$ANDROID_SDK_ROOT" --require-internet
+          sha256sum android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk \
+            > android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
+      - name: Install APK on Android 14 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          force-avd-creation: true
+          disable-animations: true
+          wait-for-boot: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          cores: 4
+          ram-size: 4096M
+          heap-size: 1024M
+          script: |
+            adb install -r android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk
+            adb shell pm path app.elia.quant
+            adb shell dumpsys package app.elia.quant | grep -E "versionName=1.4.2|versionCode=29"
+      - name: Publish installable APK and SHA-256
+        uses: actions/upload-artifact@v4
+        with:
+          name: ELIA-QUANT-1.4.2-ELIA98-ONLINE-ANDROID14
+          path: |
+            android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk
+            android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
