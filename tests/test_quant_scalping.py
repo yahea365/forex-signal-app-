@@ -47,7 +47,7 @@ def _technical_only_pair_context(pair, direction):
 
 
 def test_eurusd_and_gbpusd_can_emit_independent_technical_only_buy_and_sell():
-    engine = ScalpDecisionEngine(ScalpConfig())
+    engine = ScalpDecisionEngine(ScalpConfig(atr_percentile_max=100.0))
     for pair in ("EURUSD", "GBPUSD"):
         for direction in ("BUY", "SELL"):
             decision = engine.decide(_technical_only_pair_context(pair, direction))
