@@ -7,6 +7,7 @@ SQLite path configured by ELIA_QUANT_LEDGER_DB.
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import time
 from contextlib import suppress
@@ -33,7 +34,7 @@ if str(APP_DIR) not in sys.path:
 from .engine import forecast_snapshot, MODEL_VERSION
 from .forward_ledger import record_forecast, resolve_forecast, ledger_metrics
 from .predictive_models import predict_from_trained_artifacts
-from .market_bridge import build_readonly_snapshot
+from .market_bridge import build_readonly_snapshot, refresh_research_history_cache
 from .auto_signal_history import (update_signal_history, list_signal_history, record_scan,
                                     list_scan_history, record_signal_decisions)
 from .observer import (record_candidates as observer_record_candidates,
@@ -76,6 +77,7 @@ _auto_signal_cache: dict[str, Any] = {"state": "WAITING", "analysis": None, "upd
 _market_cache: dict[str, Any] = {"state": "WAITING", "snapshot": None, "report": None,
                                  "updated_at_ms": None, "last_error": None}
 _market_refresh_task: asyncio.Task | None = None
+_history_refresh_task: asyncio.Task | None = None
 _observer_last_fit_ms = 0
 # Bound expensive manual scans on the single-replica research service.
 _manual_scan_limiter = SlidingWindowLimiter(max_keys=8)
@@ -109,11 +111,14 @@ def _attach_quality_diagnostics(analysis: dict[str, Any]) -> dict[str, Any]:
                 if not isinstance(signal, dict):
                     continue
                 signal.setdefault("symbol", symbol)
-                signal.setdefault("created_ms", now_ms)
+                # Stamp each emitted candidate with this scan's timestamp;
+                # inherited timestamps can otherwise make fresh signals look old.
+                signal["created_ms"] = now_ms
                 if signal.get("score") is not None:
                     # Do not call an uncalibrated score a win probability.
                     signal["score_display"] = format_score(signal.get("score"), scale_max=5.0)
             item["signals"] = dedupe_signals(rows, time_window_minutes=15)
+    analysis["generated_at_ms"] = now_ms
     try:
         analysis["quality_diagnostics"] = {
             "direction": DirectionDiagnostic().check(),
@@ -416,8 +421,18 @@ async def _run_automatic_analysis(snapshot: dict[str, Any], force: bool = False)
         await _run_automatic_analysis_unlocked(snapshot, force=force)
 
 
+async def _background_research_history_refresh(snapshot: dict[str, Any]) -> None:
+    """Refresh optional history without blocking live quote publication."""
+    try:
+        result = await asyncio.to_thread(refresh_research_history_cache, snapshot)
+        logger.info("research_history_refresh_complete %s",
+                    json.dumps(result, ensure_ascii=False, sort_keys=True))
+    except Exception:
+        logger.exception("research_history_refresh_failed")
+
+
 async def _market_poll_loop() -> None:
-    global _market_cache
+    global _market_cache, _history_refresh_task
     while True:
         started = int(time.time() * 1000)
         try:
@@ -430,8 +445,19 @@ async def _market_poll_loop() -> None:
                     "last_error": None,
                 }
                 await asyncio.to_thread(_persist_market_cache, _market_cache)
-                logger.info("market_snapshot_refreshed age_ms=%s report_ready=%s",
-                            _market_cache.get("updated_at_ms"), _market_cache.get("report", {}).get("state"))
+                quote_report = (_market_cache.get("report") or {}).get("quotes") or {}
+                quote_status = {
+                    symbol: {
+                        key: item.get(key)
+                        for key in ("state", "age_ms", "source", "reason", "spread_pips")
+                        if item.get(key) is not None
+                    }
+                    for symbol, item in quote_report.items()
+                    if isinstance(item, dict)
+                }
+                logger.info("market_snapshot_refreshed report_ready=%s quotes=%s",
+                            (_market_cache.get("report") or {}).get("state"),
+                            json.dumps(quote_status, ensure_ascii=False, sort_keys=True))
                 # Evaluate existing open signals on every fresh quote cycle, independently
                 # of the predictive-analysis pipeline; lifecycle must not wait for run_v3.
                 try:
@@ -454,6 +480,14 @@ async def _market_poll_loop() -> None:
                 except Exception:
                     logger.exception("observer_counterfactual_quote_check_failed")
                 await _run_automatic_analysis(_market_cache["snapshot"])
+                # Slow Dukascopy backfills enrich research history only. Run
+                # them after live signals so a stalled history host cannot
+                # hold up quote publication or the main scan cycle.
+                if _history_refresh_task is None or _history_refresh_task.done():
+                    history_snapshot = copy.deepcopy(_market_cache["snapshot"])
+                    _history_refresh_task = asyncio.create_task(
+                        _background_research_history_refresh(history_snapshot)
+                    )
             else:
                 _market_cache["last_error"] = result.get("reason", "منبع داده آماده نیست")
                 _market_cache["last_attempt_ms"] = int(time.time() * 1000)
@@ -901,8 +935,8 @@ def quant_diagnostics() -> dict[str, Any]:
         "artifact_sync": _artifact_sync_state,
         "trained_model_summary": training_summary,
         "ledger_db_configured": bool(os.environ.get("ELIA_QUANT_LEDGER_DB")),
-        "elia_trade_readonly_source_configured": bool(os.environ.get("ELIA_TRADE_READONLY_BASE_URL")),
-        "automatic_market_data": "read_only_GET_mirror",
+        "elia_trade_dependency": False,
+        "automatic_market_data": "direct_provider_ingestion_biquote_dukascopy",
         "market_polling_active": _market_refresh_task is not None and not _market_refresh_task.done(),
         "market_poll_interval_seconds": MARKET_POLL_SECONDS,
         "market_cache_available": bool(_market_cache.get("snapshot")),

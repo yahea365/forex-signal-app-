@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+import math
 from datetime import datetime, timezone
 from typing import Any
 
@@ -365,7 +366,11 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         q = quotes.get(symbol) if isinstance(quotes.get(symbol), dict) else {}
         try:
             bid, ask, qts = float(q["bid"]), float(q["ask"]), int(q["ts"])
-            age = max(0.0, (now_ms - qts) / 1000.0)
+            age = (now_ms - qts) / 1000.0
+            source = str(q.get("source") or "").strip()
+            if (not math.isfinite(bid) or not math.isfinite(ask)
+                    or bid <= 0 or ask <= bid or qts <= 0 or not source):
+                age = 1e9
         except (KeyError, TypeError, ValueError, OverflowError):
             bid, ask, age = 0.0, 0.0, 1e9
 

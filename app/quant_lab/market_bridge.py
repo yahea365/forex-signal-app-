@@ -1,10 +1,8 @@
-"""Read-only market data bridge from ELIA TRADE into isolated ELIA QUANT.
+"""Independent, read-only market-data bridge for ELIA QUANT.
 
-Only HTTP GET requests are made to ELIA TRADE endpoints. No production writes,
-credentials, broker routes, or order endpoints are used. Live top-of-book quotes
-are independently validated against the same public BiQuote feed family used
-as ELIA TRADE's keyless fallback because ELIA TRADE intentionally does not
-expose raw bid/ask values on its public status endpoint.
+Market prices, closed OHLC candles, DXY and calendar data are sourced directly
+from their providers. No ELIA TRADE service, token, broker route or order API
+is required or called. Invalid or incomplete provider data remains unavailable.
 """
 from __future__ import annotations
 
@@ -19,6 +17,8 @@ from pathlib import Path
 import httpx
 
 SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY")
+PRIMARY_FX_SYMBOLS = ("EURUSD", "GBPUSD")
+ACTIVE_FX_SYMBOLS = SYMBOLS
 TIMEFRAMES = ("M5", "M15", "H1", "H4", "D1")
 FRAME_MS = {"M5": 300_000, "M15": 900_000, "H1": 3_600_000,
             "H4": 14_400_000, "D1": 86_400_000}
@@ -38,6 +38,10 @@ M5_HISTORY_REFRESH_MS = 5 * 60 * 1000
 _m5_history_cache: dict[str, Any] | None = None
 _m5_history_lock = threading.Lock()
 
+# Reused process-wide so the provider's five-minute calendar cache survives
+# market snapshot polling cycles. Tests and deployments may inject a client.
+_biquote_calendar_client: Any | None = None
+
 
 def _load_m15_history_cache() -> dict[str, Any]:
     global _m15_history_cache
@@ -51,7 +55,8 @@ def _load_m15_history_cache() -> dict[str, Any]:
     return _m15_history_cache
 
 
-def _refresh_predictive_m15_history(snapshot: dict[str, Any], now_ms: int) -> dict[str, Any]:
+def _refresh_predictive_m15_history(snapshot: dict[str, Any], now_ms: int,
+                                    allow_remote: bool = True) -> dict[str, Any]:
     """Supplement the 300-bar mirror with cached real Dukascopy M15 history."""
     global _m15_history_cache
     cache = _load_m15_history_cache()
@@ -60,13 +65,13 @@ def _refresh_predictive_m15_history(snapshot: dict[str, Any], now_ms: int) -> di
     cached_bars = cache.get("bars") if isinstance(cache.get("bars"), dict) else {}
     refreshed = False
     refresh_error = None
-    if not cache or now_ms - last_attempt >= M15_HISTORY_REFRESH_MS:
+    if allow_remote and (not cache or now_ms - last_attempt >= M15_HISTORY_REFRESH_MS):
         try:
             try:
                 from app.dukascopy_history_provider import fetch_dukascopy_m15
             except ImportError:
                 from ..dukascopy_history_provider import fetch_dukascopy_m15
-            downloaded = fetch_dukascopy_m15(days=45, now_ms=now_ms)
+            downloaded = fetch_dukascopy_m15(days=10, now_ms=now_ms)
             accepted = {
                 symbol: rows[-3000:]
                 for symbol, rows in downloaded.items()
@@ -147,7 +152,7 @@ def _refresh_predictive_m15_history(snapshot: dict[str, Any], now_ms: int) -> di
         details[symbol] = {
             "state": "READY" if len(combined) >= 520 else "INSUFFICIENT",
             "bars": len(combined),
-            "source": "Dukascopy 45-day tick history + live ELIA TRADE M15" if history else "ELIA TRADE M15 only",
+            "source": "Dukascopy 45-day tick history + live provider M15" if history else "provider M15 only",
             "latest_bar_ts": combined[-1]["ts"] if combined else None,
         }
     return {"symbols": details, "cache_refreshed": refreshed,
@@ -168,7 +173,8 @@ def _load_m5_history_cache() -> dict[str, Any]:
     return _m5_history_cache
 
 
-def _refresh_m5_history_unlocked(snapshot: dict[str, Any], now_ms: int) -> dict[str, Any]:
+def _refresh_m5_history_unlocked(snapshot: dict[str, Any], now_ms: int,
+                                 allow_remote: bool = True) -> dict[str, Any]:
     """Attach genuine closed Dukascopy M5 candles for EURUSD, GBPUSD and USDJPY."""
     global _m5_history_cache
     cache = _load_m5_history_cache()
@@ -178,13 +184,13 @@ def _refresh_m5_history_unlocked(snapshot: dict[str, Any], now_ms: int) -> dict[
     refreshed = False
     refresh_error = None
 
-    if not cache or now_ms - last_attempt >= M5_HISTORY_REFRESH_MS:
+    if allow_remote and (not cache or now_ms - last_attempt >= M5_HISTORY_REFRESH_MS):
         try:
             try:
                 from app.dukascopy_history_provider import fetch_dukascopy_m5
             except ImportError:
                 from ..dukascopy_history_provider import fetch_dukascopy_m5
-            downloaded = fetch_dukascopy_m5(days=3, symbols=SYMBOLS, now_ms=now_ms)
+            downloaded = fetch_dukascopy_m5(days=1, symbols=("USDJPY",), now_ms=now_ms)
             merged_root = dict(cached_root)
             accepted_count = 0
             for symbol in SYMBOLS:
@@ -238,7 +244,7 @@ def _refresh_m5_history_unlocked(snapshot: dict[str, Any], now_ms: int) -> dict[
         details[symbol] = {
             "state": "READY" if ready else "STALE" if combined else "UNAVAILABLE",
             "bars": len(combined),
-            "source": "Dukascopy real tick midpoint M5" if combined else None,
+            "source": "validated cached and live provider closed M5 bars" if combined else None,
             "latest_bar_ts": latest_ts or None,
             "age_ms": age_ms,
             "refresh_error": refresh_error,
@@ -251,9 +257,23 @@ def _refresh_m5_history_unlocked(snapshot: dict[str, Any], now_ms: int) -> dict[
     }
 
 
-def _refresh_m5_history(snapshot: dict[str, Any], now_ms: int) -> dict[str, Any]:
+def _refresh_m5_history(snapshot: dict[str, Any], now_ms: int,
+                        allow_remote: bool = True) -> dict[str, Any]:
     with _m5_history_lock:
-        return _refresh_m5_history_unlocked(snapshot, now_ms)
+        return _refresh_m5_history_unlocked(snapshot, now_ms, allow_remote=allow_remote)
+
+
+def refresh_research_history_cache(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Refresh optional Dukascopy caches off the live quote/signal path."""
+    now_ms = int(time.time() * 1000)
+    m15 = _refresh_predictive_m15_history(snapshot, now_ms, allow_remote=True)
+    m5 = _refresh_m5_history(snapshot, now_ms, allow_remote=True)
+    return {
+        "state": "READY" if (m15.get("cache_refreshed") or m5.get("cache_refreshed")) else "PARTIAL",
+        "m15": {"cache_refreshed": m15.get("cache_refreshed"), "refresh_error": m15.get("refresh_error")},
+        "m5": {"cache_refreshed": m5.get("cache_refreshed"), "refresh_error": m5.get("refresh_error")},
+        "execution_enabled": False,
+    }
 
 
 
@@ -284,10 +304,57 @@ def _timestamp(value: Any) -> int | None:
         return None
 
 
+
+def _revalidate_snapshot_quotes(snapshot: dict[str, Any], report: dict[str, Any],
+                                now_ms: int, max_age_ms: int = 90_000) -> int:
+    """Recheck top-of-book quotes after all slow candle/history requests finish."""
+    import math
+
+    quotes = snapshot.get("quotes") if isinstance(snapshot.get("quotes"), dict) else {}
+    statuses = report.setdefault("quotes", {})
+    fresh = 0
+    for symbol in list(quotes):
+        quote = quotes.get(symbol)
+        reason = None
+        try:
+            if not isinstance(quote, dict):
+                raise ValueError("INVALID_QUOTE_OBJECT")
+            bid, ask = float(quote.get("bid")), float(quote.get("ask"))
+            ts = int(quote.get("ts"))
+            age_ms = int(now_ms) - ts
+            source = str(quote.get("source") or "").strip()
+            if not (math.isfinite(bid) and math.isfinite(ask) and 0 < bid < ask):
+                reason = "INVALID_BID_ASK"
+            elif ts <= 0 or age_ms < 0:
+                reason = "FUTURE_OR_INVALID_QUOTE_TIMESTAMP"
+            elif age_ms > max_age_ms:
+                reason = "QUOTE_EXPIRED_DURING_SNAPSHOT_BUILD"
+            elif not source or source.lower() == "unknown":
+                reason = "UNATTRIBUTED_QUOTE"
+        except (TypeError, ValueError, OverflowError):
+            age_ms = None
+            reason = "INVALID_QUOTE_METADATA"
+        if reason:
+            quotes.pop(symbol, None)
+            statuses[symbol] = {"state": "UNAVAILABLE", "reason": reason,
+                                "age_ms": age_ms}
+            continue
+        quote["age_ms"] = age_ms
+        statuses[symbol] = {**(statuses.get(symbol) or {}), "state": "FRESH",
+                            "age_ms": age_ms, "source": source}
+        fresh += 1
+    snapshot["quotes"] = quotes
+    return fresh
+
+
 def _get_json(client: httpx.Client, url: str, params: dict | None = None,
-              extra_headers: dict[str, str] | None = None) -> dict:
+              extra_headers: dict[str, str] | None = None,
+              timeout_seconds: float | None = None) -> dict:
     headers = {"Accept": "application/json", **(extra_headers or {})}
-    response = client.get(url, params=params, headers=headers)
+    if timeout_seconds is None:
+        response = client.get(url, params=params, headers=headers)
+    else:
+        response = client.get(url, params=params, headers=headers, timeout=timeout_seconds)
     response.raise_for_status()
     payload = response.json()
     if not isinstance(payload, dict):
@@ -298,7 +365,7 @@ def _get_json(client: httpx.Client, url: str, params: dict | None = None,
 
 def _merge_persisted_pair_candles(snapshot: dict[str, Any], report: dict[str, Any],
                                   now_ms: int) -> dict[str, Any]:
-    """Keep validated EURUSD/GBPUSD OHLC history server-side across holidays and feed outages."""
+    """Persist validated OHLC history for every active FX symbol across holidays and feed outages."""
     cache_path = Path(os.environ.get(
         "ELIA_QUANT_FX_HISTORY_CACHE", "/data/elia_quant_fx_candle_history.json"))
     cache: dict[str, Any] = {}
@@ -312,7 +379,7 @@ def _merge_persisted_pair_candles(snapshot: dict[str, Any], report: dict[str, An
     cached_root = cache.get("bars") if isinstance(cache.get("bars"), dict) else {}
     merged_root: dict[str, Any] = {}
     counts: dict[str, dict[str, int]] = {}
-    for symbol in ("EURUSD", "GBPUSD"):
+    for symbol in ACTIVE_FX_SYMBOLS:
         merged_root[symbol] = {}
         counts[symbol] = {}
         symbol_root = (snapshot.get("bars") or {}).get(symbol) or {}
@@ -341,7 +408,7 @@ def _merge_persisted_pair_candles(snapshot: dict[str, Any], report: dict[str, An
             if rows:
                 report.setdefault("candles", {}).setdefault(symbol, {})[timeframe] = {
                     "state": "READY", "count": len(rows),
-                    "source": "ELIA TRADE validated OHLC + persistent holiday history",
+                    "source": "validated provider OHLC + persistent holiday history",
                     "last_bar_ts": rows[-1]["ts"],
                 }
 
@@ -349,7 +416,7 @@ def _merge_persisted_pair_candles(snapshot: dict[str, Any], report: dict[str, An
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         temporary = cache_path.with_suffix(cache_path.suffix + ".tmp")
         temporary.write_text(json.dumps({
-            "updated_at_ms": now_ms, "source": "validated closed ELIA TRADE OHLC",
+            "updated_at_ms": now_ms, "source": "validated closed provider OHLC",
             "bars": merged_root,
         }, ensure_ascii=False), encoding="utf-8")
         temporary.replace(cache_path)
@@ -500,22 +567,132 @@ def _fetch_biquote_dxy(client: httpx.Client, now_ms: int) -> dict[str, Any]:
         "execution_enabled": False,
     }
 
+def _fetch_biquote_fx_candles(client: httpx.Client, symbol: str,
+                                timeframe: str, now_ms: int,
+                                timeout_seconds: float | None = None) -> list[dict[str, Any]]:
+    """Fetch real, closed OHLC candles directly from BiQuote; never synthesize gaps."""
+    intervals = {"M5": "5m", "M15": "15m", "H1": "1h", "H4": "4h", "D1": "1d"}
+    duration = FRAME_MS[timeframe]
+    payload = _get_json(client, f"https://biquote.io/api/{symbol}/ohlc",
+                        {"interval": intervals[timeframe], "limit": 200},
+                        timeout_seconds=timeout_seconds)
+    rows = payload.get("bars")
+    if not isinstance(rows, list):
+        raise ValueError("BiQuote OHLC payload has no bars array")
+    clean: dict[int, dict[str, Any]] = {}
+    for row in rows:
+        if not isinstance(row, dict) or row.get("isOpen") is True or row.get("complete") is False:
+            continue
+        ts = _timestamp(row.get("openTime") or row.get("timestamp") or row.get("ts") or row.get("time"))
+        try:
+            o, h, low, close = (float(row[k]) for k in ("open", "high", "low", "close"))
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+        import math
+        if (ts is None or ts <= 0 or ts + duration > now_ms
+                or not all(math.isfinite(v) for v in (o, h, low, close))
+                or not 0 < low <= min(o, close) <= max(o, close) <= h):
+            continue
+        clean[ts] = {"ts": ts, "open": o, "high": h, "low": low,
+                     "close": close, "complete": True}
+    result = [clean[k] for k in sorted(clean)]
+    if len(result) < 60:
+        raise ValueError(f"BiQuote {symbol} {timeframe}: fewer than 60 valid closed candles")
+    return result[-200:]
+
+
+def _fetch_swissquote_usdjpy_quote(client: httpx.Client, now_ms: int) -> dict[str, Any]:
+    """Fetch a fresh USDJPY bid/ask from Swissquote's public BBO feed."""
+    response = client.get(
+        "https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/USD/JPY",
+        headers={"Accept": "application/json"},
+    )
+    response.raise_for_status()
+    payload = response.json()
+    if not isinstance(payload, list):
+        raise ValueError("Swissquote BBO response is not a list")
+    candidates = []
+    import math
+    for row in payload:
+        if not isinstance(row, dict):
+            continue
+        topology = row.get("topo") if isinstance(row.get("topo"), dict) else {}
+        platform = str(topology.get("platform") or "UNKNOWN").strip()
+        server = str(topology.get("server") or "UNKNOWN").strip()
+        profiles = row.get("spreadProfilePrices")
+        if not isinstance(profiles, list):
+            continue
+        # Public Swissquote variants place the source timestamp either on the
+        # row or on each spreadProfilePrices entry; prefer the profile timestamp.
+        # Standard is preferred; Premium/Prime are fallbacks when Standard is absent.
+        ordered = sorted(
+            (item for item in profiles if isinstance(item, dict)),
+            key=lambda item: (
+                0 if str(item.get("spreadProfile") or "").lower() == "standard" else
+                1 if str(item.get("spreadProfile") or "").lower() == "premium" else
+                2 if str(item.get("spreadProfile") or "").lower() == "prime" else 3
+            ),
+        )
+        for profile in ordered:
+            ts = _timestamp(profile.get("ts") or profile.get("timestamp")
+                            or row.get("ts") or row.get("timestamp"))
+            if ts is None:
+                continue
+            age_ms = int(now_ms) - ts
+            if age_ms < 0 or age_ms > 30_000:
+                continue
+            try:
+                bid, ask = float(profile.get("bid")), float(profile.get("ask"))
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if not (math.isfinite(bid) and math.isfinite(ask) and 30 <= bid < ask <= 300):
+                continue
+            profile_name = str(profile.get("spreadProfile") or "DEFAULT").strip()
+            platform_rank = 1 if platform.upper() == "MT5" else 0
+            candidates.append((ts, platform_rank, profile_name, platform, server, bid, ask))
+            break
+    if not candidates:
+        raise ValueError("Swissquote has no fresh, valid USDJPY bid/ask")
+    ts, _rank, profile_name, platform, server, bid, ask = max(
+        candidates, key=lambda item: (item[0], item[1])
+    )
+    return {
+        "symbol": "USDJPY", "bid": bid, "ask": ask, "ts": ts,
+        "source": f"Swissquote:{platform}/{server}/{profile_name}",
+        "provider": "Swissquote", "market_state": "open",
+        "spread_pips": round((ask - bid) / 0.01, 3),
+    }
+
+
+def _fetch_biquote_usdjpy_quote(client: httpx.Client, now_ms: int) -> dict[str, Any]:
+    """Fetch a fresh, attributed USDJPY top-of-book quote from BiQuote."""
+    payload = _get_json(client, "https://biquote.io/api/USDJPY", {"allowStale": "false"})
+    ts = _timestamp(payload.get("timestamp") or payload.get("lastQuoteAt"))
+    bid, ask = float(payload.get("bid")), float(payload.get("ask"))
+    import math
+    source = str(payload.get("source") or "").strip()
+    symbol = str(payload.get("symbol") or "USDJPY").upper().replace("/", "")
+    age_ms = None if ts is None else int(now_ms) - ts
+    try:
+        provider_age_ms = float(payload.get("quoteAgeSeconds")) * 1000
+    except (TypeError, ValueError, OverflowError):
+        provider_age_ms = None
+    if (symbol != "USDJPY" or ts is None or not math.isfinite(bid) or not math.isfinite(ask)
+            or bid < 30 or ask > 300 or ask <= bid or payload.get("stale") is True
+            or payload.get("marketState") != "open" or age_ms is None
+            or age_ms < 0 or age_ms > 30_000 or not source
+            or (provider_age_ms is not None and
+                (not math.isfinite(provider_age_ms) or provider_age_ms < 0 or provider_age_ms > 30_000))):
+        raise ValueError("USDJPY BiQuote tick is stale, mismatched, or invalid")
+    return {
+        "symbol": "USDJPY", "bid": bid, "ask": ask, "ts": ts,
+        "source": "BiQuote:" + source, "provider": "BiQuote",
+        "market_state": "open", "spread_pips": round((ask - bid) / 0.01, 3),
+    }
+
+
 def build_readonly_snapshot() -> dict[str, Any]:
-    """Collect timestamped candles/context with read-only GET requests only."""
-    base = os.environ.get("ELIA_TRADE_READONLY_BASE_URL", "").strip().rstrip("/")
-    if not base:
-        return {"state": "NOT_CONFIGURED",
-                "reason": "ELIA_TRADE_READONLY_BASE_URL روی سرویس پژوهشی تنظیم نشده است."}
-    if not base.startswith("https://"):
-        return {"state": "INVALID_CONFIGURATION",
-                "reason": "آدرس منبع ELIA TRADE باید HTTPS باشد."}
-
-    readonly_token = os.environ.get("ELIA_QUANT_READONLY_TOKEN", "").strip()
-    if not readonly_token:
-        return {"state": "NOT_CONFIGURED",
-                "reason": "توکن اختصاصی فقط‌خواندنی ELIA TRADE در ELIA QUANT تنظیم نشده است."}
-
-    readonly_headers = {"X-Elia-Quant-Readonly": readonly_token}
+    """Collect independently sourced quotes, closed candles and market context."""
     now_ms = int(time.time() * 1000)
     snapshot: dict[str, Any] = {
         "bars": {s: {tf: [] for tf in TIMEFRAMES} for s in SYMBOLS},
@@ -524,68 +701,39 @@ def build_readonly_snapshot() -> dict[str, Any]:
         "news": {"status": "unknown", "events": []},
         "rate_differentials": {},
         "now_ms": now_ms,
-        "source": "ELIA_TRADE_READ_ONLY_MIRROR",
+        "source": "INDEPENDENT_PROVIDER_FEEDS",
     }
     report: dict[str, Any] = {
-        "state": "PARTIAL", "source": base,
+        "state": "PARTIAL", "source": "BiQuote + Dukascopy",
         "read_only": True, "write_requests": 0,
-        "candles": {}, "quotes": {}, "context": {},
+        "candles": {}, "quotes": {"USDJPY": {
+            "state": "UNAVAILABLE",
+            "reason": "NO_VALIDATED_TOP_OF_BOOK_PROVIDER",
+        }}, "context": {},
         "execution_enabled": False,
+        "elia_trade_dependency": False,
+
     }
     timeout = httpx.Timeout(12.0, connect=5.0)
     with httpx.Client(timeout=timeout, follow_redirects=False) as client:
-        # The existing ELIA TRADE endpoints are GET-only and return audited,
-        # closed OHLC bars; each symbol/timeframe is handled independently.
-        for symbol in SYMBOLS:
+        for symbol in ACTIVE_FX_SYMBOLS:
             report["candles"][symbol] = {}
-            if symbol == "USDJPY":
-                # ELIA TRADE exposes EURUSD/GBPUSD candles only. USDJPY is
-                # supplied by the independent Dukascopy M15 history path below;
-                # M5 is optional only when the Dukascopy tick-derived history is stale or unavailable.
-                for timeframe in TIMEFRAMES:
-                    report["candles"][symbol][timeframe] = {
-                        "state": "UNAVAILABLE" if timeframe == "M5" else "PENDING_FALLBACK",
-                        "count": 0,
-                        "reason": "USDJPY M5 uses genuine Dukascopy tick-derived candles when fresh; otherwise it remains optional",
-                    }
-                continue
             for timeframe in TIMEFRAMES:
                 try:
-                    data = _get_json(client, base + "/api/candles",
-                                     {"symbol": symbol, "timeframe": timeframe, "limit": 300},
-                                     extra_headers=readonly_headers)
-                    rows = data.get("candles")
-                    if data.get("valid") is True and isinstance(rows, list):
-                        clean = []
-                        duration = FRAME_MS[timeframe]
-                        for row in rows:
-                            if not isinstance(row, dict):
-                                continue
-                            try:
-                                ts = int(row["ts"])
-                                o, h, low, c = (float(row[k]) for k in
-                                                ("open", "high", "low", "close"))
-                            except (KeyError, TypeError, ValueError, OverflowError):
-                                continue
-                            if (ts > 0 and 0 < low <= min(o, c) <= max(o, c) <= h
-                                    and ts + duration <= now_ms):
-                                clean.append({"ts": ts, "open": o, "high": h,
-                                              "low": low, "close": c, "complete": True})
-                        clean.sort(key=lambda x: x["ts"])
-                        # Do not synthesize missing frames or fill from another timeframe.
-                        snapshot["bars"][symbol][timeframe] = clean[-300:]
-                        report["candles"][symbol][timeframe] = {
-                            "state": "READY" if clean else "EMPTY",
-                            "count": len(clean), "source": data.get("source"),
-                            "last_bar_ts": clean[-1]["ts"] if clean else None,
-                        }
-                    else:
-                        report["candles"][symbol][timeframe] = {
-                            "state": "UNAVAILABLE", "count": 0,
-                            "reason": data.get("message", "منبع کندل معتبر در دسترس نیست")}
-                except Exception as exc:
+                    clean = _fetch_biquote_fx_candles(client, symbol, timeframe,
+                                                       int(time.time() * 1000))
+                    source = "BiQuote closed OHLC"
+                except Exception as direct_exc:
                     report["candles"][symbol][timeframe] = {
-                        "state": "ERROR", "count": 0, "reason": type(exc).__name__}
+                        "state": "UNAVAILABLE", "count": 0,
+                        "reason": type(direct_exc).__name__,
+                    }
+                    continue
+                snapshot["bars"][symbol][timeframe] = clean
+                report["candles"][symbol][timeframe] = {
+                    "state": "READY", "count": len(clean),
+                    "source": source, "last_bar_ts": clean[-1]["ts"],
+                }
 
         # DXY is fetched independently from the same read-only BiQuote feed.
         # ELIA TRADE's legacy market-context route is not guaranteed to expose DXY.
@@ -609,15 +757,17 @@ def build_readonly_snapshot() -> dict[str, Any]:
         # ELIA TRADE's public status endpoint intentionally omits raw bid/ask.
         # Obtain a fresh, attributed top-of-book quote via its keyless BiQuote
         # fallback provider; reject stale, closed, or unattributed responses.
-        for symbol in SYMBOLS:
+        for symbol in PRIMARY_FX_SYMBOLS:
             try:
                 q = _get_json(client, f"https://biquote.io/api/{symbol}",
                               {"allowStale": "false"})
                 ts = _timestamp(q.get("timestamp") or q.get("lastQuoteAt"))
                 bid, ask = float(q.get("bid")), float(q.get("ask"))
+                import math
                 quote_now_ms = int(time.time() * 1000)
-                if (ts is None or bid <= 0 or ask < bid or q.get("stale") is True
-                        or q.get("marketState") != "open" or not 0 <= quote_now_ms-ts <= 90_000
+                if (ts is None or not math.isfinite(bid) or not math.isfinite(ask)
+                        or bid <= 0 or ask <= bid or q.get("stale") is True
+                        or q.get("marketState") != "open" or not 0 <= quote_now_ms-ts <= 30_000
                         or not str(q.get("source") or "").strip()):
                     raise ValueError("quote stale, closed, or unattributed")
                 quote = {"bid": bid, "ask": ask, "ts": ts,
@@ -632,41 +782,69 @@ def build_readonly_snapshot() -> dict[str, Any]:
                 report["quotes"][symbol] = {"state": "UNAVAILABLE",
                                             "reason": type(exc).__name__}
 
-        # This GET refreshes the existing ELIA TRADE market-context cache; it
-        # does not alter settings or execute any trading operation.
+        # BiQuote is the primary top-of-book source for all active symbols.
+        # If USDJPY is not active there, fall back to genuine Dukascopy bid/ask ticks.
+        jpy_quote = None
+        quote_error = None
         try:
-            context = _get_json(client, base + "/api/market-context",
-                                extra_headers=readonly_headers)
-            dxy = context.get("dxy")
-            calendar = context.get("forex_calendar")
-            if (isinstance(dxy, dict) and dxy.get("value") and dxy.get("source")
-                    and isinstance(dxy.get("ts"), int)):
-                # Prefer the independently timestamp-validated BiQuote DXY
-                # result; use the mirror only when it is actually complete.
-                if not snapshot.get("dxy", {}).get("value"):
-                    snapshot["dxy"] = dxy
-            if isinstance(calendar, dict):
-                normalized_news = dict(calendar)
-                # The shared gate consumes the common normalized "clear" state.
-                # BiQuote uses "available" for a complete, validated calendar.
-                if (normalized_news.get("status") == "available"
-                        and normalized_news.get("coverage_complete") is True
-                        and normalized_news.get("truncated") is not True):
-                    normalized_news["status"] = "clear"
-                normalized_news.setdefault("checked_at", context.get("fetched_at", now_ms))
-                normalized_news.setdefault("truncated", False)
-                snapshot["news"] = normalized_news
-            report["context"] = {
-                "dxy": {"state": dxy.get("status", "unknown") if isinstance(dxy, dict) else "unknown",
-                        "source": dxy.get("source") if isinstance(dxy, dict) else None,
-                        "ts": dxy.get("ts") if isinstance(dxy, dict) else None},
-                "news": {"state": calendar.get("status", "unknown") if isinstance(calendar, dict) else "unknown",
-                         "source": calendar.get("source") if isinstance(calendar, dict) else None,
-                         "event_count": len(calendar.get("events", [])) if isinstance(calendar, dict) and isinstance(calendar.get("events"), list) else 0,
-                         "coverage_complete": bool(calendar.get("coverage_complete")) if isinstance(calendar, dict) else False},
+            jpy_quote = _fetch_biquote_usdjpy_quote(client, int(time.time() * 1000))
+        except Exception as biquote_exc:
+            quote_error = f"BIQUOTE_{type(biquote_exc).__name__}"
+        if jpy_quote is None:
+            try:
+                jpy_quote = _fetch_swissquote_usdjpy_quote(client, int(time.time() * 1000))
+                quote_error = None
+            except Exception as swissquote_exc:
+                quote_error = f"SWISSQUOTE_{type(swissquote_exc).__name__}"
+        if jpy_quote is None:
+            try:
+                try:
+                    from app.dukascopy_history_provider import fetch_dukascopy_latest_quote
+                except ImportError:
+                    from ..dukascopy_history_provider import fetch_dukascopy_latest_quote
+                jpy_quote = fetch_dukascopy_latest_quote(
+                    symbol="USDJPY", now_ms=int(time.time() * 1000), max_age_ms=90_000
+                )
+            except Exception as dukascopy_exc:
+                quote_error = f"DUKASCOPY_{type(dukascopy_exc).__name__}"
+        if jpy_quote:
+            snapshot["quotes"]["USDJPY"] = jpy_quote
+            report["quotes"]["USDJPY"] = {
+                "state": "FRESH", "age_ms": max(0, int(time.time() * 1000) - int(jpy_quote["ts"])),
+                "spread_pips": jpy_quote["spread_pips"], "source": jpy_quote["source"],
             }
-        except Exception as exc:
-            report["context"] = {"state": "UNAVAILABLE", "reason": type(exc).__name__}
+            report["candles"].setdefault("USDJPY", {})
+            for timeframe in TIMEFRAMES:
+                if snapshot["bars"]["USDJPY"].get(timeframe):
+                    continue
+                try:
+                    clean = _fetch_biquote_fx_candles(
+                        client, "USDJPY", timeframe, int(time.time() * 1000),
+                        timeout_seconds=3.0,
+                    )
+                    snapshot["bars"]["USDJPY"][timeframe] = clean
+                    report["candles"]["USDJPY"][timeframe] = {
+                        "state": "READY", "count": len(clean),
+                        "source": "BiQuote optional closed OHLC",
+                        "last_bar_ts": clean[-1]["ts"],
+                    }
+                except Exception as candle_exc:
+                    report["candles"]["USDJPY"][timeframe] = {
+                        "state": "UNAVAILABLE", "count": 0,
+                        "reason": type(candle_exc).__name__,
+                    }
+        else:
+            report["quotes"]["USDJPY"] = {
+                "state": "UNAVAILABLE", "reason": quote_error or "NO_FRESH_USDJPY_TICK_WITHIN_90S",
+            }
+
+        # The market context is independent: DXY above and the
+        # BiQuote calendar fallback below; no ELIA TRADE endpoint is queried.
+        report.setdefault("context", {}).setdefault("news", {
+            "state": "PENDING_INDEPENDENT_CALENDAR",
+            "source": "BiQuote Economic Calendar",
+            "coverage_complete": False,
+        })
 
     # Independent calendar fallback: the mirror may have no configured Finance Calendar
     # key or may return an incomplete schedule. Reuse a process-wide client so its
@@ -725,45 +903,59 @@ def build_readonly_snapshot() -> dict[str, Any]:
 
     _merge_persisted_pair_candles(snapshot, report, int(time.time() * 1000))
 
+    # Fast cache-only attach here. Network history backfills are performed
+    # after the live snapshot has already been published and scanned.
     history_now_ms = int(time.time() * 1000)
-    report["predictive_history"] = _refresh_predictive_m15_history(snapshot, history_now_ms)
-    report["m5_history"] = _refresh_m5_history(snapshot, history_now_ms)
-    # Refresh readiness after the independent, real Dukascopy history merge.
-    usdjpy_bars = (snapshot.get("bars") or {}).get("USDJPY") or {}
-    for tf in ("M15", "H1", "H4", "D1"):
-        rows = usdjpy_bars.get(tf) if isinstance(usdjpy_bars.get(tf), list) else []
-        if rows:
-            report.setdefault("candles", {}).setdefault("USDJPY", {})[tf] = {
-                "state": "READY", "count": len(rows),
-                "source": "Dukascopy closed M15" if tf == "M15" else
-                          "Dukascopy closed M15 aggregation or validated mirror",
-                "last_bar_ts": rows[-1].get("ts"),
-            }
-    for symbol, m5_status in (report["m5_history"].get("symbols") or {}).items():
-        report.setdefault("candles", {}).setdefault(symbol, {})["M5"] = {
-            "state": m5_status["state"], "count": m5_status["bars"],
-            "source": m5_status.get("source"),
-            "last_bar_ts": m5_status.get("latest_bar_ts"),
-            "reason": None if m5_status["bars"] >= 20 else
-                      "Dukascopy M5 history unavailable; no synthetic candles",
-        }
+    report["predictive_history"] = _refresh_predictive_m15_history(
+        snapshot, history_now_ms, allow_remote=False
+    )
+    report["m5_history"] = _refresh_m5_history(
+        snapshot, history_now_ms, allow_remote=False
+    )
+    for symbol in SYMBOLS:
+        for tf in TIMEFRAMES:
+            rows = ((snapshot.get("bars") or {}).get(symbol) or {}).get(tf)
+            if rows and report.get("candles", {}).get(symbol, {}).get(tf, {}).get("state") != "READY":
+                report.setdefault("candles", {}).setdefault(symbol, {})[tf] = {
+                    "state": "READY", "count": len(rows),
+                    "source": "validated persistent or provider closed candles",
+                    "last_bar_ts": rows[-1].get("ts"),
+                }
 
+    # Revalidate quotes at the end: sequential candle/calendar/history calls can
+    # make a quote stale after its initial provider-response check.
+    snapshot["now_ms"] = int(time.time() * 1000)
+    _revalidate_snapshot_quotes(snapshot, report, snapshot["now_ms"])
+
+    # All three symbols are active signal pairs. USDJPY shares the same
+    # quote/candle readiness contract; no stale or synthetic fallback.
     required_timeframes = [
-        (sym, tf) for sym in SYMBOLS for tf in TIMEFRAMES
+        (sym, tf) for sym in ACTIVE_FX_SYMBOLS for tf in TIMEFRAMES
     ]
     candle_ready = sum(
         1 for sym, tf in required_timeframes
         if report["candles"].get(sym, {}).get(tf, {}).get("state") == "READY"
     )
-    quotes_ready = sum(1 for sym in SYMBOLS
-                       if report["quotes"].get(sym, {}).get("state") == "FRESH")
+    quote_ready_symbols = [sym for sym in SYMBOLS
+                           if report["quotes"].get(sym, {}).get("state") == "FRESH"]
+    quotes_ready = len(quote_ready_symbols)
+    report["quote_ready_symbols"] = quote_ready_symbols
+    report["fresh_quotes_by_symbol"] = {
+        sym: report["quotes"].get(sym, {}).get("state") == "FRESH" for sym in SYMBOLS
+    }
     report["ready_timeframes"] = candle_ready
     report["total_timeframes"] = len(required_timeframes)
     report["optional_timeframes"] = []
+    report["optional_ready_timeframes"] = 0
     report["fresh_quotes"] = quotes_ready
-    report["state"] = "READY" if candle_ready == len(required_timeframes) and quotes_ready == len(SYMBOLS) else "PARTIAL"
-    snapshot["now_ms"] = int(time.time() * 1000)
+    active_quotes_ready = sum(1 for sym in ACTIVE_FX_SYMBOLS
+                               if report["quotes"].get(sym, {}).get("state") == "FRESH")
+    report["primary_quotes_ready"] = sum(1 for sym in PRIMARY_FX_SYMBOLS
+                                          if report["quotes"].get(sym, {}).get("state") == "FRESH")
+    report["active_quotes_ready"] = active_quotes_ready
+    report["active_symbols"] = list(ACTIVE_FX_SYMBOLS)
+    report["state"] = "READY" if candle_ready == len(required_timeframes) and active_quotes_ready == len(ACTIVE_FX_SYMBOLS) else "PARTIAL"
     report["snapshot_created_at"] = snapshot["now_ms"]
-    report["note"] = ("داده کندل از API فقط‌خواندنی ELIA TRADE؛ قیمت لحظه‌ای از BiQuote؛ "
-                      "DXY و تقویم از زمینه بازار ELIA TRADE. داده ناقص به‌صورت مصنوعی تکمیل نمی‌شود.")
+    report["note"] = ("قیمت و کندل از BiQuote، تاریخچه تکمیلی از Dukascopy؛ "
+                      "هیچ وابستگی یا درخواست شبکه‌ای به ELIA TRADE وجود ندارد. داده ناقص مصنوعی تکمیل نمی‌شود.")
     return {"state": report["state"], "snapshot": snapshot, "report": report}
