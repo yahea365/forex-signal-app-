@@ -129,3 +129,13 @@ def test_trade_manager_prioritizes_stop_protection():
     )
     assert result["action"] == "EXIT_AT_STOP_RECOMMENDATION"
     assert result["execution_enabled"] is False
+
+def test_multiday_expiry_does_not_time_exit_after_37_hours():
+    result = TradeManager().manage(
+        {"direction": "BUY", "entry": 1.1, "sl": 1.09,
+         "tps": [1.11, 1.12, 1.13], "tp_hits": 0, "expiry_hours": 168},
+        current_price=1.105, atr_current=0.001, regime="TREND_UP",
+        hours_in_trade=37,
+    )
+    assert result["action"] == "HOLD"
+    assert result["execution_enabled"] is False

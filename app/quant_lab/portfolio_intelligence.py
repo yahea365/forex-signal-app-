@@ -574,9 +574,13 @@ def apply_correlation_and_trade_management(analysis: dict[str, Any],
             }
             status_hits = {"TP1": 1, "TP2": 2}
             hits = int(sig.get("tp_hits") or status_hits.get(str(sig.get("status") or "").upper(), 0))
+            expiry_hours = _num(sig.get("expiry_hours"))
+            expiry_minutes = _num(sig.get("expires_minutes"))
+            if expiry_hours is None and expiry_minutes is not None and expiry_minutes > 0:
+                expiry_hours = expiry_minutes / 60.0
             sig["trade_management"] = TradeManager(cfg).manage(
                 {"entry": entry, "sl": stop, "tps": tps, "direction": direction,
-                 "tp_hits": hits, "expiry_hours": _num(sig.get("expiry_hours")) or 24},
+                 "tp_hits": hits, "expiry_hours": expiry_hours if expiry_hours is not None else 24.0},
                 current, h1_atr.get(pair), regimes.get(pair, "UNKNOWN"), 0.0)
 
     # Evaluate existing open tracked signals separately from newly generated candidates.
@@ -592,9 +596,11 @@ def apply_correlation_and_trade_management(analysis: dict[str, Any],
         hits = {"OPEN": 0, "TP1": 1, "TP2": 2}.get(status, 0)
         age_hours = max(0.0, (now_ms-int(row.get("created_ms") or now_ms))/3_600_000)
         tps = row.get("take_profits") or []
+        expiry_minutes = _num(row.get("expires_minutes"))
+        expiry_hours = expiry_minutes / 60.0 if expiry_minutes is not None and expiry_minutes > 0 else 24.0
         action = manager.manage(
             {"entry": row.get("entry"), "sl": row.get("stop_loss"), "tps": tps,
-             "direction": direction, "tp_hits": hits, "expiry_hours": 24},
+             "direction": direction, "tp_hits": hits, "expiry_hours": expiry_hours},
             current, h1_atr.get(pair), regimes.get(pair, "UNKNOWN"), age_hours)
         open_management.append({
             "signal_id": row.get("id"), "symbol": pair, "direction": direction,

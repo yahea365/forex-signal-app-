@@ -87,6 +87,14 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                         hard.append(str(warning))
                     reasons.append(str(warning))
                     continue
+                if str(warning) == "LOW_LIQUIDITY_SESSION":
+                    advisory = signal.setdefault("advisory_warnings", [])
+                    if str(warning) not in advisory:
+                        advisory.append(str(warning))
+                    if str(warning) not in soft_vetoes:
+                        soft_vetoes.append(str(warning))
+                    reasons.append("LOW_LIQUIDITY_SESSION_ADVISORY")
+                    continue
                 if str(warning) in COUNTERFACTUAL_ONLY_VETOES:
                     diagnostic = signal.setdefault("counterfactual_only_vetoes", [])
                     if str(warning) not in diagnostic:

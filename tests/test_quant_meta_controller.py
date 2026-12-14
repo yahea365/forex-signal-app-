@@ -261,3 +261,16 @@ def test_thesis_allocation_never_increases_explicit_zero_risk_budget():
     result = apply_meta_controller(symbols, {"quotes": {}}, 1000, prior_signals={})
     assert symbols["EURUSD"]["signals"][0]["risk_governance"]["risk_budget_multiplier"] == 0.0
     assert result["decisions"][0]["risk_budget_multiplier"] == 0.0
+
+def test_low_liquidity_is_advisory_and_reduces_risk_without_review():
+    signal = _sig()
+    signal["governance"] = {"warnings": ["LOW_LIQUIDITY_SESSION"]}
+    symbols = {"EURUSD": {"signals": [signal]}}
+    result = apply_meta_controller(symbols, {"quotes": {}}, 1000, prior_signals={})
+    kept = symbols["EURUSD"]["signals"][0]
+    assert result["summary"]["review"] == 0
+    assert result["summary"]["accepted"] == 1
+    assert kept["advisory_warnings"] == ["LOW_LIQUIDITY_SESSION"]
+    assert kept["risk_governance"]["risk_budget_multiplier"] == 0.5
+    assert "LOW_LIQUIDITY_SESSION_ADVISORY" in kept["meta_decision"]["reason_codes"]
+    assert result["execution_enabled"] is False
