@@ -6,6 +6,7 @@ on:
       - feature/elia98-isolated-module-20261213
       - feature/elia98-apk-build-gate-20261214
       - fix/elia98-scalp-and-signal-visuals-20261214
+      - fix/scalp-stop-geometry-and-signal-visuals-20261214
     paths:
       - "app/quant_lab/elia98/**"
       - "app/quant_lab/mobile/**"
@@ -22,6 +23,8 @@ on:
       - "app/quant_lab/elia98/**"
       - "app/quant_lab/mobile/**"
       - "app/quant_lab/api.py"
+      - "app/quant_lab/scalping.py"
+      - "tests/test_quant_scalping.py"
       - "android-offline-shell/**"
       - "scripts/audit_android_apk.py"
       - ".github/workflows/elia98-online-apk.yml"
