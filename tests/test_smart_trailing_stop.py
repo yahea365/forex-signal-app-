@@ -52,3 +52,31 @@ def test_invalid_or_missing_market_structure_fails_closed():
 def test_invalid_spread_or_direction_fails_closed():
     assert evaluate_trailing_suggestion(sample(bid=1.103, ask=1.102)).status == "NO_SUGGESTION"
     assert evaluate_trailing_suggestion(sample(direction="HOLD")).status == "NO_SUGGESTION"
+
+
+
+def test_rejects_initial_stop_on_wrong_side_of_entry():
+    buy = evaluate_trailing_suggestion(sample(initial_stop=1.1010))
+    assert buy.status == "NO_SUGGESTION"
+    assert buy.reason_codes == ("INVALID_INITIAL_STOP_SIDE",)
+
+    sell = evaluate_trailing_suggestion(sample(
+        direction="SELL", entry=1.1000, current_stop=1.1020,
+        initial_stop=1.0990, bid=1.0980, ask=1.0981,
+        swing_high=1.0990, swing_low=1.0970))
+    assert sell.status == "NO_SUGGESTION"
+    assert sell.reason_codes == ("INVALID_INITIAL_STOP_SIDE",)
+
+
+def test_rejects_current_stop_that_is_looser_than_initial_risk():
+    buy = evaluate_trailing_suggestion(sample(
+        current_stop=1.0970, initial_stop=1.0980))
+    assert buy.status == "NO_SUGGESTION"
+    assert buy.reason_codes == ("CURRENT_STOP_LOOSER_THAN_INITIAL",)
+
+    sell = evaluate_trailing_suggestion(sample(
+        direction="SELL", entry=1.1000, current_stop=1.1030,
+        initial_stop=1.1020, bid=1.0980, ask=1.0981,
+        swing_high=1.0990, swing_low=1.0970))
+    assert sell.status == "NO_SUGGESTION"
+    assert sell.reason_codes == ("CURRENT_STOP_LOOSER_THAN_INITIAL",)
