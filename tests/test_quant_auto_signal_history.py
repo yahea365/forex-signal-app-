@@ -39,3 +39,11 @@ def test_scan_history_is_persistent_and_deduplicated(tmp_path):
     assert second["recorded"] is False
     assert history["total"] == 1
     assert history["items"][0]["signal_count"] == 1
+
+def test_history_exposes_multiday_expiry_minutes(tmp_path):
+    db = str(tmp_path / "multiday.sqlite3")
+    analysis = _analysis()
+    analysis["symbols"]["EURUSD"]["signals"][0]["expires_minutes"] = 10080
+    update_signal_history(analysis, _snapshot(), db)
+    history = list_signal_history(path=db)
+    assert history["items"][0]["expires_minutes"] == 10080
