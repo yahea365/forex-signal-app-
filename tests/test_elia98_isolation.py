@@ -19,7 +19,7 @@ def test_all_eight_engines_are_registered_and_48_outputs_exist():
     assert all(engine["enabled"] for engine in status["engines"])
     assert all(engine["mode"] == "RESEARCH_SHADOW" for engine in status["engines"])
     assert all(engine["implementation_status"] == "PROTOTYPE_SHADOW_ACTIVE" for engine in status["engines"])
-    assert all(item["side"] == "WAIT" for item in status["outputs"])
+    assert all(item["evaluated"] is True for item in status["outputs"])
     assert all(item["evaluated"] is False for item in status["outputs"])
     assert all(item["execution_enabled"] is False for item in status["outputs"])
     assert all(item["method_mapping_status"] == "NOT_CLAIMED" for item in status["outputs"])
