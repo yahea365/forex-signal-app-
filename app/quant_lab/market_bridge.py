@@ -578,6 +578,33 @@ def _fetch_biquote_fx_candles(client: httpx.Client, symbol: str,
     return result[-200:]
 
 
+def _fetch_biquote_usdjpy_quote(client: httpx.Client, now_ms: int) -> dict[str, Any]:
+    """Fetch a fresh, attributed USDJPY top-of-book quote from BiQuote."""
+    payload = _get_json(client, "https://biquote.io/api/USDJPY", {"allowStale": "false"})
+    ts = _timestamp(payload.get("timestamp") or payload.get("lastQuoteAt"))
+    bid, ask = float(payload.get("bid")), float(payload.get("ask"))
+    import math
+    source = str(payload.get("source") or "").strip()
+    symbol = str(payload.get("symbol") or "USDJPY").upper().replace("/", "")
+    age_ms = None if ts is None else int(now_ms) - ts
+    try:
+        provider_age_ms = float(payload.get("quoteAgeSeconds")) * 1000
+    except (TypeError, ValueError, OverflowError):
+        provider_age_ms = None
+    if (symbol != "USDJPY" or ts is None or not math.isfinite(bid) or not math.isfinite(ask)
+            or bid <= 0 or ask <= bid or payload.get("stale") is True
+            or payload.get("marketState") != "open" or age_ms is None
+            or age_ms < 0 or age_ms > 30_000 or not source
+            or (provider_age_ms is not None and
+                (not math.isfinite(provider_age_ms) or provider_age_ms < 0 or provider_age_ms > 30_000))):
+        raise ValueError("USDJPY BiQuote tick is stale, mismatched, or invalid")
+    return {
+        "symbol": "USDJPY", "bid": bid, "ask": ask, "ts": ts,
+        "source": "BiQuote:" + source, "provider": "BiQuote",
+        "market_state": "open", "spread_pips": round((ask - bid) / 0.01, 3),
+    }
+
+
 def build_readonly_snapshot() -> dict[str, Any]:
     """Collect independently sourced quotes, closed candles and market context."""
     now_ms = int(time.time() * 1000)
@@ -669,29 +696,34 @@ def build_readonly_snapshot() -> dict[str, Any]:
                 report["quotes"][symbol] = {"state": "UNAVAILABLE",
                                             "reason": type(exc).__name__}
 
-        # USDJPY top-of-book is supplied by genuine Dukascopy ticks. Midpoint
-        # candles alone are never substituted for a live bid/ask quote.
+        # BiQuote is the primary top-of-book source for all active symbols.
+        # If USDJPY is not active there, fall back to genuine Dukascopy bid/ask ticks.
+        jpy_quote = None
+        quote_error = None
         try:
+            jpy_quote = _fetch_biquote_usdjpy_quote(client, int(time.time() * 1000))
+        except Exception as biquote_exc:
+            quote_error = f"BIQUOTE_{type(biquote_exc).__name__}"
+        if jpy_quote is None:
             try:
-                from app.dukascopy_history_provider import fetch_dukascopy_latest_quote
-            except ImportError:
-                from ..dukascopy_history_provider import fetch_dukascopy_latest_quote
-            jpy_quote = fetch_dukascopy_latest_quote(
-                symbol="USDJPY", now_ms=int(time.time() * 1000), max_age_ms=90_000
-            )
-            if jpy_quote:
-                snapshot["quotes"]["USDJPY"] = jpy_quote
-                report["quotes"]["USDJPY"] = {
-                    "state": "FRESH", "age_ms": max(0, int(time.time() * 1000) - int(jpy_quote["ts"])),
-                    "spread_pips": jpy_quote["spread_pips"], "source": jpy_quote["source"],
-                }
-            else:
-                report["quotes"]["USDJPY"] = {
-                    "state": "UNAVAILABLE", "reason": "NO_FRESH_DUKASCOPY_TICK_WITHIN_90S",
-                }
-        except Exception as exc:
+                try:
+                    from app.dukascopy_history_provider import fetch_dukascopy_latest_quote
+                except ImportError:
+                    from ..dukascopy_history_provider import fetch_dukascopy_latest_quote
+                jpy_quote = fetch_dukascopy_latest_quote(
+                    symbol="USDJPY", now_ms=int(time.time() * 1000), max_age_ms=90_000
+                )
+            except Exception as dukascopy_exc:
+                quote_error = f"DUKASCOPY_{type(dukascopy_exc).__name__}"
+        if jpy_quote:
+            snapshot["quotes"]["USDJPY"] = jpy_quote
             report["quotes"]["USDJPY"] = {
-                "state": "UNAVAILABLE", "reason": f"DUKASCOPY_QUOTE_{type(exc).__name__}",
+                "state": "FRESH", "age_ms": max(0, int(time.time() * 1000) - int(jpy_quote["ts"])),
+                "spread_pips": jpy_quote["spread_pips"], "source": jpy_quote["source"],
+            }
+        else:
+            report["quotes"]["USDJPY"] = {
+                "state": "UNAVAILABLE", "reason": quote_error or "NO_FRESH_USDJPY_TICK_WITHIN_90S",
             }
 
         # The market context is independent: DXY above and the

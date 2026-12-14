@@ -67,6 +67,12 @@ class FakeClient:
                     "low": close - 0.0001, "close": close, "isOpen": False,
                 })
             return FakeResponse({"bars": bars})
+        if url.endswith("/api/USDJPY"):
+            return FakeResponse({
+                "symbol": "USDJPY", "timestamp": datetime.now(timezone.utc).isoformat(),
+                "bid": 155.213, "ask": 155.223, "source": "test-jpy-provider",
+                "marketState": "open", "stale": False, "quoteAgeSeconds": 0,
+            })
         if "biquote.io/api/" in url:
             return FakeResponse({
                 "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -134,6 +140,7 @@ def test_readonly_bridge_builds_two_pair_multiframe_snapshot(tmp_path, monkeypat
     assert result["report"]["quote_ready_symbols"] == ["EURUSD", "GBPUSD", "USDJPY"]
     assert result["snapshot"]["quotes"]["USDJPY"]["bid"] == 155.213
     assert result["snapshot"]["quotes"]["USDJPY"]["ask"] == 155.223
+    assert result["snapshot"]["quotes"]["USDJPY"]["source"].startswith("BiQuote:")
     assert set(result["snapshot"]["bars"]) == {"EURUSD", "GBPUSD", "USDJPY"}
     assert result["snapshot"]["quotes"]["EURUSD"]["source"].startswith("BiQuote:")
     assert result["snapshot"]["dxy"]["trend"] == "BUY"
@@ -344,6 +351,7 @@ def test_bridge_does_not_require_elia_trade_url_or_token(tmp_path, monkeypatch):
     monkeypatch.setattr(dukascopy_history_provider, "fetch_dukascopy_latest_quote", lambda **kwargs: None)
     result = market_bridge.build_readonly_snapshot()
     assert result["report"]["elia_trade_dependency"] is False
-    assert result["report"]["fresh_quotes"] == len(market_bridge.PRIMARY_FX_SYMBOLS)
+    assert result["report"]["fresh_quotes"] == len(market_bridge.SYMBOLS)
     assert result["report"]["ready_timeframes"] == len(market_bridge.PRIMARY_FX_SYMBOLS) * len(market_bridge.TIMEFRAMES)
     assert result["snapshot"]["quotes"]["EURUSD"]["source"].startswith("BiQuote:")
+    assert result["snapshot"]["quotes"]["USDJPY"]["source"].startswith("BiQuote:")

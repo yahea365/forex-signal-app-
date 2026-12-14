@@ -37,3 +37,52 @@ def test_usdjpy_quote_is_added_to_readonly_snapshot(monkeypatch):
     assert result["snapshot"]["quotes"]["USDJPY"]["bid"] == 155.213
     assert result["report"]["quotes"]["USDJPY"]["state"] == "FRESH"
     assert "USDJPY" in result["report"]["quote_ready_symbols"]
+
+
+def test_biquote_usdjpy_tick_is_validated_as_live_bid_ask():
+    from datetime import datetime, timezone
+
+    now = 1_800_000_000_000
+    class Response:
+        def raise_for_status(self): return None
+        def json(self):
+            return {
+                "symbol": "USDJPY",
+                "timestamp": datetime.fromtimestamp((now-2_000)/1000, timezone.utc).isoformat(),
+                "bid": 155.213, "ask": 155.223, "source": "test-provider",
+                "marketState": "open", "stale": False, "quoteAgeSeconds": 2,
+            }
+    class Client:
+        def get(self, url, params=None, headers=None):
+            assert url == "https://biquote.io/api/USDJPY"
+            assert params == {"allowStale": "false"}
+            return Response()
+
+    quote = market_bridge._fetch_biquote_usdjpy_quote(Client(), now)
+    assert quote["symbol"] == "USDJPY"
+    assert quote["bid"] == 155.213
+    assert quote["ask"] == 155.223
+    assert quote["ts"] == now - 2_000
+    assert quote["source"] == "BiQuote:test-provider"
+    assert quote["spread_pips"] == 1.0
+
+
+def test_biquote_usdjpy_tick_rejects_stale_or_mismatched_response():
+    from datetime import datetime, timezone
+    import pytest
+
+    now = 1_800_000_000_000
+    class Response:
+        def raise_for_status(self): return None
+        def json(self):
+            return {
+                "symbol": "USDJPY",
+                "timestamp": datetime.fromtimestamp((now-45_000)/1000, timezone.utc).isoformat(),
+                "bid": 155.213, "ask": 155.223, "source": "test-provider",
+                "marketState": "open", "stale": False, "quoteAgeSeconds": 45,
+            }
+    class Client:
+        def get(self, url, params=None, headers=None): return Response()
+
+    with pytest.raises(ValueError):
+        market_bridge._fetch_biquote_usdjpy_quote(Client(), now)
