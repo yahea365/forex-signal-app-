@@ -283,3 +283,34 @@ def test_removal_script_removes_only_optional_module_in_disposable_project(tmp_p
     assert "BEGIN OPTIONAL ELIA98" not in (fixture_root / "app/quant_lab/api.py").read_text(encoding="utf-8")
     assert "BEGIN OPTIONAL ELIA98" not in (fixture_root / "app/quant_lab/mobile/index.html").read_text(encoding="utf-8")
     assert "BEGIN OPTIONAL ELIA98" not in (fixture_root / "Makefile").read_text(encoding="utf-8")
+
+
+def test_status_reads_shared_cache_without_requiring_page_bootstrap(monkeypatch):
+    import app.quant_lab.elia98.router as module
+
+    snapshot = {
+        "provider": "ELIA_QUANT_SHARED_READ_ONLY",
+        "snapshot_id": "shared-cache-test",
+        "received_at_ms": 1_800_000_000_000,
+        "quotes": {},
+        "bars": {},
+        "data_valid": True,
+        "read_only": True,
+        "execution_enabled": False,
+    }
+    market = {
+        "state": "READY",
+        "provider": "ELIA_QUANT_SHARED_READ_ONLY",
+        "quotes": {},
+        "candles": {},
+        "read_only": True,
+        "execution_enabled": False,
+    }
+    monkeypatch.setattr(module, "_shared_quant_snapshot", lambda: (snapshot, market))
+    status = module.build_status()
+    assert status["state"] == "WAIT_RESEARCH_APPROVAL"
+    assert status["data_valid"] is True
+    assert status["engine_evaluations"] == 0
+    assert status["active_engine_count"] == 0
+    assert len(status["outputs"]) == 48
+    assert all(item["side"] == "WAIT" for item in status["outputs"])
