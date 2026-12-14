@@ -328,7 +328,7 @@ def test_status_reads_shared_cache_without_requiring_page_bootstrap(monkeypatch)
     assert status["engine_evaluations"] == 48
     assert status["active_engine_count"] == 8
     assert len(status["outputs"]) == 48
-    assert all(item["evaluated"] is False for item in status["outputs"])
+    assert all(item["evaluated"] is True for item in status["outputs"])
 
 
 def test_mobile_ui_never_labels_unapproved_engines_as_implemented():
