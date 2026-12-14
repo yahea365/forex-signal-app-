@@ -219,7 +219,15 @@ def test_valid_market_snapshot_still_waits_for_scientific_engine_approval(monkey
         "dxy": {},
         "news": {},
     }
-    monkeypatch.setattr(router_module, "_last_snapshot", snapshot)
+    market = {
+        "state": "READY",
+        "provider": "ELIA_QUANT_SHARED_READ_ONLY",
+        "quotes": {},
+        "candles": {},
+        "read_only": True,
+        "execution_enabled": False,
+    }
+    monkeypatch.setattr(router_module, "_shared_quant_snapshot", lambda: (snapshot, market))
     status = router_module.build_status()
     assert status["state"] == "WAIT_RESEARCH_APPROVAL"
     assert status["registered_engine_count"] == len(ENGINE_IDS) == 8
