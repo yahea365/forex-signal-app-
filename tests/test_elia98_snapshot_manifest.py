@@ -16,7 +16,7 @@ def base_snapshot():
                         "low": 1.0, "close": 1.15, "complete": True}],
             },
         },
-        "dxy": {"ts": 1_998_000, "value": 100.2, "source": "BiQuote:DXY"},
+        "dxy": {"ts": 1_998_000, "value": 100.2, "source": "BiQuote:DXY",\n                "bars": [{"ts": 1_000_000, "open": 100.0, "high": 101.0,\n                          "low": 99.0, "close": 100.5}]},
         "news": {"events": [
             {"id": "n1", "currency": "USD", "event_at_ms": 2_500_000,
              "source": "BiQuote calendar", "impact": "high"},
@@ -68,3 +68,9 @@ def test_snapshot_input_is_not_mutated():
     before = repr(snapshot)
     build(snapshot)
     assert repr(snapshot) == before
+
+def test_dxy_h1_candles_are_manifested_at_close_time():
+    manifest = build(base_snapshot())
+    dxy_bar = next(r for r in manifest.records if r.instrument == "DXY:H1")
+    assert dxy_bar.event_ts_ms == 4_600_000
+    assert dxy_bar.kind == "candle"
