@@ -129,3 +129,26 @@ def test_trade_manager_prioritizes_stop_protection():
     )
     assert result["action"] == "EXIT_AT_STOP_RECOMMENDATION"
     assert result["execution_enabled"] is False
+
+
+
+def test_multiday_open_signal_uses_its_seven_day_expiry(monkeypatch):
+    import time
+    from app.quant_lab import auto_signal_history
+    from app.quant_lab.portfolio_intelligence import apply_correlation_and_trade_management
+
+    now_ms = int(time.time() * 1000)
+    monkeypatch.setattr(auto_signal_history, "list_signal_history", lambda limit=300: {
+        "items": [{
+            "id": "multi-day-open", "symbol": "EURUSD", "direction": "BUY",
+            "entry": 1.1, "stop_loss": 1.09, "take_profits": [1.12, 1.14, 1.16],
+            "status": "OPEN", "created_ms": now_ms - 48 * 3_600_000,
+            "expires_minutes": 10080,
+        }]
+    })
+    analysis = {"symbols": {"EURUSD": {"signals": []}}}
+    snapshot = {"now_ms": now_ms, "quotes": {"EURUSD": {"bid": 1.1, "ask": 1.1001}},
+                "bars": {}}
+    result = apply_correlation_and_trade_management(analysis, snapshot)
+    managed = result["open_position_management"][0]["management"]
+    assert managed["action"] == "HOLD"

@@ -82,6 +82,14 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
             soft_vetoes = list(signal.get("soft_vetoes") or [])
             reasons = list(hard) + list(incomplete)
             for warning in warnings:
+                if str(warning) == "LOW_LIQUIDITY_SESSION":
+                    # Low liquidity is a visible caution, not a standalone signal veto.
+                    # Keep the warning and halve the research risk budget.
+                    veto_balancer.apply_soft_mode("LOW_LIQUIDITY_SESSION", signal, multiplier=0.5)
+                    if "LOW_LIQUIDITY_SESSION" not in soft_vetoes:
+                        soft_vetoes.append("LOW_LIQUIDITY_SESSION")
+                    reasons.append("LOW_LIQUIDITY_SESSION")
+                    continue
                 if str(warning) in HARD_VETOES:
                     if str(warning) not in hard:
                         hard.append(str(warning))
