@@ -22,7 +22,7 @@ def test_all_eight_engines_are_registered_and_48_outputs_exist():
     assert all(item["side"] == "WAIT" for item in status["outputs"])
     assert all(item["evaluated"] is False for item in status["outputs"])
     assert all(item["execution_enabled"] is False for item in status["outputs"])
-    assert all(item["method_mapping_status"] == "UNRESOLVED" for item in status["outputs"])
+    assert all(item["method_mapping_status"] == "NOT_CLAIMED" for item in status["outputs"])
     assert status["can_modify_elia_quant_signals"] is False
 
 
