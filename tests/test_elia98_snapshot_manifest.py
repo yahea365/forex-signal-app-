@@ -6,7 +6,7 @@ from app.quant_lab.elia98.snapshot_manifest import manifest_from_snapshot
 def base_snapshot():
     return {
         "provider": "BiQuote",
-        "received_at_ms": 2_000_000,
+        "received_at_ms": 5_000_000,
         "quotes": {
             "EURUSD": {"ts": 1_999_000, "bid": 1.1, "ask": 1.1001, "source": "BiQuote:spot"},
         },
@@ -18,7 +18,7 @@ def base_snapshot():
         },
         "dxy": {"ts": 1_998_000, "value": 100.2, "source": "BiQuote:DXY",\n                "bars": [{"ts": 1_000_000, "open": 100.0, "high": 101.0,\n                          "low": 99.0, "close": 100.5}]},
         "news": {"events": [
-            {"id": "n1", "currency": "USD", "event_at_ms": 2_500_000,
+            {"id": "n1", "currency": "USD", "event_at_ms": 5_500_000,
              "source": "BiQuote calendar", "impact": "high"},
             {"id": "n2", "currency": "EUR", "event_at_ms": None,
              "source": "BiQuote calendar"},
@@ -49,7 +49,7 @@ def test_future_scheduled_news_is_preserved_if_snapshot_known():
     manifest = build(base_snapshot())
     news = next(r for r in manifest.records if r.kind == "news")
     assert news.event_ts_ms == 2_500_000
-    assert news.available_ts_ms == 2_000_000
+    assert news.available_ts_ms == 5_000_000
 
 
 def test_news_without_exact_time_is_not_guessed():
