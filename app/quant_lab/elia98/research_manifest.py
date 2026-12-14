@@ -167,7 +167,7 @@ RESEARCH_MANIFEST = {
         ],
     },
     "market_and_system_constraints": {
-        "data": "Read-only BiQuote live EURUSD/GBPUSD quotes and public Dukascopy history",
+        "data": "Read-only shared ELIA QUANT market snapshot for EURUSD/GBPUSD; no independent provider polling or separate JForex account is required by ELIA 98",
         "timeframes": ["M5", "M15", "H1", "H4", "D1", "W1"],
         "validation": ["timestamp freshness", "closed OHLC bars", "Bid/Ask",
                        "spread", "tick provenance", "slippage", "costs"],
