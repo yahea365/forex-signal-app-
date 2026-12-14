@@ -7,6 +7,7 @@ or a preregistered latency reconstruction, is mandatory.
 from __future__ import annotations
 
 from typing import Any, Mapping, Sequence
+import math
 
 from .label_contracts import Quote
 
@@ -64,7 +65,10 @@ def first_touch_on_tick_stream(
         raise ValueError("INVALID_SIDE")
     if entry_ts_ms < 0 or end_ts_ms < entry_ts_ms:
         raise ValueError("INVALID_REPLAY_INTERVAL")
-    if stop_price <= 0 or target_price <= 0:
+    if (not isinstance(stop_price, (int, float)) or isinstance(stop_price, bool)
+            or not isinstance(target_price, (int, float)) or isinstance(target_price, bool)
+            or not math.isfinite(stop_price) or not math.isfinite(target_price)
+            or stop_price <= 0 or target_price <= 0):
         raise ValueError("INVALID_BARRIER")
     if (side == "BUY" and stop_price >= target_price) or (
         side == "SELL" and target_price >= stop_price
@@ -83,7 +87,7 @@ def first_touch_on_tick_stream(
             bid, ask = float(tick["bid"]), float(tick["ask"])
         except (KeyError, TypeError, ValueError, OverflowError) as exc:
             raise ValueError("INVALID_TICK_PRICE") from exc
-        if bid <= 0 or ask < bid:
+        if not math.isfinite(bid) or not math.isfinite(ask) or bid <= 0 or ask < bid:
             raise ValueError("INVALID_TICK_PRICE")
         eligible.append((event_ts, tick_id, bid if side == "BUY" else ask))
 
