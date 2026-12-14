@@ -197,6 +197,9 @@ def test_elia98_is_a_separate_removable_tab_inside_elia_quant():
     remover = (root / "scripts/remove_elia98.py").read_text(encoding="utf-8")
 
     assert 'data-tab="elia98"' in shell
+    assert 'data-home-tab="elia98"' in shell
+    assert "ایلیا ۹۸" in shell
+    assert "۱۶ بخش تخصصی" in shell
     assert 'data-panel="elia98"' in shell
     assert 'src="/elia98"' in shell
     assert "<!-- BEGIN OPTIONAL ELIA98 NAV -->" in shell
