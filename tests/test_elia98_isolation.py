@@ -185,8 +185,8 @@ def test_elia98_is_a_separate_removable_tab_inside_elia_quant():
     assert 'data-tab="elia98"' in shell
     assert 'data-panel="elia98"' in shell
     assert 'src="/elia98"' in shell
-    assert "# BEGIN OPTIONAL ELIA98 NAV" in shell
-    assert "# BEGIN OPTIONAL ELIA98 PANEL" in shell
+    assert "<!-- BEGIN OPTIONAL ELIA98 NAV -->" in shell
+    assert "<!-- BEGIN OPTIONAL ELIA98 PANEL -->" in shell
     assert "# BEGIN OPTIONAL ELIA98 MODULE" in api
     assert "shutil.rmtree(path)" in remover
     assert 'glob("test_elia98_*.py")' in remover
