@@ -6,7 +6,7 @@ from app.quant_lab.scalping import (
     ScalpConfig, ScalpContext, ScalpDecisionEngine, ScalpTracker,
     ScalpCandidate, ScalpMetrics, ScalpModelGate, ScalpBacktest,
     frame_from_snapshot, gate_news, gate_data, gate_session, events_for_pair,
-    evaluate_scalp_snapshot, _probability_up,
+    evaluate_scalp_snapshot, _probability_up, valid_price_geometry,
 )
 
 
@@ -352,3 +352,16 @@ def test_probationary_release_only_publishes_gated_directional_decisions():
     assert _scalp_release_status("SELL") == "PROBATIONARY_ACTIVE"
     assert _scalp_release_status("NO_TRADE") == "WAIT"
     assert _scalp_release_status("WAIT") == "WAIT"
+
+
+def test_stop_and_target_geometry_is_side_aware_including_usdjpy_sell():
+    assert valid_price_geometry("SELL", 161.841, 161.941, [161.741, 161.641, 161.541])
+    assert not valid_price_geometry("SELL", 161.841, 161.698, [161.600, 161.431, 161.262])
+    assert valid_price_geometry("BUY", 1.0800, 1.0790, [1.0810, 1.0820, 1.0830])
+    assert not valid_price_geometry("BUY", 1.0800, 1.0810, [1.0820])
+
+
+def test_scalp_config_explicitly_enables_eurusd_and_gbpusd():
+    cfg = ScalpConfig()
+    assert "EURUSD" in cfg.enabled_pairs
+    assert "GBPUSD" in cfg.enabled_pairs
