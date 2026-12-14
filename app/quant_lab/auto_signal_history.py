@@ -120,16 +120,14 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                 exit_events.append({"id": event_id, "symbol": row["symbol"], "event": event_type,
                                     "signal_id": row["id"], "message": message,
                                     "details": exit_committee})
-            # EXIT_NOW closes the ELIA QUANT virtual signal record at the latest
-            # executable-side quote. This is not a broker order or real-position close.
+            # Resolve price-based TP/SL before advisory committee exits. A valid
+            # target/stop touch must never be hidden by EXIT_NOW on the same poll.
             price = _price(snapshot, row["symbol"], row["direction"])
-            if exit_committee.get("action") == "EXIT_NOW" and price is not None:
-                new_status, reason = "EXIT_BY_COMMITTEE", str(exit_committee.get("action_label_fa") or "خروج توسط کمیته خروج")
-            elif price is None:
+            if price is None:
                 continue
             # Conservative ordering: a quote beyond SL is recorded as SL.
             # A single quote cannot prove the intraperiod order of SL/TP.
-            elif stop is not None and _crossed(row["direction"], price, float(stop), True):
+            if stop is not None and _crossed(row["direction"], price, float(stop), True):
                 new_status, reason = "SL", "حد ضرر لمس شد"
             else:
                 # One polling interval may jump across several target levels.
@@ -144,6 +142,12 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                     else:
                         new_status = f"TP{target_index}"
                         reason = f"هدف {target_index} لمس شد"
+                elif exit_committee.get("action") == "EXIT_NOW":
+                    # Multi-factor manual-risk exit is considered only when neither
+                    # the current stop nor the next target was touched.
+                    new_status, reason = "EXIT_BY_COMMITTEE", str(
+                        exit_committee.get("action_label_fa") or "خروج توسط کمیته خروج"
+                    )
             if new_status != status:
                 con.execute("UPDATE signals SET status=?,current_target=?,updated_ms=?,outcome_price=?,reason=? WHERE id=?",
                     (new_status, target_index, now, price, reason, row["id"]))
