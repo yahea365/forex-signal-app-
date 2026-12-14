@@ -335,6 +335,8 @@ class ScalpDecisionEngine:
         if not ok: return no_trade(why)
         raw_probs = (ctx.model_probability_down, ctx.model_probability_flat, ctx.model_probability_up)
         model_available = all(value is not None for value in raw_probs)
+        if not model_available and pair not in ("EURUSD", "GBPUSD"):
+            return no_trade("NO_VALIDATED_THREE_CLASS_PROBABILITY")
         distribution = None
         if model_available:
             try:
