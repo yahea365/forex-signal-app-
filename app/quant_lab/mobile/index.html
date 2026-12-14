@@ -16,7 +16,7 @@
  <label class="theme-picker" for="eliaThemeSelect"><span>🎨 تم</span><select id="eliaThemeSelect" aria-label="انتخاب پوسته"><option value="quant-draw" selected>Quant Draw · مشکی نئونی</option><option value="dark-pro">Dark Pro · مشکی طلایی</option><option value="midnight-blue">Midnight Blue · آبی نئونی</option><option value="light-premium">Light Premium · روشن</option></select></label>
 </header>
 <div id="globalCurrencyImpactBanner" class="currency-impact-stack" role="status" aria-live="polite" hidden></div>
-<section class="hero">
+<section class="hero" data-shared-scope="home-only">
  <h1>موتور پژوهشی هشت‌هسته‌ای</h1>
  <p>اسکالپ، سوئینگ، چندروزه، برگشت روند، آمار و احتمال، هوش مصنوعی، DXY و اخبار اقتصادی. خروجی‌ها پژوهشی‌اند و هیچ معامله‌ای به‌صورت خودکار اجرا نمی‌شود.</p>
  <div class="row wrap-actions"><button id="checkServer" class="btn secondary">بررسی سرور</button><button id="testNotification" class="btn secondary" onclick="testNativeNotification()">فعال‌سازی اعلان‌ها</button></div>
@@ -43,7 +43,7 @@
 <main>
 <section id="panel-analysis" role="tabpanel" data-panel="analysis">
  <div class="home-pages-section">
-  <div class="home-pages-heading"><div><h2>همه بخش‌های ELIA QUANT</h2><p>برای ورود به هر بخش، کارت مربوطه را انتخاب کن.</p></div><span>۱۵ بخش تخصصی</span></div>
+  <div class="home-pages-heading"><div><h2>همه بخش‌های ELIA QUANT</h2><p>برای ورود به هر بخش، کارت مربوطه را انتخاب کن.</p></div><span>۱۴ صفحه اختصاصی</span></div>
   <div class="home-page-grid" aria-label="فهرست کامل صفحات برنامه">
    <button type="button" class="home-page-tile" data-home-tab="signals"><span class="home-tile-icon">🎯</span><span><b>سیگنال‌ها</b><small>ورود، حد ضرر و اهداف</small></span><i>←</i></button>
    <button type="button" class="home-page-tile" data-home-tab="scalping"><span class="home-tile-icon">⚡</span><span><b>موتور اسکالپ</b><small>تحلیل کوتاه‌مدت و نتیجه‌ها</small></span><i>←</i></button>
@@ -93,7 +93,7 @@
 </section>
 <section id="panel-news" role="tabpanel" data-panel="news" hidden>
  <div id="newsUpcomingImpactBanner" class="news-impact-stack" role="status" aria-live="polite"><div class="news-impact-title">هشدار خبر مهم · در انتظار تقویم زنده</div><div class="news-impact-ribbon white"><div><b>وضعیت خبر</b><span>پس از دریافت دادهٔ معتبر نمایش داده می‌شود.</span></div></div></div>
- <div class="panel"><h2>اخبار اقتصادی</h2><p class="muted">تقویم اخبار مرتبط با USD، EUR و GBP؛ هشدارهای خبر پراثر و واکنش پس از انتشار. اخبار زمینه تحلیلی هستند و به‌تنهایی سیگنال را مسدود نمی‌کنند.</p><div class="row"><button id="newsRefreshButton" class="btn secondary">به‌روزرسانی اخبار و تقویم</button></div><div id="newsPageOutput" class="empty">در انتظار داده تقویم…</div>
+ <div class="panel"><h2>اخبار اقتصادی</h2><p class="muted">تقویم اخبار مرتبط با USD، EUR، GBP و JPY؛ هشدارهای خبر پراثر و واکنش قیمت پس از انتشار. اخبار زمینه تحلیلی هستند و به‌تنهایی سیگنال را مسدود نمی‌کنند.</p><div class="row"><button id="newsRefreshButton" class="btn secondary">به‌روزرسانی اخبار و تقویم</button></div><div id="newsPageOutput" class="empty">در انتظار داده تقویم…</div>
   <h3>ELIA NEWS INTELLIGENCE · مدل پنج‌مرحله‌ای</h3><p class="small">تحلیل قبل از خبر، پنجره توقف، اسپایک، اصلاح و ادامه روند؛ خروجی پژوهشی و بدون دخالت در سیگنال‌های اصلی.</p><div id="newsIntelligenceOutput" class="empty">در انتظار تحلیل موتور هوشمندی خبر…</div></div>
 </section>
 <section id="panel-dxy" role="tabpanel" data-panel="dxy" hidden>
