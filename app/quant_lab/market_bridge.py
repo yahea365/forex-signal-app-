@@ -1,10 +1,8 @@
-"""Read-only market data bridge from ELIA TRADE into isolated ELIA QUANT.
+"""Independent, read-only market-data bridge for ELIA QUANT.
 
-Only HTTP GET requests are made to ELIA TRADE endpoints. No production writes,
-credentials, broker routes, or order endpoints are used. Live top-of-book quotes
-are independently validated against the same public BiQuote feed family used
-as ELIA TRADE's keyless fallback because ELIA TRADE intentionally does not
-expose raw bid/ask values on its public status endpoint.
+Market prices, closed OHLC candles, DXY and calendar data are sourced directly
+from their providers. No ELIA TRADE service, token, broker route or order API
+is required or called. Invalid or incomplete provider data remains unavailable.
 """
 from __future__ import annotations
 
@@ -147,7 +145,7 @@ def _refresh_predictive_m15_history(snapshot: dict[str, Any], now_ms: int) -> di
         details[symbol] = {
             "state": "READY" if len(combined) >= 520 else "INSUFFICIENT",
             "bars": len(combined),
-            "source": "Dukascopy 45-day tick history + live ELIA TRADE M15" if history else "ELIA TRADE M15 only",
+            "source": "Dukascopy 45-day tick history + live provider M15" if history else "provider M15 only",
             "latest_bar_ts": combined[-1]["ts"] if combined else None,
         }
     return {"symbols": details, "cache_refreshed": refreshed,
@@ -341,7 +339,7 @@ def _merge_persisted_pair_candles(snapshot: dict[str, Any], report: dict[str, An
             if rows:
                 report.setdefault("candles", {}).setdefault(symbol, {})[timeframe] = {
                     "state": "READY", "count": len(rows),
-                    "source": "ELIA TRADE validated OHLC + persistent holiday history",
+                    "source": "validated provider OHLC + persistent holiday history",
                     "last_bar_ts": rows[-1]["ts"],
                 }
 
@@ -349,7 +347,7 @@ def _merge_persisted_pair_candles(snapshot: dict[str, Any], report: dict[str, An
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         temporary = cache_path.with_suffix(cache_path.suffix + ".tmp")
         temporary.write_text(json.dumps({
-            "updated_at_ms": now_ms, "source": "validated closed ELIA TRADE OHLC",
+            "updated_at_ms": now_ms, "source": "validated closed provider OHLC",
             "bars": merged_root,
         }, ensure_ascii=False), encoding="utf-8")
         temporary.replace(cache_path)
@@ -500,22 +498,40 @@ def _fetch_biquote_dxy(client: httpx.Client, now_ms: int) -> dict[str, Any]:
         "execution_enabled": False,
     }
 
+def _fetch_biquote_fx_candles(client: httpx.Client, symbol: str,
+                                timeframe: str, now_ms: int) -> list[dict[str, Any]]:
+    """Fetch real, closed OHLC candles directly from BiQuote; never synthesize gaps."""
+    intervals = {"M5": "5m", "M15": "15m", "H1": "1h", "H4": "4h", "D1": "1d"}
+    duration = FRAME_MS[timeframe]
+    payload = _get_json(client, f"https://biquote.io/api/{symbol}/ohlc",
+                        {"interval": intervals[timeframe], "limit": 200})
+    rows = payload.get("bars")
+    if not isinstance(rows, list):
+        raise ValueError("BiQuote OHLC payload has no bars array")
+    clean: dict[int, dict[str, Any]] = {}
+    for row in rows:
+        if not isinstance(row, dict) or row.get("isOpen") is True or row.get("complete") is False:
+            continue
+        ts = _timestamp(row.get("openTime") or row.get("timestamp") or row.get("ts") or row.get("time"))
+        try:
+            o, h, low, close = (float(row[k]) for k in ("open", "high", "low", "close"))
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+        import math
+        if (ts is None or ts <= 0 or ts + duration > now_ms
+                or not all(math.isfinite(v) for v in (o, h, low, close))
+                or not 0 < low <= min(o, close) <= max(o, close) <= h):
+            continue
+        clean[ts] = {"ts": ts, "open": o, "high": h, "low": low,
+                     "close": close, "complete": True}
+    result = [clean[k] for k in sorted(clean)]
+    if len(result) < 60:
+        raise ValueError(f"BiQuote {symbol} {timeframe}: fewer than 60 valid closed candles")
+    return result[-200:]
+
+
 def build_readonly_snapshot() -> dict[str, Any]:
-    """Collect timestamped candles/context with read-only GET requests only."""
-    base = os.environ.get("ELIA_TRADE_READONLY_BASE_URL", "").strip().rstrip("/")
-    if not base:
-        return {"state": "NOT_CONFIGURED",
-                "reason": "ELIA_TRADE_READONLY_BASE_URL روی سرویس پژوهشی تنظیم نشده است."}
-    if not base.startswith("https://"):
-        return {"state": "INVALID_CONFIGURATION",
-                "reason": "آدرس منبع ELIA TRADE باید HTTPS باشد."}
-
-    readonly_token = os.environ.get("ELIA_QUANT_READONLY_TOKEN", "").strip()
-    if not readonly_token:
-        return {"state": "NOT_CONFIGURED",
-                "reason": "توکن اختصاصی فقط‌خواندنی ELIA TRADE در ELIA QUANT تنظیم نشده است."}
-
-    readonly_headers = {"X-Elia-Quant-Readonly": readonly_token}
+    """Collect independently sourced quotes, closed candles and market context."""
     now_ms = int(time.time() * 1000)
     snapshot: dict[str, Any] = {
         "bars": {s: {tf: [] for tf in TIMEFRAMES} for s in SYMBOLS},
@@ -524,68 +540,34 @@ def build_readonly_snapshot() -> dict[str, Any]:
         "news": {"status": "unknown", "events": []},
         "rate_differentials": {},
         "now_ms": now_ms,
-        "source": "ELIA_TRADE_READ_ONLY_MIRROR",
+        "source": "INDEPENDENT_PROVIDER_FEEDS",
     }
     report: dict[str, Any] = {
-        "state": "PARTIAL", "source": base,
+        "state": "PARTIAL", "source": "BiQuote + Dukascopy",
         "read_only": True, "write_requests": 0,
         "candles": {}, "quotes": {}, "context": {},
         "execution_enabled": False,
+        "elia_trade_dependency": False,
     }
     timeout = httpx.Timeout(12.0, connect=5.0)
     with httpx.Client(timeout=timeout, follow_redirects=False) as client:
-        # The existing ELIA TRADE endpoints are GET-only and return audited,
-        # closed OHLC bars; each symbol/timeframe is handled independently.
         for symbol in SYMBOLS:
             report["candles"][symbol] = {}
-            if symbol == "USDJPY":
-                # ELIA TRADE exposes EURUSD/GBPUSD candles only. USDJPY is
-                # supplied by the independent Dukascopy M15 history path below;
-                # M5 is optional only when the Dukascopy tick-derived history is stale or unavailable.
-                for timeframe in TIMEFRAMES:
-                    report["candles"][symbol][timeframe] = {
-                        "state": "UNAVAILABLE" if timeframe == "M5" else "PENDING_FALLBACK",
-                        "count": 0,
-                        "reason": "USDJPY M5 uses genuine Dukascopy tick-derived candles when fresh; otherwise it remains optional",
-                    }
-                continue
             for timeframe in TIMEFRAMES:
                 try:
-                    data = _get_json(client, base + "/api/candles",
-                                     {"symbol": symbol, "timeframe": timeframe, "limit": 300},
-                                     extra_headers=readonly_headers)
-                    rows = data.get("candles")
-                    if data.get("valid") is True and isinstance(rows, list):
-                        clean = []
-                        duration = FRAME_MS[timeframe]
-                        for row in rows:
-                            if not isinstance(row, dict):
-                                continue
-                            try:
-                                ts = int(row["ts"])
-                                o, h, low, c = (float(row[k]) for k in
-                                                ("open", "high", "low", "close"))
-                            except (KeyError, TypeError, ValueError, OverflowError):
-                                continue
-                            if (ts > 0 and 0 < low <= min(o, c) <= max(o, c) <= h
-                                    and ts + duration <= now_ms):
-                                clean.append({"ts": ts, "open": o, "high": h,
-                                              "low": low, "close": c, "complete": True})
-                        clean.sort(key=lambda x: x["ts"])
-                        # Do not synthesize missing frames or fill from another timeframe.
-                        snapshot["bars"][symbol][timeframe] = clean[-300:]
-                        report["candles"][symbol][timeframe] = {
-                            "state": "READY" if clean else "EMPTY",
-                            "count": len(clean), "source": data.get("source"),
-                            "last_bar_ts": clean[-1]["ts"] if clean else None,
-                        }
-                    else:
-                        report["candles"][symbol][timeframe] = {
-                            "state": "UNAVAILABLE", "count": 0,
-                            "reason": data.get("message", "منبع کندل معتبر در دسترس نیست")}
+                    clean = _fetch_biquote_fx_candles(client, symbol, timeframe,
+                                                       int(time.time() * 1000))
+                    snapshot["bars"][symbol][timeframe] = clean
+                    report["candles"][symbol][timeframe] = {
+                        "state": "READY", "count": len(clean),
+                        "source": "BiQuote closed OHLC",
+                        "last_bar_ts": clean[-1]["ts"],
+                    }
                 except Exception as exc:
                     report["candles"][symbol][timeframe] = {
-                        "state": "ERROR", "count": 0, "reason": type(exc).__name__}
+                        "state": "UNAVAILABLE", "count": 0,
+                        "reason": type(exc).__name__,
+                    }
 
         # DXY is fetched independently from the same read-only BiQuote feed.
         # ELIA TRADE's legacy market-context route is not guaranteed to expose DXY.
@@ -632,41 +614,13 @@ def build_readonly_snapshot() -> dict[str, Any]:
                 report["quotes"][symbol] = {"state": "UNAVAILABLE",
                                             "reason": type(exc).__name__}
 
-        # This GET refreshes the existing ELIA TRADE market-context cache; it
-        # does not alter settings or execute any trading operation.
-        try:
-            context = _get_json(client, base + "/api/market-context",
-                                extra_headers=readonly_headers)
-            dxy = context.get("dxy")
-            calendar = context.get("forex_calendar")
-            if (isinstance(dxy, dict) and dxy.get("value") and dxy.get("source")
-                    and isinstance(dxy.get("ts"), int)):
-                # Prefer the independently timestamp-validated BiQuote DXY
-                # result; use the mirror only when it is actually complete.
-                if not snapshot.get("dxy", {}).get("value"):
-                    snapshot["dxy"] = dxy
-            if isinstance(calendar, dict):
-                normalized_news = dict(calendar)
-                # The shared gate consumes the common normalized "clear" state.
-                # BiQuote uses "available" for a complete, validated calendar.
-                if (normalized_news.get("status") == "available"
-                        and normalized_news.get("coverage_complete") is True
-                        and normalized_news.get("truncated") is not True):
-                    normalized_news["status"] = "clear"
-                normalized_news.setdefault("checked_at", context.get("fetched_at", now_ms))
-                normalized_news.setdefault("truncated", False)
-                snapshot["news"] = normalized_news
-            report["context"] = {
-                "dxy": {"state": dxy.get("status", "unknown") if isinstance(dxy, dict) else "unknown",
-                        "source": dxy.get("source") if isinstance(dxy, dict) else None,
-                        "ts": dxy.get("ts") if isinstance(dxy, dict) else None},
-                "news": {"state": calendar.get("status", "unknown") if isinstance(calendar, dict) else "unknown",
-                         "source": calendar.get("source") if isinstance(calendar, dict) else None,
-                         "event_count": len(calendar.get("events", [])) if isinstance(calendar, dict) and isinstance(calendar.get("events"), list) else 0,
-                         "coverage_complete": bool(calendar.get("coverage_complete")) if isinstance(calendar, dict) else False},
-            }
-        except Exception as exc:
-            report["context"] = {"state": "UNAVAILABLE", "reason": type(exc).__name__}
+        # No ELIA TRADE mirror is queried. BiQuote DXY above and the
+        # independent BiQuote calendar fallback below provide market context.
+        report.setdefault("context", {}).setdefault("news", {
+            "state": "PENDING_INDEPENDENT_CALENDAR",
+            "source": "BiQuote Economic Calendar",
+            "coverage_complete": False,
+        })
 
     # Independent calendar fallback: the mirror may have no configured Finance Calendar
     # key or may return an incomplete schedule. Reuse a process-wide client so its
@@ -764,6 +718,6 @@ def build_readonly_snapshot() -> dict[str, Any]:
     report["state"] = "READY" if candle_ready == len(required_timeframes) and quotes_ready == len(SYMBOLS) else "PARTIAL"
     snapshot["now_ms"] = int(time.time() * 1000)
     report["snapshot_created_at"] = snapshot["now_ms"]
-    report["note"] = ("داده کندل از API فقط‌خواندنی ELIA TRADE؛ قیمت لحظه‌ای از BiQuote؛ "
-                      "DXY و تقویم از زمینه بازار ELIA TRADE. داده ناقص به‌صورت مصنوعی تکمیل نمی‌شود.")
+    report["note"] = ("قیمت و کندل از BiQuote، تاریخچه تکمیلی از Dukascopy؛ "
+                      "DXY و تقویم مستقل. وابستگی به ELIA TRADE وجود ندارد و داده ناقص مصنوعی تکمیل نمی‌شود.")
     return {"state": report["state"], "snapshot": snapshot, "report": report}
