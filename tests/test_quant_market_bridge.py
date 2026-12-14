@@ -300,15 +300,15 @@ def test_eur_gbp_closed_candles_are_persisted_for_holidays(tmp_path, monkeypatch
     first_report = {"candles": {}}
     market_bridge._merge_persisted_pair_candles(first, first_report, now)
     assert cache_path.is_file()
-    assert len(first["bars"]["EURUSD"]["H1"]) == 30
+    assert len(first["bars"]["EURUSD"]["H1"]) == 20
     assert first_report["candles"]["GBPUSD"]["H1"]["state"] == "READY"
 
     holiday_snapshot = {"bars": {symbol: {"H1": []} for symbol in ("EURUSD", "GBPUSD")}}
     holiday_report = {"candles": {}}
     market_bridge._merge_persisted_pair_candles(holiday_snapshot, holiday_report, now + 60_000)
-    assert len(holiday_snapshot["bars"]["EURUSD"]["H1"]) == 30
-    assert len(holiday_snapshot["bars"]["GBPUSD"]["H1"]) == 30
-    assert holiday_report["candles"]["EURUSD"]["H1"]["count"] == 30
+    assert len(holiday_snapshot["bars"]["EURUSD"]["H1"]) == 20
+    assert len(holiday_snapshot["bars"]["GBPUSD"]["H1"]) == 20
+    assert holiday_report["candles"]["EURUSD"]["H1"]["count"] == 20
 
 
 
