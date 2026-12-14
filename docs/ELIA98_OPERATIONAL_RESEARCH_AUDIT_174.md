@@ -16,6 +16,8 @@ The Dukascopy Bid/Ask iterator now records, for each returned tick:
 
 The payload hash identifies the exact downloaded archive bytes. Retrieval time is evidence of when this research process downloaded the archive; it is **not** evidence of when a trading system originally received the historical tick.
 
+A new `iter_dukascopy_archive_days` interface also emits one record for every requested symbol/day, including `DOWNLOADED`, `EMPTY`, and `NOT_FOUND` results. Each day record carries retrieval time, HTTP status, URL, payload hash and available HTTP validators. The legacy tick iterator remains compatible and yields only tick rows.
+
 ## 174.2 — Fail-closed handling of incomplete downloads
 
 Timeout and network errors now raise `DUKASCOPY_ARCHIVE_DAY_FETCH_FAILED` instead of silently skipping a day. This prevents a partial multi-day sample from being mistaken for a complete one.
@@ -46,7 +48,7 @@ Added tests for:
 
 - Historical system-availability timestamps remain unknown; archive retrieval metadata does not reconstruct them.
 - No actual feed-arrival telemetry or preregistered latency reconstruction is available yet.
-- 404/410 day-level records are not yet persisted in a separate archive-day manifest.
+- Day-level archive results are now exposed by an iterator; persistence into a durable dataset manifest/index is still pending.
 - Tick touch outcomes are not broker fills.
 - Fill probability, economic replay, walk-forward/OOS, purge/embargo/CPCV and scientific acceptance have not been executed.
 - No real historical dataset has yet been declared complete or accepted.
