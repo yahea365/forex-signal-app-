@@ -16,7 +16,11 @@ def base_snapshot():
                         "low": 1.0, "close": 1.15, "complete": True}],
             },
         },
-        "dxy": {"ts": 1_998_000, "value": 100.2, "source": "BiQuote:DXY",\n                "bars": [{"ts": 1_000_000, "open": 100.0, "high": 101.0,\n                          "low": 99.0, "close": 100.5}]},
+        "dxy": {
+            "ts": 1_998_000, "value": 100.2, "source": "BiQuote:DXY",
+            "bars": [{"ts": 1_000_000, "open": 100.0, "high": 101.0,
+                      "low": 99.0, "close": 100.5}],
+        },
         "news": {"events": [
             {"id": "n1", "currency": "USD", "event_at_ms": 5_500_000,
              "source": "BiQuote calendar", "impact": "high"},
@@ -35,20 +39,20 @@ def build(snapshot):
 
 def test_snapshot_manifest_uses_receipt_time_as_availability():
     manifest = build(base_snapshot())
-    assert manifest.decision_ts_ms == 2_000_000
-    assert all(r.available_ts_ms == 2_000_000 for r in manifest.records)
+    assert manifest.decision_ts_ms == 5_000_000
+    assert all(r.available_ts_ms == 5_000_000 for r in manifest.records)
 
 
 def test_candle_event_time_is_close_not_open():
     manifest = build(base_snapshot())
-    candle = next(r for r in manifest.records if r.kind == "candle")
+    candle = next(r for r in manifest.records if r.instrument == "EURUSD:M5")
     assert candle.event_ts_ms == 1_800_000
 
 
 def test_future_scheduled_news_is_preserved_if_snapshot_known():
     manifest = build(base_snapshot())
     news = next(r for r in manifest.records if r.kind == "news")
-    assert news.event_ts_ms == 2_500_000
+    assert news.event_ts_ms == 5_500_000
     assert news.available_ts_ms == 5_000_000
 
 
@@ -68,6 +72,7 @@ def test_snapshot_input_is_not_mutated():
     before = repr(snapshot)
     build(snapshot)
     assert repr(snapshot) == before
+
 
 def test_dxy_h1_candles_are_manifested_at_close_time():
     manifest = build(base_snapshot())
