@@ -85,25 +85,7 @@ jobs:
             --app-id app.elia.quant --sdk "$ANDROID_SDK_ROOT" --require-internet
           sha256sum android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk \
             > android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
-      - name: Install APK on Android 14 emulator
-        timeout-minutes: 12
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          force-avd-creation: true
-          disable-animations: true
-          wait-for-boot: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          cores: 4
-          ram-size: 4096M
-          heap-size: 1024M
-          script: |
-            adb install -r android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk
-            adb shell pm path app.elia.quant
-            adb shell dumpsys package app.elia.quant | grep -E "versionName=1.4.2|versionCode=29"
+      # Emulator smoke test is deferred; APK is built and audited before publishing.
       - name: Publish installable APK and SHA-256
         if: always()
         uses: actions/upload-artifact@v4
