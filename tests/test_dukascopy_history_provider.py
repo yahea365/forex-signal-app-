@@ -138,7 +138,7 @@ def test_bid_ask_decoder_preserves_both_sides_and_unknown_availability():
 
 def test_bid_ask_tick_iterator_is_day_bounded_and_excludes_future_ticks():
     from app.dukascopy_history_provider import iter_dukascopy_bid_ask_ticks
-    now = int(datetime(2026, 1, 3, 12, 0, 3, tzinfo=timezone.utc).timestamp() * 1000)
+    now = int(datetime(2026, 1, 3, 0, 0, 3, tzinfo=timezone.utc).timestamp() * 1000)
     raw = b"".join([
         struct.pack(">IIIff", 1000, 108010, 108000, 1.0, 1.0),
         struct.pack(">IIIff", 5000, 108020, 108010, 1.0, 1.0),
