@@ -118,3 +118,55 @@ def test_usdjpy_bi5_decoder_uses_three_decimal_point_scale():
     base=int(datetime(2026,1,1,tzinfo=timezone.utc).timestamp()*1000)
     ticks=_decode_day(lzma.compress(raw),base,point=1000)
     assert ticks==[(base+1000,155.118)]
+
+
+
+def test_bid_ask_decoder_preserves_both_sides_and_unknown_availability():
+    from app.dukascopy_history_provider import _decode_day_bid_ask
+    raw = struct.pack(">IIIff", 1000, 108010, 108000, 2.5, 3.5)
+    base = int(datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp() * 1000)
+    ticks = _decode_day_bid_ask(lzma.compress(raw), base)
+    assert len(ticks) == 1
+    assert ticks[0]["bid"] == 1.08
+    assert ticks[0]["ask"] == 1.0801
+    assert ticks[0]["event_ts_ms"] == base + 1000
+    assert ticks[0]["bid_volume"] == 3.5
+    assert ticks[0]["ask_volume"] == 2.5
+    assert ticks[0]["availability_ts_ms"] is None
+    assert ticks[0]["availability_status"] == "UNKNOWN_ARCHIVE_RETRIEVAL_TIME"
+
+
+def test_bid_ask_tick_iterator_is_day_bounded_and_excludes_future_ticks():
+    from app.dukascopy_history_provider import iter_dukascopy_bid_ask_ticks
+    now = int(datetime(2026, 1, 3, 12, 0, 3, tzinfo=timezone.utc).timestamp() * 1000)
+    raw = b"".join([
+        struct.pack(">IIIff", 1000, 108010, 108000, 1.0, 1.0),
+        struct.pack(">IIIff", 5000, 108020, 108010, 1.0, 1.0),
+    ])
+    class Bi5Response:
+        status_code = 200
+        content = lzma.compress(raw)
+        def raise_for_status(self): return None
+    class Bi5Client:
+        def __init__(self): self.calls = []
+        def get(self, url, **kwargs):
+            self.calls.append(url)
+            return Bi5Response()
+    client = Bi5Client()
+    ticks = list(iter_dukascopy_bid_ask_ticks(
+        symbols=("EURUSD",), days=1, now_ms=now, client=client))
+    assert len(client.calls) == 1
+    assert len(ticks) == 1
+    assert ticks[0]["bid"] == 1.08
+    assert ticks[0]["ask"] == 1.0801
+    assert ticks[0]["event_ts_ms"] <= now
+    assert ticks[0]["availability_ts_ms"] is None
+
+
+def test_bid_ask_decoder_uses_jpy_price_scale():
+    from app.dukascopy_history_provider import _decode_day_bid_ask
+    raw = struct.pack(">IIIff", 1000, 155123, 155113, 1.0, 1.0)
+    base = int(datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp() * 1000)
+    ticks = _decode_day_bid_ask(lzma.compress(raw), base, point=1000, symbol="USDJPY")
+    assert ticks[0]["bid"] == 155.113
+    assert ticks[0]["ask"] == 155.123
