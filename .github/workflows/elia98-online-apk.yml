@@ -64,6 +64,28 @@ jobs:
           payload=json.loads(Path('/tmp/elia98-response').read_text())
           print('research manifest response parsed:', isinstance(payload, dict))
           PY
+          curl --silent --show-error --fail --location --max-time 20 \
+            "${ELIA98_STAGING_ORIGIN}/api/quant/scalping/latest" -o /tmp/scalping.json
+          curl --silent --show-error --fail --location --max-time 20 \
+            "${ELIA98_STAGING_ORIGIN}/api/quant/signals/history?limit=1" -o /tmp/signal-history.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          scalp=json.loads(Path('/tmp/scalping.json').read_text())
+          history=json.loads(Path('/tmp/signal-history.json').read_text())
+          symbols=scalp.get('symbols') or {}
+          required={'EURUSD','GBPUSD'}
+          missing=required-set(symbols)
+          if missing:
+              raise SystemExit(f"Scalp API omitted required pairs: {sorted(missing)}")
+          for pair in sorted(required):
+              decision=(symbols[pair] or {}).get('decision') or {}
+              if not decision.get('action') or not isinstance(decision.get('reason_codes'), list):
+                  raise SystemExit(f"{pair} scalp diagnostic contract is incomplete")
+          if not isinstance(history.get('items'), list):
+              raise SystemExit("Signal history API contract is incomplete")
+          print("EURUSD/GBPUSD scalp diagnostics and signal-history API verified")
+          PY
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
