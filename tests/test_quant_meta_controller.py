@@ -252,3 +252,12 @@ def test_single_symbol_thesis_keeps_full_one_unit_share():
     assert result["theses"][0]["risk_budget_share_per_symbol"] == 1.0
     assert signal["thesis"]["risk_budget_share"] == 1.0
     assert signal["risk_governance"]["risk_budget_multiplier"] == 1.0
+
+
+def test_thesis_allocation_never_increases_explicit_zero_risk_budget():
+    signal = _sig("SELL")
+    signal["risk_governance"] = {"risk_budget_multiplier": 0.0, "execution_enabled": False}
+    symbols = {"EURUSD": {"signals": [signal]}}
+    result = apply_meta_controller(symbols, {"quotes": {}}, 1000, prior_signals={})
+    assert symbols["EURUSD"]["signals"][0]["risk_governance"]["risk_budget_multiplier"] == 0.0
+    assert result["decisions"][0]["risk_budget_multiplier"] == 0.0
