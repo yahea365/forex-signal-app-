@@ -37,6 +37,10 @@ M5_HISTORY_REFRESH_MS = 5 * 60 * 1000
 _m5_history_cache: dict[str, Any] | None = None
 _m5_history_lock = threading.Lock()
 
+# Reused process-wide so the provider's five-minute calendar cache survives
+# market snapshot polling cycles. Tests and deployments may inject a client.
+_biquote_calendar_client: Any | None = None
+
 
 def _load_m15_history_cache() -> dict[str, Any]:
     global _m15_history_cache
