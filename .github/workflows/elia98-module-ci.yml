@@ -8,6 +8,7 @@ on:
       - "app/quant_lab/api.py"
       - "app/quant_lab/mobile/**"
       - "tests/test_elia98_isolation.py"
+      - "tests/test_elia98_label_contracts.py"
       - "scripts/remove_elia98.py"
       - "Makefile"
       - ".github/workflows/elia98-module-ci.yml"
@@ -42,7 +43,7 @@ jobs:
         run: python -m compileall -q app/quant_lab/elia98 app/quant_lab/api.py scripts/remove_elia98.py
       - name: Check isolated ELIA 98 JavaScript
         run: node --check app/quant_lab/mobile/static/elia98.js
-      - name: Test ELIA 98 isolation contract
-        run: python -m pytest -q tests/test_elia98_isolation.py
+      - name: Test ELIA 98 isolation and operational label contracts
+        run: python -m pytest -q tests/test_elia98_isolation.py tests/test_elia98_label_contracts.py
       - name: Build ELIA QUANT container
         run: docker build --pull --file Dockerfile.quant --tag elia-quant:elia98-ci .
