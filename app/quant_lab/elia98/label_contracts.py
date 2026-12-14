@@ -1,0 +1,142 @@
+"""Deterministic, fail-closed primitives for ELIA98 historical label construction.
+
+This module defines software semantics only. It does not choose horizon durations,
+estimate probabilities, execute orders, or assert scientific acceptance.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Iterable, Literal, Mapping, Sequence
+
+Side = Literal["BUY", "SELL"]
+Horizon = Literal["SCALP", "SWING", "MULTI_DAY"]
+
+
+@dataclass(frozen=True)
+class HorizonPolicy:
+    horizon: Horizon
+    decision_frame: str
+    context_frame: str
+    max_holding_ms: int | None
+    clock: Literal["TRADING_TIME", "WALL_CLOCK"] | None
+    entry_wait_ms: int | None
+    version: str
+
+    def validate(self) -> None:
+        if not self.version.strip():
+            raise ValueError("POLICY_VERSION_REQUIRED")
+        if self.max_holding_ms is None or self.max_holding_ms <= 0:
+            raise ValueError("MAX_HOLDING_DURATION_UNRESOLVED")
+        if self.entry_wait_ms is None or self.entry_wait_ms <= 0:
+            raise ValueError("ENTRY_WAIT_LIMIT_UNRESOLVED")
+        if self.clock not in {"TRADING_TIME", "WALL_CLOCK"}:
+            raise ValueError("DURATION_CLOCK_UNRESOLVED")
+        expected = {
+            "SCALP": ("M5", "M15"),
+            "SWING": ("H1", "H4"),
+            "MULTI_DAY": ("H4", "D1"),
+        }
+        if (self.decision_frame, self.context_frame) != expected[self.horizon]:
+            raise ValueError("HORIZON_FRAME_PAIR_MISMATCH")
+
+
+@dataclass(frozen=True)
+class Quote:
+    event_ts_ms: int
+    available_ts_ms: int
+    bid: float
+    ask: float
+    quote_id: str
+
+    def validate(self) -> None:
+        if self.event_ts_ms < 0 or self.available_ts_ms < self.event_ts_ms:
+            raise ValueError("INVALID_QUOTE_TIMESTAMPS")
+        if not self.quote_id or self.bid <= 0 or self.ask < self.bid:
+            raise ValueError("INVALID_QUOTE_PAYLOAD")
+
+
+@dataclass(frozen=True)
+class LabelInterval:
+    sample_id: str
+    feature_start_ms: int
+    decision_ms: int
+    entry_ms: int
+    label_end_ms: int
+
+    def validate(self) -> None:
+        if not self.sample_id:
+            raise ValueError("SAMPLE_ID_REQUIRED")
+        if not (0 <= self.feature_start_ms <= self.decision_ms < self.entry_ms <= self.label_end_ms):
+            raise ValueError("INVALID_SAMPLE_INTERVAL")
+
+
+def first_executable_entry(
+    quotes: Iterable[Quote], *, decision_ms: int, decision_available_ms: int,
+    max_wait_ms: int, side: Side,
+) -> tuple[Quote | None, float | None, str]:
+    """Select the earliest quote strictly after decision and available by cutoff."""
+    if max_wait_ms <= 0:
+        raise ValueError("ENTRY_WAIT_LIMIT_UNRESOLVED")
+    eligible = []
+    for quote in quotes:
+        quote.validate()
+        if quote.event_ts_ms > decision_ms and quote.available_ts_ms <= decision_available_ms + max_wait_ms:
+            if quote.event_ts_ms <= decision_ms + max_wait_ms:
+                eligible.append(quote)
+    if not eligible:
+        return None, None, "NO_ENTRY"
+    chosen = min(eligible, key=lambda q: (q.event_ts_ms, q.available_ts_ms, q.quote_id))
+    return chosen, (chosen.ask if side == "BUY" else chosen.bid), "ENTRY_SELECTED"
+
+
+def executable_exit_price(quote: Quote, *, side: Side) -> float:
+    quote.validate()
+    return quote.bid if side == "BUY" else quote.ask
+
+
+def classify_ohlc_bar(
+    *, side: Side, high: float, low: float, stop: float,
+    target: float,
+) -> Literal["STOP_ONLY", "TARGET_ONLY", "NO_TOUCH", "AMBIGUOUS_PATH"]:
+    """Conservative path classifier; assumes OHLC range is for executable side prices."""
+    if not all(map(lambda x: isinstance(x, (int, float)), (high, low, stop, target))):
+        raise ValueError("NON_NUMERIC_BARRIER_OR_BAR")
+    if low > high or min(low, high, stop, target) <= 0:
+        raise ValueError("INVALID_BAR_OR_BARRIER")
+    if side == "BUY":
+        stop_hit, target_hit = low <= stop, high >= target
+    elif side == "SELL":
+        stop_hit, target_hit = high >= stop, low <= target
+    else:
+        raise ValueError("INVALID_SIDE")
+    if stop_hit and target_hit:
+        return "AMBIGUOUS_PATH"
+    if stop_hit:
+        return "STOP_ONLY"
+    if target_hit:
+        return "TARGET_ONLY"
+    return "NO_TOUCH"
+
+
+def intervals_overlap(a_start: int, a_end: int, b_start: int, b_end: int) -> bool:
+    if a_start > a_end or b_start > b_end:
+        raise ValueError("INVALID_INTERVAL")
+    return a_start <= b_end and b_start <= a_end
+
+
+def purge_training_samples(
+    training: Sequence[LabelInterval], *, validation_start_ms: int,
+    validation_end_ms: int,
+) -> tuple[list[LabelInterval], list[LabelInterval]]:
+    """Purge on label-interval overlap; feature-memory analysis remains separate."""
+    if validation_start_ms > validation_end_ms:
+        raise ValueError("INVALID_VALIDATION_INTERVAL")
+    kept, purged = [], []
+    for sample in training:
+        sample.validate()
+        if intervals_overlap(sample.entry_ms, sample.label_end_ms,
+                             validation_start_ms, validation_end_ms):
+            purged.append(sample)
+        else:
+            kept.append(sample)
+    return kept, purged
