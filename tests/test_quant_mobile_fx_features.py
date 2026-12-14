@@ -98,3 +98,20 @@ def test_autotrade_settings_grouped_in_cards_and_not_on_account_page():
     assert len(ids) >= 28 and "mt4Broker" in ids and "mt4AccountType" in ids and "mt4MaxSpread" in ids
     assert panel.count('class="at-card') >= 8
     assert "mt4" not in account and "ledgerKey" not in account
+
+
+def test_news_alerts_use_exact_high_impact_schedule_and_hide_event_names_in_global_currency_banner():
+    js = (ROOT / "app" / "quant_lab" / "mobile" / "static" / "quant.js").read_text(encoding="utf-8")
+    assert "windows=[480,60,30,15,2]" in js
+    assert "هشدارهای بومی خبرهای پراثر" in js
+    assert "state[identity]={currency,direction,detected_at_ms:now,expires_at_ms:now+30*60_000,event_at_ms:at}" in js
+    assert "escapeHtml(item.name)" not in js
+
+
+def test_weekly_news_rollover_and_trailing_stop_routes_are_exposed_as_advisory_only():
+    api = (ROOT / "app" / "quant_lab" / "api.py").read_text(encoding="utf-8")
+    assert "sync_weekly_news" in api
+    assert '"/api/quant/news/week"' in api
+    assert '"/api/quant/trailing-stop/suggest"' in api
+    trailing = (ROOT / "app" / "quant_lab" / "smart_trailing_stop.py").read_text(encoding="utf-8")
+    assert "execution_enabled=False" in trailing
