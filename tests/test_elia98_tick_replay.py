@@ -56,3 +56,59 @@ def test_availability_before_event_time_is_rejected():
     ticks = [raw_tick("t1", 100, 1.1, 1.1001)]
     with pytest.raises(ValueError, match="INVALID_QUOTE_TIMESTAMPS"):
         quotes_from_archive_ticks(ticks, availability_by_tick_id={"t1": 99})
+
+
+
+def test_first_touch_uses_bid_for_buy_and_ask_for_sell():
+    from app.quant_lab.elia98.tick_replay import first_touch_on_tick_stream
+    buy = first_touch_on_tick_stream(
+        [{"tick_id": "b1", "event_ts_ms": 200, "bid": 1.101, "ask": 1.1012}],
+        side="BUY", entry_ts_ms=100, stop_price=1.09,
+        target_price=1.10, end_ts_ms=300,
+    )
+    sell = first_touch_on_tick_stream(
+        [{"tick_id": "s1", "event_ts_ms": 200, "bid": 1.08, "ask": 1.0802}],
+        side="SELL", entry_ts_ms=100, stop_price=1.11,
+        target_price=1.09, end_ts_ms=300,
+    )
+    assert buy["outcome"] == "TARGET_TOUCH"
+    assert buy["price"] == 1.101
+    assert sell["outcome"] == "TARGET_TOUCH"
+    assert sell["price"] == 1.0802
+    assert buy["estimand"] == "PRICE_TOUCH_NOT_FILL"
+
+
+def test_first_touch_reports_ambiguous_when_same_timestamp_hits_both_barriers():
+    from app.quant_lab.elia98.tick_replay import first_touch_on_tick_stream
+    result = first_touch_on_tick_stream(
+        [
+            {"tick_id": "stop", "event_ts_ms": 200, "bid": 1.08, "ask": 1.0801},
+            {"tick_id": "target", "event_ts_ms": 200, "bid": 1.12, "ask": 1.1201},
+        ],
+        side="BUY", entry_ts_ms=100, stop_price=1.09,
+        target_price=1.11, end_ts_ms=300,
+    )
+    assert result["outcome"] == "AMBIGUOUS_SAME_TIMESTAMP"
+    assert set(result["tick_ids"]) == {"stop", "target"}
+
+
+def test_first_touch_distinguishes_no_observation_from_no_touch():
+    from app.quant_lab.elia98.tick_replay import first_touch_on_tick_stream
+    common = {"side": "BUY", "entry_ts_ms": 100, "stop_price": 1.09,
+              "target_price": 1.11, "end_ts_ms": 300}
+    empty = first_touch_on_tick_stream([], **common)
+    untouched = first_touch_on_tick_stream(
+        [{"tick_id": "quiet", "event_ts_ms": 200, "bid": 1.10, "ask": 1.1001}],
+        **common,
+    )
+    assert empty["outcome"] == "NO_OBSERVATION"
+    assert untouched["outcome"] == "NO_TOUCH"
+
+
+def test_first_touch_rejects_reversed_barrier_geometry():
+    from app.quant_lab.elia98.tick_replay import first_touch_on_tick_stream
+    with pytest.raises(ValueError, match="BARRIER_ORDER_INVALID"):
+        first_touch_on_tick_stream(
+            [], side="BUY", entry_ts_ms=100, stop_price=1.12,
+            target_price=1.10, end_ts_ms=300,
+        )
