@@ -433,8 +433,19 @@ async def _market_poll_loop() -> None:
                     "last_error": None,
                 }
                 await asyncio.to_thread(_persist_market_cache, _market_cache)
-                logger.info("market_snapshot_refreshed age_ms=%s report_ready=%s",
-                            _market_cache.get("updated_at_ms"), _market_cache.get("report", {}).get("state"))
+                quote_report = (_market_cache.get("report") or {}).get("quotes") or {}
+                quote_status = {
+                    symbol: {
+                        key: item.get(key)
+                        for key in ("state", "age_ms", "source", "reason", "spread_pips")
+                        if item.get(key) is not None
+                    }
+                    for symbol, item in quote_report.items()
+                    if isinstance(item, dict)
+                }
+                logger.info("market_snapshot_refreshed report_ready=%s quotes=%s",
+                            (_market_cache.get("report") or {}).get("state"),
+                            json.dumps(quote_status, ensure_ascii=False, sort_keys=True))
                 # Evaluate existing open signals on every fresh quote cycle, independently
                 # of the predictive-analysis pipeline; lifecycle must not wait for run_v3.
                 try:
