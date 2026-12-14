@@ -65,15 +65,18 @@ def _decode_day_bid_ask(
     return out
 
 
-def iter_dukascopy_bid_ask_ticks(
-    *, symbols: tuple[str, ...] = ("EURUSD", "GBPUSD"),
-    days: int = 1, now_ms: int | None = None, client: Any | None = None,
+def iter_dukascopy_archive_days(
+    *,
+    symbols: tuple[str, ...] = ("EURUSD", "GBPUSD"),
+    days: int = 1,
+    now_ms: int | None = None,
+    client: Any | None = None,
 ):
-    """Yield real archived bid/ask ticks day-by-day with bounded memory.
+    """Yield one auditable result per requested symbol/day, including empty/missing days.
 
-    This preserves executable-side price observations for replay. It deliberately
-    leaves historical availability unknown; a preregistered latency/availability
-    model is still required before these ticks can define historical entry fills.
+    A 404/410 is recorded as an absent archive day. A 200 response with no bytes
+    is recorded as EMPTY. Network failures abort the iterator so partial samples
+    cannot be mistaken for complete datasets.
     """
     if days < 1 or days > 45:
         raise ValueError("days must be between 1 and 45")
@@ -91,37 +94,83 @@ def iter_dukascopy_bid_ask_ticks(
             day = start
             while day <= end:
                 dt = datetime(day.year, day.month, day.day, tzinfo=timezone.utc)
+                archive_url = _daily_url(symbol, dt)
                 try:
-                    response = http.get(_daily_url(symbol, dt))
-                    if response.status_code == 200 and response.content:
-                        retrieved_at_ms = int(time.time() * 1000)
-                        archive_sha256 = hashlib.sha256(response.content).hexdigest()
-                        archive_url = _daily_url(symbol, dt)
+                    response = http.get(archive_url)
+                    retrieved_at_ms = int(time.time() * 1000)
+                    status = int(response.status_code)
+                    if status in (404, 410):
+                        yield {
+                            "symbol": symbol, "archive_date_utc": day.isoformat(),
+                            "archive_url": archive_url, "http_status": status,
+                            "archive_status": "NOT_FOUND", "retrieved_at_ms": retrieved_at_ms,
+                            "payload_sha256": None, "etag": None, "last_modified": None,
+                            "ticks": [],
+                        }
+                    elif status == 200 and not response.content:
+                        yield {
+                            "symbol": symbol, "archive_date_utc": day.isoformat(),
+                            "archive_url": archive_url, "http_status": status,
+                            "archive_status": "EMPTY", "retrieved_at_ms": retrieved_at_ms,
+                            "payload_sha256": hashlib.sha256(b"").hexdigest(),
+                            "etag": response.headers.get("ETag") if hasattr(response, "headers") else None,
+                            "last_modified": response.headers.get("Last-Modified") if hasattr(response, "headers") else None,
+                            "ticks": [],
+                        }
+                    else:
+                        response.raise_for_status()
+                        payload_sha256 = hashlib.sha256(response.content).hexdigest()
                         ticks = _decode_day_bid_ask(
                             response.content, int(dt.timestamp() * 1000),
                             point=point, symbol=symbol,
-                        )
+                        ) if status == 200 else []
                         ticks.sort(key=lambda tick: (tick["event_ts_ms"], tick["tick_id"]))
+                        valid_ticks = []
                         for tick in ticks:
                             if tick["event_ts_ms"] <= now_ms:
                                 tick["archive_date_utc"] = day.isoformat()
                                 tick["archive_url"] = archive_url
-                                tick["archive_http_status"] = response.status_code
+                                tick["archive_http_status"] = status
                                 tick["archive_retrieved_at_ms"] = retrieved_at_ms
-                                tick["archive_payload_sha256"] = archive_sha256
+                                tick["archive_payload_sha256"] = payload_sha256
                                 tick["archive_etag"] = response.headers.get("ETag") if hasattr(response, "headers") else None
                                 tick["archive_last_modified"] = response.headers.get("Last-Modified") if hasattr(response, "headers") else None
-                                yield tick
-                    elif response.status_code not in (404, 410):
-                        response.raise_for_status()
+                                valid_ticks.append(tick)
+                        yield {
+                            "symbol": symbol, "archive_date_utc": day.isoformat(),
+                            "archive_url": archive_url, "http_status": status,
+                            "archive_status": "DOWNLOADED" if valid_ticks else "NO_ELIGIBLE_TICKS",
+                            "retrieved_at_ms": retrieved_at_ms,
+                            "payload_sha256": payload_sha256,
+                            "etag": response.headers.get("ETag") if hasattr(response, "headers") else None,
+                            "last_modified": response.headers.get("Last-Modified") if hasattr(response, "headers") else None,
+                            "ticks": valid_ticks,
+                        }
                 except (httpx.TimeoutException, httpx.NetworkError) as exc:
-                    # Research archives must fail closed: silently skipping a day
-                    # would create an undocumented hole in the replay sample.
                     raise RuntimeError("DUKASCOPY_ARCHIVE_DAY_FETCH_FAILED") from exc
                 day += timedelta(days=1)
     finally:
         if owns:
             http.close()
+
+
+def iter_dukascopy_bid_ask_ticks(
+    *,
+    symbols: tuple[str, ...] = ("EURUSD", "GBPUSD"),
+    days: int = 1,
+    now_ms: int | None = None,
+    client: Any | None = None,
+):
+    """Yield real archived bid/ask ticks day-by-day with bounded memory.
+
+    Use iter_dukascopy_archive_days when the complete day-level retrieval ledger
+    is required. This compatibility iterator yields only tick rows.
+    """
+    for archive_day in iter_dukascopy_archive_days(
+        symbols=symbols, days=days, now_ms=now_ms, client=client
+    ):
+        for tick in archive_day["ticks"]:
+            yield tick
 
 
 def _continuous_m15_tail(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
