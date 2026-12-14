@@ -1,4 +1,4 @@
-name: ELIA QUANT 1.4.2 — ELIA 98 online APK gate
+name: ELIA QUANT 1.4.3 — ELIA 98 online APK gate
 
 on:
   push:
@@ -82,7 +82,7 @@ jobs:
           gradle --no-daemon assembleOnlineRelease \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=29 -PfxVersionName=1.4.2 \
+            -PfxVersionCode=30 -PfxVersionName=1.4.3 \
             -PfxApiBaseUrl="$ELIA98_STAGING_ORIGIN"
       - name: Audit package, internet permission, signature and checksum
         run: |
@@ -91,12 +91,32 @@ jobs:
             --app-id app.elia.quant --sdk "$ANDROID_SDK_ROOT" --require-internet
           sha256sum android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk \
             > android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
-      # Emulator smoke test is deferred; APK is built and audited before publishing.
+      - name: Install and launch APK in Android 14 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          script: |
+            set -euo pipefail
+            adb install -r android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk
+            adb shell monkey -p app.elia.quant 1
+            sleep 10
+            if [ -z "$(adb shell pidof app.elia.quant | tr -d '\\r')" ]; then
+              echo "ELIA QUANT process did not remain alive after launch"
+              adb logcat -d -t 2500 | tail -n 250
+              exit 1
+            fi
+            if adb logcat -d -t 2500 | grep -E "FATAL EXCEPTION|Process: app.elia.quant"; then
+              echo "Fatal Android application crash detected"
+              exit 1
+            fi
       - name: Publish installable APK and SHA-256
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ELIA-QUANT-1.4.2-ELIA98-ONLINE-ANDROID14
+          name: ELIA-QUANT-1.4.3-ELIA98-ONLINE-ANDROID14
           path: |
             android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk
             android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
