@@ -10,12 +10,15 @@ def test_all_eight_engines_are_registered_and_48_outputs_exist():
     status = build_status()
     assert status["engine_count"] == 8
     assert status["output_count"] == 48
-    assert status["active_engine_count"] == 0
+    assert status["active_engine_count"] == 8
     assert status["registered_engine_count"] == 8
     assert status["state"] == "WAIT_DATA"
+    assert status["engine_mode"] == "RESEARCH_SHADOW_ONLY"
+    assert status["shadow_mode"] is True
     assert len({engine["engine_id"] for engine in status["engines"]}) == 8
-    assert all(not engine["enabled"] for engine in status["engines"])
-    assert all(engine["implementation_status"] == "NOT_IMPLEMENTED" for engine in status["engines"])
+    assert all(engine["enabled"] for engine in status["engines"])
+    assert all(engine["mode"] == "RESEARCH_SHADOW" for engine in status["engines"])
+    assert all(engine["implementation_status"] == "PROTOTYPE_SHADOW_ACTIVE" for engine in status["engines"])
     assert all(item["side"] == "WAIT" for item in status["outputs"])
     assert all(item["evaluated"] is False for item in status["outputs"])
     assert all(item["execution_enabled"] is False for item in status["outputs"])
@@ -43,7 +46,8 @@ def test_research_manifest_preserves_audit_status_without_false_approval():
     assert manifest["research_scope"]["method_matrix"] == "12x12"
     assert manifest["engine_policy"]["registered_output_slots_per_full_run"] == 48
     assert manifest["engine_policy"]["evaluation_status"] == "BLOCKED_PENDING_HISTORICAL_IDENTITY_METHOD_MAPPING_AND_SCIENTIFIC_ACCEPTANCE"
-    assert manifest["engine_policy"]["all_engines_must_be_evaluated_when_inputs_are_valid"] is False
+    assert manifest["engine_policy"]["all_engines_must_be_evaluated_when_inputs_are_valid"] is True
+    assert manifest["engine_policy"]["activation_mode"] == "RESEARCH_SHADOW_ONLY"
     assert manifest["method_identity_ledger"]["METHOD-008..012"]["status"] == "UNRESOLVED"
     assert manifest["method_identity_ledger"]["METHOD-059"]["name"] == "Optimal Transport"
     assert manifest["additional_research_blocks"][-1]["status"] == "UNVERIFIED_NOT_AUDITED"
@@ -334,3 +338,32 @@ def test_mobile_ui_never_labels_unapproved_engines_as_implemented():
               "app/quant_lab/mobile/static/elia98.js").read_text(encoding="utf-8")
     assert "engine.implementation_status||'NOT_IMPLEMENTED'" in script
     assert "engine.implementation_status||'IMPLEMENTED'" not in script
+
+
+def test_status_runs_all_eight_prototypes_in_shadow_mode_without_activating_decisions():
+    from app.quant_lab.elia98.router import _shared_quant_snapshot
+    import math, time
+    from datetime import datetime, timezone
+    now = int(datetime.now(timezone.utc).timestamp() * 1000)
+    bars = []
+    for i in range(200):
+        close = 1.0800 + i * 0.00002 + math.sin(i / 4) * 0.00003
+        bars.append({"ts": now - (200-i) * 300_000, "open": close - 0.00001,
+                     "high": close + 0.00008, "low": close - 0.00008,
+                     "close": close, "complete": True})
+    snapshot = {
+        "data_valid": True, "snapshot_id": "shadow-test",
+        "quotes": {"EURUSD": {"bid": 1.08395, "ask": 1.08400, "spread_pips": 0.5},
+                   "GBPUSD": {"bid": 1.2700, "ask": 1.2701, "spread_pips": 1.0}},
+        "bars": {symbol: {frame: bars for frame in ("M5", "M15", "H1", "H4", "D1")}
+                 for symbol in ("EURUSD", "GBPUSD")},
+    }
+    from app.quant_lab.elia98.strategies import run_all_engines
+    outputs = run_all_engines(snapshot)
+    assert len(outputs) == 48
+    assert len({x["engine_id"] for x in outputs}) == 8
+    assert all(x["evaluated"] for x in outputs)
+    assert all(x["execution_enabled"] is False for x in outputs)
+    assert all(x["implementation_status"] == "PROTOTYPE_SHADOW_ACTIVE" for x in outputs)
+    decisions = build_decisions(engine_outputs=outputs, data_valid=True)
+    assert all(x["side"] == "WAIT" and x["eligible"] is False for x in decisions)
