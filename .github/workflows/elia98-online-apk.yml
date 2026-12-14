@@ -32,7 +32,7 @@ concurrency:
 
 jobs:
   build-online-apk:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       ELIA98_STAGING_ORIGIN: https://elia-quant-1-3-7-staging-production.up.railway.app
