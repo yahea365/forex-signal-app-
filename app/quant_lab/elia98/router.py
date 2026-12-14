@@ -17,7 +17,6 @@ from fastapi.responses import FileResponse
 
 from .engine_contracts import build_decisions
 from .strategies import ENGINES, run_all_engines
-from .market_data import BiQuoteMarketData, MarketDataError
 from .research_manifest import get_research_manifest
 
 router = APIRouter(tags=["ELIA 98 isolated module"])
@@ -45,7 +44,8 @@ def _shared_quant_snapshot() -> tuple[dict[str, Any] | None, dict[str, Any]]:
         candle_report = report.get("candles") if isinstance(report.get("candles"), dict) else {}
         quote_report = report.get("quotes") if isinstance(report.get("quotes"), dict) else {}
         candles_ready = all(
-            len(pair_bars.get(symbol, {}).get(frame, [])) >= 60
+            isinstance(pair_bars.get(symbol, {}).get(frame), list)
+            and len(pair_bars.get(symbol, {}).get(frame)) >= 60
             for symbol in ("EURUSD", "GBPUSD")
             for frame in ("M5", "M15", "H1", "H4", "D1")
         )
