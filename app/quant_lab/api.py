@@ -41,6 +41,8 @@ from .observer import (record_candidates as observer_record_candidates,
                        update_counterfactuals as observer_update_counterfactuals,
                        observer_report, recalibrate as observer_recalibrate)
 from .news.news_engine import evaluate_news_intelligence
+from .news.weekly_rollover import sync_weekly_news, get_weekly_news
+from .smart_trailing_stop import TrailingInput, evaluate_trailing_suggestion
 # Quality governance remains advisory; only Meta-Controller ACTIVE signals enter the MT4 queue.
 from .quality_governance import (VetoBalancer, DirectionDiagnostic, PairEngineCheck,
     SignalResolver, dedupe_signals, format_score)
@@ -447,6 +449,12 @@ async def _market_poll_loop() -> None:
         try:
             result = await asyncio.to_thread(build_readonly_snapshot)
             if result.get("snapshot") and result.get("report"):
+                # Weekly news rollover is non-destructive: prior weeks move to archive.
+                try:
+                    snapshot_news = result["snapshot"].get("news") or {}
+                    result["snapshot"]["news"] = await asyncio.to_thread(sync_weekly_news, snapshot_news)
+                except Exception:
+                    logger.exception("weekly_news_rollover_failed")
                 _market_cache = {
                     **result,
                     "updated_at_ms": int(time.time() * 1000),
@@ -602,6 +610,21 @@ class ModelPredictRequest(BaseModel):
     symbol: str
     cycle: str
 
+class TrailingSuggestRequest(BaseModel):
+    signal_id: str
+    pair: str
+    direction: str
+    entry: float
+    current_stop: float
+    initial_stop: float
+    bid: float
+    ask: float
+    atr: float
+    swing_low: float | None = None
+    swing_high: float | None = None
+    cost_buffer: float = 0.0
+    timeframe: str = "M15"
+
 
 @app.post("/api/quant/eight-core")
 def eight_core_analysis(request: SnapshotRequest) -> dict[str, Any]:
@@ -656,6 +679,23 @@ def quant_scan_history(limit: int = 100) -> dict[str, Any]:
 def quant_signal_history(limit: int = 100, since_ms: int = 0) -> dict[str, Any]:
     """Return persistent automatic signal history and TP/SL lifecycle."""
     return list_signal_history(limit=limit, since_ms=since_ms)
+
+@app.get("/api/quant/news/week")
+def quant_news_week() -> dict[str, Any]:
+    """Return current Saturday-to-Friday news and archived-history metadata."""
+    try:
+        return get_weekly_news()
+    except Exception as exc:
+        logger.exception("weekly_news_read_failed")
+        raise HTTPException(status_code=503, detail="تاریخچه هفتگی اخبار در دسترس نیست.") from exc
+
+
+@app.post("/api/quant/trailing-stop/suggest")
+def quant_trailing_stop_suggest(request: TrailingSuggestRequest) -> dict[str, Any]:
+    """Return an adaptive trailing-stop suggestion only; never mutates signal or broker state."""
+    result = evaluate_trailing_suggestion(TrailingInput(**request.dict()))
+    return result.to_dict()
+
 
 @app.get("/api/quant/news-intelligence/latest")
 def quant_news_intelligence_latest() -> dict[str, Any]:
