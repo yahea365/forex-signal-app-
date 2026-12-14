@@ -23,7 +23,7 @@ async function refreshResearchLedger(){
    Object.entries(methods).map(([id,x])=>'<div class="elia98-output-row"><b>'+esc(id)+'</b><small>'+esc(x.name||x.note||'')+'</small><span>'+esc(x.status)+'</span></div>').join('')+
    methodRows.map(x=>'<div class="elia98-output-row"><b>'+esc(x.method_id)+'</b><small>'+esc(x.historical_name||x.provenance_note||'هویت در انتظار سند اصلی')+'</small><span>'+esc(x.status)+' · '+esc(x.implementation_status)+'</span></div>').join('')+
    blocks.map(x=>'<div class="elia98-output-row"><b>'+esc(x.name)+'</b><small>'+esc((x.scope||[]).join(' · '))+'</small><span>'+esc(x.status)+'</span></div>').join('')+
-   '<div class="elia98-output-row"><b>ممیزی</b><small>AUDIT-001 تا AUDIT-104 · مرحله‌های 096 تا 104 هنوز نظری/تعریف‌شده</small><span>'+esc(audit['status_of_AUDIT-096..104']||'')+'</span></div>'+
+   '<div class="elia98-output-row"><b>آخرین مرحلهٔ ثبت‌شده</b><small>'+esc(audit.latest_documented_stage||'نامشخص')+' · '+esc((audit.latest_stage_record?.scope||[]).join('؛ '))+'</small><span>'+esc(audit.latest_stage_record?.status||'')+'</span></div>'+\n   '<div class="elia98-output-row"><b>وضعیت AUDIT-096 تا 104</b><small>تعریف‌شده؛ اجرای تجربی و پذیرش علمی مستقل لازم است</small><span>'+esc(audit['status_of_AUDIT-096..104']||'')+'</span></div>'+
    '<div class="elia98-output-row"><b>اعتبار تجربی</b><small>آزمون‌های طراحی‌شده: '+esc(audit.test_inventory?.designed_tests??0)+'</small><span>آزمون تجربی تأییدشده: '+esc(audit.test_inventory?.experimentally_validated_tests_recorded??0)+'</span></div>';
  }catch(error){target.innerHTML='<p class="elia98-muted">دفتر پژوهش بارگذاری نشد: '+esc(error.message)+'</p>';}
 }
