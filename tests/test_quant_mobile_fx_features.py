@@ -23,6 +23,7 @@ def test_quant_news_ui_scopes_events_and_schedules_native_pre_release_alerts():
     assert "صعودی بر USD/JPY" in js
     assert "نزولی بر USD/JPY" in js
     assert "windows=[480,60,30,15,2]" in js
+    assert "api('/api/quant/news/refresh',{})" in js
     assert "bridge.scheduleNotification(fireAt" in js
     assert "bridge.requestNotificationPermission()" in js
     assert "bridge.cancelScheduledNotification(key)" in js
@@ -112,6 +113,8 @@ def test_weekly_news_rollover_and_trailing_stop_routes_are_exposed_as_advisory_o
     api = (ROOT / "app" / "quant_lab" / "api.py").read_text(encoding="utf-8")
     assert "sync_weekly_news" in api
     assert '"/api/quant/news/week"' in api
+    assert '"/api/quant/news/refresh"' in api
+    assert "refresh_biquote_calendar(force_refresh=True)" in api
     assert '"/api/quant/trailing-stop/suggest"' in api
     trailing = (ROOT / "app" / "quant_lab" / "smart_trailing_stop.py").read_text(encoding="utf-8")
     assert "execution_enabled=False" in trailing
