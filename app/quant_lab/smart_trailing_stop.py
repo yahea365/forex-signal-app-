@@ -80,6 +80,19 @@ def evaluate_trailing_suggestion(data: TrailingInput) -> TrailingSuggestion:
         return no("NO_SUGGESTION", "UNSUPPORTED_DIRECTION")
 
     mark = data.bid if direction == "BUY" else data.ask
+    # Fail closed if the initial stop is on the wrong side of entry, or
+    # if the currently stored stop has already been loosened beyond it.
+    if direction == "BUY":
+        if data.initial_stop >= data.entry:
+            return no("NO_SUGGESTION", "INVALID_INITIAL_STOP_SIDE")
+        if data.current_stop < data.initial_stop:
+            return no("NO_SUGGESTION", "CURRENT_STOP_LOOSER_THAN_INITIAL")
+    else:
+        if data.initial_stop <= data.entry:
+            return no("NO_SUGGESTION", "INVALID_INITIAL_STOP_SIDE")
+        if data.current_stop > data.initial_stop:
+            return no("NO_SUGGESTION", "CURRENT_STOP_LOOSER_THAN_INITIAL")
+
     risk = abs(data.entry - data.initial_stop)
     if risk <= 0:
         return no("NO_SUGGESTION", "INVALID_INITIAL_RISK")
