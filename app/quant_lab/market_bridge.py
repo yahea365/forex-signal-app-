@@ -54,7 +54,8 @@ def _load_m15_history_cache() -> dict[str, Any]:
     return _m15_history_cache
 
 
-def _refresh_predictive_m15_history(snapshot: dict[str, Any], now_ms: int) -> dict[str, Any]:
+def _refresh_predictive_m15_history(snapshot: dict[str, Any], now_ms: int,
+                                    allow_remote: bool = True) -> dict[str, Any]:
     """Supplement the 300-bar mirror with cached real Dukascopy M15 history."""
     global _m15_history_cache
     cache = _load_m15_history_cache()
@@ -63,13 +64,13 @@ def _refresh_predictive_m15_history(snapshot: dict[str, Any], now_ms: int) -> di
     cached_bars = cache.get("bars") if isinstance(cache.get("bars"), dict) else {}
     refreshed = False
     refresh_error = None
-    if not cache or now_ms - last_attempt >= M15_HISTORY_REFRESH_MS:
+    if allow_remote and (not cache or now_ms - last_attempt >= M15_HISTORY_REFRESH_MS):
         try:
             try:
                 from app.dukascopy_history_provider import fetch_dukascopy_m15
             except ImportError:
                 from ..dukascopy_history_provider import fetch_dukascopy_m15
-            downloaded = fetch_dukascopy_m15(days=45, now_ms=now_ms)
+            downloaded = fetch_dukascopy_m15(days=10, now_ms=now_ms)
             accepted = {
                 symbol: rows[-3000:]
                 for symbol, rows in downloaded.items()
@@ -171,7 +172,8 @@ def _load_m5_history_cache() -> dict[str, Any]:
     return _m5_history_cache
 
 
-def _refresh_m5_history_unlocked(snapshot: dict[str, Any], now_ms: int) -> dict[str, Any]:
+def _refresh_m5_history_unlocked(snapshot: dict[str, Any], now_ms: int,
+                                 allow_remote: bool = True) -> dict[str, Any]:
     """Attach genuine closed Dukascopy M5 candles for EURUSD, GBPUSD and USDJPY."""
     global _m5_history_cache
     cache = _load_m5_history_cache()
@@ -181,13 +183,13 @@ def _refresh_m5_history_unlocked(snapshot: dict[str, Any], now_ms: int) -> dict[
     refreshed = False
     refresh_error = None
 
-    if not cache or now_ms - last_attempt >= M5_HISTORY_REFRESH_MS:
+    if allow_remote and (not cache or now_ms - last_attempt >= M5_HISTORY_REFRESH_MS):
         try:
             try:
                 from app.dukascopy_history_provider import fetch_dukascopy_m5
             except ImportError:
                 from ..dukascopy_history_provider import fetch_dukascopy_m5
-            downloaded = fetch_dukascopy_m5(days=3, symbols=SYMBOLS, now_ms=now_ms)
+            downloaded = fetch_dukascopy_m5(days=1, symbols=("USDJPY",), now_ms=now_ms)
             merged_root = dict(cached_root)
             accepted_count = 0
             for symbol in SYMBOLS:
@@ -254,9 +256,23 @@ def _refresh_m5_history_unlocked(snapshot: dict[str, Any], now_ms: int) -> dict[
     }
 
 
-def _refresh_m5_history(snapshot: dict[str, Any], now_ms: int) -> dict[str, Any]:
+def _refresh_m5_history(snapshot: dict[str, Any], now_ms: int,
+                        allow_remote: bool = True) -> dict[str, Any]:
     with _m5_history_lock:
-        return _refresh_m5_history_unlocked(snapshot, now_ms)
+        return _refresh_m5_history_unlocked(snapshot, now_ms, allow_remote=allow_remote)
+
+
+def refresh_research_history_cache(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Refresh optional Dukascopy caches off the live quote/signal path."""
+    now_ms = int(time.time() * 1000)
+    m15 = _refresh_predictive_m15_history(snapshot, now_ms, allow_remote=True)
+    m5 = _refresh_m5_history(snapshot, now_ms, allow_remote=True)
+    return {
+        "state": "READY" if (m15.get("cache_refreshed") or m5.get("cache_refreshed")) else "PARTIAL",
+        "m15": {"cache_refreshed": m15.get("cache_refreshed"), "refresh_error": m15.get("refresh_error")},
+        "m5": {"cache_refreshed": m5.get("cache_refreshed"), "refresh_error": m5.get("refresh_error")},
+        "execution_enabled": False,
+    }
 
 
 
@@ -331,9 +347,13 @@ def _revalidate_snapshot_quotes(snapshot: dict[str, Any], report: dict[str, Any]
 
 
 def _get_json(client: httpx.Client, url: str, params: dict | None = None,
-              extra_headers: dict[str, str] | None = None) -> dict:
+              extra_headers: dict[str, str] | None = None,
+              timeout_seconds: float | None = None) -> dict:
     headers = {"Accept": "application/json", **(extra_headers or {})}
-    response = client.get(url, params=params, headers=headers)
+    if timeout_seconds is None:
+        response = client.get(url, params=params, headers=headers)
+    else:
+        response = client.get(url, params=params, headers=headers, timeout=timeout_seconds)
     response.raise_for_status()
     payload = response.json()
     if not isinstance(payload, dict):
@@ -547,12 +567,14 @@ def _fetch_biquote_dxy(client: httpx.Client, now_ms: int) -> dict[str, Any]:
     }
 
 def _fetch_biquote_fx_candles(client: httpx.Client, symbol: str,
-                                timeframe: str, now_ms: int) -> list[dict[str, Any]]:
+                                timeframe: str, now_ms: int,
+                                timeout_seconds: float | None = None) -> list[dict[str, Any]]:
     """Fetch real, closed OHLC candles directly from BiQuote; never synthesize gaps."""
     intervals = {"M5": "5m", "M15": "15m", "H1": "1h", "H4": "4h", "D1": "1d"}
     duration = FRAME_MS[timeframe]
     payload = _get_json(client, f"https://biquote.io/api/{symbol}/ohlc",
-                        {"interval": intervals[timeframe], "limit": 200})
+                        {"interval": intervals[timeframe], "limit": 200},
+                        timeout_seconds=timeout_seconds)
     rows = payload.get("bars")
     if not isinstance(rows, list):
         raise ValueError("BiQuote OHLC payload has no bars array")
@@ -790,6 +812,24 @@ def build_readonly_snapshot() -> dict[str, Any]:
                 "state": "FRESH", "age_ms": max(0, int(time.time() * 1000) - int(jpy_quote["ts"])),
                 "spread_pips": jpy_quote["spread_pips"], "source": jpy_quote["source"],
             }
+            report["candles"]["USDJPY"] = {}
+            for timeframe in TIMEFRAMES:
+                try:
+                    clean = _fetch_biquote_fx_candles(
+                        client, "USDJPY", timeframe, int(time.time() * 1000),
+                        timeout_seconds=3.0,
+                    )
+                    snapshot["bars"]["USDJPY"][timeframe] = clean
+                    report["candles"]["USDJPY"][timeframe] = {
+                        "state": "READY", "count": len(clean),
+                        "source": "BiQuote optional closed OHLC",
+                        "last_bar_ts": clean[-1]["ts"],
+                    }
+                except Exception as candle_exc:
+                    report["candles"]["USDJPY"][timeframe] = {
+                        "state": "UNAVAILABLE", "count": 0,
+                        "reason": type(candle_exc).__name__,
+                    }
         else:
             report["quotes"]["USDJPY"] = {
                 "state": "UNAVAILABLE", "reason": quote_error or "NO_FRESH_USDJPY_TICK_WITHIN_90S",
@@ -860,28 +900,24 @@ def build_readonly_snapshot() -> dict[str, Any]:
 
     _merge_persisted_pair_candles(snapshot, report, int(time.time() * 1000))
 
+    # Fast cache-only attach here. Network history backfills are performed
+    # after the live snapshot has already been published and scanned.
     history_now_ms = int(time.time() * 1000)
-    report["predictive_history"] = _refresh_predictive_m15_history(snapshot, history_now_ms)
-    report["m5_history"] = _refresh_m5_history(snapshot, history_now_ms)
-    # Refresh readiness after the independent, real Dukascopy history merge.
-    usdjpy_bars = (snapshot.get("bars") or {}).get("USDJPY") or {}
-    for tf in ("M15", "H1", "H4", "D1"):
-        rows = usdjpy_bars.get(tf) if isinstance(usdjpy_bars.get(tf), list) else []
-        if rows:
-            report.setdefault("candles", {}).setdefault("USDJPY", {})[tf] = {
-                "state": "READY", "count": len(rows),
-                "source": "Dukascopy closed M15" if tf == "M15" else
-                          "Dukascopy closed M15 aggregation or validated mirror",
-                "last_bar_ts": rows[-1].get("ts"),
-            }
-    for symbol, m5_status in (report["m5_history"].get("symbols") or {}).items():
-        report.setdefault("candles", {}).setdefault(symbol, {})["M5"] = {
-            "state": m5_status["state"], "count": m5_status["bars"],
-            "source": m5_status.get("source"),
-            "last_bar_ts": m5_status.get("latest_bar_ts"),
-            "reason": None if m5_status["bars"] >= 20 else
-                      "Dukascopy M5 history unavailable; no synthetic candles",
-        }
+    report["predictive_history"] = _refresh_predictive_m15_history(
+        snapshot, history_now_ms, allow_remote=False
+    )
+    report["m5_history"] = _refresh_m5_history(
+        snapshot, history_now_ms, allow_remote=False
+    )
+    for symbol in SYMBOLS:
+        for tf in TIMEFRAMES:
+            rows = ((snapshot.get("bars") or {}).get(symbol) or {}).get(tf)
+            if rows and report.get("candles", {}).get(symbol, {}).get(tf, {}).get("state") != "READY":
+                report.setdefault("candles", {}).setdefault(symbol, {})[tf] = {
+                    "state": "READY", "count": len(rows),
+                    "source": "validated persistent or provider closed candles",
+                    "last_bar_ts": rows[-1].get("ts"),
+                }
 
     # Revalidate quotes at the end: sequential candle/calendar/history calls can
     # make a quote stale after its initial provider-response check.
