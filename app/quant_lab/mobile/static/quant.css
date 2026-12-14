@@ -805,3 +805,29 @@ body[data-theme="light-premium"] .home-page-tile small{color:#60748d}
 .signal-card .signal-price.stop-loss{color:#ff8797;border:2px solid #d84b62;background:rgba(75,20,34,.72)}
 .signal-card .signal-price.targets{color:#78f0b4;border:2px solid #248e61;background:rgba(13,58,40,.72)}
 @media(max-width:520px){.signal-card{padding:15px!important}.signal-card .signal-head strong{font-size:16px!important}.signal-card .signal-grid{grid-template-columns:1fr;font-size:14px!important}.signal-card .signal-price{font-size:15px!important;padding:12px!important}}
+
+
+/* ELIA QUANT — high-contrast mobile signal typography and scalp levels. */
+.signal-card{padding:18px!important;border-radius:17px!important;border-width:2px!important}
+.signal-card .signal-head strong{font-size:20px!important;line-height:1.55!important}
+.signal-card .signal-head b{font-size:18px!important;font-weight:1000!important}
+.signal-card .signal-grid{gap:10px!important;font-size:17px!important;line-height:1.85!important}
+.signal-card .signal-price{font-size:18px!important;font-weight:900!important;padding:14px!important;border-radius:12px!important}
+.signal-card .signal-price.entry{color:#e4f2ff!important;border:2px solid #6ba5e4!important}
+.signal-card .signal-price.stop-loss{color:#ff8797!important;border:2px solid #ff536d!important;background:rgba(95,18,35,.76)!important}
+.signal-card .signal-price.targets{color:#80f2b6!important;border:2px solid #26c783!important;background:rgba(9,72,43,.76)!important}
+.signal-card.signal-buy{border-color:#2ce09a!important}
+.signal-card.signal-sell{border-color:#ff536d!important}
+.signal-card.signal-wait{border-color:#e7b64f!important}
+.signal-card .wait{font-size:18px!important;color:#ffd36e!important}
+.scalp-decision-card{margin:12px 0!important;padding:16px!important;border:2px solid var(--line)!important;border-radius:16px!important;background:linear-gradient(145deg,#10243a,#091827)!important}
+.scalp-decision-card>strong{font-size:19px!important;font-weight:1000!important}
+.scalp-decision-card.scalp-buy{border-color:#28cf8b!important;background:linear-gradient(145deg,rgba(16,87,56,.55),#0b1928)!important}
+.scalp-decision-card.scalp-sell{border-color:#ff5e76!important;background:linear-gradient(145deg,rgba(106,25,42,.55),#0b1928)!important}
+.scalp-decision-card.scalp-wait{border-color:#d6a743!important}
+.scalp-levels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:10px 0}
+.scalp-levels span{padding:10px 8px;border-radius:10px;font-size:15px;font-weight:900;direction:rtl;overflow-wrap:anywhere}
+.scalp-entry{color:#e1efff;background:#17324e;border:1px solid #5b8dbb}
+.scalp-stop{color:#ff8998;background:#481b29;border:1px solid #e34f66}
+.scalp-target{color:#80efb5;background:#103b2b;border:1px solid #28a66f}
+@media(max-width:520px){.signal-card{padding:17px!important}.signal-card .signal-head strong{font-size:19px!important}.signal-card .signal-grid{grid-template-columns:1fr!important;font-size:17px!important}.signal-card .signal-price{font-size:18px!important}.scalp-levels{grid-template-columns:1fr}.scalp-levels span{font-size:17px!important;padding:12px!important}}
