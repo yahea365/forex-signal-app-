@@ -143,3 +143,60 @@ def test_archive_day_rows_reject_unknown_status():
     }]
     with pytest.raises(ValueError, match="UNSUPPORTED_ARCHIVE_STATUS"):
         archive_day_refs_from_rows(rows)
+
+
+def test_archive_coverage_report_accounts_for_each_requested_symbol_day():
+    from app.quant_lab.elia98.dataset_manifest import build_archive_coverage_report
+    rows = []
+    for symbol, day, status, code, digest in [
+        ("EURUSD", "2026-01-02", "NOT_FOUND", 404, None),
+        ("EURUSD", "2026-01-03", "DOWNLOADED", 200, "a" * 64),
+        ("GBPUSD", "2026-01-02", "EMPTY", 200, __import__("hashlib").sha256(b"").hexdigest()),
+        ("GBPUSD", "2026-01-03", "DOWNLOADED", 200, "b" * 64),
+    ]:
+        rows.append({
+            "symbol": symbol, "archive_date_utc": day,
+            "archive_url": f"https://data.example/{symbol}/{day}.bi5",
+            "http_status": code, "archive_status": status,
+            "retrieved_at_ms": 1000, "payload_sha256": digest,
+        })
+    report = build_archive_coverage_report(
+        rows, symbols=("EURUSD", "GBPUSD"),
+        start_date_utc="2026-01-02", end_date_utc="2026-01-03",
+    )
+    assert report["expected_day_count"] == 4
+    assert report["accounted_day_count"] == 4
+    assert report["ledger_coverage_accounted"] is True
+    assert report["status_counts"] == {"DOWNLOADED": 2, "EMPTY": 1, "NOT_FOUND": 1}
+    assert report["usable_tick_data_complete"] is False
+
+
+def test_archive_coverage_report_exposes_missing_symbol_day():
+    from app.quant_lab.elia98.dataset_manifest import build_archive_coverage_report
+    row = {
+        "symbol": "EURUSD", "archive_date_utc": "2026-01-02",
+        "archive_url": "https://data.example/EURUSD/2026-01-02.bi5",
+        "http_status": 404, "archive_status": "NOT_FOUND",
+        "retrieved_at_ms": 1000, "payload_sha256": None,
+    }
+    report = build_archive_coverage_report(
+        [row], symbols=("EURUSD", "GBPUSD"),
+        start_date_utc="2026-01-02", end_date_utc="2026-01-02",
+    )
+    assert report["ledger_coverage_accounted"] is False
+    assert report["missing_entries"] == [{"symbol": "GBPUSD", "date": "2026-01-02"}]
+
+
+def test_archive_coverage_rejects_unexpected_extra_day():
+    from app.quant_lab.elia98.dataset_manifest import build_archive_coverage_report
+    row = {
+        "symbol": "EURUSD", "archive_date_utc": "2026-01-03",
+        "archive_url": "https://data.example/EURUSD/2026-01-03.bi5",
+        "http_status": 404, "archive_status": "NOT_FOUND",
+        "retrieved_at_ms": 1000, "payload_sha256": None,
+    }
+    with pytest.raises(ValueError, match="UNEXPECTED_ARCHIVE_DAY"):
+        build_archive_coverage_report(
+            [row], symbols=("EURUSD",),
+            start_date_utc="2026-01-02", end_date_utc="2026-01-02",
+        )
