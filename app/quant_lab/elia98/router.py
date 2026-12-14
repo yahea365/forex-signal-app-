@@ -42,8 +42,10 @@ def _shared_quant_snapshot(cache: dict[str, Any] | None = None) -> tuple[dict[st
         quotes_root = source.get("quotes") if isinstance(source.get("quotes"), dict) else {}
         pair_quotes = {symbol: quotes_root[symbol] for symbol in ("EURUSD", "GBPUSD")
                        if isinstance(quotes_root.get(symbol), dict)}
-        candle_report = report.get("candles") if isinstance(report.get("candles"), dict) else {}
-        quote_report = report.get("quotes") if isinstance(report.get("quotes"), dict) else {}
+        all_candles = report.get("candles") if isinstance(report.get("candles"), dict) else {}
+        all_quotes = report.get("quotes") if isinstance(report.get("quotes"), dict) else {}
+        candle_report = {symbol: all_candles.get(symbol, {}) for symbol in ("EURUSD", "GBPUSD")}
+        quote_report = {symbol: all_quotes.get(symbol, {}) for symbol in ("EURUSD", "GBPUSD")}
         candles_ready = all(
             isinstance(pair_bars.get(symbol, {}).get(frame), list)
             and len(pair_bars.get(symbol, {}).get(frame)) >= 60
