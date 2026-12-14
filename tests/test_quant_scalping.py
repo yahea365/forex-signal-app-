@@ -10,7 +10,7 @@ from app.quant_lab.scalping import (
 )
 
 
-def test_missing_probability_is_wait_not_veto_of_other_engines():
+def test_missing_probability_uses_explicit_technical_only_advisory_path():
     idx = pd.date_range("2026-01-05 08:00", periods=240, freq="15min", tz="UTC")
     close = np.linspace(1.05, 1.08, len(idx))
     m15 = pd.DataFrame({"open": close, "high": close + .0003,
@@ -22,9 +22,40 @@ def test_missing_probability_is_wait_not_veto_of_other_engines():
     ctx = ScalpContext("EURUSD", datetime(2026,1,7,9,tzinfo=timezone.utc),
                        m15, h1, 1.0799, 1.0800)
     decision = ScalpDecisionEngine(ScalpConfig(atr_percentile_max=100.0)).decide(ctx)
-    assert decision.action == "NO_TRADE"
-    assert "NO_VALIDATED_THREE_CLASS_PROBABILITY" in decision.reason_codes
+    assert decision.action == "BUY"
+    assert decision.confidence == 0.0  # No fabricated ML probability.
+    assert decision.ctx_snapshot["signal_basis"] == "TECHNICAL_ONLY_NO_MODEL"
+    assert "H1_TREND_CONFIRMED" in decision.reasons
 
+
+
+def _technical_only_pair_context(pair, direction):
+    idx = pd.date_range("2026-01-05 08:00", periods=240, freq="15min", tz="UTC")
+    base = 1.10 if pair == "EURUSD" else 1.30
+    close = np.linspace(base, base + .03, len(idx))
+    h1idx = pd.date_range("2026-01-01", periods=120, freq="1h", tz="UTC")
+    hclose = np.linspace(base - .01, base + .03, len(h1idx))
+    if direction == "SELL":
+        close, hclose = close[::-1], hclose[::-1]
+    m15 = pd.DataFrame({"open": close, "high": close + .0003,
+                        "low": close - .0003, "close": close}, index=idx)
+    h1 = pd.DataFrame({"open": hclose, "high": hclose + .0004,
+                       "low": hclose - .0004, "close": hclose}, index=h1idx)
+    mid = float(close[-1])
+    return ScalpContext(pair, datetime(2026, 1, 7, 9, tzinfo=timezone.utc),
+                        m15, h1, mid - .000025, mid + .000025)
+
+
+def test_eurusd_and_gbpusd_can_emit_independent_technical_only_buy_and_sell():
+    engine = ScalpDecisionEngine(ScalpConfig(atr_percentile_max=100.0))
+    for pair in ("EURUSD", "GBPUSD"):
+        for direction in ("BUY", "SELL"):
+            decision = engine.decide(_technical_only_pair_context(pair, direction))
+            assert decision.action == direction, (pair, direction, decision.reason_codes)
+            assert decision.ctx_snapshot["signal_basis"] == "TECHNICAL_ONLY_NO_MODEL"
+            assert decision.ctx_snapshot["model_probability_available"] is False
+            assert decision.confidence == 0.0
+            assert "H1_TREND_CONFIRMED" in decision.reasons
 
 def test_scalp_shadow_engine_includes_all_three_pairs_and_scopes_news():
     cfg = ScalpConfig()
