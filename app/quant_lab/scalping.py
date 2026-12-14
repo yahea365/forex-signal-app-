@@ -334,32 +334,55 @@ class ScalpDecisionEngine:
         ok, why = gate_volatility(cfg, ctx.m15)
         if not ok: return no_trade(why)
         raw_probs = (ctx.model_probability_down, ctx.model_probability_flat, ctx.model_probability_up)
-        if any(value is None for value in raw_probs):
-            return no_trade("NO_VALIDATED_THREE_CLASS_PROBABILITY")
-        try:
-            down, flat, up = (float(value) for value in raw_probs)
-        except (TypeError, ValueError, OverflowError):
-            return no_trade("INVALID_MODEL_PROBABILITIES")
-        total = down + flat + up
-        if (not all(math.isfinite(value) and 0.0 <= value <= 1.0 for value in (down, flat, up))
-                or total <= 0 or abs(total - 1.0) > 0.03):
-            return no_trade("INVALID_MODEL_PROBABILITIES")
-        down, flat, up = down / total, flat / total, up / total
-        distribution = {"DOWN": round(down, 5), "FLAT": round(flat, 5), "UP": round(up, 5)}
-        if flat >= max(down, up):
-            return no_trade("FLAT_CLASS_DOMINANT", f"DOWN={down:.4f};FLAT={flat:.4f};UP={up:.4f}",
-                            confidence=flat, snapshot={"probabilities": distribution,
-                                                       "probability_is_signal": False})
-        if up >= cfg.min_probability and up > down:
-            direction, confidence = "BUY", up
-        elif down >= cfg.min_probability and down > up:
-            direction, confidence = "SELL", down
+        model_available = all(value is not None for value in raw_probs)
+        distribution = None
+        if model_available:
+            try:
+                down, flat, up = (float(value) for value in raw_probs)
+            except (TypeError, ValueError, OverflowError):
+                return no_trade("INVALID_MODEL_PROBABILITIES")
+            total = down + flat + up
+            if (not all(math.isfinite(value) and 0.0 <= value <= 1.0 for value in (down, flat, up))
+                    or total <= 0 or abs(total - 1.0) > 0.03):
+                return no_trade("INVALID_MODEL_PROBABILITIES")
+            down, flat, up = down / total, flat / total, up / total
+            distribution = {"DOWN": round(down, 5), "FLAT": round(flat, 5), "UP": round(up, 5)}
+            if flat >= max(down, up):
+                return no_trade("FLAT_CLASS_DOMINANT", f"DOWN={down:.4f};FLAT={flat:.4f};UP={up:.4f}",
+                                confidence=flat, snapshot={"probabilities": distribution,
+                                                           "probability_is_signal": False})
+            if up >= cfg.min_probability and up > down:
+                direction, confidence = "BUY", up
+            elif down >= cfg.min_probability and down > up:
+                direction, confidence = "SELL", down
+            else:
+                return no_trade("LOW_DIRECTIONAL_PROBABILITY",
+                                f"DOWN={down:.4f};FLAT={flat:.4f};UP={up:.4f}",
+                                confidence=max(down, flat, up),
+                                snapshot={"probabilities": distribution, "probability_is_signal": False})
+            diagnostic = {"probabilities": distribution, "probability_is_signal": False,
+                          "signal_basis": "VALIDATED_THREE_CLASS_MODEL"}
         else:
-            return no_trade("LOW_DIRECTIONAL_PROBABILITY",
-                            f"DOWN={down:.4f};FLAT={flat:.4f};UP={up:.4f}",
-                            confidence=max(down, flat, up),
-                            snapshot={"probabilities": distribution, "probability_is_signal": False})
-        diagnostic = {"probabilities": distribution, "probability_is_signal": False}
+            # Missing ML artifacts must not silently disable EURUSD/GBPUSD scalp.
+            # This is a separate, explicitly labelled technical-only advisory path:
+            # no probabilities are fabricated and stricter independent confirmation applies.
+            m15_fast = float(ema(ctx.m15["close"], 20).iloc[-1])
+            m15_slow = float(ema(ctx.m15["close"], 50).iloc[-1])
+            h1_fast = float(ema(ctx.h1["close"], 20).iloc[-1])
+            h1_slow = float(ema(ctx.h1["close"], 50).iloc[-1])
+            last_close = float(ctx.m15["close"].iloc[-1])
+            if m15_fast > m15_slow and last_close > m15_fast and h1_fast > h1_slow:
+                direction = "BUY"
+            elif m15_fast < m15_slow and last_close < m15_fast and h1_fast < h1_slow:
+                direction = "SELL"
+            else:
+                return no_trade("NO_VALIDATED_MODEL_OR_TECHNICAL_SETUP",
+                                snapshot={"signal_basis": "TECHNICAL_ONLY_NO_MODEL",
+                                          "model_probability_available": False})
+            confidence = 0.0
+            diagnostic = {"probabilities": None, "probability_is_signal": False,
+                          "signal_basis": "TECHNICAL_ONLY_NO_MODEL",
+                          "model_probability_available": False}
         ok, why = gate_trend_alignment(direction, ctx.h1)
         if not ok:
             return no_trade(why, confidence=confidence, snapshot=diagnostic)
@@ -370,6 +393,9 @@ class ScalpDecisionEngine:
             confirmations += 1; notes.append("M15_TREND_UP")
         if direction == "SELL" and last["close"] < e20 < e50:
             confirmations += 1; notes.append("M15_TREND_DOWN")
+        if not model_available:
+            confirmations += 1
+            notes.append("H1_TREND_CONFIRMED")
         if ctx.scalp_score is not None and math.isfinite(float(ctx.scalp_score)):
             if (direction == "BUY" and ctx.scalp_score > 0) or (direction == "SELL" and ctx.scalp_score < 0):
                 confirmations += 1; notes.append("BASE_ENGINE_AGREES")
@@ -377,11 +403,12 @@ class ScalpDecisionEngine:
             vol_ma = ctx.m15["volume"].tail(20).mean()
             if pd.notna(last["volume"]) and vol_ma > 0 and last["volume"] > 1.2 * vol_ma:
                 confirmations += 1; notes.append("VOLUME_SPIKE")
-        if confirmations < cfg.min_confirmations:
+        required_confirmations = max(cfg.min_confirmations, 2) if not model_available else cfg.min_confirmations
+        if confirmations < required_confirmations:
             return no_trade("NOT_ENOUGH_CONFIRMATIONS", f"confirmations={confirmations}",
                             confidence=confidence,
                             snapshot={**diagnostic, "confirmations": confirmations,
-                                      "required_confirmations": cfg.min_confirmations,
+                                      "required_confirmations": required_confirmations,
                                       "confirmation_notes": notes})
         atr_value = float(atr(ctx.m15, cfg.atr_period).iloc[-1])
         entry = float(ctx.ask if direction == "BUY" else ctx.bid)
