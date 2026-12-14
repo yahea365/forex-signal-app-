@@ -112,3 +112,17 @@ def test_first_touch_rejects_reversed_barrier_geometry():
             [], side="BUY", entry_ts_ms=100, stop_price=1.12,
             target_price=1.10, end_ts_ms=300,
         )
+
+
+def test_first_touch_replay_rejects_non_finite_tick_and_barrier_prices():
+    with pytest.raises(ValueError, match="INVALID_TICK_PRICE"):
+        first_touch_on_tick_stream(
+            [{"tick_id": "nan", "event_ts_ms": 2, "bid": float("nan"), "ask": 1.2}],
+            side="BUY", entry_ts_ms=1, stop_price=0.9,
+            target_price=1.3, end_ts_ms=3,
+        )
+    with pytest.raises(ValueError, match="INVALID_BARRIER"):
+        first_touch_on_tick_stream(
+            [], side="BUY", entry_ts_ms=1, stop_price=float("nan"),
+            target_price=1.3, end_ts_ms=3,
+        )
