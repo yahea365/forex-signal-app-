@@ -102,6 +102,11 @@ def test_readonly_bridge_builds_two_pair_multiframe_snapshot(tmp_path, monkeypat
                 "complete": True}]
         return {"symbols": {}, "cache_refreshed": False, "refresh_error": None}
     monkeypatch.setattr(market_bridge, "_refresh_predictive_m15_history", fake_predictive_history)
+    monkeypatch.setattr(dukascopy_history_provider, "fetch_dukascopy_latest_quote",
+                        lambda **kwargs: {"symbol": "USDJPY", "bid": 155.213,
+                            "ask": 155.223, "ts": int(time.time() * 1000),
+                            "source": "Dukascopy real-time tick", "provider": "Dukascopy",
+                            "market_state": "open", "spread_pips": 1.0})
     def fake_m5_history(snapshot, now_ms):
         details = {}
         for symbol in market_bridge.SYMBOLS:
@@ -125,7 +130,10 @@ def test_readonly_bridge_builds_two_pair_multiframe_snapshot(tmp_path, monkeypat
     for symbol in market_bridge.SYMBOLS:
         assert result["report"]["candles"][symbol]["M5"]["state"] == "READY"
         assert len(result["snapshot"]["bars"][symbol]["M5"]) == 60
-    assert result["report"]["fresh_quotes"] == 2
+    assert result["report"]["fresh_quotes"] == 3
+    assert result["report"]["quote_ready_symbols"] == ["EURUSD", "GBPUSD", "USDJPY"]
+    assert result["snapshot"]["quotes"]["USDJPY"]["bid"] == 155.213
+    assert result["snapshot"]["quotes"]["USDJPY"]["ask"] == 155.223
     assert set(result["snapshot"]["bars"]) == {"EURUSD", "GBPUSD", "USDJPY"}
     assert result["snapshot"]["quotes"]["EURUSD"]["source"].startswith("BiQuote:")
     assert result["snapshot"]["dxy"]["trend"] == "BUY"
@@ -333,6 +341,7 @@ def test_bridge_does_not_require_elia_trade_url_or_token(tmp_path, monkeypatch):
                         lambda snapshot, now_ms: {"symbols": {}, "cache_refreshed": False})
     monkeypatch.setattr(market_bridge, "_refresh_m5_history",
                         lambda snapshot, now_ms: {"symbols": {}, "state": "PARTIAL"})
+    monkeypatch.setattr(dukascopy_history_provider, "fetch_dukascopy_latest_quote", lambda **kwargs: None)
     result = market_bridge.build_readonly_snapshot()
     assert result["report"]["elia_trade_dependency"] is False
     assert result["report"]["fresh_quotes"] == len(market_bridge.PRIMARY_FX_SYMBOLS)

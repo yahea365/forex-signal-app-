@@ -669,6 +669,31 @@ def build_readonly_snapshot() -> dict[str, Any]:
                 report["quotes"][symbol] = {"state": "UNAVAILABLE",
                                             "reason": type(exc).__name__}
 
+        # USDJPY top-of-book is supplied by genuine Dukascopy ticks. Midpoint
+        # candles alone are never substituted for a live bid/ask quote.
+        try:
+            try:
+                from app.dukascopy_history_provider import fetch_dukascopy_latest_quote
+            except ImportError:
+                from ..dukascopy_history_provider import fetch_dukascopy_latest_quote
+            jpy_quote = fetch_dukascopy_latest_quote(
+                symbol="USDJPY", now_ms=int(time.time() * 1000), max_age_ms=90_000
+            )
+            if jpy_quote:
+                snapshot["quotes"]["USDJPY"] = jpy_quote
+                report["quotes"]["USDJPY"] = {
+                    "state": "FRESH", "age_ms": max(0, int(time.time() * 1000) - int(jpy_quote["ts"])),
+                    "spread_pips": jpy_quote["spread_pips"], "source": jpy_quote["source"],
+                }
+            else:
+                report["quotes"]["USDJPY"] = {
+                    "state": "UNAVAILABLE", "reason": "NO_FRESH_DUKASCOPY_TICK_WITHIN_90S",
+                }
+        except Exception as exc:
+            report["quotes"]["USDJPY"] = {
+                "state": "UNAVAILABLE", "reason": f"DUKASCOPY_QUOTE_{type(exc).__name__}",
+            }
+
         # The market context is independent: DXY above and the
         # BiQuote calendar fallback below; no ELIA TRADE endpoint is queried.
         report.setdefault("context", {}).setdefault("news", {
@@ -772,8 +797,13 @@ def build_readonly_snapshot() -> dict[str, Any]:
         1 for sym, tf in required_timeframes
         if report["candles"].get(sym, {}).get(tf, {}).get("state") == "READY"
     )
-    quotes_ready = sum(1 for sym in PRIMARY_FX_SYMBOLS
-                       if report["quotes"].get(sym, {}).get("state") == "FRESH")
+    quote_ready_symbols = [sym for sym in SYMBOLS
+                           if report["quotes"].get(sym, {}).get("state") == "FRESH"]
+    quotes_ready = len(quote_ready_symbols)
+    report["quote_ready_symbols"] = quote_ready_symbols
+    report["fresh_quotes_by_symbol"] = {
+        sym: report["quotes"].get(sym, {}).get("state") == "FRESH" for sym in SYMBOLS
+    }
     report["ready_timeframes"] = candle_ready
     report["total_timeframes"] = len(required_timeframes)
     report["optional_timeframes"] = []

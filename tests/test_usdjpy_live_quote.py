@@ -1,0 +1,39 @@
+from __future__ import annotations
+
+import time
+
+from app import dukascopy_history_provider
+from app.quant_lab import market_bridge
+
+
+def test_usdjpy_quote_is_added_to_readonly_snapshot(monkeypatch):
+    monkeypatch.setattr(market_bridge, "_biquote_calendar_client", type("Calendar", (), {
+        "fetch": lambda self, now_ms=None: {"status": "available", "source": "test-calendar",
+            "coverage_complete": True, "truncated": False, "events": []}
+    })())
+    monkeypatch.setattr(market_bridge, "_refresh_predictive_m15_history",
+                        lambda snapshot, now_ms: {"symbols": {}, "cache_refreshed": False})
+    monkeypatch.setattr(market_bridge, "_refresh_m5_history",
+                        lambda snapshot, now_ms: {"symbols": {}, "state": "PARTIAL"})
+    monkeypatch.setattr(market_bridge, "_merge_persisted_pair_candles",
+                        lambda snapshot, report, now_ms: {})
+    monkeypatch.setattr(market_bridge, "_revalidate_snapshot_quotes",
+                        lambda snapshot, report, now_ms: len(snapshot.get("quotes", {})))
+    monkeypatch.setattr(dukascopy_history_provider, "fetch_dukascopy_latest_quote",
+                        lambda **kwargs: {"symbol": "USDJPY", "bid": 155.213, "ask": 155.223,
+                            "ts": int(time.time() * 1000), "source": "Dukascopy real-time tick",
+                            "provider": "Dukascopy", "market_state": "open", "spread_pips": 1.0})
+    class NoCalendarDataClient:
+        def __init__(self, *args, **kwargs): pass
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def get(self, url, params=None, headers=None):
+            import httpx
+            raise httpx.ConnectError("test: no remote data")
+    monkeypatch.setattr(market_bridge.httpx, "Client", NoCalendarDataClient)
+    monkeypatch.setattr(market_bridge, "_fetch_biquote_dxy", lambda client, now_ms: {
+        "status": "UNAVAILABLE", "trend": "UNKNOWN"})
+    result = market_bridge.build_readonly_snapshot()
+    assert result["snapshot"]["quotes"]["USDJPY"]["bid"] == 155.213
+    assert result["report"]["quotes"]["USDJPY"]["state"] == "FRESH"
+    assert "USDJPY" in result["report"]["quote_ready_symbols"]

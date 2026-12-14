@@ -31,6 +31,66 @@ def _decode_day(payload: bytes, day_start_ms: int, point: int = POINT) -> list[t
         out.append((day_start_ms+ms, (ask+bid)/(2.0*point)))
     return out
 
+def _decode_day_quotes(payload: bytes, day_start_ms: int,
+                       point: int = POINT) -> list[tuple[int, float, float]]:
+    """Decode genuine Dukascopy top-of-book ticks as (UTC ms, bid, ask)."""
+    if not payload:
+        return []
+    if point <= 0:
+        raise ValueError("point must be positive")
+    raw = lzma.decompress(payload)
+    if len(raw) % RECORD.size:
+        raise ValueError("invalid Dukascopy BI5 record length")
+    out: list[tuple[int, float, float]] = []
+    for offset in range(0, len(raw), RECORD.size):
+        ms, ask_raw, bid_raw, _ask_volume, _bid_volume = RECORD.unpack_from(raw, offset)
+        if not (0 <= ms < 86_400_000 and ask_raw > bid_raw > 0):
+            continue
+        out.append((day_start_ms + ms, bid_raw / point, ask_raw / point))
+    return out
+
+
+def fetch_dukascopy_latest_quote(*, symbol: str = "USDJPY",
+                                  now_ms: int | None = None,
+                                  max_age_ms: int = 90_000,
+                                  client: Any | None = None) -> dict[str, Any] | None:
+    """Fetch today's real Dukascopy tick; return None unless its bid/ask is fresh."""
+    selected = str(symbol).upper()
+    if selected not in SYMBOLS:
+        raise ValueError("unsupported symbol")
+    if max_age_ms <= 0:
+        raise ValueError("max_age_ms must be positive")
+    now_ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
+    current_day = datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc).date()
+    day = datetime(current_day.year, current_day.month, current_day.day,
+                   tzinfo=timezone.utc)
+    day_start_ms = int(day.timestamp() * 1000)
+    owns = client is None
+    http = client or httpx.Client(timeout=20.0, follow_redirects=True)
+    try:
+        response = http.get(_daily_url(selected, day))
+        if response.status_code in (404, 410) or not response.content:
+            return None
+        response.raise_for_status()
+        point = 1000 if selected.endswith("JPY") else POINT
+        ticks = _decode_day_quotes(response.content, day_start_ms, point=point)
+        fresh = [(ts, bid, ask) for ts, bid, ask in ticks
+                 if 0 <= now_ms - ts <= max_age_ms]
+        if not fresh:
+            return None
+        ts, bid, ask = max(fresh, key=lambda row: row[0])
+        pip_size = 0.01 if selected.endswith("JPY") else 0.0001
+        return {
+            "symbol": selected, "bid": bid, "ask": ask, "ts": ts,
+            "source": "Dukascopy real-time tick",
+            "provider": "Dukascopy", "market_state": "open",
+            "spread_pips": round((ask - bid) / pip_size, 3),
+        }
+    finally:
+        if owns:
+            http.close()
+
+
 def _continuous_m15_tail(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Return only the latest uninterrupted sequence of valid real M15 candles."""
     parsed = {}

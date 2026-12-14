@@ -118,3 +118,39 @@ def test_usdjpy_bi5_decoder_uses_three_decimal_point_scale():
     base=int(datetime(2026,1,1,tzinfo=timezone.utc).timestamp()*1000)
     ticks=_decode_day(lzma.compress(raw),base,point=1000)
     assert ticks==[(base+1000,155.118)]
+
+
+
+def test_dukascopy_latest_quote_returns_real_fresh_usdjpy_bid_ask():
+    from app.dukascopy_history_provider import fetch_dukascopy_latest_quote
+    now = int(datetime(2026, 1, 3, 12, 0, tzinfo=timezone.utc).timestamp() * 1000)
+    base = int(datetime(2026, 1, 3, 0, 0, tzinfo=timezone.utc).timestamp() * 1000)
+    raw = b"".join([
+        struct.pack(">IIIff", 12*60*60*1000-20_000, 155123, 155113, 1.0, 1.0),
+        struct.pack(">IIIff", 12*60*60*1000-2_000, 155223, 155213, 1.0, 1.0),
+    ])
+    class Bi5Response:
+        status_code = 200
+        content = lzma.compress(raw)
+        def raise_for_status(self): return None
+    class Bi5Client:
+        def get(self, *args, **kwargs): return Bi5Response()
+    quote = fetch_dukascopy_latest_quote(symbol="USDJPY", now_ms=now, client=Bi5Client())
+    assert quote["bid"] == 155.213
+    assert quote["ask"] == 155.223
+    assert quote["ts"] == base + 12*60*60*1000 - 2_000
+    assert quote["source"] == "Dukascopy real-time tick"
+    assert quote["spread_pips"] == 1.0
+
+
+def test_dukascopy_latest_quote_rejects_stale_ticks():
+    from app.dukascopy_history_provider import fetch_dukascopy_latest_quote
+    now = int(datetime(2026, 1, 3, 12, 0, tzinfo=timezone.utc).timestamp() * 1000)
+    raw = struct.pack(">IIIff", 12*60*60*1000-180_000, 155123, 155113, 1.0, 1.0)
+    class Bi5Response:
+        status_code = 200
+        content = lzma.compress(raw)
+        def raise_for_status(self): return None
+    class Bi5Client:
+        def get(self, *args, **kwargs): return Bi5Response()
+    assert fetch_dukascopy_latest_quote(symbol="USDJPY", now_ms=now, client=Bi5Client()) is None
