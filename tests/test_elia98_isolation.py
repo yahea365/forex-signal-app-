@@ -230,6 +230,7 @@ def test_valid_market_snapshot_still_waits_for_scientific_engine_approval(monkey
 
 
 def test_removal_script_removes_only_optional_module_in_disposable_project(tmp_path):
+    from pathlib import Path
     import shutil
     import subprocess
     import sys
