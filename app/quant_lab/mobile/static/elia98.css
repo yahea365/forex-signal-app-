@@ -39,3 +39,24 @@ h2{font-size:17px;margin:22px 2px 10px}.elia98-grid{display:grid;grid-template-c
 .elia98-safety{border-color:#665536;background:#251f17}.elia98-safety strong{color:var(--amber)}
 footer{text-align:center;color:#91a5bd;font-size:11px;margin-top:20px}
 @media(max-width:520px){.elia98-shell{padding:14px 10px 30px}.elia98-summary{grid-template-columns:repeat(3,minmax(0,1fr))}.elia98-summary div{padding:10px 8px}.elia98-summary small{font-size:11px}.elia98-summary strong{font-size:16px}.elia98-grid{grid-template-columns:1fr}.elia98-engine-head{font-size:14px}.elia98-output-row{padding:12px;gap:8px}.elia98-output-row small{font-size:12px}.elia98-output-row .signal-side{font-size:16px;min-width:68px}.elia98-output-row .price-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.elia98-output-row .price-cell{padding:9px 8px}.elia98-output-row .price-cell strong{font-size:15px}}
+
+/* ELIA 98 signal visibility: large directional cards with high-contrast states. */
+.elia98-output-row.signal-buy{border:2px solid #29c982;background:linear-gradient(125deg,rgba(13,91,57,.48),rgba(15,35,48,.98) 72%);box-shadow:0 0 0 1px rgba(41,201,130,.13),0 10px 26px rgba(0,0,0,.24)}
+.elia98-output-row.signal-sell{border:2px solid #f05269;background:linear-gradient(125deg,rgba(112,25,43,.52),rgba(31,23,39,.98) 72%);box-shadow:0 0 0 1px rgba(240,82,105,.14),0 10px 26px rgba(0,0,0,.24)}
+.elia98-output-row.signal-wait{border:1px solid #a77c28;background:linear-gradient(125deg,rgba(90,65,17,.36),rgba(19,31,48,.98) 72%)}
+.elia98-output-row .signal-identity{min-width:0}
+.elia98-output-row .pair-name{font-size:19px!important;line-height:1.55}
+.elia98-output-row .signal-side{font-size:23px!important;line-height:1.2;padding:12px 17px!important;min-width:104px!important;border-radius:13px!important;letter-spacing:.5px;box-shadow:inset 0 0 16px rgba(255,255,255,.07)}
+.elia98-output-row .signal-side.buy{color:#8bffc2;background:linear-gradient(145deg,#075b39,#103c2d);border:2px solid #29d88b;text-shadow:0 0 12px rgba(41,216,139,.45)}
+.elia98-output-row .signal-side.sell{color:#ffabb5;background:linear-gradient(145deg,#761b31,#451b2b);border:2px solid #ff647b;text-shadow:0 0 12px rgba(255,100,123,.4)}
+.elia98-output-row .signal-side.wait{color:#ffe29a;background:linear-gradient(145deg,#60480f,#3c3019);border:2px solid #d5a83b}
+.elia98-output-row .price-cell{padding:13px 12px!important;border-radius:12px}
+.elia98-output-row .price-cell small{font-size:13px!important}
+.elia98-output-row .price-cell strong{font-size:19px!important}
+.elia98-output-row .reason{font-size:14px!important}
+@media(max-width:520px){
+ .elia98-output-row{padding:15px!important;grid-template-columns:minmax(0,1fr) auto!important;gap:10px!important}
+ .elia98-output-row .pair-name{font-size:18px!important}
+ .elia98-output-row .signal-side{font-size:20px!important;min-width:88px!important;padding:11px 12px!important}
+ .elia98-output-row .price-cell strong{font-size:17px!important}
+}
