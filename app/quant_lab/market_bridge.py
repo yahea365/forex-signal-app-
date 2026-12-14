@@ -48,7 +48,15 @@ def refresh_biquote_calendar(force_refresh: bool = False) -> dict[str, Any]:
     if _biquote_calendar_client is None:
         from biquote_calendar_client import BiQuoteCalendarClient
         _biquote_calendar_client = BiQuoteCalendarClient()
-    return _biquote_calendar_client.fetch(force_refresh=force_refresh)
+    now_ms = int(time.time() * 1000)
+    try:
+        return _biquote_calendar_client.fetch(now_ms=now_ms, force_refresh=force_refresh)
+    except TypeError as exc:
+        # Keep lightweight injected calendar providers compatible with the
+        # documented fetch(now_ms=...) contract used by tests and adapters.
+        if "force_refresh" not in str(exc):
+            raise
+        return _biquote_calendar_client.fetch(now_ms=now_ms)
 
 
 
