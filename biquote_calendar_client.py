@@ -1,5 +1,5 @@
 """BiQuote public forex economic calendar adapter.
-Display-only; calendar coverage is scoped to USD/EUR/GBP and never authorizes trades.
+Display-only; calendar coverage targets USD/EUR/GBP/JPY and never authorizes trades.
 """
 from __future__ import annotations
 from datetime import datetime, timezone, timedelta
@@ -8,11 +8,11 @@ import time
 import httpx
 
 BASE_URL="https://biquote.io/api/calendar"
-COUNTRIES="US,EU,GB,DE,FR,IT,ES,IE,NL,BE,AT,PT,GR,FI"
-CURRENCIES={"USD","EUR","GBP"}
+COUNTRIES="US,EU,GB,JP,DE,FR,IT,ES,IE,NL,BE,AT,PT,GR,FI"
+CURRENCIES={"USD","EUR","GBP","JPY"}
 COUNTRY_CURRENCY={
     "US":"USD","EU":"EUR","EMU":"EUR","EA":"EUR","EZ":"EUR",
-    "GB":"GBP","DE":"EUR","FR":"EUR","IT":"EUR","ES":"EUR",
+    "GB":"GBP","JP":"JPY","DE":"EUR","FR":"EUR","IT":"EUR","ES":"EUR",
     "IE":"EUR","NL":"EUR","BE":"EUR","AT":"EUR","PT":"EUR",
     "GR":"EUR","FI":"EUR","LU":"EUR","CY":"EUR","MT":"EUR",
     "SI":"EUR","SK":"EUR","EE":"EUR","LV":"EUR","LT":"EUR",
@@ -75,12 +75,12 @@ class BiQuoteCalendarClient:
             raise ValueError("calendar response must be a JSON array")
         return body
 
-    def fetch(self,now_ms:int|None=None)->dict[str,Any]:
+    def fetch(self,now_ms:int|None=None,force_refresh:bool=False)->dict[str,Any]:
         now_ms=int(time.time()*1000) if now_ms is None else int(now_ms)
         today=datetime.fromtimestamp(now_ms/1000,timezone.utc).date()
         start=(today-timedelta(days=1)).isoformat()
         end=(today+timedelta(days=7)).isoformat()
-        if self.cache is not None and self.cached_at is not None and 0<=now_ms-self.cached_at<5*60_000:
+        if not force_refresh and self.cache is not None and self.cached_at is not None and 0<=now_ms-self.cached_at<5*60_000:
             return dict(self.cache)
         range_rows=[]; upcoming_rows=[]
         range_ok=upcoming_ok=False
@@ -122,7 +122,7 @@ class BiQuoteCalendarClient:
             "checked_at":now_ms,"provider_fetched_at":now_ms,
             "events":events,"event_count":len(events),
             "coverage_start":start,"coverage_end":(today+timedelta(days=30)).isoformat(),
-            "coverage_scope":"USD/EUR/GBP; US, EU, GB and euro-area member-country releases",
+            "coverage_scope":"USD/EUR/GBP/JPY; US, EU, GB, JP and euro-area member-country releases",
             "coverage_complete":complete,"truncated":truncated,
             "invalid_rows_skipped":invalid_rows,
             "range_endpoint_ok":range_ok,"upcoming_endpoint_ok":upcoming_ok,

@@ -37,9 +37,13 @@ def test_euro_area_member_country_maps_to_eur():
     assert item["date_utc"] == "2026-12-12"
 
 
-def test_unrelated_currency_is_not_mislabeled_as_pair_event():
-    assert _normalize({
-        "currency": "JPY", "countryCode": "JP", "importance": "high",
-        "name": "BoJ", "time": "2026-12-10T00:00:00Z",
+def test_japan_release_is_normalized_as_jpy():
+    item = _normalize({
+        "countryCode": "JP", "importance": "high",
+        "name": "BoJ Interest Rate Decision", "time": "2026-12-10T00:00:00Z",
         "timeMode": "exact",
-    }) is None
+    })
+    assert item is not None
+    assert item["currency"] == "JPY"
+    assert item["country_code"] == "JP"
+    assert item["impact"] == "high"

@@ -34,13 +34,15 @@ if str(APP_DIR) not in sys.path:
 from .engine import forecast_snapshot, MODEL_VERSION
 from .forward_ledger import record_forecast, resolve_forecast, ledger_metrics
 from .predictive_models import predict_from_trained_artifacts
-from .market_bridge import build_readonly_snapshot, refresh_research_history_cache
+from .market_bridge import build_readonly_snapshot, refresh_research_history_cache, refresh_biquote_calendar
 from .auto_signal_history import (update_signal_history, list_signal_history, record_scan,
                                     list_scan_history, record_signal_decisions)
 from .observer import (record_candidates as observer_record_candidates,
                        update_counterfactuals as observer_update_counterfactuals,
                        observer_report, recalibrate as observer_recalibrate)
 from .news.news_engine import evaluate_news_intelligence
+from .news.weekly_rollover import sync_weekly_news, get_weekly_news
+from .smart_trailing_stop import TrailingInput, evaluate_trailing_suggestion
 # Quality governance remains advisory; only Meta-Controller ACTIVE signals enter the MT4 queue.
 from .quality_governance import (VetoBalancer, DirectionDiagnostic, PairEngineCheck,
     SignalResolver, dedupe_signals, format_score)
@@ -63,6 +65,8 @@ _scalp_latest: dict[str, Any] = {"state":"WAITING_FOR_SCAN","execution_enabled":
 
 _artifact_sync_task: asyncio.Task | None = None
 _artifact_sync_state: dict[str, Any] = {"state":"NOT_STARTED","execution_enabled":False}
+_news_refresh_task: asyncio.Task | None = None
+_news_refresh_state: dict[str, Any] = {"state":"NOT_STARTED","last_success_ms":None,"last_error":None}
 
 app = FastAPI(title="ELIA QUANT Research API", version=MODEL_VERSION,
               description="ELIA QUANT analysis with separately authenticated MT4 execution bridge.")
@@ -447,6 +451,12 @@ async def _market_poll_loop() -> None:
         try:
             result = await asyncio.to_thread(build_readonly_snapshot)
             if result.get("snapshot") and result.get("report"):
+                # Weekly news rollover is non-destructive: prior weeks move to archive.
+                try:
+                    snapshot_news = result["snapshot"].get("news") or {}
+                    result["snapshot"]["news"] = await asyncio.to_thread(sync_weekly_news, snapshot_news)
+                except Exception:
+                    logger.exception("weekly_news_rollover_failed")
                 _market_cache = {
                     **result,
                     "updated_at_ms": int(time.time() * 1000),
@@ -528,9 +538,47 @@ async def _artifact_sync_loop() -> None:
         await asyncio.sleep(interval)
 
 
+async def _news_refresh_loop() -> None:
+    """Refresh BiQuote independently of the phone UI and market-snapshot cadence."""
+    try:
+        interval = max(60, int(os.environ.get("ELIA_QUANT_NEWS_REFRESH_SECONDS", "300")))
+    except (TypeError, ValueError, OverflowError):
+        interval = 300
+    global _news_refresh_state, _market_cache
+    while True:
+        try:
+            provider_news = await asyncio.to_thread(refresh_biquote_calendar, True)
+            events = provider_news.get("events") if isinstance(provider_news, dict) else None
+            if not isinstance(events, list):
+                raise ValueError("BiQuote calendar response has no events list")
+            weekly_news = await asyncio.to_thread(sync_weekly_news, provider_news)
+            if isinstance(_market_cache.get("snapshot"), dict):
+                _market_cache["snapshot"]["news"] = weekly_news
+                _market_cache["updated_at_ms"] = int(time.time() * 1000)
+                _market_cache["last_error"] = None
+                await asyncio.to_thread(_persist_market_cache, _market_cache)
+            _news_refresh_state = {
+                "state": "UPDATED", "last_success_ms": int(time.time() * 1000),
+                "event_count": len(events),
+                "coverage_complete": bool(provider_news.get("coverage_complete")),
+                "provider_checked_at": provider_news.get("checked_at"),
+                "last_error": None, "execution_enabled": False,
+            }
+            logger.info("automatic_news_refresh events=%s coverage=%s",
+                        len(events), _news_refresh_state["coverage_complete"])
+        except Exception as exc:
+            _news_refresh_state = {
+                **_news_refresh_state, "state": "STALE_OR_UNAVAILABLE",
+                "last_error": type(exc).__name__, "last_attempt_ms": int(time.time() * 1000),
+                "execution_enabled": False,
+            }
+            logger.exception("automatic_news_refresh_failed")
+        await asyncio.sleep(interval)
+
+
 @app.on_event("startup")
 async def start_market_polling() -> None:
-    global _market_refresh_task, _market_cache, _artifact_sync_task
+    global _market_refresh_task, _market_cache, _artifact_sync_task, _news_refresh_task
     global _auto_signal_cache
     try:
         if AUTO_SIGNAL_PATH.is_file():
@@ -558,11 +606,18 @@ async def start_market_polling() -> None:
         _artifact_sync_task = asyncio.create_task(_artifact_sync_loop())
     if _market_refresh_task is None or _market_refresh_task.done():
         _market_refresh_task = asyncio.create_task(_market_poll_loop())
+    if _news_refresh_task is None or _news_refresh_task.done():
+        _news_refresh_task = asyncio.create_task(_news_refresh_loop())
 
 
 @app.on_event("shutdown")
 async def stop_market_polling() -> None:
-    global _market_refresh_task, _artifact_sync_task
+    global _market_refresh_task, _artifact_sync_task, _news_refresh_task
+    if _news_refresh_task is not None:
+        _news_refresh_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await _news_refresh_task
+        _news_refresh_task = None
     if _artifact_sync_task is not None:
         _artifact_sync_task.cancel()
         with suppress(asyncio.CancelledError):
@@ -601,6 +656,21 @@ class ModelPredictRequest(BaseModel):
     snapshot: dict[str, Any] = Field(default_factory=dict)
     symbol: str
     cycle: str
+
+class TrailingSuggestRequest(BaseModel):
+    signal_id: str
+    pair: str
+    direction: str
+    entry: float
+    current_stop: float
+    initial_stop: float
+    bid: float
+    ask: float
+    atr: float
+    swing_low: float | None = None
+    swing_high: float | None = None
+    cost_buffer: float = 0.0
+    timeframe: str = "M15"
 
 
 @app.post("/api/quant/eight-core")
@@ -656,6 +726,116 @@ def quant_scan_history(limit: int = 100) -> dict[str, Any]:
 def quant_signal_history(limit: int = 100, since_ms: int = 0) -> dict[str, Any]:
     """Return persistent automatic signal history and TP/SL lifecycle."""
     return list_signal_history(limit=limit, since_ms=since_ms)
+
+@app.post("/api/quant/news/refresh")
+def quant_news_refresh() -> dict[str, Any]:
+    """Force-refresh the public BiQuote calendar and persist the active-week view."""
+    try:
+        provider_news = refresh_biquote_calendar(force_refresh=True)
+        weekly_news = sync_weekly_news(provider_news)
+        if isinstance(_market_cache.get("snapshot"), dict):
+            _market_cache["snapshot"]["news"] = weekly_news
+            _market_cache["updated_at_ms"] = int(time.time() * 1000)
+            _market_cache["last_error"] = None
+            _persist_market_cache(_market_cache)
+        return {"news": weekly_news, "provider": "BiQuote Economic Calendar",
+                "provider_checked_at": provider_news.get("checked_at"),
+                "coverage_complete": bool(provider_news.get("coverage_complete")),
+                "execution_enabled": False}
+    except Exception as exc:
+        logger.exception("biquote_news_refresh_failed")
+        raise HTTPException(status_code=503, detail="به‌روزرسانی اخبار اقتصادی در دسترس نیست.") from exc
+
+
+@app.get("/api/quant/news/status")
+def quant_news_status() -> dict[str, Any]:
+    return {**_news_refresh_state, "refresh_interval_seconds": max(
+        60, int(os.environ.get("ELIA_QUANT_NEWS_REFRESH_SECONDS", "300"))),
+        "execution_enabled": False}
+
+
+@app.get("/api/quant/news/week")
+def quant_news_week() -> dict[str, Any]:
+    """Return current Saturday-to-Friday news and archived-history metadata."""
+    try:
+        return get_weekly_news()
+    except Exception as exc:
+        logger.exception("weekly_news_read_failed")
+        raise HTTPException(status_code=503, detail="تاریخچه هفتگی اخبار در دسترس نیست.") from exc
+
+
+@app.post("/api/quant/trailing-stop/suggest")
+def quant_trailing_stop_suggest(request: TrailingSuggestRequest) -> dict[str, Any]:
+    """Return an adaptive trailing-stop suggestion only; never mutates signal or broker state."""
+    result = evaluate_trailing_suggestion(TrailingInput(**request.dict()))
+    return result.to_dict()
+
+
+@app.get("/api/quant/trailing-stop/latest")
+def quant_trailing_stop_latest() -> dict[str, Any]:
+    """Automatically evaluate adaptive suggest-only trailing for current signals."""
+    analysis = _auto_signal_cache.get("analysis") or {}
+    snapshot = _market_cache.get("snapshot") or {}
+    quotes = snapshot.get("quotes") or {}
+    bars_by_symbol = snapshot.get("bars") or {}
+    suggestions = []
+    for symbol, item in (analysis.get("symbols") or {}).items():
+        if not isinstance(item, dict):
+            continue
+        for signal in item.get("signals") or []:
+            if not isinstance(signal, dict):
+                continue
+            direction = str(signal.get("direction") or "").upper()
+            entry = signal.get("entry")
+            stop = signal.get("current_stop", signal.get("stop_loss"))
+            if direction not in ("BUY", "SELL") or entry is None or stop is None:
+                continue
+            quote = quotes.get(symbol) or {}
+            try:
+                bid, ask = float(quote["bid"]), float(quote["ask"])
+                entry_value, stop_value = float(entry), float(stop)
+            except (KeyError, TypeError, ValueError, OverflowError):
+                continue
+            cycle = str(signal.get("cycle") or signal.get("engine") or "SCALP").upper()
+            timeframe = str(signal.get("timeframe") or
+                             ("M15" if cycle == "SCALP" else "H1" if cycle == "SWING" else "D1"))
+            rows = (bars_by_symbol.get(symbol) or {}).get(timeframe) or []
+            if len(rows) < 16:
+                continue
+            true_ranges = []
+            valid_rows = []
+            previous_close = None
+            for row in rows[-20:]:
+                try:
+                    high, low, close = float(row["high"]), float(row["low"]), float(row["close"])
+                    if min(high, low, close) <= 0 or high < low:
+                        continue
+                    tr = high - low if previous_close is None else max(
+                        high - low, abs(high - previous_close), abs(low - previous_close))
+                    true_ranges.append(tr)
+                    valid_rows.append((high, low))
+                    previous_close = close
+                except (KeyError, TypeError, ValueError, OverflowError):
+                    continue
+            if len(true_ranges) < 15:
+                continue
+            atr = sum(true_ranges[-14:]) / 14.0
+            recent = valid_rows[-5:]
+            swing_low = min(row[1] for row in recent)
+            swing_high = max(row[0] for row in recent)
+            signal_id = str(signal.get("signal_id") or signal.get("id") or
+                            f"{symbol}:{cycle}:{signal.get('created_ms') or signal.get('timestamp_ms') or 'latest'}")
+            result = evaluate_trailing_suggestion(TrailingInput(
+                signal_id=signal_id, pair=symbol, direction=direction,
+                entry=entry_value, current_stop=stop_value, initial_stop=float(signal.get("initial_stop") or stop_value),
+                bid=bid, ask=ask, atr=atr, swing_low=swing_low, swing_high=swing_high,
+                cost_buffer=max(0.0, ask - bid), timeframe=timeframe))
+            suggestions.append(result.to_dict())
+    return {"state":"READY" if suggestions else "WAITING_FOR_VALID_SIGNAL_AND_MARKET_DATA",
+            "mode":"SUGGEST_ONLY","activation":"ADAPTIVE","items":suggestions,
+            "execution_enabled":False,"broker_orders_enabled":False,
+            "manual_approval_required":True}
+
 
 @app.get("/api/quant/news-intelligence/latest")
 def quant_news_intelligence_latest() -> dict[str, Any]:

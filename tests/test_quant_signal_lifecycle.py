@@ -26,17 +26,40 @@ def test_quote_jump_across_all_targets_closes_signal(tmp_path, monkeypatch):
     assert listed["items"][0]["status"] == "TP3_DONE"
 
 
-def test_expiry_is_recorded_even_without_a_quote(tmp_path, monkeypatch):
+def test_signal_does_not_expire_just_because_time_passes_or_quote_is_missing(tmp_path, monkeypatch):
+    clock = {"now": 1_800_000_000}
+    monkeypatch.setattr(history.time, "time", lambda: clock["now"])
+    db = str(tmp_path / "signals.sqlite3")
+    initial = {"quotes": {"EURUSD": {"bid": 1.1000, "ask": 1.1002}}}
+    history.update_signal_history(_analysis(), initial, db)
+    clock["now"] += 365 * 24 * 60 * 60
+    result = history.update_signal_history({}, {"quotes": {}}, db)
+    assert result["transition_count"] == 0
+    assert history.list_signal_history(path=db)["open"] == 1
+
+
+def test_signal_remains_open_after_ttl_when_valid_quote_has_not_hit_sl_or_tp(tmp_path, monkeypatch):
     clock = {"now": 1_800_000_000}
     monkeypatch.setattr(history.time, "time", lambda: clock["now"])
     db = str(tmp_path / "signals.sqlite3")
     initial = {"quotes": {"EURUSD": {"bid": 1.1000, "ask": 1.1002}}}
     history.update_signal_history(_analysis(), initial, db)
     clock["now"] += 61 * 60
-    result = history.update_signal_history({}, {"quotes": {}}, db)
+    result = history.update_signal_history({}, {"quotes": {"EURUSD": {"bid": 1.1005, "ask": 1.1007}}}, db)
+    assert result["transition_count"] == 0
+    assert history.list_signal_history(path=db)["open"] == 1
+
+
+def test_signal_resolves_by_market_target_after_nominal_ttl(tmp_path, monkeypatch):
+    clock = {"now": 1_800_000_000}
+    monkeypatch.setattr(history.time, "time", lambda: clock["now"])
+    db = str(tmp_path / "signals.sqlite3")
+    initial = {"quotes": {"EURUSD": {"bid": 1.1000, "ask": 1.1002}}}
+    history.update_signal_history(_analysis(), initial, db)
+    clock["now"] += 61 * 60
+    result = history.update_signal_history({}, {"quotes": {"EURUSD": {"bid": 1.1015, "ask": 1.1017}}}, db)
     assert result["transition_count"] == 1
-    assert result["transitions"][0]["status"] == "EXPIRED"
-    assert history.list_signal_history(path=db)["open"] == 0
+    assert result["transitions"][0]["status"] == "TP1"
 
 
 def test_missing_quote_does_not_falsely_resolve_signal(tmp_path, monkeypatch):
@@ -61,3 +84,24 @@ def test_sell_targets_use_ask_exit_price(tmp_path, monkeypatch):
     result = history.update_signal_history({}, {"quotes": {"EURUSD": {"bid": 1.0970, "ask": 1.0972}}}, db)
     assert result["transitions"][0]["status"] == "TP2_DONE"
     assert history.list_signal_history(path=db)["open"] == 0
+
+
+def test_tp_touch_takes_precedence_over_exit_committee_action(tmp_path, monkeypatch):
+    from app.quant_lab import exit_committee as committee
+
+    monkeypatch.setattr(
+        committee, "evaluate_exit_committee",
+        lambda *args, **kwargs: {
+            "version": "test", "state": "EXIT", "action": "EXIT_NOW",
+            "action_label_fa": "test exit", "components": {},
+            "execution_enabled": False, "broker_order_sent": False,
+        },
+    )
+    monkeypatch.setattr(history.time, "time", lambda: 1_800_000_000)
+    db = str(tmp_path / "signals.sqlite3")
+    initial = {"quotes": {"EURUSD": {"bid": 1.1000, "ask": 1.1002}}}
+    history.update_signal_history(_analysis(), initial, db)
+    target_quote = {"quotes": {"EURUSD": {"bid": 1.1015, "ask": 1.1017}}}
+    result = history.update_signal_history({}, target_quote, db)
+    assert result["transition_count"] == 1
+    assert result["transitions"][0]["status"] == "TP1"
