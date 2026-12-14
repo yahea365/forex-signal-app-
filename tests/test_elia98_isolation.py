@@ -226,3 +226,55 @@ def test_valid_market_snapshot_still_waits_for_scientific_engine_approval(monkey
     assert all(item["identity_status"] == "UNRESOLVED" for item in status["outputs"])
     assert all(item["execution_enabled"] is False for item in status["outputs"])
     assert all(item["macro_context"]["decision_effect"] == "ANNOTATION_ONLY_NO_HARD_VETO" for item in status["outputs"])
+
+
+
+def test_removal_script_removes_only_optional_module_in_disposable_project(tmp_path):
+    import shutil
+    import subprocess
+    import sys
+
+    source_root = Path(__file__).resolve().parents[1]
+    fixture_root = tmp_path
+    for relative in (
+        "app/quant_lab/api.py",
+        "app/quant_lab/mobile/index.html",
+        "Makefile",
+        "scripts/remove_elia98.py",
+    ):
+        target = fixture_root / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source_root / relative, target)
+
+    (fixture_root / "app/quant_lab/elia98").mkdir(parents=True)
+    (fixture_root / "app/quant_lab/elia98/router.py").write_text("optional", encoding="utf-8")
+    (fixture_root / "app/quant_lab/mobile/elia98.html").write_text("optional", encoding="utf-8")
+    (fixture_root / "app/quant_lab/mobile/static").mkdir(parents=True, exist_ok=True)
+    (fixture_root / "app/quant_lab/mobile/static/elia98.css").write_text("optional", encoding="utf-8")
+    (fixture_root / "app/quant_lab/mobile/static/elia98.js").write_text("optional", encoding="utf-8")
+    workflow = fixture_root / ".github/workflows/elia98-module-ci.yml"
+    workflow.parent.mkdir(parents=True, exist_ok=True)
+    workflow.write_text("optional", encoding="utf-8")
+    tests_dir = fixture_root / "tests"
+    tests_dir.mkdir()
+    (tests_dir / "test_elia98_fixture.py").write_text("optional", encoding="utf-8")
+    (tests_dir / "test_core_fixture.py").write_text("core", encoding="utf-8")
+    core_sentinel = fixture_root / "app/quant_lab/core_fixture.py"
+    core_sentinel.write_text("core", encoding="utf-8")
+
+    result = subprocess.run(
+        [sys.executable, str(fixture_root / "scripts/remove_elia98.py"), "--confirm"],
+        capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not (fixture_root / "app/quant_lab/elia98").exists()
+    assert not (fixture_root / "app/quant_lab/mobile/elia98.html").exists()
+    assert not (fixture_root / "app/quant_lab/mobile/static/elia98.css").exists()
+    assert not (fixture_root / "app/quant_lab/mobile/static/elia98.js").exists()
+    assert not workflow.exists()
+    assert not (tests_dir / "test_elia98_fixture.py").exists()
+    assert (tests_dir / "test_core_fixture.py").read_text(encoding="utf-8") == "core"
+    assert core_sentinel.read_text(encoding="utf-8") == "core"
+    assert "BEGIN OPTIONAL ELIA98" not in (fixture_root / "app/quant_lab/api.py").read_text(encoding="utf-8")
+    assert "BEGIN OPTIONAL ELIA98" not in (fixture_root / "app/quant_lab/mobile/index.html").read_text(encoding="utf-8")
+    assert "BEGIN OPTIONAL ELIA98" not in (fixture_root / "Makefile").read_text(encoding="utf-8")
