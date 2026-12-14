@@ -88,7 +88,7 @@ def _shared_quant_snapshot(cache: dict[str, Any] | None = None) -> tuple[dict[st
 
 
 def build_status() -> dict:
-    """Expose eight registered WAIT-only research slots until scientific approval."""
+    """Evaluate eight independent prototype engines in isolated research-shadow mode."""
     now_ms = int(time.time() * 1000)
     snapshot, market = _shared_quant_snapshot()
     data_valid = bool(snapshot and snapshot.get("data_valid") is True)
@@ -116,7 +116,7 @@ def build_status() -> dict:
     decisions = build_decisions(engine_outputs=outputs, data_valid=data_valid)
     return {
         "module": "ELIA 98",
-        "module_version": "1.1.1-wait-until-scientific-approval",
+        "module_version": "1.2.0-research-shadow",
         "state": "SHADOW_RUNNING" if data_valid else "WAIT_DATA",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "engine_count": len(registry),
