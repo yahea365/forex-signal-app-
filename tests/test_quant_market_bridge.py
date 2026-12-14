@@ -88,6 +88,13 @@ def test_readonly_bridge_builds_two_pair_multiframe_snapshot(tmp_path, monkeypat
     monkeypatch.setenv("ELIA_QUANT_DXY_HISTORY_CACHE", str(tmp_path / "dxy.json"))
     monkeypatch.setenv("ELIA_QUANT_FX_HISTORY_CACHE", str(tmp_path / "fx.json"))
     monkeypatch.setattr(market_bridge.httpx, "Client", FakeClient)
+    class FakeCalendar:
+        def fetch(self, now_ms=None):
+            return {"status": "available", "source": "BiQuote Economic Calendar",
+                    "coverage_complete": True, "truncated": False,
+                    "events": [{"currency": "USD", "impact": "low",
+                                "event_at_ms": now_ms + 3_600_000, "name": "test event"}]}
+    monkeypatch.setattr(market_bridge, "_biquote_calendar_client", FakeCalendar())
     def fake_predictive_history(snapshot, now_ms):
         for timeframe in ("M15", "H1", "H4", "D1"):
             snapshot["bars"]["USDJPY"][timeframe] = [{"ts": now_ms - 60_000,
