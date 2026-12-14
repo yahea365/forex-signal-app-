@@ -27,7 +27,7 @@ def test_bridge_uses_complete_independent_calendar_when_mirror_has_no_events(mon
     monkeypatch.setattr(market_bridge, "_biquote_calendar_client",
                         CompleteFallbackCalendar(), raising=False)
     monkeypatch.setattr(market_bridge, "_refresh_predictive_m15_history",
-                        lambda snapshot, now_ms: {"symbols": {}})
+                        lambda snapshot, now_ms, **kwargs: {"symbols": {}})
 
     result = market_bridge.build_readonly_snapshot()
     news = result["snapshot"]["news"]
@@ -66,7 +66,7 @@ def test_bridge_keeps_partial_calendar_events_visible(monkeypatch):
     monkeypatch.setattr(market_bridge, "_biquote_calendar_client",
                         PartialFallbackCalendar(), raising=False)
     monkeypatch.setattr(market_bridge, "_refresh_predictive_m15_history",
-                        lambda snapshot, now_ms: {"symbols": {}})
+                        lambda snapshot, now_ms, **kwargs: {"symbols": {}})
 
     result = market_bridge.build_readonly_snapshot()
     news = result["snapshot"]["news"]

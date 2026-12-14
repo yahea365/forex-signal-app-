@@ -334,9 +334,9 @@ def test_bridge_does_not_require_elia_trade_url_or_token(tmp_path, monkeypatch):
                     "coverage_complete": True, "truncated": False, "events": []}
     monkeypatch.setattr(market_bridge, "_biquote_calendar_client", FakeCalendar())
     monkeypatch.setattr(market_bridge, "_refresh_predictive_m15_history",
-                        lambda snapshot, now_ms: {"symbols": {}, "cache_refreshed": False})
+                        lambda snapshot, now_ms, **kwargs: {"symbols": {}, "cache_refreshed": False})
     monkeypatch.setattr(market_bridge, "_refresh_m5_history",
-                        lambda snapshot, now_ms: {"symbols": {}, "state": "PARTIAL"})
+                        lambda snapshot, now_ms, **kwargs: {"symbols": {}, "state": "PARTIAL"})
     monkeypatch.setattr(dukascopy_history_provider, "fetch_dukascopy_latest_quote", lambda **kwargs: None)
     result = market_bridge.build_readonly_snapshot()
     assert result["report"]["elia_trade_dependency"] is False

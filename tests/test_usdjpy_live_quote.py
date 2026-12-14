@@ -12,9 +12,9 @@ def test_usdjpy_quote_is_added_to_readonly_snapshot(monkeypatch):
             "coverage_complete": True, "truncated": False, "events": []}
     })())
     monkeypatch.setattr(market_bridge, "_refresh_predictive_m15_history",
-                        lambda snapshot, now_ms: {"symbols": {}, "cache_refreshed": False})
+                        lambda snapshot, now_ms, **kwargs: {"symbols": {}, "cache_refreshed": False})
     monkeypatch.setattr(market_bridge, "_refresh_m5_history",
-                        lambda snapshot, now_ms: {"symbols": {}, "state": "PARTIAL"})
+                        lambda snapshot, now_ms, **kwargs: {"symbols": {}, "state": "PARTIAL"})
     monkeypatch.setattr(market_bridge, "_merge_persisted_pair_candles",
                         lambda snapshot, report, now_ms: {})
     monkeypatch.setattr(market_bridge, "_revalidate_snapshot_quotes",
