@@ -100,7 +100,7 @@ def test_beta_extreme_halves_risk_budget_without_execution():
 
 
 def test_eurusd_and_gbpusd_sell_share_one_usd_strength_thesis():
-    symbols = {"EURUSD": {"signals": [_sig("SELL")]},
+    symbols = {"EURUSD": {"signals": [_sig("SELL", 1.1000, 1.1020, [1.0980, 1.0960, 1.0940])]},
                "GBPUSD": {"signals": [_sig("SELL", 1.2500, 1.2520, [1.2480, 1.2460, 1.2440])]}}
     result = apply_meta_controller(symbols, {"quotes": {}}, 1000, prior_signals={})
     assert result["summary"]["independent_thesis_count"] == 1
@@ -245,7 +245,7 @@ def test_core_scalp_is_quarantined_as_watchlist_and_never_promoted():
 
 
 def test_single_symbol_thesis_keeps_full_one_unit_share():
-    symbols = {"EURUSD": {"signals": [_sig("SELL")]}}
+    symbols = {"EURUSD": {"signals": [_sig("SELL", 1.1000, 1.1020, [1.0980, 1.0960, 1.0940])]}}
     result = apply_meta_controller(symbols, {"quotes": {}}, 1000, prior_signals={})
     signal = symbols["EURUSD"]["signals"][0]
     assert result["theses"][0]["risk_budget_units"] == 1
@@ -255,7 +255,7 @@ def test_single_symbol_thesis_keeps_full_one_unit_share():
 
 
 def test_thesis_allocation_never_increases_explicit_zero_risk_budget():
-    signal = _sig("SELL")
+    signal = _sig("SELL", 1.1000, 1.1020, [1.0980, 1.0960, 1.0940])
     signal["risk_governance"] = {"risk_budget_multiplier": 0.0, "execution_enabled": False}
     symbols = {"EURUSD": {"signals": [signal]}}
     result = apply_meta_controller(symbols, {"quotes": {}}, 1000, prior_signals={})
