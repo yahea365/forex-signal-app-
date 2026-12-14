@@ -106,6 +106,13 @@ def test_eurusd_and_gbpusd_sell_share_one_usd_strength_thesis():
     assert result["summary"]["independent_thesis_count"] == 1
     assert result["theses"][0]["thesis_id"] == "USD_STRENGTH"
     assert result["theses"][0]["risk_budget_units"] == 1
+    assert result["theses"][0]["risk_budget_share_per_symbol"] == 0.5
+    assert symbols["EURUSD"]["signals"][0]["thesis"]["risk_budget_share"] == 0.5
+    assert symbols["GBPUSD"]["signals"][0]["thesis"]["risk_budget_share"] == 0.5
+    assert symbols["EURUSD"]["signals"][0]["risk_governance"]["risk_budget_multiplier"] == 0.5
+    assert symbols["GBPUSD"]["signals"][0]["risk_governance"]["risk_budget_multiplier"] == 0.5
+    assert result["decisions"][0]["risk_budget_multiplier"] == 0.5
+    assert result["decisions"][1]["risk_budget_multiplier"] == 0.5
 
 
 def test_meta_controller_preserves_upstream_router_volatility_budget():
