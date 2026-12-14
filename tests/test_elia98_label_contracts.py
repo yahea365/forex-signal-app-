@@ -119,3 +119,42 @@ def test_ohlc_classifier_rejects_non_finite_values_and_invalid_side():
         classify_ohlc_bar(
             side="HOLD", high=1.1, low=1.0, stop=0.9, target=1.2
         )
+
+
+def test_unknown_horizon_fails_with_contract_error_not_keyerror():
+    policy = HorizonPolicy("UNKNOWN", "M5", "M15", 60_000, "WALL_CLOCK", 5_000, "v1")
+    with pytest.raises(ValueError, match="UNKNOWN_HORIZON"):
+        policy.validate()
+
+
+def test_horizon_policy_rejects_boolean_duration_values():
+    policy = HorizonPolicy("SCALP", "M5", "M15", True, "WALL_CLOCK", 5_000, "v1")
+    with pytest.raises(ValueError, match="MAX_HOLDING_DURATION_UNRESOLVED"):
+        policy.validate()
+
+
+def test_quote_rejects_non_numeric_price_payload():
+    with pytest.raises(ValueError, match="INVALID_QUOTE_PAYLOAD"):
+        executable_exit_price(Quote(10, 10, "1.1", 1.2, "bad-price"), side="BUY")
+
+
+def test_label_interval_rejects_non_integer_timestamps():
+    sample = LabelInterval("fractional", 0, 1.5, 2, 3)
+    with pytest.raises(ValueError, match="INVALID_SAMPLE_INTERVAL"):
+        sample.validate()
+
+
+def test_ohlc_classifier_rejects_reversed_barrier_order():
+    with pytest.raises(ValueError, match="INVALID_BARRIER_ORDER"):
+        classify_ohlc_bar(side="BUY", high=1.2, low=1.0, stop=1.15, target=1.1)
+    with pytest.raises(ValueError, match="INVALID_BARRIER_ORDER"):
+        classify_ohlc_bar(side="SELL", high=1.2, low=1.0, stop=1.05, target=1.1)
+
+
+def test_entry_wait_and_quote_age_must_be_positive_integers():
+    with pytest.raises(ValueError, match="ENTRY_WAIT_LIMIT_UNRESOLVED"):
+        first_executable_entry([], decision_ms=10, decision_available_ms=10,
+                               max_wait_ms=True, max_quote_age_ms=100, side="BUY")
+    with pytest.raises(ValueError, match="MAX_QUOTE_AGE_UNRESOLVED"):
+        first_executable_entry([], decision_ms=10, decision_available_ms=10,
+                               max_wait_ms=100, max_quote_age_ms=1.5, side="BUY")
