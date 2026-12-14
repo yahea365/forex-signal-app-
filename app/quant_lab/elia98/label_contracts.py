@@ -24,11 +24,15 @@ class HorizonPolicy:
     version: str
 
     def validate(self) -> None:
-        if not self.version.strip():
+        if not isinstance(self.version, str) or not self.version.strip():
             raise ValueError("POLICY_VERSION_REQUIRED")
-        if self.max_holding_ms is None or self.max_holding_ms <= 0:
+        if self.horizon not in {"SCALP", "SWING", "MULTI_DAY"}:
+            raise ValueError("UNKNOWN_HORIZON")
+        if (not isinstance(self.max_holding_ms, int) or isinstance(self.max_holding_ms, bool)
+                or self.max_holding_ms <= 0):
             raise ValueError("MAX_HOLDING_DURATION_UNRESOLVED")
-        if self.entry_wait_ms is None or self.entry_wait_ms <= 0:
+        if (not isinstance(self.entry_wait_ms, int) or isinstance(self.entry_wait_ms, bool)
+                or self.entry_wait_ms <= 0):
             raise ValueError("ENTRY_WAIT_LIMIT_UNRESOLVED")
         if self.clock not in {"TRADING_TIME", "WALL_CLOCK"}:
             raise ValueError("DURATION_CLOCK_UNRESOLVED")
@@ -55,6 +59,8 @@ class Quote:
                 or self.event_ts_ms < 0 or self.available_ts_ms < self.event_ts_ms):
             raise ValueError("INVALID_QUOTE_TIMESTAMPS")
         if (not isinstance(self.quote_id, str) or not self.quote_id
+                or not isinstance(self.bid, (int, float)) or isinstance(self.bid, bool)
+                or not isinstance(self.ask, (int, float)) or isinstance(self.ask, bool)
                 or not math.isfinite(self.bid) or not math.isfinite(self.ask)
                 or self.bid <= 0 or self.ask < self.bid):
             raise ValueError("INVALID_QUOTE_PAYLOAD")
@@ -69,8 +75,11 @@ class LabelInterval:
     label_end_ms: int
 
     def validate(self) -> None:
-        if not self.sample_id:
+        if not isinstance(self.sample_id, str) or not self.sample_id:
             raise ValueError("SAMPLE_ID_REQUIRED")
+        timestamps = (self.feature_start_ms, self.decision_ms, self.entry_ms, self.label_end_ms)
+        if any(not isinstance(value, int) or isinstance(value, bool) for value in timestamps):
+            raise ValueError("INVALID_SAMPLE_INTERVAL")
         if not (0 <= self.feature_start_ms <= self.decision_ms < self.entry_ms <= self.label_end_ms):
             raise ValueError("INVALID_SAMPLE_INTERVAL")
 
@@ -86,9 +95,11 @@ def first_executable_entry(
             or not isinstance(decision_available_ms, int) or isinstance(decision_available_ms, bool)
             or decision_ms < 0 or decision_available_ms < decision_ms):
         raise ValueError("INVALID_DECISION_TIMESTAMPS")
-    if max_wait_ms <= 0:
+    if (not isinstance(max_wait_ms, int) or isinstance(max_wait_ms, bool)
+            or max_wait_ms <= 0):
         raise ValueError("ENTRY_WAIT_LIMIT_UNRESOLVED")
-    if max_quote_age_ms <= 0:
+    if (not isinstance(max_quote_age_ms, int) or isinstance(max_quote_age_ms, bool)
+            or max_quote_age_ms <= 0):
         raise ValueError("MAX_QUOTE_AGE_UNRESOLVED")
     eligible = []
     for quote in quotes:
@@ -127,6 +138,8 @@ def classify_ohlc_bar(
         raise ValueError("NON_FINITE_BARRIER_OR_BAR")
     if low > high or min(low, high, stop, target) <= 0:
         raise ValueError("INVALID_BAR_OR_BARRIER")
+    if (side == "BUY" and not stop < target) or (side == "SELL" and not target < stop):
+        raise ValueError("INVALID_BARRIER_ORDER")
     if side == "BUY":
         stop_hit, target_hit = low <= stop, high >= target
     elif side == "SELL":
