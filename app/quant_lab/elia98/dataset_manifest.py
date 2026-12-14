@@ -66,6 +66,8 @@ class DatasetManifest:
             raise ValueError("UNSUPPORTED_RESEARCH_HORIZON")
         if not all((self.policy_version, self.data_adapter_version, self.feature_version)):
             raise ValueError("MANIFEST_VERSION_REQUIRED")
+        if not self.records:
+            raise ValueError("MANIFEST_RECORDS_REQUIRED")
         record_ids = [r.record_id for r in self.records]
         logical_ids = [r.logical_record_id for r in self.records]
         if len(record_ids) != len(set(record_ids)):
