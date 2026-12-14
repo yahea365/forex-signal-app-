@@ -365,5 +365,6 @@ def test_status_runs_all_eight_prototypes_in_shadow_mode_without_activating_deci
     assert all(x["evaluated"] for x in outputs)
     assert all(x["execution_enabled"] is False for x in outputs)
     assert all(x["implementation_status"] == "PROTOTYPE_SHADOW_ACTIVE" for x in outputs)
+    from app.quant_lab.elia98.engine_contracts import build_decisions
     decisions = build_decisions(engine_outputs=outputs, data_valid=True)
     assert all(x["side"] == "WAIT" and x["eligible"] is False for x in decisions)
