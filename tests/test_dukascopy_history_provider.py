@@ -220,7 +220,7 @@ def test_bid_ask_iterator_skips_missing_archive_day_and_continues():
         def __init__(self): self.days = []
         def get(self, url, **kwargs):
             self.days.append(url.rsplit("/", 1)[-1][:2])
-            return Response(404 if "/01/02_" in url else 200)
+            return Response(404 if "/00/02_" in url else 200)
     client = Client()
     ticks = list(iter_dukascopy_bid_ask_ticks(
         symbols=("EURUSD",), days=2, now_ms=now, client=client))
