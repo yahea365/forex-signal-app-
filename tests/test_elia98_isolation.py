@@ -131,7 +131,8 @@ def test_research_architecture_enumerates_60_144_and_70_without_inventing_labels
         f"METHOD-{i:03d}" for i in range(1, 71)
     ]
     assert architecture["methods"][7]["status"] == "UNRESOLVED"
-    assert architecture["methods"][58]["historical_name"] == "Optimal Transport"
+    assert architecture["methods"][58]["historical_name"] is None
+    assert architecture["methods"][58]["research_label"] == "Optimal Transport"
     assert [x["historical_name"] for x in architecture["methods"][0:7]] == [
         "Log Returns", "Velocity", "Acceleration", "Jerk",
         "Integral of Motion", "Area Deviation", "Curvature",
