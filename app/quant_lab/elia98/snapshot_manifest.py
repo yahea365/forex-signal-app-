@@ -102,6 +102,24 @@ def manifest_from_snapshot(
             source=str(dxy.get("source") or provider),
             vintage_id=payload_hash, payload_sha256=payload_hash,
         ))
+    dxy_bars = dxy.get("bars") if isinstance(dxy.get("bars"), list) else dxy.get("candles")
+    if isinstance(dxy_bars, list):
+        for row in dxy_bars:
+            if not isinstance(row, dict):
+                continue
+            open_ts = row.get("ts")
+            if not isinstance(open_ts, int) or isinstance(open_ts, bool):
+                continue
+            event_ts = open_ts + _FRAME_MS["H1"]
+            payload_hash = _digest(row)
+            logical = f"candle:DXY:H1:{event_ts}"
+            records.append(SourceRecordRef(
+                record_id=f"{logical}:{payload_hash[:16]}",
+                logical_record_id=logical, kind="candle", instrument="DXY:H1",
+                event_ts_ms=event_ts, available_ts_ms=decision_ts,
+                source=str(row.get("source") or dxy.get("source") or provider),
+                vintage_id=payload_hash, payload_sha256=payload_hash,
+            ))
 
     news = snapshot.get("news") if isinstance(snapshot.get("news"), dict) else {}
     events = news.get("events") if isinstance(news.get("events"), list) else []
