@@ -26,10 +26,11 @@ MOBILE_DIR = Path(__file__).resolve().parents[1] / "mobile"
 _last_snapshot: dict[str, Any] | None = None
 
 
-def _shared_quant_snapshot() -> tuple[dict[str, Any] | None, dict[str, Any]]:
+def _shared_quant_snapshot(cache: dict[str, Any] | None = None) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     try:
-        from .. import api as quant_api
-        cache = getattr(quant_api, "_market_cache", {}) or {}
+        if cache is None:
+            from .. import api as quant_api
+            cache = getattr(quant_api, "_market_cache", {}) or {}
         source = cache.get("snapshot")
         report = cache.get("report") if isinstance(cache.get("report"), dict) else {}
         received = cache.get("updated_at_ms") or (source or {}).get("now_ms")
