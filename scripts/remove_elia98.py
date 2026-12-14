@@ -5,33 +5,17 @@ import shutil
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-BLOCKS = {
+MARKERS = {
     "app/quant_lab/api.py": [
-        "# BEGIN OPTIONAL ELIA98 MODULE\n"
-        "from .elia98.router import router as elia98_router\n"
-        "app.include_router(elia98_router)\n"
-        "# END OPTIONAL ELIA98 MODULE\n"
+        ("# BEGIN OPTIONAL ELIA98 MODULE", "# END OPTIONAL ELIA98 MODULE"),
     ],
     "app/quant_lab/mobile/index.html": [
-        " <!-- BEGIN OPTIONAL ELIA98 NAV -->\n"
-        " <button type=\"button\" data-tab=\"elia98\" role=\"tab\" aria-selected=\"false\">ایلیا ۹۸</button>\n"
-        " <!-- END OPTIONAL ELIA98 NAV -->\n",
-        "   <!-- BEGIN OPTIONAL ELIA98 HOME TILE -->\n"
-        "   <button type=\"button\" class=\"home-page-tile\" data-home-tab=\"elia98\"><span class=\"home-tile-icon\">🔬</span><span><b>ایلیا ۹۸</b><small>پژوهش مستقل و دفتر ممیزی علمی</small></span><i>←</i></button>\n"
-        " <!-- END OPTIONAL ELIA98 HOME TILE -->\n",
-        " <!-- BEGIN OPTIONAL ELIA98 PANEL -->\n"
-        "<section id=\"panel-elia98\" role=\"tabpanel\" data-panel=\"elia98\" hidden>\n"
-        " <div class=\"panel elia98-launch-panel\"><h2>ELIA 98</h2><p class=\"muted\">محیط مستقل پژوهش و تحلیل؛ جدا از سیگنال‌های ELIA QUANT.</p><iframe title=\"ELIA 98\" src=\"/elia98\" loading=\"lazy\" referrerpolicy=\"same-origin\" style=\"width:100%;height:1100px;border:0;border-radius:12px;background:#081321\"></iframe></div>\n"
-        "</section>\n"
-        " <!-- END OPTIONAL ELIA98 PANEL -->\n",
+        ("<!-- BEGIN OPTIONAL ELIA98 NAV -->", "<!-- END OPTIONAL ELIA98 NAV -->"),
+        ("<!-- BEGIN OPTIONAL ELIA98 HOME TILE -->", "<!-- END OPTIONAL ELIA98 HOME TILE -->"),
+        ("<!-- BEGIN OPTIONAL ELIA98 PANEL -->", "<!-- END OPTIONAL ELIA98 PANEL -->"),
     ],
     "Makefile": [
-        "# BEGIN OPTIONAL ELIA98 MAKE TARGET\n"
-        ".PHONY: remove-elia98\n\n"
-        "# Explicitly remove the optional ELIA 98 module without touching ELIA QUANT data.\n"
-        "remove-elia98:\n"
-        "\tpython scripts/remove_elia98.py --confirm\n"
-        "# END OPTIONAL ELIA98 MAKE TARGET"
+        ("# BEGIN OPTIONAL ELIA98 MAKE TARGET", "# END OPTIONAL ELIA98 MAKE TARGET"),
     ],
 }
 
@@ -41,26 +25,30 @@ def main() -> int:
         return 2
 
     # Validate every integration boundary before changing any file.
-    for relative, required_blocks in BLOCKS.items():
+    for relative, pairs in MARKERS.items():
         path = ROOT / relative
         if not path.is_file():
             print(f"ERROR: required integration file missing: {relative}")
             return 3
         source = path.read_text(encoding="utf-8")
-        if any(block not in source for block in required_blocks):
-            print(f"ERROR: optional-module marker missing in {relative}; no files deleted.")
-            return 3
+        for begin, end in pairs:
+            if source.count(begin) != 1 or source.count(end) != 1 or source.index(begin) > source.index(end):
+                print(f"ERROR: optional-module marker missing or ambiguous in {relative}; no files deleted.")
+                return 3
 
-    for relative, required_blocks in BLOCKS.items():
+    for relative, pairs in MARKERS.items():
         path = ROOT / relative
         source = path.read_text(encoding="utf-8")
-        for block in required_blocks:
-            source = source.replace(block, "")
+        for begin, end in pairs:
+            start = source.index(begin)
+            finish = source.index(end, start) + len(end)
+            if finish < len(source) and source[finish:finish+1] == "\n":
+                finish += 1
+            source = source[:start] + source[finish:]
         if relative == "app/quant_lab/mobile/index.html":
             source = source.replace("<span>۱۶ بخش تخصصی</span>", "<span>۱۵ بخش تخصصی</span>")
         path.write_text(source, encoding="utf-8")
 
-    # Remove the complete optional package and its UI assets/tests only.
     optional_paths = [
         ROOT / "app/quant_lab/elia98",
         ROOT / "app/quant_lab/mobile/elia98.html",
