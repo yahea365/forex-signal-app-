@@ -25,3 +25,6 @@ Every response includes `mode=SUGGEST_ONLY` and `execution_enabled=false`. A rea
 
 ## Explicit non-goals
 No edits to signal generation, initial SL/TP calculation, signal lifecycle/expiry, current ScalpTracker behavior, Meta-Controller, MT4 bridge, broker settings, or APK/UI in this research-only step.
+
+
+CI note: this staging branch runs the dedicated weekly-news rollover and SMART TRAILING STOP regression tests before release promotion.
