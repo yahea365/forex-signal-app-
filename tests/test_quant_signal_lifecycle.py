@@ -26,17 +26,40 @@ def test_quote_jump_across_all_targets_closes_signal(tmp_path, monkeypatch):
     assert listed["items"][0]["status"] == "TP3_DONE"
 
 
-def test_expiry_is_recorded_even_without_a_quote(tmp_path, monkeypatch):
+def test_signal_does_not_expire_just_because_time_passes_or_quote_is_missing(tmp_path, monkeypatch):
+    clock = {"now": 1_800_000_000}
+    monkeypatch.setattr(history.time, "time", lambda: clock["now"])
+    db = str(tmp_path / "signals.sqlite3")
+    initial = {"quotes": {"EURUSD": {"bid": 1.1000, "ask": 1.1002}}}
+    history.update_signal_history(_analysis(), initial, db)
+    clock["now"] += 24 * 60 * 60
+    result = history.update_signal_history({}, {"quotes": {}}, db)
+    assert result["transition_count"] == 0
+    assert history.list_signal_history(path=db)["open"] == 1
+
+
+def test_signal_remains_open_after_ttl_when_valid_quote_has_not_hit_sl_or_tp(tmp_path, monkeypatch):
     clock = {"now": 1_800_000_000}
     monkeypatch.setattr(history.time, "time", lambda: clock["now"])
     db = str(tmp_path / "signals.sqlite3")
     initial = {"quotes": {"EURUSD": {"bid": 1.1000, "ask": 1.1002}}}
     history.update_signal_history(_analysis(), initial, db)
     clock["now"] += 61 * 60
-    result = history.update_signal_history({}, {"quotes": {}}, db)
+    result = history.update_signal_history({}, {"quotes": {"EURUSD": {"bid": 1.1005, "ask": 1.1007}}}, db)
+    assert result["transition_count"] == 0
+    assert history.list_signal_history(path=db)["open"] == 1
+
+
+def test_signal_resolves_by_market_target_after_nominal_ttl(tmp_path, monkeypatch):
+    clock = {"now": 1_800_000_000}
+    monkeypatch.setattr(history.time, "time", lambda: clock["now"])
+    db = str(tmp_path / "signals.sqlite3")
+    initial = {"quotes": {"EURUSD": {"bid": 1.1000, "ask": 1.1002}}}
+    history.update_signal_history(_analysis(), initial, db)
+    clock["now"] += 61 * 60
+    result = history.update_signal_history({}, {"quotes": {"EURUSD": {"bid": 1.1015, "ask": 1.1017}}}, db)
     assert result["transition_count"] == 1
-    assert result["transitions"][0]["status"] == "EXPIRED"
-    assert history.list_signal_history(path=db)["open"] == 0
+    assert result["transitions"][0]["status"] == "TP1"
 
 
 def test_missing_quote_does_not_falsely_resolve_signal(tmp_path, monkeypatch):
