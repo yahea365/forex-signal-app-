@@ -16,6 +16,10 @@ BLOCKS = {
         " <!-- BEGIN OPTIONAL ELIA98 NAV -->\n"
         " <button type=\"button\" data-tab=\"elia98\" role=\"tab\" aria-selected=\"false\">ELIA 98</button>\n"
         " <!-- END OPTIONAL ELIA98 NAV -->\n",
+        " <!-- BEGIN OPTIONAL ELIA98 HOME TILE -->\n"
+        "   <button type=\"button\" class=\"home-page-tile\" data-home-tab=\"elia98\"><span class=\"home-tile-icon\">🔬</span><span><b>ایلیا ۹۸</b><small>پژوهش مستقل و دفتر ممیزی علمی</small></span><i>←</i></button>\n"
+        " <!-- END OPTIONAL ELIA98 HOME TILE -->\n",
+        "۱۶ بخش تخصصی": "۱۵ بخش تخصصی",
         " <!-- BEGIN OPTIONAL ELIA98 PANEL -->\n"
         "<section id=\"panel-elia98\" role=\"tabpanel\" data-panel=\"elia98\" hidden>\n"
         " <div class=\"panel elia98-launch-panel\"><h2>ELIA 98</h2><p class=\"muted\">محیط مستقل پژوهش و تحلیل؛ جدا از سیگنال‌های ELIA QUANT.</p><iframe title=\"ELIA 98\" src=\"/elia98\" loading=\"lazy\" referrerpolicy=\"same-origin\" style=\"width:100%;height:1100px;border:0;border-radius:12px;background:#081321\"></iframe></div>\n"
