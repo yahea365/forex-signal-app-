@@ -31,6 +31,86 @@ def _decode_day(payload: bytes, day_start_ms: int, point: int = POINT) -> list[t
         out.append((day_start_ms+ms, (ask+bid)/(2.0*point)))
     return out
 
+def _decode_day_bid_ask(
+    payload: bytes, day_start_ms: int, *, point: int = POINT,
+    symbol: str = "EURUSD",
+) -> list[dict[str, Any]]:
+    """Decode raw historical bid/ask ticks without collapsing to midpoint.
+
+    Archive event time is known; historical system-availability time is not.
+    Consumers must not substitute event time for availability time.
+    """
+    if not payload:
+        return []
+    raw = lzma.decompress(payload)
+    if len(raw) % RECORD.size:
+        raise ValueError("invalid Dukascopy BI5 record length")
+    out = []
+    for index, offset in enumerate(range(0, len(raw), RECORD.size)):
+        ms, ask_raw, bid_raw, ask_volume, bid_volume = RECORD.unpack_from(raw, offset)
+        if ask_raw <= 0 or bid_raw <= 0 or ask_raw < bid_raw:
+            continue
+        out.append({
+            "tick_id": f"dukascopy:{symbol}:{day_start_ms}:{index}",
+            "symbol": symbol,
+            "event_ts_ms": day_start_ms + ms,
+            "bid": bid_raw / point,
+            "ask": ask_raw / point,
+            "bid_volume": float(bid_volume),
+            "ask_volume": float(ask_volume),
+            "source": "Dukascopy BI5 historical tick",
+            "availability_ts_ms": None,
+            "availability_status": "UNKNOWN_ARCHIVE_RETRIEVAL_TIME",
+        })
+    return out
+
+
+def iter_dukascopy_bid_ask_ticks(
+    *, symbols: tuple[str, ...] = ("EURUSD", "GBPUSD"),
+    days: int = 1, now_ms: int | None = None, client: Any | None = None,
+):
+    """Yield real archived bid/ask ticks day-by-day with bounded memory.
+
+    This preserves executable-side price observations for replay. It deliberately
+    leaves historical availability unknown; a preregistered latency/availability
+    model is still required before these ticks can define historical entry fills.
+    """
+    if days < 1 or days > 45:
+        raise ValueError("days must be between 1 and 45")
+    selected = tuple(str(symbol).upper() for symbol in symbols)
+    if not selected or any(symbol not in SYMBOLS for symbol in selected):
+        raise ValueError("unsupported symbol")
+    now_ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
+    end = datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc).date()
+    start = end - timedelta(days=days - 1)
+    owns = client is None
+    http = client or httpx.Client(timeout=20.0, follow_redirects=True)
+    try:
+        for symbol in selected:
+            point = 1000 if symbol.endswith("JPY") else POINT
+            day = start
+            while day <= end:
+                dt = datetime(day.year, day.month, day.day, tzinfo=timezone.utc)
+                try:
+                    response = http.get(_daily_url(symbol, dt))
+                    if response.status_code == 200 and response.content:
+                        ticks = _decode_day_bid_ask(
+                            response.content, int(dt.timestamp() * 1000),
+                            point=point, symbol=symbol,
+                        )
+                        for tick in ticks:
+                            if tick["event_ts_ms"] <= now_ms:
+                                yield tick
+                    elif response.status_code not in (404, 410):
+                        response.raise_for_status()
+                except (httpx.TimeoutException, httpx.NetworkError):
+                    pass
+                day += timedelta(days=1)
+    finally:
+        if owns:
+            http.close()
+
+
 def _continuous_m15_tail(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Return only the latest uninterrupted sequence of valid real M15 candles."""
     parsed = {}
