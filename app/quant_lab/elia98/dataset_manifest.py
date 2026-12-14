@@ -156,3 +156,25 @@ class DatasetManifest:
         }
         encoded = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
         return hashlib.sha256(encoded).hexdigest()
+
+
+def archive_day_refs_from_rows(rows: Sequence[dict]) -> tuple[ArchiveDayRef, ...]:
+    """Convert iter_dukascopy_archive_days rows into validated manifest refs."""
+    refs = []
+    for row in rows:
+        refs.append(ArchiveDayRef(
+            symbol=str(row["symbol"]).upper(),
+            archive_date_utc=str(row["archive_date_utc"]),
+            archive_url=str(row["archive_url"]),
+            http_status=int(row["http_status"]),
+            archive_status=str(row["archive_status"]),
+            retrieved_at_ms=int(row["retrieved_at_ms"]),
+            payload_sha256=row.get("payload_sha256"),
+        ))
+    result = tuple(refs)
+    keys = [(item.symbol, item.archive_date_utc) for item in result]
+    if len(keys) != len(set(keys)):
+        raise ValueError("DUPLICATE_ARCHIVE_DAY")
+    for item in result:
+        item.validate()
+    return result
