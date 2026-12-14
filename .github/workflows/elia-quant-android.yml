@@ -80,6 +80,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Audit 14-page isolation and four-currency news impact
+        run: python scripts/audit_mobile_page_news_requirements.py
+
       - name: Prepare ELIA QUANT offline assets and audit
         run: |
           python - <<'PY'
