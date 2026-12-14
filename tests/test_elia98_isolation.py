@@ -132,7 +132,11 @@ def test_research_architecture_enumerates_60_144_and_70_without_inventing_labels
     ]
     assert architecture["methods"][7]["status"] == "UNRESOLVED"
     assert architecture["methods"][58]["historical_name"] == "Optimal Transport"
-    assert all(x["historical_name"] is None for x in architecture["methods"][0:58])
+    assert [x["historical_name"] for x in architecture["methods"][0:7]] == [
+        "Log Returns", "Velocity", "Acceleration", "Jerk",
+        "Integral of Motion", "Area Deviation", "Curvature",
+    ]
+    assert all(x["historical_name"] is None for x in architecture["methods"][7:58])
 
 
 def test_macro_context_is_advisory_and_does_not_veto_engine_side():
