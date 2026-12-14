@@ -10,8 +10,8 @@ from copy import deepcopy
 
 DISCIPLINES = (
     "Mathematics, geometry and calculus",
-    "Physics and dynamical systems",
     "Probability, statistics and information theory",
+    "Physics and dynamical systems",
     "Signal processing and frequency analysis",
     "Computational intelligence",
 )
