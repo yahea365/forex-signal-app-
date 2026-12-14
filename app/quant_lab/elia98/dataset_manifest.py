@@ -5,7 +5,8 @@ No network ingestion or data-provider credentials are handled here.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import date
 import hashlib
 import json
 import re
@@ -48,6 +49,41 @@ class SourceRecordRef:
 
 
 @dataclass(frozen=True)
+class ArchiveDayRef:
+    """Identity of one requested historical archive day."""
+    symbol: str
+    archive_date_utc: str
+    archive_url: str
+    http_status: int
+    archive_status: Literal["DOWNLOADED", "EMPTY", "NOT_FOUND"]
+    retrieved_at_ms: int
+    payload_sha256: str | None = None
+
+    def validate(self) -> None:
+        if self.symbol not in {"EURUSD", "GBPUSD"}:
+            raise ValueError("UNSUPPORTED_ARCHIVE_SYMBOL")
+        try:
+            date.fromisoformat(self.archive_date_utc)
+        except (TypeError, ValueError):
+            raise ValueError("INVALID_ARCHIVE_DATE_UTC")
+        if not self.archive_url.strip():
+            raise ValueError("ARCHIVE_URL_REQUIRED")
+        if self.retrieved_at_ms <= 0:
+            raise ValueError("ARCHIVE_RETRIEVAL_TIME_REQUIRED")
+        if self.archive_status == "DOWNLOADED":
+            if self.http_status != 200 or not self.payload_sha256 or not re.fullmatch(r"[0-9a-f]{64}", self.payload_sha256):
+                raise ValueError("INVALID_DOWNLOADED_ARCHIVE_IDENTITY")
+        elif self.archive_status == "EMPTY":
+            if self.http_status != 200 or self.payload_sha256 != hashlib.sha256(b"").hexdigest():
+                raise ValueError("INVALID_EMPTY_ARCHIVE_IDENTITY")
+        elif self.archive_status == "NOT_FOUND":
+            if self.http_status not in {404, 410} or self.payload_sha256 is not None:
+                raise ValueError("INVALID_MISSING_ARCHIVE_IDENTITY")
+        else:
+            raise ValueError("UNSUPPORTED_ARCHIVE_STATUS")
+
+
+@dataclass(frozen=True)
 class DatasetManifest:
     decision_ts_ms: int
     asset: str
@@ -56,6 +92,7 @@ class DatasetManifest:
     data_adapter_version: str
     feature_version: str
     records: Sequence[SourceRecordRef]
+    archive_days: Sequence[ArchiveDayRef] = field(default_factory=tuple)
 
     def validate(self) -> None:
         if self.decision_ts_ms <= 0:
@@ -76,6 +113,11 @@ class DatasetManifest:
             raise ValueError("MULTIPLE_VINTAGES_FOR_LOGICAL_RECORD")
         for record in self.records:
             record.validate(decision_ts_ms=self.decision_ts_ms)
+        archive_keys = [(row.symbol, row.archive_date_utc) for row in self.archive_days]
+        if len(archive_keys) != len(set(archive_keys)):
+            raise ValueError("DUPLICATE_ARCHIVE_DAY")
+        for archive_day in self.archive_days:
+            archive_day.validate()
 
     def canonical_id(self) -> str:
         self.validate()
@@ -86,6 +128,17 @@ class DatasetManifest:
             "policy_version": self.policy_version,
             "data_adapter_version": self.data_adapter_version,
             "feature_version": self.feature_version,
+            "archive_days": [
+                {
+                    "symbol": row.symbol,
+                    "archive_date_utc": row.archive_date_utc,
+                    "archive_url": row.archive_url,
+                    "http_status": row.http_status,
+                    "archive_status": row.archive_status,
+                    "payload_sha256": row.payload_sha256,
+                }
+                for row in sorted(self.archive_days, key=lambda x: (x.symbol, x.archive_date_utc))
+            ],
             "records": [
                 {
                     "record_id": r.record_id,
