@@ -335,6 +335,8 @@ class ScalpDecisionEngine:
         if not ok: return no_trade(why)
         raw_probs = (ctx.model_probability_down, ctx.model_probability_flat, ctx.model_probability_up)
         model_available = all(value is not None for value in raw_probs)
+        if not model_available and any(value is not None for value in raw_probs):
+            return no_trade("INVALID_MODEL_PROBABILITIES")
         if not model_available and pair not in ("EURUSD", "GBPUSD"):
             return no_trade("NO_VALIDATED_THREE_CLASS_PROBABILITY")
         distribution = None
@@ -420,7 +422,7 @@ class ScalpDecisionEngine:
         snapshot = {"spread_pips": round(spread, 3),
                     "atr_m15_pips": round(atr_value / pip_size(pair), 2),
                     "atr_percentile": round(atr_percentile(ctx.m15, 14, cfg.atr_lookback), 1),
-                    "probabilities": distribution, "confirmations": confirmations,
+                    **diagnostic, "confirmations": confirmations,
                     "confirmation_notes": notes}
         return ScalpDecision(direction, pair, confidence, [], notes, target, snapshot)
 
