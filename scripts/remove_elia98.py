@@ -16,7 +16,7 @@ BLOCKS = {
         " <!-- BEGIN OPTIONAL ELIA98 NAV -->\n"
         " <button type=\"button\" data-tab=\"elia98\" role=\"tab\" aria-selected=\"false\">ایلیا ۹۸</button>\n"
         " <!-- END OPTIONAL ELIA98 NAV -->\n",
-        " <!-- BEGIN OPTIONAL ELIA98 HOME TILE -->\n"
+        "   <!-- BEGIN OPTIONAL ELIA98 HOME TILE -->\n"
         "   <button type=\"button\" class=\"home-page-tile\" data-home-tab=\"elia98\"><span class=\"home-tile-icon\">🔬</span><span><b>ایلیا ۹۸</b><small>پژوهش مستقل و دفتر ممیزی علمی</small></span><i>←</i></button>\n"
         " <!-- END OPTIONAL ELIA98 HOME TILE -->\n",
         " <!-- BEGIN OPTIONAL ELIA98 PANEL -->\n"
