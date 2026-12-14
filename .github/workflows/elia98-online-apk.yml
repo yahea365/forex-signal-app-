@@ -5,6 +5,7 @@ on:
     branches:
       - feature/elia98-isolated-module-20261213
       - feature/elia98-apk-build-gate-20261214
+      - fix/elia98-scalp-and-signal-visuals-20261214
     paths:
       - "app/quant_lab/elia98/**"
       - "app/quant_lab/mobile/**"
