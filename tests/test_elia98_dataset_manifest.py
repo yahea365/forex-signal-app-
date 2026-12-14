@@ -64,3 +64,55 @@ def test_dxy_kind_requires_dxy_instrument():
 def test_empty_manifest_is_rejected():
     with pytest.raises(ValueError, match="MANIFEST_RECORDS_REQUIRED"):
         manifest([]).validate()
+
+
+def test_archive_day_ledger_is_part_of_canonical_identity_and_ignores_retrieval_time():
+    from app.quant_lab.elia98.dataset_manifest import ArchiveDayRef
+    base = manifest([rec()])
+    def with_archive(retrieved):
+        return DatasetManifest(
+            decision_ts_ms=base.decision_ts_ms, asset=base.asset, horizon=base.horizon,
+            policy_version=base.policy_version, data_adapter_version=base.data_adapter_version,
+            feature_version=base.feature_version, records=base.records,
+            archive_days=[ArchiveDayRef(
+                symbol="EURUSD", archive_date_utc="2026-01-03",
+                archive_url="https://data.example/EURUSD/2026-00-03_ticks.bi5",
+                http_status=200, archive_status="DOWNLOADED",
+                retrieved_at_ms=retrieved, payload_sha256="b" * 64,
+            )],
+        )
+    assert base.canonical_id() != with_archive(500).canonical_id()
+    assert with_archive(500).canonical_id() == with_archive(900).canonical_id()
+
+
+def test_not_found_archive_day_is_explicitly_included_in_manifest():
+    from app.quant_lab.elia98.dataset_manifest import ArchiveDayRef
+    base = manifest([rec()])
+    missing = ArchiveDayRef(
+        symbol="GBPUSD", archive_date_utc="2026-01-02",
+        archive_url="https://data.example/GBPUSD/2026-00-02_ticks.bi5",
+        http_status=404, archive_status="NOT_FOUND", retrieved_at_ms=700,
+    )
+    m = DatasetManifest(
+        decision_ts_ms=base.decision_ts_ms, asset=base.asset, horizon=base.horizon,
+        policy_version=base.policy_version, data_adapter_version=base.data_adapter_version,
+        feature_version=base.feature_version, records=base.records, archive_days=[missing],
+    )
+    assert len(m.canonical_id()) == 64
+
+
+def test_duplicate_archive_day_is_rejected():
+    from app.quant_lab.elia98.dataset_manifest import ArchiveDayRef
+    base = manifest([rec()])
+    row = ArchiveDayRef(
+        symbol="EURUSD", archive_date_utc="2026-01-03",
+        archive_url="https://data.example/EURUSD/2026-00-03_ticks.bi5",
+        http_status=404, archive_status="NOT_FOUND", retrieved_at_ms=700,
+    )
+    m = DatasetManifest(
+        decision_ts_ms=base.decision_ts_ms, asset=base.asset, horizon=base.horizon,
+        policy_version=base.policy_version, data_adapter_version=base.data_adapter_version,
+        feature_version=base.feature_version, records=base.records, archive_days=[row, row],
+    )
+    with pytest.raises(ValueError, match="DUPLICATE_ARCHIVE_DAY"):
+        m.validate()
