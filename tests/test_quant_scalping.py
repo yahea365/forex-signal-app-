@@ -57,6 +57,14 @@ def test_eurusd_and_gbpusd_can_emit_independent_technical_only_buy_and_sell():
             assert decision.confidence == 0.0
             assert "H1_TREND_CONFIRMED" in decision.reasons
 
+def test_missing_model_fallback_does_not_change_usdjpy_path():
+    decision = ScalpDecisionEngine(ScalpConfig(atr_percentile_max=100.0)).decide(
+        _technical_only_pair_context("USDJPY", "BUY")
+    )
+    assert decision.action == "NO_TRADE"
+    assert "NO_VALIDATED_THREE_CLASS_PROBABILITY" in decision.reason_codes
+
+
 def test_scalp_shadow_engine_includes_all_three_pairs_and_scopes_news():
     cfg = ScalpConfig()
     assert cfg.enabled_pairs == ("EURUSD", "GBPUSD", "USDJPY")
