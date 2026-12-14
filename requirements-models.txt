@@ -1,0 +1,7 @@
+# Optional research/inference dependencies only.
+# Do not install these in the lightweight ELIA QUANT API container.
+# Install explicitly in an offline training or dedicated model-inference environment.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch>=2.2,<3
+scikit-learn>=1.4,<2
+xgboost>=2.0,<3
