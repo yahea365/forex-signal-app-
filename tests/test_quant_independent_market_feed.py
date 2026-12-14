@@ -72,7 +72,7 @@ def test_independent_feed_needs_no_elia_trade_secret_or_url(tmp_path, monkeypatc
     result = market_bridge.build_readonly_snapshot()
     assert result["state"] == "READY"
     assert result["report"]["elia_trade_dependency"] is False
-    assert result["report"]["fresh_quotes"] == len(market_bridge.SYMBOLS)
-    assert result["report"]["ready_timeframes"] == len(market_bridge.SYMBOLS) * len(market_bridge.TIMEFRAMES)
+    assert result["report"]["fresh_quotes"] == len(market_bridge.PRIMARY_FX_SYMBOLS)
+    assert result["report"]["ready_timeframes"] == len(market_bridge.PRIMARY_FX_SYMBOLS) * len(market_bridge.TIMEFRAMES)
     assert result["snapshot"]["quotes"]["EURUSD"]["source"] == "BiQuote:direct-test"
     assert result["snapshot"]["bars"]["EURUSD"]["M5"]
