@@ -17,6 +17,7 @@ from pathlib import Path
 import httpx
 
 SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY")
+PRIMARY_FX_SYMBOLS = ("EURUSD", "GBPUSD")
 TIMEFRAMES = ("M5", "M15", "H1", "H4", "D1")
 FRAME_MS = {"M5": 300_000, "M15": 900_000, "H1": 3_600_000,
             "H4": 14_400_000, "D1": 86_400_000}
@@ -552,7 +553,7 @@ def build_readonly_snapshot() -> dict[str, Any]:
     }
     timeout = httpx.Timeout(12.0, connect=5.0)
     with httpx.Client(timeout=timeout, follow_redirects=False) as client:
-        for symbol in SYMBOLS:
+        for symbol in PRIMARY_FX_SYMBOLS:
             report["candles"][symbol] = {}
             for timeframe in TIMEFRAMES:
                 try:
@@ -593,7 +594,7 @@ def build_readonly_snapshot() -> dict[str, Any]:
         # ELIA TRADE's public status endpoint intentionally omits raw bid/ask.
         # Obtain a fresh, attributed top-of-book quote via its keyless BiQuote
         # fallback provider; reject stale, closed, or unattributed responses.
-        for symbol in SYMBOLS:
+        for symbol in PRIMARY_FX_SYMBOLS:
             try:
                 q = _get_json(client, f"https://biquote.io/api/{symbol}",
                               {"allowStale": "false"})
@@ -704,20 +705,23 @@ def build_readonly_snapshot() -> dict[str, Any]:
                       "Dukascopy M5 history unavailable; no synthetic candles",
         }
 
+    # BiQuote's documented FX feed covers EURUSD and GBPUSD. USDJPY is
+    # optional research coverage supplied separately by Dukascopy, and must
+    # never make the two required pairs appear unavailable.
     required_timeframes = [
-        (sym, tf) for sym in SYMBOLS for tf in TIMEFRAMES
+        (sym, tf) for sym in PRIMARY_FX_SYMBOLS for tf in TIMEFRAMES
     ]
     candle_ready = sum(
         1 for sym, tf in required_timeframes
         if report["candles"].get(sym, {}).get(tf, {}).get("state") == "READY"
     )
-    quotes_ready = sum(1 for sym in SYMBOLS
+    quotes_ready = sum(1 for sym in PRIMARY_FX_SYMBOLS
                        if report["quotes"].get(sym, {}).get("state") == "FRESH")
     report["ready_timeframes"] = candle_ready
     report["total_timeframes"] = len(required_timeframes)
     report["optional_timeframes"] = []
     report["fresh_quotes"] = quotes_ready
-    report["state"] = "READY" if candle_ready == len(required_timeframes) and quotes_ready == len(SYMBOLS) else "PARTIAL"
+    report["state"] = "READY" if candle_ready == len(required_timeframes) and quotes_ready == len(PRIMARY_FX_SYMBOLS) else "PARTIAL"
     snapshot["now_ms"] = int(time.time() * 1000)
     report["snapshot_created_at"] = snapshot["now_ms"]
     report["note"] = ("قیمت و کندل از BiQuote، تاریخچه تکمیلی از Dukascopy؛ "
