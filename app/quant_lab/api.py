@@ -695,6 +695,9 @@ def quant_news_refresh() -> dict[str, Any]:
                 "provider_checked_at": provider_news.get("checked_at"),
                 "coverage_complete": bool(provider_news.get("coverage_complete")),
                 "execution_enabled": False}
+    except Exception as exc:
+        logger.exception("biquote_news_refresh_failed")
+        raise HTTPException(status_code=503, detail="به‌روزرسانی اخبار اقتصادی در دسترس نیست.") from exc
 
 
 @app.get("/api/quant/news/week")
