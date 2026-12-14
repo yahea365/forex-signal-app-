@@ -85,9 +85,6 @@ class FakeClient:
 
 
 def test_readonly_bridge_builds_two_pair_multiframe_snapshot(tmp_path, monkeypatch):
-    monkeypatch.setenv("ELIA_TRADE_READONLY_BASE_URL",
-                       "https://elia-trade-production.example")
-    monkeypatch.setenv("ELIA_QUANT_READONLY_TOKEN", "test-readonly-token")
     monkeypatch.setenv("ELIA_QUANT_DXY_HISTORY_CACHE", str(tmp_path / "dxy.json"))
     monkeypatch.setenv("ELIA_QUANT_FX_HISTORY_CACHE", str(tmp_path / "fx.json"))
     monkeypatch.setattr(market_bridge.httpx, "Client", FakeClient)
@@ -128,16 +125,7 @@ def test_readonly_bridge_builds_two_pair_multiframe_snapshot(tmp_path, monkeypat
     assert result["snapshot"]["news"]["coverage_complete"] is True
 
 
-def test_bridge_requires_https_source(monkeypatch):
-    monkeypatch.setenv("ELIA_TRADE_READONLY_BASE_URL",
-                       "http://not-secure.example")
-    monkeypatch.setenv("ELIA_QUANT_READONLY_TOKEN", "test-readonly-token")
-    result = market_bridge.build_readonly_snapshot()
-    assert result["state"] == "INVALID_CONFIGURATION"
-
-
-
-def test_predictive_history_supplements_300_bar_mirror_and_caches(tmp_path, monkeypatch):
+def test_predictive_history_supplements_provider_m15_and_caches(tmp_path, monkeypatch):
     now = int(time.time() * 1000)
     now = (now // market_bridge.FRAME_MS["M15"]) * market_bridge.FRAME_MS["M15"]
     rows = [
@@ -340,7 +328,6 @@ def test_bridge_does_not_require_elia_trade_url_or_token(tmp_path, monkeypatch):
                         lambda snapshot, now_ms: {"symbols": {}, "state": "PARTIAL"})
     result = market_bridge.build_readonly_snapshot()
     assert result["report"]["elia_trade_dependency"] is False
-    assert result["report"]["optional_legacy_mirror_enabled"] is False
     assert result["report"]["fresh_quotes"] == len(market_bridge.SYMBOLS)
     assert result["report"]["ready_timeframes"] == len(market_bridge.SYMBOLS) * len(market_bridge.TIMEFRAMES)
     assert result["snapshot"]["quotes"]["EURUSD"]["source"].startswith("BiQuote:")
