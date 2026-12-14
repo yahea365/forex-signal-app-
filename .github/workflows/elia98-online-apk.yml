@@ -41,8 +41,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for endpoint in /healthz /elia98 /api/elia98/status /api/elia98/research-manifest; do
+          for endpoint in /health /elia98 /api/elia98/status /api/elia98/research-manifest; do
             code="$(curl --silent --show-error --location --output /tmp/elia98-response --write-out '%{http_code}' --max-time 20 "${ELIA98_STAGING_ORIGIN}${endpoint}")"
+          echo "Response preview: $(head -c 300 /tmp/elia98-response | tr '\\n' ' ')"
             echo "${endpoint}: HTTP ${code}"
             if [ "${code}" != "200" ]; then
               echo "Staging is not ready for an online ELIA 98 APK; refusing to build a misleading app."
