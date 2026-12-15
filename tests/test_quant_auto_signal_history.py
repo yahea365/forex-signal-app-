@@ -166,3 +166,16 @@ def test_active_signal_missing_stop_is_rebuilt_from_valid_candles(tmp_path):
     item=list_signal_history(path=db)["items"][0]
     assert item["status"] == "OPEN"
     assert item["stop_loss"] < item["entry"]
+
+
+def test_malformed_stop_payload_uses_candle_fallback_instead_of_dropping_candidate(tmp_path):
+    db=str(tmp_path/"signals.sqlite3")
+    analysis={"symbols":{"EURUSD":{"signals":[
+        {"engine":"SCALP","cycle":"SCALP","direction":"SELL","entry":1.1000,
+         "stop_loss":"not-a-price","take_profits":[1.0980],"expires_minutes":60}
+    ]}}}
+    update_signal_history(analysis,{"bars":_fallback_bars()},db)
+    signal=analysis["symbols"]["EURUSD"]["signals"][0]
+    assert signal["stop_loss"] > signal["entry"]
+    assert signal["stop_loss_repair_method"] == "TIMEFRAME_ATR_STRUCTURAL_FALLBACK"
+    assert list_signal_history(path=db)["total"] == 1

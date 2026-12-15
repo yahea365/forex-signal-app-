@@ -321,13 +321,18 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                     continue
                 try:
                     entry = float(sig["entry"])
-                    raw_stop = float(sig["stop_loss"]) if sig.get("stop_loss") is not None else None
-                    stop = _repair_stop_loss(direction, entry, raw_stop, symbol)
                     targets = [float(x) for x in (sig.get("take_profits") or [])]
-                    if entry <= 0 or not targets:
+                    if entry <= 0 or not math.isfinite(entry) or not targets:
                         continue
-                except (KeyError, TypeError, ValueError):
+                except (KeyError, TypeError, ValueError, OverflowError):
                     continue
+                # A malformed SL field is treated like a missing stop and gets
+                # the same candle-derived fallback instead of dropping the candidate.
+                try:
+                    raw_stop = float(sig["stop_loss"]) if sig.get("stop_loss") is not None else None
+                except (TypeError, ValueError, OverflowError):
+                    raw_stop = None
+                stop = _repair_stop_loss(direction, entry, raw_stop, symbol)
                 cycle = str(sig.get("cycle") or sig.get("engine") or "SCALP").upper()
                 if stop is None:
                     stop = _fallback_stop_loss(direction, entry, symbol, cycle, snapshot)
