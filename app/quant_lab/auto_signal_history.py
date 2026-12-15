@@ -39,7 +39,7 @@ def _connect(path: str | None = None):
     # One-time, idempotent repair of legacy records created with inverted stops.
     # A historical SL outcome based on an inverted stop is quarantined, not counted as a loss.
     legacy_rows = con.execute(
-        "SELECT id,direction,entry,stop_loss,status,raw_json FROM signals WHERE stop_loss IS NOT NULL"
+        "SELECT id,symbol,direction,entry,stop_loss,status,raw_json FROM signals WHERE stop_loss IS NOT NULL"
     ).fetchall()
     for legacy in legacy_rows:
         if _stop_is_directionally_valid(legacy["direction"], legacy["entry"], legacy["stop_loss"]):
