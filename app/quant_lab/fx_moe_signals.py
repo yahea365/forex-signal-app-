@@ -271,7 +271,8 @@ def _historical_excursions(bars: Sequence[Any], direction: str, holding: int) ->
 
 
 def _risk_plan(bars: Sequence[Any], direction: str, holding: int,
-               price_decimals: int = 5) -> dict[str, Any] | None:
+               price_decimals: int = 5,
+               max_stop_atr: float | None = None) -> dict[str, Any] | None:
     if len(bars) < 35:
         return None
     entry = _num(getattr(bars[-1], "close", 0))
@@ -289,6 +290,12 @@ def _risk_plan(bars: Sequence[Any], direction: str, holding: int,
     mae = excursions.get("p75_mae") or 0.0
     mfe = excursions.get("p65_mfe") or 0.0
     stop_distance = max(1.5 * atr, structural_distance, mae)
+    # Multi-day risk is capped by current D1 volatility. If the required
+    # structural/historical stop exceeds this cap, reject the candidate rather
+    # than placing an arbitrary stop inside the market structure.
+    stop_cap_distance = max_stop_atr * atr if max_stop_atr is not None else None
+    if stop_cap_distance is not None and stop_distance > stop_cap_distance:
+        return None
     # ATR is only a fallback/complement. MFE and structural levels have a say.
     target_distance = max(1.25 * stop_distance, 1.4 * atr, mfe)
     sign = 1.0 if direction == "BUY" else -1.0
@@ -298,6 +305,8 @@ def _risk_plan(bars: Sequence[Any], direction: str, holding: int,
         "take_profits": [round(entry + sign * target_distance * k, price_decimals) for k in (1.0, 1.7, 2.4)],
         "atr": round(atr, 6),
         "stop_distance": round(stop_distance, 6),
+        "stop_cap_atr": max_stop_atr,
+        "stop_cap_distance": round(stop_cap_distance, 6) if stop_cap_distance is not None else None,
         "target_distance": round(target_distance, 6),
         "mae_mfe": excursions,
         "stop_basis": "MAX_STRUCTURAL_ATR_MAE75",
@@ -483,7 +492,10 @@ def _candidate(market: Any, symbol: str, cycle: str, experts: dict[str, dict[str
     quote = market.ask if direction == "BUY" else market.bid
     price_decimals = 3 if symbol == "USDJPY" else 5
     pip_size = 0.01 if symbol == "USDJPY" else 0.0001
-    risk = _risk_plan(main_bars, direction, holding, price_decimals=price_decimals)
+    risk = _risk_plan(
+        main_bars, direction, holding, price_decimals=price_decimals,
+        max_stop_atr=2.0 if cycle == "MULTI_DAY" else None,
+    )
     if not risk:
         return None
     spread_price = max(0.0, _num(market.ask) - _num(market.bid))
