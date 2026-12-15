@@ -26,7 +26,7 @@ on:
       - "Makefile"
       - ".github/workflows/elia98-module-ci.yml"
   push:
-    branches: [fix/elia98-runtime-debug-20261215, feature/elia98-isolated-module-20261213, feature/elia98-research-integration-20261213]
+    branches: [fix/elia98-live-api-timeout-20261215, fix/elia98-runtime-debug-20261215, feature/elia98-isolated-module-20261213, feature/elia98-research-integration-20261213]
     paths:
       - "app/quant_lab/elia98/**"
       - "tests/test_elia98_research_architecture.py"
