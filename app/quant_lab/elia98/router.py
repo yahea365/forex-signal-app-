@@ -46,17 +46,43 @@ def _shared_quant_snapshot(cache: dict[str, Any] | None = None) -> tuple[dict[st
         all_quotes = report.get("quotes") if isinstance(report.get("quotes"), dict) else {}
         candle_report = {symbol: all_candles.get(symbol, {}) for symbol in ("EURUSD", "GBPUSD")}
         quote_report = {symbol: all_quotes.get(symbol, {}) for symbol in ("EURUSD", "GBPUSD")}
+        required_frames = ("M5", "M15", "H1", "H4", "D1")
+        validation_pairs = {}
+        for symbol in ("EURUSD", "GBPUSD"):
+            frame_counts = {
+                frame: len(pair_bars.get(symbol, {}).get(frame, []))
+                if isinstance(pair_bars.get(symbol, {}).get(frame), list) else 0
+                for frame in required_frames
+            }
+            quote_state = (quote_report.get(symbol) or {}).get("state", "UNAVAILABLE")
+            missing = [frame for frame, count in frame_counts.items() if count < 60]
+            validation_pairs[symbol] = {
+                "quote_state": quote_state,
+                "frame_counts": frame_counts,
+                "minimum_closed_candles": 60,
+                "missing_or_short_frames": missing,
+                "ready": quote_state == "FRESH" and not missing,
+            }
         candles_ready = all(
-            isinstance(pair_bars.get(symbol, {}).get(frame), list)
-            and len(pair_bars.get(symbol, {}).get(frame)) >= 60
+            validation_pairs[symbol]["missing_or_short_frames"] == []
             for symbol in ("EURUSD", "GBPUSD")
-            for frame in ("M5", "M15", "H1", "H4", "D1")
         )
         quotes_ready = all(
-            symbol in pair_quotes and
-            (quote_report.get(symbol) or {}).get("state") == "FRESH"
+            validation_pairs[symbol]["quote_state"] == "FRESH"
             for symbol in ("EURUSD", "GBPUSD")
         )
+        validation = {
+            "required_frames": list(required_frames),
+            "minimum_closed_candles_per_frame": 60,
+            "pairs": validation_pairs,
+            "state": "READY" if quotes_ready and candles_ready else "PARTIAL",
+        }
+        validation_reasons = []
+        for symbol, item in validation_pairs.items():
+            if item["quote_state"] != "FRESH":
+                validation_reasons.append(f"{symbol}:QUOTE_{item['quote_state']}")
+            for frame in item["missing_or_short_frames"]:
+                validation_reasons.append(f"{symbol}:{frame}_CANDLES_{item['frame_counts'][frame]}_OF_60")
         normalized = {
             "provider": "ELIA_QUANT_SHARED_READ_ONLY",
             "snapshot_id": str(cache.get("updated_at_ms") or received),
@@ -66,11 +92,14 @@ def _shared_quant_snapshot(cache: dict[str, Any] | None = None) -> tuple[dict[st
             "dxy": source.get("dxy") if isinstance(source.get("dxy"), dict) else {},
             "news": source.get("news") if isinstance(source.get("news"), dict) else {},
             "data_valid": bool(quotes_ready and candles_ready),
+            "data_validation": validation,
             "execution_enabled": False,
             "read_only": True,
         }
         status = {
             "state": "READY" if normalized["data_valid"] else "PARTIAL",
+            "reason": None if normalized["data_valid"] else "; ".join(validation_reasons),
+            "validation": validation,
             "provider": "ELIA_QUANT_SHARED_READ_ONLY",
             "quotes": quote_report,
             "candles": candle_report,
@@ -136,6 +165,8 @@ def build_status() -> dict:
             "news": market.get("news", "not_checked"),
             "snapshot_id": market.get("snapshot_id"),
             "last_success_ms": market.get("last_success_ms"),
+            "validation": market.get("validation", {}),
+            "reason": market.get("reason"),
             "read_only": True,
         },
         "data_valid": data_valid,
@@ -174,6 +205,8 @@ def elia98_market_status() -> dict:
         "provider": "ELIA_QUANT_SHARED_READ_ONLY",
         "state": status.get("state", "WAIT"),
         "quotes": status.get("quotes", {}),
+        "candles": status.get("candles", {}),
+        "validation": status.get("validation", {}),
         "reason": status.get("reason"),
         "read_only": True,
         "execution_enabled": False,
