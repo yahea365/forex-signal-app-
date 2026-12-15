@@ -46,6 +46,8 @@ on:
       - "tests/test_elia98_shared_market_cache.py"
       - "tests/test_dukascopy_history_provider.py"
       - "tests/test_elia98_tick_replay.py"
+      - "tests/test_elia98_forecast_ledger.py"
+      - "tests/test_elia98_forecast_api.py"
       - "scripts/remove_elia98.py"
       - "Makefile"
       - ".github/workflows/elia98-module-ci.yml"
