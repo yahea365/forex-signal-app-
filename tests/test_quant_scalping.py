@@ -351,3 +351,20 @@ def test_tracker_quarantines_legacy_inverted_closed_scalp_stop(tmp_path):
     tracker=ScalpTracker(ScalpConfig(),path)
     assert tracker.closed_candidates()[0].status=="INVALID_SL_QUARANTINED"
     assert ScalpMetrics.summary(tracker.closed_candidates())["sl_rate"]==0.0
+
+
+def test_tracker_preserves_legitimate_break_even_and_profit_trailing_stops(tmp_path):
+    import json
+    path=tmp_path/"scalp-state.json"
+    def row(identifier, direction, entry, stop, armed):
+        return {"id":identifier,"pair":"EURUSD","direction":direction,"entry":entry,
+                "tp_pips":10.0,"sl_pips":5.0,"tp_price":entry+0.001 if direction=="BUY" else entry-0.001,
+                "sl_price":stop,"opened_at":"2026-12-14T10:00:00+00:00","status":"OPEN",
+                "closed_at":None,"close_price":None,"pnl_pips":None,"mfe_pips":6.0,"mae_pips":0.0,
+                "breakeven_armed":armed,"trailing_active":armed,"confidence":0.7,"reasons":[]}
+    path.write_text(json.dumps({"open":[row("be-buy","BUY",1.1000,1.1000,True),
+                                    row("trail-sell","SELL",1.1000,1.0998,True)],"closed":[]}),encoding="utf-8")
+    tracker=ScalpTracker(ScalpConfig(),path)
+    assert tracker.open_count()==2
+    assert tracker.open_candidates()[0].sl_price==1.1000
+    assert tracker.open_candidates()[1].sl_price==1.0998
