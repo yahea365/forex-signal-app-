@@ -19,7 +19,9 @@ from .engine_contracts import build_decisions
 from .strategies import ENGINES, run_all_engines
 from .macro_context import annotate_engine_outputs
 from .research_manifest import get_research_manifest
-from .research_engines import run_research_engines
+from .research_engines import run_research_engines, _validated_bars
+from .turning_point_forecast import bootstrap_path_extrema
+from .forecast_ledger import record_forecast, list_forecasts, ledger_status
 
 router = APIRouter(tags=["ELIA 98 isolated module"])
 MOBILE_DIR = Path(__file__).resolve().parents[1] / "mobile"
@@ -226,3 +228,67 @@ def elia98_research_engines() -> dict:
         "execution_enabled": False,
         "can_modify_elia_quant_signals": False,
     }
+
+
+
+@router.post("/api/elia98/forecasts/first-slice", name="elia98_create_first_slice_forecast")
+def elia98_create_first_slice_forecast() -> dict:
+    """Freeze one EURUSD SCALP/M5 future-extrema research forecast from shared data."""
+    snapshot, market = _shared_quant_snapshot()
+    if not snapshot or snapshot.get("data_valid") is not True:
+        raise HTTPException(status_code=503, detail="ELIA_QUANT_SHARED_MARKET_DATA_NOT_READY")
+    bars = _validated_bars(snapshot, "EURUSD", "M5")
+    if not bars:
+        raise HTTPException(status_code=503, detail="EURUSD_M5_CLOSED_BARS_NOT_READY")
+    frame_ms = 300_000
+    horizon_steps = 12
+    data_cutoff_ts_ms = int(bars[-1]["ts"] + frame_ms)
+    received_at_ms = int(snapshot["received_at_ms"])
+    if data_cutoff_ts_ms > received_at_ms:
+        raise HTTPException(status_code=409, detail="LATEST_M5_BAR_NOT_CONFIRMED_CLOSED_AT_RECEIPT")
+    try:
+        forecast = bootstrap_path_extrema(
+            bars, horizon_steps, frame_ms=frame_ms,
+            snapshot_id=str(snapshot["snapshot_id"]), simulations=512,
+        )
+        saved = record_forecast(
+            symbol="EURUSD", horizon="SCALP", timeframe="M5",
+            snapshot_id=str(snapshot["snapshot_id"]),
+            data_cutoff_ts_ms=data_cutoff_ts_ms,
+            data_received_at_ms=received_at_ms,
+            bars=bars, forecast=forecast, horizon_steps=horizon_steps,
+            frame_ms=frame_ms, model_version="1.0.0-research-baseline",
+            config={"bootstrap_sampling": "EMPIRICAL_OHLC_TUPLE_IID",
+                    "simulation_count": 512, "no_trade": True},
+        )
+    except (ValueError, TypeError, ArithmeticError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return {
+        "module": "ELIA 98",
+        "state": saved["state"],
+        "forecast_record": saved,
+        "forecast": forecast,
+        "market_data": {
+            "provider": "ELIA_QUANT_SHARED_READ_ONLY",
+            "snapshot_id": snapshot["snapshot_id"],
+            "data_cutoff_ts_ms": data_cutoff_ts_ms,
+            "data_received_at_ms": received_at_ms,
+            "read_only": True,
+        },
+        "scientific_status": "RESEARCH_BASELINE_NOT_VALIDATED",
+        "execution_enabled": False,
+        "can_modify_elia_quant_signals": False,
+    }
+
+
+@router.get("/api/elia98/forecasts", name="elia98_forecast_ledger")
+def elia98_forecast_ledger(limit: int = 50) -> dict:
+    """Read immutable ELIA98 forecasts; does not trigger a new forecast."""
+    try:
+        return {
+            "module": "ELIA 98",
+            **list_forecasts(limit=limit, symbol="EURUSD"),
+            "ledger": ledger_status(),
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
