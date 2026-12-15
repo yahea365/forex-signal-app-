@@ -230,7 +230,7 @@ def test_low_confidence_wait_keeps_actual_probability_visible():
     decision = engine.decide(_balanced_scalp_context(probability=0.52))
     assert decision.action == "NO_TRADE"
     assert decision.reason_codes == ["LOW_DIRECTIONAL_PROBABILITY"]
-    assert decision.confidence == 0.55
+    assert decision.confidence == 0.52
     assert decision.ctx_snapshot["probability_is_signal"] is False
 
 
