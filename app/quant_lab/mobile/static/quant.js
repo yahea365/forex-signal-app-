@@ -643,6 +643,60 @@ $('exportMt4Set').onclick=()=>{
 };
 loadMt4Settings();
 
+
+function renderElia98Slots(result){
+ const slots=Array.isArray(result.slots)?result.slots:[];
+ if(!slots.length){$('elia98Results').textContent='هنوز خروجی مستقلی ثبت نشده است.';return;}
+ const groups={};
+ slots.forEach(x=>{const key=x.symbol+' · '+x.horizon;(groups[key]||(groups[key]=[])).push(x);});
+ $('elia98Results').innerHTML=Object.entries(groups).map(([name,items])=>
+  '<div class="panel"><h3>'+escapeHtml(name)+'</h3>'+
+  items.map(x=>'<div class="row"><b>'+escapeHtml(x.engine)+'</b><span>'+escapeHtml(x.state)+'</span></div>'+
+   (x.details&&Object.keys(x.details).length?'<div class="small">'+escapeHtml(JSON.stringify(x.details))+'</div>':'')).join('')+
+  '</div>').join('')+
+  '<p class="small">شناسه اجرا: '+escapeHtml(result.run_id||'—')+' · جایگاه‌ها: '+slots.length+
+  ' · منبع: '+escapeHtml(result.source||'—')+' · اجرای معامله: خاموش</p>';
+}
+async function loadElia98Status(){
+ try{
+  const s=await api('/api/elia98/status');
+  $('elia98Status').textContent='وضعیت: '+s.state+' · داده معتبر: '+(s.market_data_available?'موجود':'در دسترس نیست')+
+   ' · آخرین دریافت: '+(s.market_data_updated_at_ms?new Date(s.market_data_updated_at_ms).toLocaleString('fa-IR'):'—')+
+   (s.market_data_last_error?' · خطا: '+s.market_data_last_error:'');
+  $('elia98EngineCount').textContent=String(s.engine_count||8);
+  $('elia98SlotCount').textContent=String(s.slot_count||48);
+  if(s.last_run_at_ms){const result=await api('/api/elia98/results');renderElia98Slots(result);}
+ }catch(e){$('elia98Status').textContent='وضعیت ELIA 98 دریافت نشد: '+e.message;}
+}
+async function runElia98(){
+ const button=$('elia98Run');button.disabled=true;button.textContent='در حال اجرای مستقل پژوهش…';
+ $('elia98Status').textContent='درخواست اجرای مستقل روی snapshot معتبر بازار ارسال شد؛ هیچ سفارشی اجرا نمی‌شود.';
+ try{
+  const result=await api('/api/elia98/run',{});
+  renderElia98Slots(result);
+  $('elia98Status').textContent='اجرای پژوهشی ثبت شد · '+result.slot_count+' جایگاه · '+result.engine_count+' هسته · وضعیت '+result.state+
+   ' · ثبت دفتر: '+result.ledger_rows+' مشاهده';
+ }catch(e){
+  $('elia98Status').textContent='اجرای پژوهش انجام نشد: '+e.message;
+  $('elia98Results').textContent='داده معتبر کافی نیست یا اجرای موتور با خطا متوقف شده است؛ جزئیات خطا در وضعیت بالا آمده است.';
+ }finally{button.disabled=false;button.textContent='اجرای مستقل ۴۸ جایگاه';}
+}
+async function loadElia98Ledger(){
+ try{
+  const result=await api('/api/elia98/ledger?limit=100');
+  $('elia98Ledger').innerHTML='<div class="small">وضعیت: '+escapeHtml(result.state)+' · کل مشاهده‌ها: '+result.total_rows+'</div>'+
+   (result.items||[]).slice(-30).reverse().map(x=>'<div class="row"><b>'+escapeHtml(x.symbol)+' · '+escapeHtml(x.horizon)+' · '+escapeHtml(x.engine)+'</b><span>'+escapeHtml(x.state)+'</span></div>').join('')||
+   'دفتر پژوهش خالی است.';
+ }catch(e){$('elia98Ledger').textContent='دفتر پژوهش در دسترس نیست: '+e.message;}
+}
+$('elia98Run')?.addEventListener('click',runElia98);
+$('elia98Refresh')?.addEventListener('click',loadElia98Status);
+$('elia98LedgerRefresh')?.addEventListener('click',loadElia98Ledger);
+document.querySelector('.tabs')?.addEventListener('click',event=>{
+ const button=event.target&&event.target.closest?event.target.closest('button[data-tab="elia98"]'):null;
+ if(button){loadElia98Status();loadElia98Ledger();}
+});
+
 refreshLedgerSelect();
 
 window.testNativeNotification=function(){const b=window.FXAndroidBridge;if(!b){alert('اعلان بومی فقط در برنامه اندروید در دسترس است.');return;}try{if(!b.hasNotificationPermission()){b.requestNotificationPermission();alert('اجازه نمایش اعلان را در پنجره اندروید فعال کن؛ سپس دوباره همین دکمه را بزن.');return;}b.showNotification('ELIA QUANT','اعلان‌ها فعال هستند؛ هشدار سیگنال جدید نیز ارسال می‌شود.');}catch(e){alert('اعلان در دسترس نیست: '+e.message);}};
