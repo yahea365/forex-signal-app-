@@ -204,3 +204,36 @@ def test_clear_all_history_removes_signals_events_and_scans_only(tmp_path):
     assert before == {"signals": 1, "events": 0, "scans": 1}
     assert history.list_signal_history(path=db)["total"] == 0
     assert history.list_scan_history(path=db)["total"] == 0
+
+
+def test_distinct_scalp_signals_are_archived_without_time_cooldown(tmp_path, monkeypatch):
+    clock = {"now": 1_800_000_000}
+    monkeypatch.setattr(history.time, "time", lambda: clock["now"])
+    db = str(tmp_path / "signals.sqlite3")
+    first = _analysis()
+    history.update_signal_history(first, {"quotes": {"EURUSD": {"bid": 1.1000, "ask": 1.1002}}}, db)
+    clock["now"] += 1_000
+    second = {"symbols": {"EURUSD": {"signals": [{
+        "direction": "BUY", "entry": 1.1005, "stop_loss": 1.0905,
+        "take_profits": [1.1015, 1.1025, 1.1035],
+        "cycle": "SCALP", "engine": "CORE_1",
+    }]}}}
+    result = history.update_signal_history(second, {"quotes": {"EURUSD": {"bid": 1.1004, "ask": 1.1006}}}, db)
+    assert result["created_count"] == 1
+    assert history.list_signal_history(path=db)["total"] == 2
+
+
+def test_trailing_stop_candidate_must_remain_behind_executable_quote(tmp_path, monkeypatch):
+    import app.quant_lab.exit_committee as committee
+    monkeypatch.setattr(history.time, "time", lambda: 1_800_000_000)
+    db = str(tmp_path / "signals.sqlite3")
+    history.update_signal_history(_analysis(), {"quotes": {"EURUSD": {"bid": 1.1000, "ask": 1.1002}}}, db)
+    def fake_exit(*args, **kwargs):
+        return {"version": "test", "state": "TRAIL", "action": "TRAIL_STOP",
+                "components": {"atr_chandelier": {"candidate_stop": 1.1001}},
+                "execution_enabled": False}
+    monkeypatch.setattr(committee, "evaluate_exit_committee", fake_exit)
+    history.update_signal_history({}, {"quotes": {"EURUSD": {"bid": 1.1000, "ask": 1.1002}}}, db)
+    item = history.list_signal_history(path=db)["items"][0]
+    assert item["stop_loss"] == 1.0900
+    assert item["trailing_stop"]["updates_count"] == 0
