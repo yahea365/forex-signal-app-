@@ -1,4 +1,4 @@
-name: ELIA QUANT 1.4.3 — ELIA 98 online APK gate
+name: ELIA QUANT 1.4.5 — Signal history lifecycle and ELIA 98 online APK gate
 
 on:
   push:
@@ -14,6 +14,8 @@ on:
       - "app/quant_lab/elia98/**"
       - "app/quant_lab/mobile/**"
       - "app/quant_lab/api.py"
+      - "app/quant_lab/auto_signal_history.py"
+      - "tests/test_quant_signal_lifecycle.py"
       - "app/quant_lab/scalping.py"
       - "tests/test_quant_scalping.py"
       - "android-offline-shell/**"
@@ -109,7 +111,7 @@ jobs:
           gradle --no-daemon clean assembleOnlineRelease \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=31 -PfxVersionName=1.4.4 \
+            -PfxVersionCode=32 -PfxVersionName=1.4.5 \
             -PfxApiBaseUrl="$ELIA98_STAGING_ORIGIN"
       - name: Verify packaged WebView runtime config is online
         run: |
