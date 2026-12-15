@@ -350,7 +350,9 @@ def test_tracker_quarantines_legacy_inverted_closed_scalp_stop(tmp_path):
     path.write_text(json.dumps({"open":[],"closed":[row]}),encoding="utf-8")
     tracker=ScalpTracker(ScalpConfig(),path)
     assert tracker.closed_candidates()[0].status=="INVALID_SL_QUARANTINED"
-    assert ScalpMetrics.summary(tracker.closed_candidates())["sl_rate"]==0.0
+    metrics=ScalpMetrics.summary(tracker.closed_candidates())
+    assert metrics["n"]==0
+    assert metrics["sl_rate"]==0.0
 
 
 def test_tracker_preserves_legitimate_break_even_and_profit_trailing_stops(tmp_path):
