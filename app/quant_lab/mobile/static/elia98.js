@@ -75,7 +75,7 @@ async function refreshForecastLedger(){
     '<small>سقف آینده q50: '+esc(Number(hp.q50).toFixed(5))+' · زمان میانه: '+esc(ht.q50)+' کندل</small>'+
     '<small>کف آینده q50: '+esc(Number(lp.q50).toFixed(5))+' · زمان میانه: '+esc(lt.q50)+' کندل</small>'+
     '<small>هش داده: '+esc(item.data_sha256)+' · هش مدل: '+esc(item.model_code_sha256)+'</small>'+
-    '<span class="elia98-wait">ثبت قطعی · پژوهشی · غیرقابل معامله</span></div>';
+    '<span class="elia98-wait">ثبت تغییرناپذیر · پژوهشی · غیرقابل معامله</span></div>';
   }).join('');
  }catch(error){target.innerHTML='<p class="elia98-muted">دفتر پیش‌بینی بارگذاری نشد: '+esc(error.message)+'</p>';}
 }
