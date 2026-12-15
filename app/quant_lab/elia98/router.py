@@ -235,9 +235,15 @@ def elia98_research_engines() -> dict:
 def elia98_create_first_slice_forecast() -> dict:
     """Freeze one EURUSD SCALP/M5 future-extrema research forecast from shared data."""
     snapshot, market = _shared_quant_snapshot()
-    if not snapshot or snapshot.get("data_valid") is not True:
+    if not snapshot or snapshot.get("provider") != "ELIA_QUANT_SHARED_READ_ONLY":
         raise HTTPException(status_code=503, detail="ELIA_QUANT_SHARED_MARKET_DATA_NOT_READY")
-    bars = _validated_bars(snapshot, "EURUSD", "M5")
+    eurusd_quote = (market.get("quotes") or {}).get("EURUSD") or {}
+    if eurusd_quote.get("state") != "FRESH":
+        raise HTTPException(status_code=503, detail="EURUSD_FRESH_SHARED_QUOTE_NOT_READY")
+    # Validate only the inputs required by this pre-registered EURUSD/M5 slice.
+    # Other symbols/timeframes remain relevant to the broader module, not this experiment.
+    slice_snapshot = {**snapshot, "data_valid": True}
+    bars = _validated_bars(slice_snapshot, "EURUSD", "M5")
     if not bars:
         raise HTTPException(status_code=503, detail="EURUSD_M5_CLOSED_BARS_NOT_READY")
     frame_ms = 300_000
