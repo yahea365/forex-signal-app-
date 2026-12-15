@@ -40,6 +40,7 @@ from .observer import (record_candidates as observer_record_candidates,
                        update_counterfactuals as observer_update_counterfactuals,
                        observer_report, recalibrate as observer_recalibrate)
 from .news.news_engine import evaluate_news_intelligence
+from .news.weekly_rollover import sync_weekly_news, get_weekly_news
 # Quality governance remains advisory; only Meta-Controller ACTIVE signals enter the MT4 queue.
 from .quality_governance import (VetoBalancer, DirectionDiagnostic, PairEngineCheck,
     SignalResolver, dedupe_signals, format_score)
@@ -423,6 +424,13 @@ async def _market_poll_loop() -> None:
         try:
             result = await asyncio.to_thread(build_readonly_snapshot)
             if result.get("snapshot") and result.get("report"):
+                # Saturday rollover: keep only this week's events active and retain
+                # all older events in the persistent archive (no destructive delete).
+                try:
+                    snapshot_news = result["snapshot"].get("news") or {}
+                    result["snapshot"]["news"] = await asyncio.to_thread(sync_weekly_news, snapshot_news)
+                except Exception:
+                    logger.exception("weekly_news_rollover_failed")
                 _market_cache = {
                     **result,
                     "updated_at_ms": int(time.time() * 1000),
@@ -613,6 +621,16 @@ def quant_scan_history(limit: int = 100) -> dict[str, Any]:
 def quant_signal_history(limit: int = 100, since_ms: int = 0) -> dict[str, Any]:
     """Return persistent automatic signal history and TP/SL lifecycle."""
     return list_signal_history(limit=limit, since_ms=since_ms)
+
+@app.get("/api/quant/news/week")
+def quant_news_week() -> dict[str, Any]:
+    """Return current Saturday-to-Friday news and archived-history metadata."""
+    try:
+        return get_weekly_news()
+    except Exception as exc:
+        logger.exception("weekly_news_read_failed")
+        raise HTTPException(status_code=503, detail="تاریخچه هفتگی اخبار در دسترس نیست.") from exc
+
 
 @app.get("/api/quant/news-intelligence/latest")
 def quant_news_intelligence_latest() -> dict[str, Any]:

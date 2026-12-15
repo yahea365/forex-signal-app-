@@ -455,7 +455,7 @@ function scheduleQuantNewsAlerts(events){
  if(!bridge||typeof bridge.scheduleNotification!=='function')return;
  try{if(!bridge.hasNotificationPermission()){bridge.requestNotificationPermission();return;}}catch(_){return;}
  let saved={};try{saved=JSON.parse(localStorage.getItem('elia_quant_news_alert_keys')||'{}')||{};}catch(_){}
- const now=Date.now(),windows=[480,60,30,5,2],desired={};
+ const now=Date.now(),windows=[480,60,30,15,2],desired={};
  for(const event of events){
   if(newsImpact(event)!=='high')continue;
   const currency=String(event.currency||event.country||'').toUpperCase();
@@ -604,7 +604,10 @@ function renderNewsPage(data){
  const upcomingCount=events.filter(e=>eventDay(e)>=todayKey).length;
  const impactMotor=(lastAnalysis||{}).economic_event_impact||{};
  const motorPanel='<div class="core"><strong>موتور NEWS-IMPACT · '+escapeHtml(impactMotor.state||'در انتظار تحلیل')+'</strong><div class="small">رویدادهای بررسی‌شده: '+escapeHtml(impactMotor.events_evaluated??'—')+' · رویدادهای در انتظار نتیجه/داده: '+escapeHtml(impactMotor.events_pending_or_unresolved??'—')+'</div><div class="small">تحلیل واکنش قیمت پس از خبر، صرفاً پژوهشی است و سیگنال پایه را مسدود یا بازنویسی نمی‌کند.</div></div>';
- const header='<div class="news-coverage"><b class="'+(coverage?'goodText':'wait')+'">'+(coverage?'پوشش تقویم تأییدشده':'پوشش تقویم کامل تأیید نشده')+'</b><span>منبع: '+escapeHtml(source)+'</span><span>وضعیت: '+escapeHtml(state)+'</span><span>رویدادها: '+events.length+'</span><span>امروز: '+todayCount+'</span><span>آینده: '+upcomingCount+'</span></div>'+motorPanel;
+ const weekStart=String(news.week_start||'نامشخص'),weekEnd=String(news.week_end||'نامشخص');
+ const archivedCount=Number(news.archived_event_count||0);
+ const rolloverLabel=news.weekly_rollover_state==='ACTIVE_WEEK_ARCHIVED_HISTORY_PRESERVED'?'آرشیو هفتگی فعال':'در انتظار اولین همگام‌سازی';
+ const header='<div class="news-coverage"><b class="'+(coverage?'goodText':'wait')+'">'+(coverage?'پوشش تقویم تأییدشده':'پوشش تقویم کامل تأیید نشده')+'</b><span>منبع: '+escapeHtml(source)+'</span><span>وضعیت: '+escapeHtml(state)+'</span><span>هفته فعال: شنبه '+escapeHtml(weekStart)+' تا جمعه '+escapeHtml(weekEnd)+'</span><span>رویدادهای فعال: '+events.length+'</span><span>آرشیو هفته‌های قبل: '+archivedCount+'</span><span>'+escapeHtml(rolloverLabel)+'</span><span>امروز: '+todayCount+'</span><span>آینده: '+upcomingCount+'</span></div>'+motorPanel;
  // Keep a visible three-level impact ribbon for 30 minutes after each release.
  // Red=high, yellow=medium, white=low. This is informational, never a signal gate.
  const recentReleases=events.filter(e=>{const at=eventTimeMs(e);return at>0&&now>=at&&now-at<30*60_000;})
@@ -636,7 +639,7 @@ function renderNewsPage(data){
   const actual=e.actual??'—',forecast=e.forecast??'—',previous=e.previous??'—';
   return '<article class="news-event-card impact-'+impact+'"><div class="news-card-head"><strong>'+escapeHtml(e.name||e.title||'رویداد اقتصادی')+'</strong><b>'+label+'</b></div><div class="small">'+currency+' · مرتبط با '+pairs+' · '+escapeHtml(date)+'</div><div class="news-countdown">'+escapeHtml(countdown)+'</div><div class="news-values"><span>واقعی: '+escapeHtml(actual)+'</span><span>پیش‌بینی: '+escapeHtml(forecast)+'</span><span>قبلی: '+escapeHtml(previous)+'</span></div><div class="small">اثر خبر باید با دادهٔ واقعی و واکنش قیمت ارزیابی شود؛ این رویداد به‌تنهایی سیگنال را مسدود نمی‌کند.</div></article>';
  }).join('');
- const alertNote=window.FXAndroidBridge?'هشدارهای بومی خبرهای پراثر در پنجره‌های ۸ ساعت، ۱ ساعت، ۳۰، ۵ و ۲ دقیقه قبل از انتشار زمان‌بندی می‌شوند.':'برای هشدار صفحه‌قفل، برنامهٔ اندروید و مجوز اعلان لازم است.';
+ const alertNote=window.FXAndroidBridge?'هشدارهای بومی خبرهای پراثر در پنجره‌های ۸ ساعت، ۱ ساعت، ۳۰، ۱۵ و ۲ دقیقه قبل از انتشار زمان‌بندی می‌شوند.':'برای هشدار صفحه‌قفل، برنامهٔ اندروید و مجوز اعلان لازم است.';
  $('newsPageOutput').innerHTML=header+ribbonHtml+cards+'<div class="small news-alert-note">'+alertNote+'</div>';
 }
 function renderMarketPages(data){if(!data)return;renderGlobalNewsImpact(data);renderGlobalCurrencyImpact(data);
