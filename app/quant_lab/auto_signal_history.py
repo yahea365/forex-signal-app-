@@ -122,6 +122,60 @@ def _repair_stop_loss(direction: str, entry: float, stop: Any, symbol: str | Non
     return repaired if _stop_is_directionally_valid(side, entry_value, repaired) else None
 
 
+
+def _fallback_stop_loss(direction: str, entry: float, symbol: str, cycle: str,
+                        snapshot: dict[str, Any]) -> float | None:
+    """Build a protective fallback only from valid, supplied market candles.
+
+    No price-distance guess is made when the required timeframe history is absent.
+    """
+    side = str(direction).upper()
+    if side not in ("BUY", "SELL"):
+        return None
+    tf = "M15" if "SCALP" in str(cycle).upper() else "D1" if "MULTI_DAY" in str(cycle).upper() else "H1"
+    by_tf = ((snapshot.get("bars") or {}).get(symbol) or {})
+    candles = by_tf.get(tf) or []
+    rows = []
+    for candle in candles[-30:]:
+        def value(key):
+            raw = candle.get(key) if isinstance(candle, dict) else getattr(candle, key, None)
+            return _finite_price(raw)
+        high, low, close = value("high"), value("low"), value("close")
+        if high is None or low is None or close is None or high < low:
+            continue
+        rows.append((high, low, close))
+    if len(rows) < 15:
+        return None
+    true_ranges = []
+    previous_close = None
+    for high, low, close in rows:
+        tr = high - low if previous_close is None else max(
+            high - low, abs(high - previous_close), abs(low - previous_close)
+        )
+        if tr > 0 and math.isfinite(tr):
+            true_ranges.append(tr)
+        previous_close = close
+    if len(true_ranges) < 14:
+        return None
+    atr_value = sum(true_ranges[-14:]) / 14.0
+    if not math.isfinite(atr_value) or atr_value <= 0:
+        return None
+    recent = rows[-20:]
+    if side == "BUY":
+        structural = max(0.0, entry - min(low for _, low, _ in recent) + 0.10 * atr_value)
+    else:
+        structural = max(0.0, max(high for high, _, _ in recent) - entry + 0.10 * atr_value)
+    distance = max(1.5 * atr_value, structural)
+    if "MULTI_DAY" in str(cycle).upper():
+        distance = min(distance, 1.75 * atr_value)
+    decimals = 3 if str(symbol).upper().endswith("JPY") else 5
+    tick = 10 ** (-decimals)
+    distance = max(distance, tick)
+    stop = entry - distance if side == "BUY" else entry + distance
+    stop = round(stop, decimals)
+    return stop if _stop_is_directionally_valid(side, entry, stop) else None
+
+
 def _crossed(direction: str, price: float, level: float, is_stop: bool) -> bool:
     if direction == "BUY":
         return price <= level if is_stop else price >= level
@@ -147,20 +201,31 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
             reason = None
             raw = json.loads(row["raw_json"])
             if stop is None:
-                # An active signal without a valid directional protective stop is unsafe.
-                raw["stop_loss_invalid"] = True
-                con.execute(
-                    "UPDATE signals SET status=?,stop_loss=NULL,updated_ms=?,reason=? WHERE id=?",
-                    ("INVALID_SL_QUARANTINED", now,
-                     "حد ضرر معتبر و هم‌جهت با نوع معامله موجود نیست؛ سیگنال از ارزیابی فعال خارج شد.",
-                     row["id"])
+                # Try a candle-derived protective stop before quarantining the active signal.
+                fallback = _fallback_stop_loss(
+                    row["direction"], float(row["entry"]), row["symbol"], row["cycle"], snapshot
                 )
-                transitions.append({"id": row["id"], "symbol": row["symbol"],
-                                    "direction": row["direction"],
-                                    "status": "INVALID_SL_QUARANTINED",
-                                    "price": None, "reason": "INVALID_DIRECTIONAL_STOP_LOSS",
-                                    "updated_ms": now})
-                continue
+                if fallback is not None:
+                    stop = fallback
+                    raw["stop_loss_original"] = row["stop_loss"]
+                    raw["stop_loss"] = fallback
+                    raw["stop_loss_repaired"] = True
+                    raw["stop_loss_repair_method"] = "TIMEFRAME_ATR_STRUCTURAL_FALLBACK"
+                else:
+                    # No valid stop can be invented without adequate timeframe candles.
+                    raw["stop_loss_invalid"] = True
+                    con.execute(
+                        "UPDATE signals SET status=?,stop_loss=NULL,updated_ms=?,reason=? WHERE id=?",
+                        ("INVALID_SL_QUARANTINED", now,
+                         "حد ضرر معتبر نیست و تاریخچه کافی برای محاسبه جایگزین وجود ندارد؛ سیگنال قرنطینه شد.",
+                         row["id"])
+                    )
+                    transitions.append({"id": row["id"], "symbol": row["symbol"],
+                                        "direction": row["direction"],
+                                        "status": "INVALID_SL_QUARANTINED",
+                                        "price": None, "reason": "INVALID_DIRECTIONAL_STOP_LOSS_NO_CANDLE_FALLBACK",
+                                        "updated_ms": now})
+                    continue
             ttl = max(1, int(raw.get("expires_minutes") or 1440))
             # Evaluate the operational Exit Committee on every fresh quote cycle.
             # Actions are surfaced as phone/dashboard alerts; no broker order is sent.
@@ -263,14 +328,21 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                         continue
                 except (KeyError, TypeError, ValueError):
                     continue
-                if raw_stop is None or stop is None:
-                    # Never publish a signal without a valid, directionally correct SL.
-                    continue
-                if abs(stop - raw_stop) > 1e-12:
+                cycle = str(sig.get("cycle") or sig.get("engine") or "SCALP").upper()
+                if stop is None:
+                    stop = _fallback_stop_loss(direction, entry, symbol, cycle, snapshot)
+                    if stop is None:
+                        # Keep the candidate in analysis; do not fabricate a ledger stop.
+                        sig["stop_loss_validation"] = "PENDING_VALID_CANDLE_HISTORY"
+                        continue
+                    sig["stop_loss_original"] = raw_stop
+                    sig["stop_loss_repaired"] = True
+                    sig["stop_loss_repair_method"] = "TIMEFRAME_ATR_STRUCTURAL_FALLBACK"
+                    sig["stop_loss"] = stop
+                elif raw_stop is not None and abs(stop - raw_stop) > 1e-12:
                     sig["stop_loss_original"] = raw_stop
                     sig["stop_loss"] = stop
                     sig["stop_loss_repaired"] = True
-                cycle = str(sig.get("cycle") or sig.get("engine") or "SCALP").upper()
                 engine = str(sig.get("engine") or cycle).upper()
                 # One active SWING direction per pair across engines. Opposite proposals
                 # alert first and cannot replace the thesis until independent confirmation.
