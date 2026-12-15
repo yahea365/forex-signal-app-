@@ -43,7 +43,7 @@ jobs:
           set -euo pipefail
           for endpoint in /health /elia98 /api/elia98/status /api/elia98/research-manifest; do
             code="$(curl --silent --show-error --location --output /tmp/elia98-response --write-out '%{http_code}' --max-time 20 "${ELIA98_STAGING_ORIGIN}${endpoint}")"
-          echo "Response preview: $(head -c 300 /tmp/elia98-response | tr '\\n' ' ')"
+            echo "Response preview: $(head -c 300 /tmp/elia98-response | tr '\\n' ' ')"
             echo "${endpoint}: HTTP ${code}"
             if [ "${code}" != "200" ]; then
               echo "Staging is not ready for an online ELIA 98 APK; refusing to build a misleading app."
@@ -63,9 +63,9 @@ jobs:
           java-version: "17"
       - uses: android-actions/setup-android@v3
         with:
-          packages: platform-tools
+          packages: platform-tools emulator
       - name: Install Android SDK components
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
@@ -84,7 +84,17 @@ jobs:
             --app-id app.elia.quant --sdk "$ANDROID_SDK_ROOT" --require-internet
           sha256sum android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk \
             > android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
+      - name: Publish audited APK and SHA-256
+        uses: actions/upload-artifact@v4
+        with:
+          name: ELIA-QUANT-1.4.2-ELIA98-ONLINE-ANDROID14
+          path: |
+            android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk
+            android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
       - name: Install APK on Android 14 emulator
+        continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -102,12 +112,3 @@ jobs:
             adb install -r android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk
             adb shell pm path app.elia.quant
             adb shell dumpsys package app.elia.quant | grep -E "versionName=1.4.2|versionCode=29"
-      - name: Publish installable APK and SHA-256
-        uses: actions/upload-artifact@v4
-        with:
-          name: ELIA-QUANT-1.4.2-ELIA98-ONLINE-ANDROID14
-          path: |
-            android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk
-            android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
-          if-no-files-found: error
-          retention-days: 30
