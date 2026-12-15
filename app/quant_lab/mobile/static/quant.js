@@ -355,7 +355,7 @@ async function loadLatestMarketData(){
   }
  }finally{marketFetchInFlight=false;}
 }
-setInterval(loadLatestMarketData,20000);
+setInterval(loadLatestMarketData,60000);
 setInterval(loadLatestAutomaticSignals,20000);
 setInterval(loadSignalHistory,20000);
 setInterval(loadScanHistory,60000);
@@ -484,8 +484,69 @@ function scheduleQuantNewsAlerts(events){
  if(keys.length>500){keys.sort((a,b)=>Number(saved[a])-Number(saved[b]));for(const key of keys.slice(0,keys.length-500)){try{bridge.cancelScheduledNotification(key);}catch(_){}delete saved[key];}}
  try{localStorage.setItem('elia_quant_news_alert_keys',JSON.stringify(saved));}catch(_){}
 }
+
+function impactBarTimeMs(bar){
+ const raw=bar&&(bar.time_ms??bar.timestamp_ms??bar.ts??bar.time??bar.timestamp??bar.date);
+ if(raw==null)return 0;
+ if(typeof raw==='number'&&Number.isFinite(raw))return raw<1e11?raw*1000:raw;
+ const parsed=Date.parse(String(raw));return Number.isFinite(parsed)?parsed:0;
+}
+function currencyImpactFromBars(data,event,currency,now){
+ const bars=(data&&data.bars)||{},eventAt=eventTimeMs(event);
+ if(!eventAt)return null;
+ const pairMove=(symbol,invert=false)=>{
+  const rows=((bars[symbol]||{}).M5||[]).filter(b=>Number.isFinite(Number(b.close))&&impactBarTimeMs(b)>0).sort((a,b)=>impactBarTimeMs(a)-impactBarTimeMs(b));
+  const before=rows.filter(b=>impactBarTimeMs(b)<=eventAt).slice(-1)[0];
+  const after=rows.filter(b=>impactBarTimeMs(b)>=eventAt+8*60_000).slice(-1)[0];
+  if(!before||!after)return null;
+  const beforeAt=impactBarTimeMs(before),afterAt=impactBarTimeMs(after);
+  // Cached history alone is not proof: require fresh candles immediately around the release.
+  if(eventAt-beforeAt>10*60_000||afterAt-eventAt<8*60_000||afterAt>now+60_000||now-afterAt>10*60_000)return null;
+  const start=Number(before.close),end=Number(after.close);if(!(start>0&&end>0))return null;
+  let pct=(end-start)/start*100;if(invert)pct=-pct;
+  return {pct,from:impactBarTimeMs(before),to:impactBarTimeMs(after)};
+ };
+ if(currency==='EUR')return pairMove('EURUSD');
+ if(currency==='GBP')return pairMove('GBPUSD');
+ if(currency==='JPY')return pairMove('USDJPY',true);
+ if(currency==='USD'){
+  const eur=pairMove('EURUSD',true),gbp=pairMove('GBPUSD',true);
+  if(!eur||!gbp||Math.sign(eur.pct)!==Math.sign(gbp.pct))return null;
+  return {pct:(eur.pct+gbp.pct)/2,from:Math.min(eur.from,gbp.from),to:Math.min(eur.to,gbp.to)};
+ }
+ return null;
+}
+function renderGlobalCurrencyImpact(data){
+ const target=$('globalCurrencyImpactBanner');if(!target)return;
+ const now=Date.now(),storeKey='elia_quant_currency_impact_v1';
+ let state={};try{state=JSON.parse(localStorage.getItem(storeKey)||'{}')||{};}catch(_){}
+ const events=((((data||{}).news||{}).events)||[]).filter(e=>['USD','EUR','GBP','JPY'].includes(String(e.currency||e.country||'').toUpperCase())).filter(e=>newsImpact(e)==='high');
+ for(const event of events){
+  const currency=String(event.currency||event.country||'').toUpperCase(),at=eventTimeMs(event);
+  if(!at||now<at||now-at>30*60_000)continue;
+  const identity=String(event.id||event.event_id||currency+':'+String(event.name||event.title||'event')+':'+at);
+  if(state[identity])continue;
+  const move=currencyImpactFromBars(data,event,currency,now);if(!move)continue;
+  const threshold=0.012;
+  if(Math.abs(move.pct)<threshold)continue;
+  const direction=move.pct>0?'strengthening':'weakening';
+  state[identity]={currency,direction,detected_at_ms:now,expires_at_ms:Math.min(at+30*60_000,now+30*60_000),event_at_ms:at};
+ }
+ for(const [key,item] of Object.entries(state))if(!item||Number(item.expires_at_ms)<=now||!Number(item.event_at_ms)||now-Number(item.event_at_ms)>30*60_000||Number(item.expires_at_ms)>Number(item.event_at_ms)+30*60_000)delete state[key];
+ try{localStorage.setItem(storeKey,JSON.stringify(state));}catch(_){}
+ const active=Object.values(state).sort((a,b)=>Number(b.detected_at_ms)-Number(a.detected_at_ms));
+ if(!active.length){target.hidden=true;target.innerHTML='';return;}
+ target.hidden=false;
+ target.innerHTML=active.map(item=>{
+  const color=item.direction==='strengthening'?'up':'down';
+  const label=item.direction==='strengthening'?'اثر تقویتی':'اثر تضعیفی';
+  const remaining=Math.max(0,Math.ceil((Number(item.expires_at_ms)-now)/60000));
+  return '<div class="currency-impact-ribbon '+color+'"><b>'+escapeHtml(item.currency)+'</b><strong>'+label+'</strong><small>'+remaining+' دقیقه باقی‌مانده</small></div>';
+ }).join('');
+}
+
 function renderGlobalNewsImpact(data){
-  const target=$('globalNewsImpactBanner');if(!target)return;
+  const target=$('newsUpcomingImpactBanner');if(!target)return;
   const news=(data&&data.news)||{},rows=Array.isArray(news.events)?news.events:[];
   const events=rows.filter(e=>['USD','EUR','GBP','JPY'].includes(String(e.currency||e.country||'').toUpperCase()))
     .filter(e=>eventTimeMs(e)>0||/^\d{4}-\d{2}-\d{2}$/.test(String(e.date_utc||'')))
@@ -578,7 +639,7 @@ function renderNewsPage(data){
  const alertNote=window.FXAndroidBridge?'هشدارهای بومی خبرهای پراثر در پنجره‌های ۸ ساعت، ۱ ساعت، ۳۰، ۵ و ۲ دقیقه قبل از انتشار زمان‌بندی می‌شوند.':'برای هشدار صفحه‌قفل، برنامهٔ اندروید و مجوز اعلان لازم است.';
  $('newsPageOutput').innerHTML=header+ribbonHtml+cards+'<div class="small news-alert-note">'+alertNote+'</div>';
 }
-function renderMarketPages(data){if(!data)return;renderGlobalNewsImpact(data);
+function renderMarketPages(data){if(!data)return;renderGlobalNewsImpact(data);renderGlobalCurrencyImpact(data);
  const sym=$('chartSymbol')?.value||'EURUSD',tf=$('chartTimeframe')?.value||'M5',windowSize=Number($('chartWindow')?.value||60);
  cacheChartBars(data);
  const all=chartBarsFor(sym+'|'+tf,(((data.bars||{})[sym]||{})[tf])||[]);

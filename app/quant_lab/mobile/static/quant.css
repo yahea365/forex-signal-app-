@@ -778,3 +778,22 @@ body[data-theme="light-premium"] .home-page-tile small{color:#60748d}
  .home-tile-icon{width:30px;height:30px;flex-basis:30px;font-size:15px}
 }
 @media(max-width:360px){.home-page-grid{grid-template-columns:1fr}}
+
+
+/* Compact independent post-release currency direction ribbon; not a trading gate. */
+.currency-impact-stack{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+.currency-impact-stack[hidden]{display:none!important}
+.currency-impact-ribbon{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 10px;border:1px solid var(--line);border-right:4px solid;border-radius:9px;background:rgba(12,27,42,.78);font-size:11px;line-height:1.55}
+.currency-impact-ribbon b{font-size:12px}
+.currency-impact-ribbon strong{font-size:11px}
+.currency-impact-ribbon span,.currency-impact-ribbon small{color:var(--muted);font-size:10px}
+.currency-impact-ribbon.up{border-right-color:#35d69a}
+.currency-impact-ribbon.up b,.currency-impact-ribbon.up strong{color:#35d69a}
+.currency-impact-ribbon.down{border-right-color:#ff596b}
+.currency-impact-ribbon.down b,.currency-impact-ribbon.down strong{color:#ff596b}
+
+
+/* Strict page isolation: dashboard-only hero is hidden on specialist pages.
+   The currency-impact ribbon remains the explicitly shared global component. */
+body:not([data-active-tab="analysis"]) .hero[data-shared-scope="home-only"]{display:none!important}
+body[data-active-tab="analysis"] .hero[data-shared-scope="home-only"]{display:block}

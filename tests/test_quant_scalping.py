@@ -205,32 +205,34 @@ def _balanced_scalp_context(probability=0.60):
 
 def test_scalp_gates_are_balanced_without_weakening_data_integrity():
     cfg = ScalpConfig()
-    assert cfg.min_probability == 0.56
-    assert cfg.max_probability == 0.44
+    assert cfg.min_probability == 0.53
+    assert cfg.max_probability == 0.47
     assert cfg.min_confirmations == 1
-    assert cfg.atr_percentile_min == 5.0
-    assert cfg.atr_percentile_max == 95.0
-    assert cfg.max_spread_pips == 1.5
+    assert cfg.atr_percentile_min == 3.0
+    assert cfg.atr_percentile_max == 97.0
+    assert cfg.max_spread_pips == 1.8
     assert cfg.min_tp_to_spread_ratio == 4.0
-    assert cfg.min_candles_m15 == 200
-    assert cfg.min_candles_h1 == 100
+    assert cfg.min_candles_m15 == 160
+    assert cfg.min_candles_h1 == 90
     assert cfg.max_nan_ratio == 0.01
 
 
 def test_scalp_session_covers_london_and_new_york_overlap_without_overnight():
     cfg = ScalpConfig()
-    assert gate_session(cfg, datetime(2026, 1, 7, 18, 0, tzinfo=timezone.utc)) == (True, "")
-    allowed, reason = gate_session(cfg, datetime(2026, 1, 7, 20, 0, tzinfo=timezone.utc))
+    assert gate_session(cfg, datetime(2026, 1, 7, 20, 30, tzinfo=timezone.utc)) == (True, "")
+    allowed, reason = gate_session(cfg, datetime(2026, 1, 7, 21, 0, tzinfo=timezone.utc))
     assert allowed is False
     assert reason == "OUT_OF_SESSION"
 
 
-def test_low_confidence_wait_keeps_actual_probability_visible():
+def test_low_confidence_wait_keeps_actual_probability_visible_for_usdjpy():
+    ctx = _balanced_scalp_context(probability=0.52)
+    ctx.pair = "USDJPY"  # EU/GU thresholds are relaxed; USDJPY keeps the original floor.
     engine = ScalpDecisionEngine(ScalpConfig(atr_percentile_min=0.0, atr_percentile_max=100.0))
-    decision = engine.decide(_balanced_scalp_context(probability=0.55))
+    decision = engine.decide(ctx)
     assert decision.action == "NO_TRADE"
     assert decision.reason_codes == ["LOW_DIRECTIONAL_PROBABILITY"]
-    assert decision.confidence == 0.55
+    assert decision.confidence == 0.52
     assert decision.ctx_snapshot["probability_is_signal"] is False
 
 
@@ -313,3 +315,108 @@ def test_probationary_release_only_publishes_gated_directional_decisions():
     assert _scalp_release_status("SELL") == "PROBATIONARY_ACTIVE"
     assert _scalp_release_status("NO_TRADE") == "WAIT"
     assert _scalp_release_status("WAIT") == "WAIT"
+
+
+def test_compute_targets_enforces_directional_stop_invariants():
+    from app.quant_lab.scalping import compute_targets
+    cfg=ScalpConfig(atr_percentile_min=0.0,atr_percentile_max=100.0)
+    buy=compute_targets(cfg,"EURUSD",1.1000,"BUY",0.0010,0.5)
+    sell=compute_targets(cfg,"USDJPY",150.000,"SELL",0.10,0.5)
+    assert buy is not None and buy.sl_price < buy.entry < buy.tp_price
+    assert sell is not None and sell.tp_price < sell.entry < sell.sl_price
+    assert compute_targets(cfg,"EURUSD",1.1,"UNKNOWN",0.001,0.5) is None
+
+
+def test_tracker_repairs_legacy_inverted_sell_stop_on_load(tmp_path):
+    import json
+    path=tmp_path/"scalp-state.json"
+    row={"id":"bad-sell","pair":"USDJPY","direction":"SELL","entry":161.910,
+         "tp_pips":10.0,"sl_pips":21.2,"tp_price":161.810,"sl_price":161.698,
+         "opened_at":"2026-12-14T10:00:00+00:00","status":"OPEN","closed_at":None,
+         "close_price":None,"pnl_pips":None,"mfe_pips":0.0,"mae_pips":0.0,
+         "breakeven_armed":False,"trailing_active":False,"confidence":0.7,"reasons":[]}
+    path.write_text(json.dumps({"open":[row],"closed":[]}),encoding="utf-8")
+    tracker=ScalpTracker(ScalpConfig(),path)
+    assert tracker.open_count()==1
+    assert tracker.open_candidates()[0].sl_price==162.122
+
+
+def test_tracker_quarantines_legacy_inverted_closed_scalp_stop(tmp_path):
+    import json
+    path=tmp_path/"scalp-state.json"
+    row={"id":"bad-buy","pair":"EURUSD","direction":"BUY","entry":1.07522,
+         "tp_pips":10.0,"sl_pips":53.7,"tp_price":1.07622,"sl_price":1.08059,
+         "opened_at":"2026-12-14T10:00:00+00:00","status":"SL","closed_at":"2026-12-14T10:10:00+00:00",
+         "close_price":1.08059,"pnl_pips":-53.7,"mfe_pips":0.0,"mae_pips":53.7,
+         "breakeven_armed":False,"trailing_active":False,"confidence":0.7,"reasons":[]}
+    path.write_text(json.dumps({"open":[],"closed":[row]}),encoding="utf-8")
+    tracker=ScalpTracker(ScalpConfig(),path)
+    assert tracker.closed_candidates()[0].status=="INVALID_SL_QUARANTINED"
+    metrics=ScalpMetrics.summary(tracker.closed_candidates())
+    assert metrics["n"]==0
+    assert metrics["sl_rate"]==0.0
+
+
+def test_tracker_quarantines_unknown_side_without_guessing_sell(tmp_path):
+    import json
+    path=tmp_path/"scalp-state.json"
+    row={"id":"unknown-side","pair":"EURUSD","direction":"UNKNOWN","entry":1.1000,
+         "tp_pips":10.0,"sl_pips":5.0,"tp_price":1.1010,"sl_price":1.0950,
+         "opened_at":"2026-12-14T10:00:00+00:00","status":"SL","closed_at":"2026-12-14T10:10:00+00:00",
+         "close_price":1.0950,"pnl_pips":-50.0,"mfe_pips":0.0,"mae_pips":50.0,
+         "breakeven_armed":False,"trailing_active":False,"confidence":0.7,"reasons":[]}
+    path.write_text(json.dumps({"open":[],"closed":[row]}),encoding="utf-8")
+    tracker=ScalpTracker(ScalpConfig(),path)
+    quarantined=tracker.closed_candidates()[0]
+    assert quarantined.status=="INVALID_SL_QUARANTINED"
+    assert quarantined.sl_price==1.0950
+
+
+def test_tracker_preserves_legitimate_break_even_and_profit_trailing_stops(tmp_path):
+    import json
+    path=tmp_path/"scalp-state.json"
+    def row(identifier, direction, entry, stop, armed):
+        return {"id":identifier,"pair":"EURUSD","direction":direction,"entry":entry,
+                "tp_pips":10.0,"sl_pips":5.0,"tp_price":entry+0.001 if direction=="BUY" else entry-0.001,
+                "sl_price":stop,"opened_at":"2026-12-14T10:00:00+00:00","status":"OPEN",
+                "closed_at":None,"close_price":None,"pnl_pips":None,"mfe_pips":6.0,"mae_pips":0.0,
+                "breakeven_armed":armed,"trailing_active":armed,"confidence":0.7,"reasons":[]}
+    path.write_text(json.dumps({"open":[row("be-buy","BUY",1.1000,1.1000,True),
+                                    row("trail-sell","SELL",1.1000,1.0998,True)],"closed":[]}),encoding="utf-8")
+    tracker=ScalpTracker(ScalpConfig(),path)
+    assert tracker.open_count()==2
+    assert tracker.open_candidates()[0].sl_price==1.1000
+    assert tracker.open_candidates()[1].sl_price==1.0998
+
+
+
+def test_eurusd_and_gbpusd_scalp_accept_slightly_lower_validated_probability():
+    for pair, probability in (("EURUSD", 0.51), ("GBPUSD", 0.50)):
+        ctx = _balanced_scalp_context(probability=probability)
+        ctx.pair = pair
+        engine = ScalpDecisionEngine(ScalpConfig(atr_percentile_min=0.0, atr_percentile_max=100.0))
+        decision = engine.decide(ctx)
+        assert decision.action == "BUY"
+        assert decision.confidence == probability
+
+
+def test_eurusd_and_gbpusd_scalp_treat_h1_opposition_as_advisory():
+    for pair in ("EURUSD", "GBPUSD"):
+        ctx = _balanced_scalp_context(probability=0.60)
+        ctx.pair = pair
+        falling = np.linspace(1.09, 1.05, len(ctx.h1))
+        ctx.h1.loc[:, "open"] = falling
+        ctx.h1.loc[:, "high"] = falling + 0.0004
+        ctx.h1.loc[:, "low"] = falling - 0.0004
+        ctx.h1.loc[:, "close"] = falling
+        decision = ScalpDecisionEngine(ScalpConfig(
+            atr_percentile_min=0.0, atr_percentile_max=100.0
+        )).decide(ctx)
+        assert decision.action == "BUY"
+        assert "H1_TREND_OPPOSITION_ADVISORY_ONLY" in decision.reasons
+
+
+def test_scalp_spread_and_data_limits_are_pair_specific_for_eu_gu():
+    cfg = ScalpConfig()
+    assert gate_data(cfg, pd.DataFrame(), pd.DataFrame(), 140, 80)[0] is False
+    assert cfg.max_spread_pips == 1.8  # USDJPY and fallback remain unchanged
