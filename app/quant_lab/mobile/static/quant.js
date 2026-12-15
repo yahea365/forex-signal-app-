@@ -898,11 +898,10 @@ else {diagnostics();loadLatestMarketData();loadLatestAutomaticSignals();loadSign
 (function initUserCardSizing(){
  const style=document.createElement('style');
  style.textContent=`
-  #signalsPageOutput,#signalHistoryList{--user-card-pad:14px;--user-card-font:14px;--user-card-gap:12px}
+  #signalsPageOutput,#signalHistoryList{--user-card-pad:14px;--user-card-font:14px;--user-card-gap:12px;--user-card-zoom:1}
   #signalsPageOutput .signal-card,#signalHistoryList .signal-card,#signalHistoryList .reversal-event{
-   padding:var(--user-card-pad)!important;font-size:var(--user-card-font)!important;margin-bottom:var(--user-card-gap)!important;
+   padding:var(--user-card-pad)!important;font-size:var(--user-card-font)!important;margin-bottom:var(--user-card-gap)!important;zoom:var(--user-card-zoom);
   }
-  #signalsPageOutput .signal-card .small,#signalHistoryList .signal-card .small,#signalHistoryList .reversal-event .small{font-size:calc(var(--user-card-font) - 1px)!important}
   .user-card-size-tools{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:10px 0 12px}
   .user-card-size-tools .size-label{font-size:12px;color:var(--muted,#94a3b8);margin-inline-end:3px}
   .user-card-size-tools button{border:1px solid var(--border,#334155);border-radius:9px;padding:7px 12px;background:var(--surface,#101827);color:inherit;font:inherit;font-size:12px;cursor:pointer}
@@ -913,7 +912,7 @@ else {diagnostics();loadLatestMarketData();loadLatestAutomaticSignals();loadSign
   {id:'signalsPageOutput',key:'elia_quant_signal_cards_size_v1',label:'اندازه کارت‌های سیگنال'},
   {id:'signalHistoryList',key:'elia_quant_history_cards_size_v1',label:'اندازه کارت‌های تاریخچه'}
  ];
- const sizes={small:{pad:'9px',font:'12px',gap:'7px'},medium:{pad:'14px',font:'14px',gap:'12px'},large:{pad:'19px',font:'16px',gap:'16px'}};
+ const sizes={small:{pad:'9px',font:'12px',gap:'7px',zoom:'0.88'},medium:{pad:'14px',font:'14px',gap:'12px',zoom:'1'},large:{pad:'19px',font:'16px',gap:'16px',zoom:'1.12'}};
  const labels={small:'کوچک',medium:'متوسط',large:'بزرگ'};
  function setup(config){
   const output=document.getElementById(config.id);if(!output||config.ready)return;
@@ -923,7 +922,7 @@ else {diagnostics();loadLatestMarketData();loadLatestAutomaticSignals();loadSign
   let current='medium';try{const saved=localStorage.getItem(config.key);if(sizes[saved])current=saved;}catch(_){}
   const apply=value=>{
    current=sizes[value]?value:'medium';
-   const s=sizes[current];output.style.setProperty('--user-card-pad',s.pad);output.style.setProperty('--user-card-font',s.font);output.style.setProperty('--user-card-gap',s.gap);
+   const s=sizes[current];output.style.setProperty('--user-card-pad',s.pad);output.style.setProperty('--user-card-font',s.font);output.style.setProperty('--user-card-gap',s.gap);output.style.setProperty('--user-card-zoom',s.zoom);
    toolbar.querySelectorAll('button').forEach(button=>button.setAttribute('aria-pressed',button.dataset.size===current?'true':'false'));
    try{localStorage.setItem(config.key,current);}catch(_){}
   };
