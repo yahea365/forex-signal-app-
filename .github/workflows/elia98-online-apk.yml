@@ -7,6 +7,7 @@ on:
       - feature/elia98-apk-build-gate-20261214
       - fix/elia98-scalp-and-signal-visuals-20261214
       - fix/scalp-stop-geometry-and-signal-visuals-20261214
+      - fix/elia98-runtime-debug-20261215
     paths:
       - "app/quant_lab/elia98/**"
       - "app/quant_lab/mobile/**"
@@ -19,6 +20,7 @@ on:
   pull_request:
     branches:
       - elia-quant-1.4.2-release-candidate
+      - fix/scalp-stop-geometry-and-signal-visuals-20261214
     paths:
       - "app/quant_lab/elia98/**"
       - "app/quant_lab/mobile/**"
