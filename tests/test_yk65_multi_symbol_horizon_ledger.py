@@ -95,3 +95,40 @@ def test_forecast_api_persists_the_selected_symbol_and_horizon(monkeypatch):
     assert captured["timeframe"] == "H1"
     assert captured["frame_ms"] == 3_600_000
     assert captured["horizon_steps"] == 12
+
+
+def test_yk65_forecast_baseline_emits_six_ordered_price_time_checkpoints():
+    from app.quant_lab.yk65.forecast_ledger import _validate_forecast_record_inputs
+    from app.quant_lab.yk65.turning_point_forecast import bootstrap_path_extrema
+
+    frame_ms = 300_000
+    bars = []
+    price = 1.10
+    for index in range(60):
+        price *= 1.0001 if index % 2 == 0 else 0.99995
+        bars.append({
+            "ts": 1_700_000_000_000 + index * frame_ms,
+            "open": price - 0.00005,
+            "high": price + 0.00020,
+            "low": price - 0.00020,
+            "close": price,
+            "complete": True,
+        })
+    forecast = bootstrap_path_extrema(
+        bars, 12, frame_ms=frame_ms, snapshot_id="yk65-a-f-test", simulations=128
+    )
+    checkpoints = forecast["checkpoint_points_A_to_F"]
+    assert [point["point_id"] for point in checkpoints] == list("ABCDEF")
+    assert [point["step"] for point in checkpoints] == [2, 4, 6, 8, 10, 12]
+    assert all(point["event_time_ms"] > 0 for point in checkpoints)
+    assert all(
+        point["price_quantiles"]["q05"] <= point["price_quantiles"]["q25"]
+        <= point["price_quantiles"]["q50"] <= point["price_quantiles"]["q75"]
+        <= point["price_quantiles"]["q95"]
+        for point in checkpoints
+    )
+    _validate_forecast_record_inputs(
+        bars=bars, forecast=forecast,
+        data_cutoff_ts_ms=bars[-1]["ts"] + frame_ms,
+        horizon_steps=12, frame_ms=frame_ms,
+    )
