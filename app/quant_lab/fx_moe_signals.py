@@ -498,7 +498,7 @@ def _candidate(market: Any, symbol: str, cycle: str, experts: dict[str, dict[str
     pip_size = 0.01 if symbol == "USDJPY" else 0.0001
     risk = _risk_plan(
         main_bars, direction, holding, price_decimals=price_decimals,
-        max_stop_atr=2.0 if cycle == "MULTI_DAY" else None,
+        max_stop_atr=1.75 if cycle == "MULTI_DAY" else None,
     )
     if not risk:
         return None
