@@ -59,3 +59,15 @@ def test_elia98_shared_cache_partial_quotes_or_candles_is_not_ready():
     assert normalized is not None
     assert normalized["data_valid"] is False
     assert status["state"] == "PARTIAL"
+
+
+def test_shared_snapshot_reports_exact_missing_candle_frames():
+    cache = ready_cache()
+    cache["snapshot"]["bars"]["EURUSD"]["H4"] = cache["snapshot"]["bars"]["EURUSD"]["H4"][:17]
+    normalized, status = _shared_quant_snapshot(cache)
+    assert normalized is not None
+    assert normalized["data_valid"] is False
+    validation = status["validation"]["pairs"]["EURUSD"]
+    assert validation["frame_counts"]["H4"] == 17
+    assert validation["missing_or_short_frames"] == ["H4"]
+    assert "EURUSD:H4_CANDLES_17_OF_60" in status["reason"]
