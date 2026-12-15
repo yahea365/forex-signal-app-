@@ -327,14 +327,16 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                 # Deduplicate only the same active setup. A changed entry/SL/TP
                 # is a new issued signal and must enter the archive immediately,
                 # including SCALP signals; no time cooldown may suppress it.
-                fp = "|".join((symbol, cycle, engine, direction,
-                               f"{entry:.10g}", f"{stop:.10g}" if stop is not None else "NO_SL",
-                               ",".join(f"{value:.10g}" for value in targets)))
-                existing = con.execute(
-                    "SELECT id FROM signals WHERE fingerprint=? AND status IN ('OPEN','TP1','TP2')",
+                fp = "|".join((symbol, cycle, engine, direction))
+                active_rows = con.execute(
+                    "SELECT entry FROM signals WHERE fingerprint=? AND status IN ('OPEN','TP1','TP2')",
                     (fp,)
-                ).fetchone()
-                if existing:
+                ).fetchall()
+                # Small quote/tick drift in the same live setup is not a new signal.
+                # A materially changed entry is archived immediately; no time cooldown.
+                tick_tolerance = 0.02 if str(symbol).upper() == "USDJPY" else 0.0002
+                if any(abs(float(active["entry"]) - entry) <= tick_tolerance
+                       for active in active_rows):
                     continue
                 ident = str(uuid.uuid4())
                 archived_status = "OPEN" if geometry_valid else "INVALID_STOP_GEOMETRY"
