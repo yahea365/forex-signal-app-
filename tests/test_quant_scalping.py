@@ -225,9 +225,11 @@ def test_scalp_session_covers_london_and_new_york_overlap_without_overnight():
     assert reason == "OUT_OF_SESSION"
 
 
-def test_low_confidence_wait_keeps_actual_probability_visible():
+def test_low_confidence_wait_keeps_actual_probability_visible_for_usdjpy():
+    ctx = _balanced_scalp_context(probability=0.52)
+    ctx.pair = "USDJPY"  # EU/GU thresholds are relaxed; USDJPY keeps the original floor.
     engine = ScalpDecisionEngine(ScalpConfig(atr_percentile_min=0.0, atr_percentile_max=100.0))
-    decision = engine.decide(_balanced_scalp_context(probability=0.52))
+    decision = engine.decide(ctx)
     assert decision.action == "NO_TRADE"
     assert decision.reason_codes == ["LOW_DIRECTIONAL_PROBABILITY"]
     assert decision.confidence == 0.52
