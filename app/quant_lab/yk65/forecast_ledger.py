@@ -174,9 +174,12 @@ def _validate_forecast_record_inputs(*, bars, forecast, data_cutoff_ts_ms, horiz
             raise ValueError("YK65_CHECKPOINT_PRICE_INVALID")
         if values != sorted(values):
             raise ValueError("YK65_CHECKPOINT_QUANTILES_NOT_MONOTONIC")
+        if index == 0 and any(value != float(clean[-1]["close"]) for value in values):
+            raise ValueError("YK65_CURRENT_PRICE_REFERENCE_MISMATCH")
         seen_steps.append(step)
     if seen_steps[0] != 0 or seen_steps[1:] != sorted(set(seen_steps[1:])):
         raise ValueError("YK65_CHECKPOINTS_NOT_CHRONOLOGICAL")
+
 
 def _evaluate_forecast_against_outcome(forecast, outcome):
     result = {}
