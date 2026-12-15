@@ -26,7 +26,7 @@ def _bars(count=80):
     return rows
 
 
-def _record(path):
+def _record(path, issued_offset=2_000):
     bars = _bars()
     frame_ms = 300_000
     horizon_steps = 12
@@ -40,7 +40,7 @@ def _record(path):
         snapshot_id="fixture-snapshot", data_cutoff_ts_ms=cutoff,
         data_received_at_ms=cutoff + 1_000, bars=bars, forecast=forecast,
         horizon_steps=horizon_steps, frame_ms=frame_ms,
-        issued_at_ms=cutoff + 2_000, path=str(path),
+        issued_at_ms=cutoff + issued_offset, path=str(path),
     )
 
 
@@ -53,6 +53,7 @@ def test_forecast_ledger_records_and_lists_immutable_forecast(tmp_path):
     assert listed["count"] == 1
     assert listed["items"][0]["forecast_id"] == result["forecast_id"]
     assert listed["items"][0]["data_sha256"]
+    assert len(listed["items"][0]["model_code_sha256"]) == 64
     assert listed["items"][0]["execution_enabled"] is False
     assert ledger_status(path=str(db))["forecast_count"] == 1
 
@@ -60,7 +61,7 @@ def test_forecast_ledger_records_and_lists_immutable_forecast(tmp_path):
 def test_forecast_ledger_is_idempotent_for_same_frozen_payload(tmp_path):
     db = tmp_path / "elia98.sqlite3"
     first = _record(db)
-    second = _record(db)
+    second = _record(db, issued_offset=9_000)
     assert first["forecast_id"] == second["forecast_id"]
     assert second["state"] == "ALREADY_RECORDED"
 
