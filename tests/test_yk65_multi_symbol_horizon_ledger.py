@@ -1,0 +1,58 @@
+import pytest
+
+from app.quant_lab.yk65.forecast_ledger import list_forecasts, record_forecast
+
+
+@pytest.mark.parametrize(
+    ("symbol", "horizon", "timeframe", "frame_ms"),
+    [
+        ("EURUSD", "SCALP", "M5", 300_000),
+        ("GBPUSD", "SCALP", "M5", 300_000),
+        ("EURUSD", "SWING", "H1", 3_600_000),
+        ("GBPUSD", "SWING", "H1", 3_600_000),
+        ("EURUSD", "MULTI_DAY", "H4", 14_400_000),
+        ("GBPUSD", "MULTI_DAY", "H4", 14_400_000),
+    ],
+)
+def test_yk65_ledger_accepts_both_symbols_and_all_horizons(
+    symbol, horizon, timeframe, frame_ms
+):
+    with pytest.raises(ValueError, match="FORECAST_INPUT_BARS_REQUIRED"):
+        record_forecast(
+            symbol=symbol,
+            horizon=horizon,
+            timeframe=timeframe,
+            snapshot_id="test-snapshot",
+            data_cutoff_ts_ms=1_700_000_000_000,
+            data_received_at_ms=1_700_000_000_001,
+            bars=[],
+            forecast={},
+            horizon_steps=12,
+            frame_ms=frame_ms,
+            path=":memory:",
+        )
+
+
+def test_yk65_ledger_rejects_horizon_timeframe_mismatch():
+    with pytest.raises(ValueError, match="YK65_HORIZON_TIMEFRAME_MISMATCH"):
+        record_forecast(
+            symbol="GBPUSD",
+            horizon="SWING",
+            timeframe="M5",
+            snapshot_id="test-snapshot",
+            data_cutoff_ts_ms=1_700_000_000_000,
+            data_received_at_ms=1_700_000_000_001,
+            bars=[],
+            forecast={},
+            horizon_steps=12,
+            frame_ms=300_000,
+            path=":memory:",
+        )
+
+
+@pytest.mark.parametrize("symbol", ["EURUSD", "GBPUSD", None])
+def test_yk65_ledger_can_query_each_symbol_or_all(symbol):
+    result = list_forecasts(limit=20, symbol=symbol, path=":memory:")
+    assert result["items"] == []
+    assert result["count"] == 0
+    assert result["append_only"] is True
