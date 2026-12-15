@@ -385,3 +385,36 @@ def test_tracker_preserves_legitimate_break_even_and_profit_trailing_stops(tmp_p
     assert tracker.open_count()==2
     assert tracker.open_candidates()[0].sl_price==1.1000
     assert tracker.open_candidates()[1].sl_price==1.0998
+
+
+
+def test_eurusd_and_gbpusd_scalp_accept_slightly_lower_validated_probability():
+    for pair, probability in (("EURUSD", 0.51), ("GBPUSD", 0.50)):
+        ctx = _balanced_scalp_context(probability=probability)
+        ctx.pair = pair
+        engine = ScalpDecisionEngine(ScalpConfig(atr_percentile_min=0.0, atr_percentile_max=100.0))
+        decision = engine.decide(ctx)
+        assert decision.action == "BUY"
+        assert decision.confidence == probability
+
+
+def test_eurusd_and_gbpusd_scalp_treat_h1_opposition_as_advisory():
+    for pair in ("EURUSD", "GBPUSD"):
+        ctx = _balanced_scalp_context(probability=0.60)
+        ctx.pair = pair
+        falling = np.linspace(1.09, 1.05, len(ctx.h1))
+        ctx.h1.loc[:, "open"] = falling
+        ctx.h1.loc[:, "high"] = falling + 0.0004
+        ctx.h1.loc[:, "low"] = falling - 0.0004
+        ctx.h1.loc[:, "close"] = falling
+        decision = ScalpDecisionEngine(ScalpConfig(
+            atr_percentile_min=0.0, atr_percentile_max=100.0
+        )).decide(ctx)
+        assert decision.action == "BUY"
+        assert "H1_TREND_OPPOSITION_ADVISORY_ONLY" in decision.reasons
+
+
+def test_scalp_spread_and_data_limits_are_pair_specific_for_eu_gu():
+    cfg = ScalpConfig()
+    assert gate_data(cfg, pd.DataFrame(), pd.DataFrame(), 140, 80)[0] is False
+    assert cfg.max_spread_pips == 1.8  # USDJPY and fallback remain unchanged
