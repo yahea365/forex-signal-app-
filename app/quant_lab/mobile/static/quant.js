@@ -666,6 +666,7 @@ async function loadElia98Status(){
   $('elia98EngineCount').textContent=String(s.engine_count||8);
   $('elia98SlotCount').textContent=String(s.slot_count||48);
   if(s.last_run_at_ms){const result=await api('/api/elia98/results');renderElia98Slots(result);}
+  else if(s.market_data_available){await runElia98();}
  }catch(e){$('elia98Status').textContent='وضعیت ELIA 98 دریافت نشد: '+e.message;}
 }
 async function runElia98(){
