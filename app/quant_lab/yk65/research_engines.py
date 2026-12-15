@@ -177,7 +177,7 @@ def _evaluate(engine_id: str, symbol: str, horizon: str, frame: str,
             "pivot_confirmation": "NOT_INFERRED_WITHOUT_FUTURE_BARS",
         }
         if frame == "H4":
-            from .wave_hierarchy import identify_atr_adaptive_swings
+            from .wave_hierarchy import attach_parent_waves, identify_atr_adaptive_swings
             result["medium_wave_structure"] = identify_atr_adaptive_swings(
                 bars, pip_size=0.0001, atr_period=14, reversal_atr=1.25,
                 timeframe="H4", frame_ms=14_400_000, wave_class="MEDIUM_WAVE"
@@ -191,6 +191,9 @@ def _evaluate(engine_id: str, symbol: str, horizon: str, frame: str,
                     "state": "WAIT", "reason": "VALID_D1_HISTORY_UNAVAILABLE",
                     "timeframe": "D1", "wave_class": "MAJOR_WAVE", "waves": []
                 }
+            )
+            result["medium_wave_structure"] = attach_parent_waves(
+                result["medium_wave_structure"], result["major_wave_structure"]
             )
         result["wave_hierarchy"] = {
             "major_wave_timeframe": "D1",
@@ -265,8 +268,10 @@ def _evaluate(engine_id: str, symbol: str, horizon: str, frame: str,
         for step in range(1, steps + 1):
             cumulative_sigma = sigma * math.sqrt(step)
             center = last * math.exp(mu * step)
+            frame_ms = {"M5": 300_000, "H1": 3_600_000, "H4": 14_400_000}[frame]
             path.append({
                 "step": step, "bars_ahead": step,
+                "event_time_ms": int(bars[-1]["ts"] + frame_ms + (step - 1) * frame_ms),
                 "q05": center * math.exp(-Z90 * cumulative_sigma),
                 "q50": center,
                 "q95": center * math.exp(Z90 * cumulative_sigma),
