@@ -1,0 +1,21 @@
+name: ELIA 98 runtime syntax and API contract check
+on:
+  push:
+    branches: [fix/elia98-runtime-debug-20261215]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Parse ELIA 98 JavaScript
+        run: node --check app/quant_lab/mobile/static/elia98.js
+      - name: Parse main quant JavaScript
+        run: node --check app/quant_lab/mobile/static/quant.js
+      - name: Compile ELIA 98 backend
+        run: python -m compileall -q app/quant_lab/elia98 app/quant_lab/api.py
