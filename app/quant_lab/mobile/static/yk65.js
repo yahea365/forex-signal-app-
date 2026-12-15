@@ -36,7 +36,39 @@ frames.forEach(frame=>{
 });
 $('ykPathStatus').textContent='وضعیت نقشه: '+esc(map.state||'UNKNOWN')+' · مدل: '+esc(map.model||'YK65')+' · احتمال‌ها کالیبره نشده‌اند؛ مسیرهای قیمت، سناریوهای پژوهشی هستند.';
 }
+async function refreshYkForecastLedger(){
+ const target=$('ykForecastLedger');if(!target)return;
+ try{
+  const r=await fetch('/api/yk65/forecasts?limit=30',{cache:'no-store'}),d=await r.json();
+  if(!r.ok)throw new Error(d.detail||('HTTP '+r.status));
+  if(!d.count){target.innerHTML='<div class="yk-row">هنوز پیش‌بینی عددی در دفتر YK65 ثبت نشده است.</div>';return;}
+  target.innerHTML=(d.items||[]).map(item=>{
+   const high=item.forecast?.future_high||{},low=item.forecast?.future_low||{},hp=high.price_quantiles||{},lp=low.price_quantiles||{},ht=high.time_to_extreme_bars_quantiles||{},lt=low.time_to_extreme_bars_quantiles||{},v=item.result_validation||{},m=v.metrics||{},hm=m.future_high||{},lm=m.future_low||{};
+   const result=item.outcome?'<div class="yk-row">نتیجه واقعی سقف '+fmt(item.outcome.future_high.price)+' · خطای قیمت '+fmt(hm.absolute_price_error_pips)+' پیپ · خطای زمان '+fmt(hm.absolute_time_error_bars)+' کندل</div><div class="yk-row">نتیجه واقعی کف '+fmt(item.outcome.future_low.price)+' · خطای قیمت '+fmt(lm.absolute_price_error_pips)+' پیپ · خطای زمان '+fmt(lm.absolute_time_error_bars)+' کندل</div>':'<div class="yk-row">پنجره آینده هنوز کامل نشده است؛ نتیجه ثبت نمی‌شود.</div><button type="button" data-yk-validate="'+esc(item.forecast_id)+'">اعتبارسنجی پس از بسته‌شدن افق</button>';
+   return '<div class="yk-row"><b>'+esc(item.forecast_id)+'</b><br>'+esc(new Date(item.issued_at_ms).toLocaleString('fa-IR'))+' · '+esc(item.symbol)+' · '+esc(item.timeframe)+' · '+esc(item.horizon)+'<br>سقف q50: '+fmt(hp.q50)+' · زمان میانه: '+esc(ht.q50??'—')+' کندل<br>کف q50: '+fmt(lp.q50)+' · زمان میانه: '+esc(lt.q50??'—')+' کندل<br>هش داده: '+esc(item.data_sha256)+'<br>'+result+'<br>IMMUTABLE · RESEARCH ONLY · NOT VALIDATED</div>';
+  }).join('');
+ }catch(e){target.innerHTML='<div class="yk-row">خطا در دفتر پیش‌بینی: '+esc(e.message)+'</div>';}
+}
+async function createYkForecast(){
+ const button=$('ykCreateForecast'),msg=$('ykForecastMessage');if(!button||button.disabled)return;
+ button.disabled=true;msg.textContent='در حال ثبت پیش‌بینی EUR/USD · M5 از داده بسته‌شده…';
+ try{
+  const r=await fetch('/api/yk65/forecasts/first-slice',{method:'POST',cache:'no-store'}),d=await r.json();
+  if(!r.ok)throw new Error(d.detail||('HTTP '+r.status));
+  const hp=d.forecast?.future_high?.price_quantiles||{},lp=d.forecast?.future_low?.price_quantiles||{};
+  msg.textContent='ثبت شد · '+(d.forecast_record?.forecast_id||'')+' · سقف q50 '+fmt(hp.q50)+' · کف q50 '+fmt(lp.q50)+' · پژوهشی و تأییدنشده';
+  await refreshYkForecastLedger();
+ }catch(e){msg.textContent='ثبت انجام نشد: '+e.message+'؛ در نبود داده معتبر، YK65 در حالت انتظار می‌ماند.';}
+ finally{button.disabled=false;}
+}
 async function load(){const symbol=$('ykSymbol').value,horizon=$('ykHorizon').value;$('ykStatus').textContent='در حال اجرای هشت موتور YK65…';try{const r=await fetch('/api/yk65/research-engines?symbol='+symbol+'&horizon='+horizon,{cache:'no-store'});const d=await r.json();if(!r.ok)throw new Error(d.detail||('HTTP '+r.status));const items=(d.outputs||[]).filter(x=>x.symbol===symbol&&x.horizon===horizon);const get=id=>items.find(x=>x.engine_id===id)||{};const e2=get('E2'),e3=get('E3'),e4=get('E4'),e6=get('E6'),sig=e6.numeric_signal||{};$('ykStatus').textContent='وضعیت داده: '+d.state+' · '+symbol+' · '+horizon+' · '+items.length+' خروجی موتور';$('ykSignal').innerHTML=[['جهت',sig.side||'WAIT'],['قیمت مبنا',fmt(sig.entry_reference)],['قیمت هدف',fmt(sig.target_price)],['حد حفاظتی پژوهشی',fmt(sig.protective_boundary)],['تغییر مورد انتظار',sig.expected_change_percent==null?'—':Number(sig.expected_change_percent).toFixed(4)+'%'],['افق',String(sig.forecast_horizon_bars||'—')+' کندل · '+(sig.forecast_horizon_timeframe||'—')]].map(x=>'<div class="yk-metric"><small>'+x[0]+'</small><strong>'+esc(x[1])+'</strong></div>').join('');renderWave(e2.chart_series,e2.wave_state);renderWavelet(e3.wavelet);renderFuture((e6.probabilistic_price_path||{}).path_quantiles);renderMultiLayer(e6.multilayer_future_path);const z=e4.turning_point_candidates||{};$('ykTurning').innerHTML='<div class="yk-row">ناحیه مرجع سقف: '+fmt(z.top_price_zone?.lower)+' تا '+fmt(z.top_price_zone?.upper)+' · '+esc(z.price_zone_status||'')+'</div><div class="yk-row">ناحیه مرجع کف: '+fmt(z.bottom_price_zone?.lower)+' تا '+fmt(z.bottom_price_zone?.upper)+' · زمان چرخش: '+esc(z.time_estimation_status||'برآورد نشده')+'</div>';$('ykEngines').innerHTML=items.map(x=>'<div class="yk-row"><b>'+esc(x.engine_id)+' · '+esc(x.engine_name)+'</b><br>'+esc(x.state)+' · '+esc(x.scientific_status)+' · '+esc(x.reason||'محاسبه شد')+'</div>').join('');}catch(e){$('ykStatus').textContent='خطا در دریافت خروجی: '+e.message;$('ykSignal').innerHTML='<div class="yk-metric">WAIT · داده معتبر در دسترس نیست</div>';}}
 document.querySelectorAll('[data-yk-subpage]').forEach(button=>button.addEventListener('click',()=>{const wave=button.dataset.ykSubpage==='wave-lab';$('ykOverview').hidden=wave;$('ykOverview2').hidden=wave;$('ykWaveLab').hidden=!wave;document.querySelectorAll('[data-yk-subpage]').forEach(x=>x.classList.toggle('active',x===button));}));
-$('ykRefresh').addEventListener('click',load);$('ykSymbol').addEventListener('change',load);$('ykHorizon').addEventListener('change',load);load();
+$('ykRefresh').addEventListener('click',load);$('ykSymbol').addEventListener('change',load);$('ykHorizon').addEventListener('change',load);load();refreshYkForecastLedger();
+$('ykCreateForecast').addEventListener('click',createYkForecast);
+$('ykForecastLedger').addEventListener('click',async event=>{
+ const button=event.target.closest('[data-yk-validate]');if(!button||button.disabled)return;
+ button.disabled=true;button.textContent='در حال بررسی…';
+ try{const id=button.getAttribute('data-yk-validate'),r=await fetch('/api/yk65/forecasts/'+encodeURIComponent(id)+'/validate',{method:'POST',cache:'no-store'}),d=await r.json();if(!r.ok)throw new Error(d.detail||('HTTP '+r.status));await refreshYkForecastLedger();}
+ catch(e){button.disabled=false;button.textContent='اعتبارسنجی ممکن نشد: '+e.message;}
+});
 })();
