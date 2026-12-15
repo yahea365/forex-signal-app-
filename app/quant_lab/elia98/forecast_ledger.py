@@ -141,10 +141,15 @@ def _validate_forecast_record_inputs(*, bars, forecast, data_cutoff_ts_ms, horiz
                 raise ValueError("INVALID_FORECAST_TIME_QUANTILE")
             if not isinstance(event_time, int) or isinstance(event_time, bool):
                 raise ValueError("INVALID_FORECAST_EVENT_TIME_QUANTILE")
+            expected_event_time = expected_cutoff + int(round(float(step) * frame_ms))
+            if event_time != expected_event_time:
+                raise ValueError("FORECAST_EVENT_TIME_QUANTILE_MISMATCH")
             price_values.append(float(price))
             time_values.append(float(step))
         if price_values != sorted(price_values) or time_values != sorted(time_values):
             raise ValueError("FORECAST_QUANTILES_NOT_MONOTONIC")
+    if forecast["future_high"]["price_quantiles"]["q50"] < forecast["future_low"]["price_quantiles"]["q50"]:
+        raise ValueError("FUTURE_HIGH_BELOW_FUTURE_LOW_AT_MEDIAN")
 
 
 def _evaluate_forecast_against_outcome(forecast, outcome):
@@ -249,7 +254,7 @@ def record_forecast(
     data_hash = _sha256(bars)
     model_code_hash = hashlib.sha256(MODEL_SOURCE_PATH.read_bytes()).hexdigest()
     seed_hash = forecast.get("simulation_seed_sha256")
-    if not isinstance(seed_hash, str) or len(seed_hash) != 64:
+    if not isinstance(seed_hash, str) or len(seed_hash) != 64 or any(ch not in "0123456789abcdef" for ch in seed_hash.lower()):
         raise ValueError("BOOTSTRAP_SEED_FINGERPRINT_REQUIRED")
     forecast_payload = {
         "model_id": MODEL_ID,
