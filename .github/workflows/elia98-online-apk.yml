@@ -162,7 +162,7 @@ jobs:
           gradle --no-daemon clean assembleOnlineRelease \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=31 -PfxVersionName=1.4.4 \
+            -PfxVersionCode=32 -PfxVersionName=1.4.5 \
             -PfxApiBaseUrl="$ELIA98_STAGING_ORIGIN"
       - name: Verify packaged WebView runtime config is online
         run: |
