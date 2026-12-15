@@ -221,10 +221,12 @@ def record_forecast(
 ) -> dict[str, Any]:
     """Persist one point-in-time forecast once; identical records are idempotent."""
     symbol = str(symbol).upper()
-    if symbol != "EURUSD":
-        raise ValueError("FIRST_SLICE_SYMBOL_MUST_BE_EURUSD")
-    if horizon != "SCALP" or timeframe != "M5":
-        raise ValueError("FIRST_SLICE_MUST_BE_EURUSD_SCALP_M5")
+    allowed_frames = {"SCALP": ("M5", 300_000), "SWING": ("H1", 3_600_000), "MULTI_DAY": ("H4", 14_400_000)}
+    if symbol not in {"EURUSD", "GBPUSD"}:
+        raise ValueError("UNSUPPORTED_YK65_SYMBOL")
+    expected = allowed_frames.get(horizon)
+    if expected is None or timeframe != expected[0] or frame_ms != expected[1]:
+        raise ValueError("YK65_HORIZON_TIMEFRAME_MISMATCH")
     if not isinstance(snapshot_id, str) or not snapshot_id.strip():
         raise ValueError("SNAPSHOT_ID_REQUIRED")
     for value, code in (
@@ -323,14 +325,15 @@ def record_forecast(
             "issued_at_ms": issued, "immutable": True}
 
 
-def list_forecasts(*, limit: int = 50, symbol: str = "EURUSD",
+def list_forecasts(*, limit: int = 50, symbol: str | None = None,
                    path: str | None = None) -> dict[str, Any]:
     if not isinstance(limit, int) or isinstance(limit, bool):
         raise ValueError("INVALID_LIMIT")
     limit = max(1, min(limit, 200))
-    symbol = str(symbol).upper()
-    if symbol != "EURUSD":
-        raise ValueError("UNSUPPORTED_FIRST_SLICE_SYMBOL")
+    if symbol is not None:
+        symbol = str(symbol).upper()
+        if symbol not in {"EURUSD", "GBPUSD"}:
+            raise ValueError("UNSUPPORTED_YK65_SYMBOL")
     con = _connect(path)
     try:
         rows = con.execute(
@@ -340,9 +343,9 @@ def list_forecasts(*, limit: int = 50, symbol: str = "EURUSD",
                f.record_sha256,f.schema_version,o.outcome_json,o.outcome_sha256,o.observed_through_ts_ms
                FROM yk65_forecast_records f
                LEFT JOIN yk65_forecast_outcomes o ON o.forecast_id=f.forecast_id
-               WHERE f.symbol=?
+               WHERE (? IS NULL OR f.symbol=?)
                ORDER BY f.issued_at_ms DESC LIMIT ?""",
-            (symbol, limit),
+            (symbol, symbol, limit),
         ).fetchall()
     finally:
         con.close()
