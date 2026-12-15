@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#10162a"><title>ELIA 98</title>
-<link rel="stylesheet" href="/static/elia98.css?v=0.3.3">
+<link rel="stylesheet" href="/static/elia98.css?v=0.3.4">
 </head>
 <body>
 <main class="elia98-shell">
@@ -13,9 +13,16 @@
  <h2>وضعیت لایه سازگاری قدیمی (غیرمرجع)</h2><section id="engineGrid" class="elia98-grid"><p class="elia98-muted">در حال دریافت وضعیت…</p></section>
  <h2>هشت موتور پژوهشی عددی</h2><section id="researchEngineGrid" class="elia98-output"><p class="elia98-muted">در حال اجرای محاسبات پژوهشی…</p></section>
  <h2>خروجی‌های سازگاری قدیمی · غیرقابل استفاده برای معامله</h2><section id="outputTable" class="elia98-output"><p class="elia98-muted">در حال دریافت وضعیت…</p></section>
+ <h2>دفتر پیش‌بینی آینده · آزمایش نخست</h2>
+ <section class="elia98-forecast-panel">
+  <p>آزمایش ثابت EUR/USD · M5 · افق ۱۲ کندل آینده · ۵۱۲ شبیه‌سازی Bootstrap. فقط داده بسته‌شده از حافظه مشترک ELIA QUANT خوانده می‌شود. ثبت پیش‌بینی تغییرناپذیر است؛ خروجی هنوز کالیبره یا تأیید علمی نشده است.</p>
+  <button id="createForecast" type="button">ثبت یک پیش‌بینی جدید از داده فعلی</button>
+  <p id="forecastMessage" class="elia98-muted" aria-live="polite">برای ثبت، دکمه را بزنید. مشاهده دفتر به‌تنهایی پیش‌بینی تازه‌ای تولید نمی‌کند.</p>
+  <div id="forecastLedger" class="elia98-output"><p class="elia98-muted">دفتر پیش‌بینی هنوز بارگذاری نشده است.</p></div>
+ </section>
  <h2>دفتر علوم و ممیزی پژوهش</h2><section id="researchLedger" class="elia98-output"><p class="elia98-muted">در حال دریافت دفتر پژوهش…</p></section>
  <section class="elia98-safety"><strong>مرز ایمنی</strong><p>این ماژول فقط خروجی‌های SHADOW را برای بررسی ثبت و نمایش می‌دهد. هیچ سیگنالی را به ELIA QUANT ارسال یا در آن بازنویسی نمی‌کند و هیچ سفارش بروکری ثبت نمی‌کند.</p></section>
  <footer>ELIA 98 · ماژول قابل حذف · نسخه آزمایشی مستقل</footer>
 </main>
-<script src="/static/elia98.js?v=0.3.3" defer></script>
+<script src="/static/elia98.js?v=0.3.4" defer></script>
 </body></html>
