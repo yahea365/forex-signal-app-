@@ -39,19 +39,28 @@ def yk65_research_engines() -> dict:
     }
 
 
-@router.post("/api/yk65/forecasts/first-slice", name="yk65_create_first_slice_forecast")
-def yk65_create_first_slice_forecast() -> dict:
-    """Freeze the registered EURUSD/SCALP/M5 first forecast slice in YK65."""
+@router.post("/api/yk65/forecasts/first-slice", name="yk65_create_forecast")
+def yk65_create_first_slice_forecast(
+    symbol: str = "EURUSD", horizon: str = "SCALP", horizon_steps: int = 12
+) -> dict:
+    """Freeze a point-in-time forecast for either YK65 symbol and horizon."""
+    symbol, horizon = symbol.upper(), horizon.upper()
+    frames = {"SCALP": ("M5", 300_000), "SWING": ("H1", 3_600_000),
+              "MULTI_DAY": ("H4", 14_400_000)}
+    if symbol not in {"EURUSD", "GBPUSD"} or horizon not in frames:
+        raise HTTPException(status_code=422, detail="UNSUPPORTED_YK65_SYMBOL_OR_HORIZON")
+    if not isinstance(horizon_steps, int) or isinstance(horizon_steps, bool) or not 1 <= horizon_steps <= 240:
+        raise HTTPException(status_code=422, detail="INVALID_FORECAST_HORIZON_STEPS")
+    timeframe, frame_ms = frames[horizon]
     snapshot, market = _shared_quant_snapshot()
     if not snapshot or snapshot.get("provider") != "ELIA_QUANT_SHARED_READ_ONLY":
         raise HTTPException(status_code=503, detail="ELIA_QUANT_SHARED_MARKET_DATA_NOT_READY")
-    quote = (market.get("quotes") or {}).get("EURUSD") or {}
+    quote = (market.get("quotes") or {}).get(symbol) or {}
     if quote.get("state") != "FRESH":
-        raise HTTPException(status_code=503, detail="EURUSD_FRESH_SHARED_QUOTE_NOT_READY")
-    bars = _validated_bars(snapshot, "EURUSD", "M5")
+        raise HTTPException(status_code=503, detail=f"{symbol}_FRESH_SHARED_QUOTE_NOT_READY")
+    bars = _validated_bars(snapshot, symbol, timeframe)
     if not bars:
-        raise HTTPException(status_code=503, detail="EURUSD_M5_CLOSED_BARS_NOT_READY")
-    frame_ms, horizon_steps = 300_000, 12
+        raise HTTPException(status_code=503, detail=f"{symbol}_{timeframe}_CLOSED_BARS_NOT_READY")
     cutoff = int(bars[-1]["ts"] + frame_ms)
     received = int(snapshot["received_at_ms"])
     if cutoff > received:
@@ -66,7 +75,7 @@ def yk65_create_first_slice_forecast() -> dict:
             snapshot_id=str(snapshot["snapshot_id"]), data_cutoff_ts_ms=cutoff,
             data_received_at_ms=received, bars=bars, forecast=forecast,
             horizon_steps=horizon_steps, frame_ms=frame_ms,
-            model_version="1.0.0-research-baseline",
+            model_version="1.0.1-research-baseline",
             config={"bootstrap_sampling": "EMPIRICAL_OHLC_TUPLE_IID",
                     "simulation_count": 512, "no_trade": True},
         )
@@ -87,8 +96,12 @@ def yk65_create_first_slice_forecast() -> dict:
 @router.post("/api/yk65/forecasts/{forecast_id}/validate", name="yk65_validate_forecast_outcome")
 def yk65_validate_forecast_outcome(forecast_id: str) -> dict:
     try:
-        records = list_forecasts(limit=200, symbol="EURUSD")
-        item = next((entry for entry in records["items"] if entry["forecast_id"] == forecast_id), None)
+        item = None
+        for candidate_symbol in ("EURUSD", "GBPUSD"):
+            records = list_forecasts(limit=200, symbol=candidate_symbol)
+            item = next((entry for entry in records["items"] if entry["forecast_id"] == forecast_id), None)
+            if item is not None:
+                break
         if item is None:
             raise HTTPException(status_code=404, detail="FORECAST_NOT_FOUND")
         if item.get("outcome") is not None:
@@ -98,9 +111,9 @@ def yk65_validate_forecast_outcome(forecast_id: str) -> dict:
         snapshot, _market = _shared_quant_snapshot()
         if not snapshot or snapshot.get("provider") != "ELIA_QUANT_SHARED_READ_ONLY":
             raise HTTPException(status_code=503, detail="ELIA_QUANT_SHARED_MARKET_DATA_NOT_READY")
-        bars = _validated_bars(snapshot, "EURUSD", item["timeframe"])
+        bars = _validated_bars(snapshot, item["symbol"], item["timeframe"])
         if not bars:
-            raise HTTPException(status_code=503, detail="EURUSD_FUTURE_BARS_NOT_READY")
+            raise HTTPException(status_code=503, detail=f"{item['symbol']}_{item['timeframe']}_FUTURE_BARS_NOT_READY")
         origin = int(item["data_cutoff_ts_ms"])
         future = [bar for bar in bars if int(bar["ts"]) >= origin]
         if len(future) < int(item["horizon_steps"]):
@@ -116,7 +129,7 @@ def yk65_validate_forecast_outcome(forecast_id: str) -> dict:
             forecast_id=forecast_id, observed_through_ts_ms=observed,
             label_policy_version=LABEL_POLICY_VERSION, outcome=outcome,
         )
-        refreshed = next(entry for entry in list_forecasts(limit=200, symbol="EURUSD")["items"]
+        refreshed = next(entry for entry in list_forecasts(limit=200, symbol=item["symbol"])["items"]
                          if entry["forecast_id"] == forecast_id)
         return {"state": saved["state"], "forecast_id": forecast_id,
                 "outcome_record": saved, "result_validation": refreshed["result_validation"],
@@ -133,9 +146,13 @@ def yk65_validate_forecast_outcome(forecast_id: str) -> dict:
 
 
 @router.get("/api/yk65/forecasts", name="yk65_forecast_ledger")
-def yk65_forecast_ledger(limit: int = 50) -> dict:
+def yk65_forecast_ledger(limit: int = 50, symbol: str | None = None, horizon: str | None = None) -> dict:
     try:
-        return {"module": "YK65", **list_forecasts(limit=limit, symbol="EURUSD"),
+        ledger = list_forecasts(limit=limit, symbol=symbol)
+        if horizon:
+            ledger["items"] = [item for item in ledger["items"] if item["horizon"] == horizon.upper()]
+            ledger["count"] = len(ledger["items"])
+        return {"module": "YK65", **ledger,
                 "ledger": ledger_status(), "scientific_status": "RESEARCH_BASELINE_NOT_VALIDATED",
                 "execution_enabled": False}
     except ValueError as exc:
