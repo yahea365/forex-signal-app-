@@ -125,3 +125,71 @@ def test_outcome_requires_future_window_to_close_and_is_append_only(tmp_path):
     assert saved["state"] == "OUTCOME_RECORDED"
     assert repeated["state"] == "ALREADY_RECORDED"
     assert ledger_status(path=str(db))["outcome_count"] == 1
+
+
+
+def test_forecast_record_rejects_gapped_history_and_wrong_cutoff(tmp_path):
+    bars = _bars()
+    frame_ms = 300_000
+    cutoff = bars[-1]["ts"] + frame_ms
+    forecast = bootstrap_path_extrema(bars, 12, frame_ms=frame_ms, snapshot_id="fixture", simulations=256)
+    broken = [dict(bar) for bar in bars]
+    broken[25]["ts"] += 1
+    with pytest.raises(ValueError, match="FORECAST_INPUT_BARS_NOT_CONTIGUOUS"):
+        record_forecast(
+            symbol="EURUSD", horizon="SCALP", timeframe="M5", snapshot_id="fixture",
+            data_cutoff_ts_ms=cutoff, data_received_at_ms=cutoff + 1000,
+            bars=broken, forecast=forecast, horizon_steps=12, frame_ms=frame_ms,
+            path=str(tmp_path / "bad-gap.sqlite3"),
+        )
+    with pytest.raises(ValueError, match="DATA_CUTOFF_DOES_NOT_MATCH_LAST_CLOSED_BAR"):
+        record_forecast(
+            symbol="EURUSD", horizon="SCALP", timeframe="M5", snapshot_id="fixture",
+            data_cutoff_ts_ms=cutoff + frame_ms, data_received_at_ms=cutoff + 2000,
+            bars=bars, forecast=forecast, horizon_steps=12, frame_ms=frame_ms,
+            path=str(tmp_path / "bad-cutoff.sqlite3"),
+        )
+
+
+def test_forecast_record_rejects_non_monotonic_quantiles(tmp_path):
+    bars = _bars()
+    frame_ms = 300_000
+    cutoff = bars[-1]["ts"] + frame_ms
+    forecast = bootstrap_path_extrema(bars, 12, frame_ms=frame_ms, snapshot_id="fixture", simulations=256)
+    forecast["future_high"]["price_quantiles"]["q50"] = forecast["future_high"]["price_quantiles"]["q05"] - 0.001
+    with pytest.raises(ValueError, match="FORECAST_QUANTILES_NOT_MONOTONIC"):
+        record_forecast(
+            symbol="EURUSD", horizon="SCALP", timeframe="M5", snapshot_id="fixture",
+            data_cutoff_ts_ms=cutoff, data_received_at_ms=cutoff + 1000,
+            bars=bars, forecast=forecast, horizon_steps=12, frame_ms=frame_ms,
+            path=str(tmp_path / "bad-quantiles.sqlite3"),
+        )
+
+
+def test_outcome_rejects_tampered_label_and_ledger_exposes_errors(tmp_path):
+    db = tmp_path / "elia98.sqlite3"
+    result = _record(db)
+    origin = _bars()[-1]["ts"] + 300_000
+    future = _future_bars(origin)
+    observed = future[-1]["ts"] + 300_000
+    outcome = label_future_path_extrema(
+        future, forecast_origin_close_ts_ms=origin, horizon_steps=12,
+        frame_ms=300_000, observed_through_ts_ms=observed,
+    )
+    tampered = dict(outcome)
+    tampered["future_high"] = dict(outcome["future_high"])
+    tampered["future_high"]["price"] += 0.01
+    with pytest.raises(ValueError, match="OUTCOME_LABEL_DOES_NOT_MATCH_SOURCE_FUTURE_BARS"):
+        record_outcome(
+            forecast_id=result["forecast_id"], observed_through_ts_ms=observed,
+            label_policy_version=LABEL_POLICY_VERSION, outcome=tampered, path=str(db),
+        )
+    record_outcome(
+        forecast_id=result["forecast_id"], observed_through_ts_ms=observed,
+        label_policy_version=LABEL_POLICY_VERSION, outcome=outcome, path=str(db),
+    )
+    item = list_forecasts(path=str(db))["items"][0]
+    assert item["result_validation"]["status"] == "SINGLE_RECORD_ERROR_COMPUTED"
+    assert item["result_validation"]["predictive_skill_status"] == "NOT_ESTABLISHED"
+    assert item["result_validation"]["metrics"]["future_high"]["absolute_price_error"] >= 0
+    assert item["result_validation"]["metrics"]["future_low"]["absolute_time_error_bars"] >= 0
