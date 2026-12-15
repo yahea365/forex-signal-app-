@@ -11,9 +11,14 @@ const api=async(path,body)=>{
   const key=localStorage.getItem('elia_quant_ledger_key')||'';
   if(key)headers['X-Elia-Ledger-Key']=key;
  }
- const r=await fetch(url,{method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined,cache:'no-store'});
+ const controller=new AbortController();
+ const timeout=setTimeout(()=>controller.abort(),15000);
+ let r;
+ try{r=await fetch(url,{method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined,cache:'no-store',signal:controller.signal});}
+ catch(error){if(error&&error.name==='AbortError')throw new Error('مهلت پاسخ سرور (۱۵ ثانیه) تمام شد؛ اتصال یا API را بررسی کنید.');throw error;}
+ finally{clearTimeout(timeout);}
  const data=await r.json().catch(()=>({detail:'پاسخ سرور قابل خواندن نیست.'}));
- if(!r.ok)throw new Error(data.detail||('HTTP '+r.status));
+ if(!r.ok){const detail=data.detail;throw new Error(typeof detail==='string'?detail:JSON.stringify(detail||('HTTP '+r.status)));}
  return data;
 };
 function show(id,value){$(id).textContent=typeof value==='string'?value:JSON.stringify(value,null,2);}
@@ -682,6 +687,16 @@ async function runElia98(){
   $('elia98Results').textContent='داده معتبر کافی نیست یا اجرای موتور با خطا متوقف شده است؛ جزئیات خطا در وضعیت بالا آمده است.';
  }finally{button.disabled=false;button.textContent='اجرای مستقل ۴۸ جایگاه';}
 }
+async function loadElia98Methods(){
+ try{
+  const result=await api('/api/elia98/methods');
+  const statusNames={RECOVERED:'بازیابی‌شده',UNRESOLVED_TITLE:'عنوان نامشخص؛ بدون حدس',PARTIAL_RECORD:'ثبت ناقص',HISTORICAL_CONFLICT:'تعارض تاریخی',THEORETICAL_UNVALIDATED:'نظری؛ اعتبارسنجی‌نشده'};
+  const rows=(result.items||[]).map(x=>'<div class="row"><b>'+escapeHtml(x.method_id)+' · '+escapeHtml(x.title||'عنوان بازیابی نشده')+'</b><span>'+escapeHtml(statusNames[x.status]||x.status)+'</span></div>').join('');
+  const gates=(result.acceptance_gates||[]).map(x=>'<div class="row"><b>'+escapeHtml(x.label)+'</b><span>'+escapeHtml(x.state)+'</span></div>').join('');
+  $('elia98Methods').innerHTML='<div class="small">ثبت‌شده: '+result.total_methods+' روش · ارتقا به موتور عملیاتی: ممنوع تا تأیید علمی</div>'+rows+'<h3>پنج دروازه پذیرش علمی</h3>'+gates+'<p class="small">'+escapeHtml(result.rule||'')+'</p>';
+ }catch(e){$('elia98Methods').textContent='دفتر روش‌ها دریافت نشد: '+e.message;}
+}
+$('elia98MethodsRefresh')?.addEventListener('click',loadElia98Methods);
 async function loadElia98Ledger(){
  try{
   const result=await api('/api/elia98/ledger?limit=100');
@@ -695,7 +710,7 @@ $('elia98Refresh')?.addEventListener('click',loadElia98Status);
 $('elia98LedgerRefresh')?.addEventListener('click',loadElia98Ledger);
 document.querySelector('.tabs')?.addEventListener('click',event=>{
  const button=event.target&&event.target.closest?event.target.closest('button[data-tab="elia98"]'):null;
- if(button){loadElia98Status();loadElia98Ledger();}
+ if(button){loadElia98Status();loadElia98Ledger();loadElia98Methods();}
 });
 
 refreshLedgerSelect();
