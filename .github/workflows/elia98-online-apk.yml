@@ -1,4 +1,4 @@
-name: ELIA QUANT 1.4.2 — ELIA 98 online APK gate
+name: ELIA QUANT 1.4.3 — ELIA 98 online APK gate
 
 on:
   push:
@@ -6,6 +6,9 @@ on:
       - feature/elia98-isolated-module-20261213
       - feature/elia98-apk-build-gate-20261214
       - fix/elia98-scalp-and-signal-visuals-20261214
+      - fix/scalp-stop-geometry-and-signal-visuals-20261214
+      - fix/elia98-runtime-debug-20261215
+      - fix/elia98-live-api-timeout-20261215
     paths:
       - "app/quant_lab/elia98/**"
       - "app/quant_lab/mobile/**"
@@ -18,10 +21,13 @@ on:
   pull_request:
     branches:
       - elia-quant-1.4.2-release-candidate
+      - fix/scalp-stop-geometry-and-signal-visuals-20261214
     paths:
       - "app/quant_lab/elia98/**"
       - "app/quant_lab/mobile/**"
       - "app/quant_lab/api.py"
+      - "app/quant_lab/scalping.py"
+      - "tests/test_quant_scalping.py"
       - "android-offline-shell/**"
       - "scripts/audit_android_apk.py"
       - ".github/workflows/elia98-online-apk.yml"
@@ -30,7 +36,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: elia98-online-apk-${{ github.event.pull_request.head.ref || github.ref_name }}
+  group: elia98-online-apk-${{ github.event.pull_request.head.ref || github.ref_name }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -55,11 +61,48 @@ jobs:
               exit 1
             fi
           done
+          curl --silent --show-error --fail --location --max-time 20 \
+            "${ELIA98_STAGING_ORIGIN}/api/elia98/status" -o /tmp/elia98-status.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          status=json.loads(Path('/tmp/elia98-status.json').read_text())
+          assert status.get('engine_count') == 8, status
+          assert status.get('output_count') == 48, status
+          assert len(status.get('outputs') or []) == 48, status
+          assert status.get('execution_enabled') is False, status
+          print("ELIA 98 live status:", status.get("state"),
+                "data_valid=", status.get("data_valid"),
+                "engine_evaluations=", status.get("engine_evaluations"),
+                "outputs=", status.get("output_count"))
+          PY
           python - <<'PY'
           import json
           from pathlib import Path
           payload=json.loads(Path('/tmp/elia98-response').read_text())
           print('research manifest response parsed:', isinstance(payload, dict))
+          PY
+          curl --silent --show-error --fail --location --max-time 20 \
+            "${ELIA98_STAGING_ORIGIN}/api/quant/scalping/latest" -o /tmp/scalping.json
+          curl --silent --show-error --fail --location --max-time 20 \
+            "${ELIA98_STAGING_ORIGIN}/api/quant/signals/history?limit=1" -o /tmp/signal-history.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          scalp=json.loads(Path('/tmp/scalping.json').read_text())
+          history=json.loads(Path('/tmp/signal-history.json').read_text())
+          symbols=scalp.get('symbols') or {}
+          required={'EURUSD','GBPUSD'}
+          missing=required-set(symbols)
+          if missing:
+              raise SystemExit(f"Scalp API omitted required pairs: {sorted(missing)}")
+          for pair in sorted(required):
+              decision=(symbols[pair] or {}).get('decision') or {}
+              if not decision.get('action') or not isinstance(decision.get('reason_codes'), list):
+                  raise SystemExit(f"{pair} scalp diagnostic contract is incomplete")
+          if not isinstance(history.get('items'), list):
+              raise SystemExit("Signal history API contract is incomplete")
+          print("EURUSD/GBPUSD scalp diagnostics and signal-history API verified")
           PY
       - uses: actions/setup-java@v4
         with:
@@ -79,7 +122,7 @@ jobs:
           gradle --no-daemon assembleOnlineRelease \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=29 -PfxVersionName=1.4.2 \
+            -PfxVersionCode=30 -PfxVersionName=1.4.3 \
             -PfxApiBaseUrl="$ELIA98_STAGING_ORIGIN"
       - name: Audit package, internet permission, signature and checksum
         run: |
@@ -88,12 +131,32 @@ jobs:
             --app-id app.elia.quant --sdk "$ANDROID_SDK_ROOT" --require-internet
           sha256sum android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk \
             > android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
-      # Emulator smoke test is deferred; APK is built and audited before publishing.
+      - name: Install and launch APK in Android 14 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          script: |
+            set -euo pipefail
+            adb install -r android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk
+            adb shell monkey -p app.elia.quant 1
+            sleep 10
+            if [ -z "$(adb shell pidof app.elia.quant | tr -d '\\r')" ]; then
+              echo "ELIA QUANT process did not remain alive after launch"
+              adb logcat -d -t 2500 | tail -n 250
+              exit 1
+            fi
+            if adb logcat -d -t 2500 | grep -E "FATAL EXCEPTION|Process: app.elia.quant"; then
+              echo "Fatal Android application crash detected"
+              exit 1
+            fi
       - name: Publish installable APK and SHA-256
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ELIA-QUANT-1.4.2-ELIA98-ONLINE-ANDROID14
+          name: ELIA-QUANT-1.4.3-ELIA98-ONLINE-ANDROID14
           path: |
             android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk
             android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256

@@ -140,6 +140,7 @@ class ScalpCandidate:
     trailing_active: bool = False
     confidence: float = 0.0
     reasons: list[str] = field(default_factory=list)
+    initial_sl_price: Optional[float] = None
 
     def to_dict(self) -> dict:
         row = asdict(self)
@@ -293,6 +294,24 @@ def gate_trend_alignment(direction: str, h1: pd.DataFrame) -> tuple[bool, str]:
     return True, ""
 
 
+def valid_price_geometry(direction: str, entry: float, stop_loss: float,
+                        take_profits: list[float] | tuple[float, ...]) -> bool:
+    """Validate the initial signal geometry before publishing or tracking it."""
+    try:
+        entry, stop_loss = float(entry), float(stop_loss)
+        targets = [float(value) for value in take_profits]
+    except (TypeError, ValueError, OverflowError):
+        return False
+    if not all(math.isfinite(value) and value > 0 for value in [entry, stop_loss, *targets]):
+        return False
+    side = str(direction).upper()
+    if side == "BUY":
+        return stop_loss < entry and bool(targets) and all(value > entry for value in targets)
+    if side == "SELL":
+        return stop_loss > entry and bool(targets) and all(value < entry for value in targets)
+    return False
+
+
 def compute_targets(cfg: ScalpConfig, pair: str, entry: float, direction: str,
                     atr_m15: float, spread_pips: float) -> Optional[ScalpTarget]:
     ps = pip_size(pair)
@@ -301,7 +320,10 @@ def compute_targets(cfg: ScalpConfig, pair: str, entry: float, direction: str,
     if tp / sl < cfg.min_tp_to_sl_ratio or tp / max(spread_pips, 0.1) < cfg.min_tp_to_spread_ratio:
         return None
     sign = 1 if direction == "BUY" else -1
-    return ScalpTarget(tp, sl, entry, direction, entry + sign * tp * ps, entry - sign * sl * ps)
+    target = ScalpTarget(tp, sl, entry, direction, entry + sign * tp * ps, entry - sign * sl * ps)
+    if not valid_price_geometry(direction, target.entry, target.sl_price, [target.tp_price]):
+        return None
+    return target
 
 
 class ScalpDecisionEngine:
@@ -478,15 +500,26 @@ class ScalpTracker:
         if self.open_count() >= self.cfg.max_concurrent:
             return None
         t = decision.target
+        if not valid_price_geometry(decision.action, t.entry, t.sl_price, [t.tp_price]):
+            return None
         candidate = ScalpCandidate(decision.decision_id, decision.pair, decision.action,
             t.entry, t.tp_pips, t.sl_pips, t.tp_price, t.sl_price, _datetime(ctx.now_utc),
-            confidence=decision.confidence, reasons=list(decision.reason_codes))
+            confidence=decision.confidence, reasons=list(decision.reason_codes),
+            initial_sl_price=t.sl_price)
         self._open.append(candidate); self._save()
         return candidate
 
     def update(self, candidate: ScalpCandidate, bid: float, ask: float, now: datetime) -> None:
         if candidate.status != "OPEN" or not (0 < bid <= ask): return
         now = _datetime(now); ps = pip_size(candidate.pair); buy = candidate.direction == "BUY"
+        initial_sl = candidate.initial_sl_price if candidate.initial_sl_price is not None else candidate.sl_price
+        if not valid_price_geometry(candidate.direction, candidate.entry, initial_sl, [candidate.tp_price]):
+            candidate.status = "QUARANTINED"
+            candidate.closed_at = now
+            candidate.reasons = list(candidate.reasons) + ["INVALID_INITIAL_STOP_GEOMETRY"]
+            if candidate in self._open: self._open.remove(candidate)
+            self._closed.append(candidate); self._closed = self._closed[-2000:]; self._save()
+            return
         exit_px = bid if buy else ask
         pnl = ((exit_px - candidate.entry) if buy else (candidate.entry - exit_px)) / ps
         candidate.mfe_pips = max(candidate.mfe_pips, pnl)

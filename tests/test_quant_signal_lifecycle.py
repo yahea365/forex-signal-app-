@@ -105,3 +105,69 @@ def test_tp_touch_takes_precedence_over_exit_committee_action(tmp_path, monkeypa
     result = history.update_signal_history({}, target_quote, db)
     assert result["transition_count"] == 1
     assert result["transitions"][0]["status"] == "TP1"
+
+
+def test_invalid_sell_stop_below_entry_is_not_added_to_history(tmp_path, monkeypatch):
+    monkeypatch.setattr(history.time, "time", lambda: 1_800_000_000)
+    db = str(tmp_path / "signals.sqlite3")
+    invalid = {"symbols": {"USDJPY": {"signals": [{
+        "direction": "SELL", "entry": 161.910, "stop_loss": 161.698,
+        "take_profits": [161.669, 161.500, 161.331],
+        "cycle": "SCALP", "engine": "USDJPY-MEAN-REVERSION",
+    }]}}}
+    result = history.update_signal_history(invalid, {"quotes": {"USDJPY": {"bid": 161.80, "ask": 161.81}}}, db)
+    assert result["created_count"] == 0
+    assert history.list_signal_history(path=db)["total"] == 0
+
+
+def test_legacy_false_sell_stop_loss_is_quarantined_not_counted_as_loss(tmp_path, monkeypatch):
+    monkeypatch.setattr(history.time, "time", lambda: 1_800_000_000)
+    db = str(tmp_path / "signals.sqlite3")
+    con = history._connect(db)
+    raw = {"direction": "SELL", "entry": 161.910, "stop_loss": 161.698,
+           "take_profits": [161.669, 161.500, 161.331]}
+    con.execute(
+        """INSERT INTO signals(id,created_ms,updated_ms,symbol,cycle,engine,direction,entry,
+        stop_loss,take_profits_json,current_target,status,fingerprint,raw_json)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        ("legacy-usdjpy-false-sl", 1_799_999_000, 1_799_999_500, "USDJPY", "SCALP",
+         "USDJPY-MEAN-REVERSION", "SELL", 161.910, 161.698,
+         json.dumps([161.669, 161.500, 161.331]), 0, "SL",
+         "USDJPY|SCALP|USDJPY-MEAN-REVERSION|SELL", json.dumps(raw)),
+    )
+    con.commit()
+    con.close()
+
+    result = history.update_signal_history({}, {"quotes": {"USDJPY": {"bid": 161.70, "ask": 161.71}}}, db)
+    assert result["transition_count"] == 1
+    assert result["transitions"][0]["status"] == "INVALID_STOP_GEOMETRY"
+    listed = history.list_signal_history(path=db)
+    assert listed["items"][0]["status"] == "INVALID_STOP_GEOMETRY"
+    stats = next(x for x in listed["engine_stats"] if x["motor_id"] == "CORE-SCALP")
+    assert stats["stop_losses"] == 0
+    assert stats["invalid_stop_geometry"] == 1
+    assert listed["items"][0]["history_integrity"]["outcome_not_reconstructed"] is True
+
+
+def test_exit_committee_cannot_loosen_sell_stop(tmp_path, monkeypatch):
+    from app.quant_lab import exit_committee as committee
+
+    monkeypatch.setattr(
+        committee, "evaluate_exit_committee",
+        lambda *args, **kwargs: {
+            "version": "test", "state": "UPDATE", "action": "MOVE_STOP",
+            "action_label_fa": "test stop", "components": {
+                "atr_chandelier": {"candidate_stop": 1.1200}
+            }, "execution_enabled": False, "broker_order_sent": False,
+        },
+    )
+    monkeypatch.setattr(history.time, "time", lambda: 1_800_000_000)
+    db = str(tmp_path / "signals.sqlite3")
+    analysis = {"symbols": {"EURUSD": {"signals": [{
+        "direction": "SELL", "entry": 1.1000, "stop_loss": 1.1100,
+        "take_profits": [1.0990, 1.0980], "cycle": "SCALP", "engine": "CORE_1",
+    }]}}}
+    history.update_signal_history(analysis, {"quotes": {"EURUSD": {"bid": 1.1000, "ask": 1.1002}}}, db)
+    history.update_signal_history({}, {"quotes": {"EURUSD": {"bid": 1.1000, "ask": 1.1002}}}, db)
+    listed = history.list_signal_history(path=db)
+    assert listed["items"][0]["stop_loss"] == 1.1100
