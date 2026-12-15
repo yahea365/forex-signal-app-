@@ -130,7 +130,8 @@ jobs:
         run: |
           python scripts/audit_android_apk.py android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk --app-id app.elia.quant --sdk "$ANDROID_SDK_ROOT" --require-internet
           sha256sum android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk > android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
-      - name: Install and launch APK in Android 14 emulator (best-effort; hosted emulator may be unavailable)
+      - name: Install and launch APK in Android 14 emulator (optional hosted-runner validation)
+        if: ${{ vars.RUN_ANDROID14_EMULATOR == 'true' }}
         continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
         with:
