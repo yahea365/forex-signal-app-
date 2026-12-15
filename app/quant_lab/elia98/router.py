@@ -19,6 +19,7 @@ from .engine_contracts import build_decisions
 from .strategies import ENGINES, run_all_engines
 from .macro_context import annotate_engine_outputs
 from .research_manifest import get_research_manifest
+from .research_engines import run_research_engines
 
 router = APIRouter(tags=["ELIA 98 isolated module"])
 MOBILE_DIR = Path(__file__).resolve().parents[1] / "mobile"
@@ -203,3 +204,25 @@ def elia98_market_snapshot() -> dict:
 @router.get("/elia98", include_in_schema=False, name="elia98_page")
 def elia98_page():
     return FileResponse(MOBILE_DIR / "elia98.html")
+
+
+@router.get("/api/elia98/research-engines", name="elia98_research_engines")
+def elia98_research_engines() -> dict:
+    """Run the eight isolated research diagnostics on the shared read-only snapshot."""
+    snapshot, market = _shared_quant_snapshot()
+    outputs = run_research_engines(snapshot)
+    return {
+        "module": "ELIA 98",
+        "engine_count": 8,
+        "output_count": len(outputs),
+        "state": "RESEARCH_SHADOW" if snapshot and snapshot.get("data_valid") is True else "WAIT_DATA",
+        "scientific_status": "NOT_VALIDATED",
+        "outputs": outputs,
+        "market_data": {
+            "provider": market.get("provider"),
+            "snapshot_id": market.get("snapshot_id"),
+            "read_only": True,
+        },
+        "execution_enabled": False,
+        "can_modify_elia_quant_signals": False,
+    }

@@ -1,0 +1,70 @@
+import math
+from datetime import datetime, timezone
+
+from app.quant_lab.elia98.research_engines import ENGINE_SPECS, run_research_engines
+
+
+def valid_snapshot():
+    now = int(datetime.now(timezone.utc).timestamp() * 1000)
+    frames = {}
+    for frame, duration in (("M5", 300_000), ("H1", 3_600_000), ("H4", 14_400_000)):
+        bars = []
+        for i in range(160):
+            close = 1.08 + i * 0.00002 + math.sin(i / 5) * 0.00004
+            bars.append({
+                "ts": now - (160-i) * duration,
+                "open": close - 0.00001, "high": close + 0.00008,
+                "low": close - 0.00008, "close": close, "complete": True,
+            })
+        frames[frame] = bars
+    return {
+        "data_valid": True, "snapshot_id": "unit-test-snapshot",
+        "bars": {symbol: frames for symbol in ("EURUSD", "GBPUSD")},
+    }
+
+
+def test_all_eight_research_engines_produce_48_independent_slots():
+    outputs = run_research_engines(valid_snapshot())
+    assert len(ENGINE_SPECS) == 8
+    assert len(outputs) == 48
+    assert len({(x["engine_id"], x["symbol"], x["horizon"]) for x in outputs}) == 48
+    assert all(x["implementation_status"] == "IMPLEMENTED_RESEARCH_DIAGNOSTIC" for x in outputs)
+    assert all(x["scientific_status"] == "NOT_VALIDATED" for x in outputs)
+    assert all(x["historical_method_mapping"] == "NONE_CLAIMED" for x in outputs)
+    assert all(x["execution_enabled"] is False and x["read_only"] is True for x in outputs)
+
+
+def test_invalid_or_incomplete_snapshot_fails_closed():
+    outputs = run_research_engines({"data_valid": False})
+    assert len(outputs) == 48
+    assert all(x["state"] == "WAIT" for x in outputs)
+    broken = valid_snapshot()
+    broken["bars"]["EURUSD"]["M5"][10]["complete"] = False
+    outputs = run_research_engines(broken)
+    eur_scalp = [x for x in outputs if x["symbol"] == "EURUSD" and x["horizon"] == "SCALP"]
+    assert all(x["state"] == "WAIT" for x in eur_scalp)
+
+
+def test_statistical_baseline_quantiles_are_ordered_and_not_probability_claims():
+    outputs = run_research_engines(valid_snapshot())
+    rows = [x for x in outputs if x["engine_id"] == "E6"]
+    assert len(rows) == 6
+    for row in rows:
+        q = row["next_bar_baseline"]["price_quantiles"]
+        assert 0 < q["q05"] <= q["q50"] <= q["q95"]
+        assert row["next_bar_baseline"]["calibration_status"] == "NOT_CALIBRATED"
+
+
+def test_wavelet_and_turning_outputs_are_explicitly_heuristic():
+    outputs = run_research_engines(valid_snapshot())
+    wavelet = [x for x in outputs if x["engine_id"] == "E3"]
+    turning = [x for x in outputs if x["engine_id"] == "E4"]
+    assert all(x["wavelet"]["predictive_validity"] == "NOT_ESTABLISHED" for x in wavelet)
+    assert all(x["turning_risk"]["score_type"] == "HEURISTIC_UNCALIBRATED_NOT_PROBABILITY" for x in turning)
+
+
+def test_cross_market_engine_does_not_claim_causality_without_aligned_dxy():
+    outputs = run_research_engines(valid_snapshot())
+    rows = [x for x in outputs if x["engine_id"] == "E7"]
+    assert all(x["cross_market"]["dxy_return_correlation"] is None for x in rows)
+    assert all(x["cross_market"]["relationship_status"] == "ASSOCIATION_ONLY_NOT_CAUSAL" for x in rows)
