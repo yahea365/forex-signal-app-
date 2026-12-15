@@ -84,9 +84,10 @@ def _finite_price(value: Any) -> float | None:
 
 def _stop_is_directionally_valid(direction: str, entry: float, stop: Any) -> bool:
     value = _finite_price(stop)
-    if value is None or not math.isfinite(float(entry)) or float(entry) <= 0:
+    side = str(direction).upper()
+    if side not in ("BUY", "SELL") or value is None or not math.isfinite(float(entry)) or float(entry) <= 0:
         return False
-    return value < float(entry) if str(direction).upper() == "BUY" else value > float(entry)
+    return value < float(entry) if side == "BUY" else value > float(entry)
 
 
 def _repair_stop_loss(direction: str, entry: float, stop: Any) -> float | None:
@@ -153,7 +154,12 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
             candidate = ((exit_committee.get("components") or {}).get("atr_chandelier") or {}).get("candidate_stop")
             proposed_stop = _finite_price(candidate)
             # Exit Committee may tighten an SL, but it may never move it across entry.
-            if proposed_stop is not None and _stop_is_directionally_valid(row["direction"], row["entry"], proposed_stop):
+            current_valid_stop = _repair_stop_loss(row["direction"], row["entry"], stop)
+            if (proposed_stop is not None
+                    and _stop_is_directionally_valid(row["direction"], row["entry"], proposed_stop)
+                    and (current_valid_stop is None
+                         or (proposed_stop > current_valid_stop if row["direction"] == "BUY"
+                             else proposed_stop < current_valid_stop))):
                 stop = proposed_stop
             raw["exit_committee"] = exit_committee
             raw["stop_loss_repaired"] = bool(
