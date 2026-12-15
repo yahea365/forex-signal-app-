@@ -36,7 +36,7 @@ from .forward_ledger import record_forecast, resolve_forecast, ledger_metrics
 from .predictive_models import predict_from_trained_artifacts
 from .market_bridge import build_readonly_snapshot, refresh_research_history_cache, refresh_biquote_calendar
 from .auto_signal_history import (update_signal_history, list_signal_history, record_scan,
-                                    list_scan_history, record_signal_decisions)
+                                    list_scan_history, record_signal_decisions, clear_all_history)
 from .observer import (record_candidates as observer_record_candidates,
                        update_counterfactuals as observer_update_counterfactuals,
                        observer_report, recalibrate as observer_recalibrate)
@@ -648,6 +648,9 @@ def quant_dashboard():
 class SnapshotRequest(BaseModel):
     snapshot: dict[str, Any] = Field(default_factory=dict)
 
+class ClearSignalHistoryRequest(BaseModel):
+    confirmation: str
+
 
 class LedgerRecordRequest(BaseModel):
     payload: dict[str, Any] = Field(default_factory=dict)
@@ -731,6 +734,14 @@ def quant_scan_history(limit: int = 100) -> dict[str, Any]:
 def quant_signal_history(limit: int = 100, since_ms: int = 0) -> dict[str, Any]:
     """Return persistent automatic signal history and TP/SL lifecycle."""
     return list_signal_history(limit=limit, since_ms=since_ms)
+
+@app.post("/api/quant/signals/history/clear")
+def quant_clear_signal_history(request: ClearSignalHistoryRequest) -> dict[str, Any]:
+    """Explicitly clear ELIA QUANT signal/event/scan history; market data is untouched."""
+    if request.confirmation != "ELIA_QUANT_CLEAR_ALL_HISTORY":
+        raise HTTPException(status_code=400, detail="عبارت تأیید پاکسازی صحیح نیست.")
+    deleted = clear_all_history()
+    return {"state": "CLEARED", "deleted": deleted, "execution_enabled": False}
 
 @app.post("/api/quant/news/refresh")
 def quant_news_refresh() -> dict[str, Any]:
