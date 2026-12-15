@@ -56,3 +56,42 @@ def test_yk65_ledger_can_query_each_symbol_or_all(symbol):
     assert result["items"] == []
     assert result["count"] == 0
     assert result["append_only"] is True
+
+
+def test_forecast_api_persists_the_selected_symbol_and_horizon(monkeypatch):
+    from app.quant_lab.yk65 import router as yk_router
+
+    captured = {}
+    snapshot = {
+        "provider": "ELIA_QUANT_SHARED_READ_ONLY",
+        "snapshot_id": "route-test-snapshot",
+        "received_at_ms": 2_000_000_000_000,
+    }
+    bars = [
+        {"ts": 1_999_000_000_000 + i * 3_600_000,
+         "open": 1.10, "high": 1.101, "low": 1.099, "close": 1.10,
+         "complete": True}
+        for i in range(41)
+    ]
+    snapshot["received_at_ms"] = bars[-1]["ts"] + 3_600_000 + 1_000
+
+    monkeypatch.setattr(yk_router, "_shared_quant_snapshot",
+                        lambda: (snapshot, {"quotes": {"GBPUSD": {"state": "FRESH"}}}))
+    monkeypatch.setattr(yk_router, "_validated_bars",
+                        lambda _snapshot, symbol, timeframe: bars if (symbol, timeframe) == ("GBPUSD", "H1") else [])
+    monkeypatch.setattr(yk_router, "bootstrap_path_extrema",
+                        lambda *args, **kwargs: {"model": "route-test"})
+    def fake_record_forecast(**kwargs):
+        captured.update(kwargs)
+        return {"state": "RECORDED", "forecast_id": "route-test-id"}
+    monkeypatch.setattr(yk_router, "record_forecast", fake_record_forecast)
+
+    result = yk_router.yk65_create_first_slice_forecast(
+        symbol="GBPUSD", horizon="SWING", horizon_steps=12
+    )
+    assert result["forecast_record"]["forecast_id"] == "route-test-id"
+    assert captured["symbol"] == "GBPUSD"
+    assert captured["horizon"] == "SWING"
+    assert captured["timeframe"] == "H1"
+    assert captured["frame_ms"] == 3_600_000
+    assert captured["horizon_steps"] == 12
