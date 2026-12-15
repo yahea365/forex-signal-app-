@@ -70,11 +70,21 @@ async function refreshForecastLedger(){
    const high=item.forecast?.future_high||{}, low=item.forecast?.future_low||{};
    const hp=high.price_quantiles||{}, lp=low.price_quantiles||{};
    const ht=high.time_to_extreme_bars_quantiles||{}, lt=low.time_to_extreme_bars_quantiles||{};
+   const validation=item.result_validation||{};
+   const metrics=validation.metrics||{};
+   const highMetric=metrics.future_high||{}, lowMetric=metrics.future_low||{};
+   const resultHtml=item.outcome
+    ? '<small>نتیجه واقعی سقف: '+Number(item.outcome.future_high.price).toFixed(5)+' · خطای قیمت: '+Number(highMetric.absolute_price_error_pips).toFixed(1)+' پیپ · خطای زمان: '+Number(highMetric.absolute_time_error_bars).toFixed(1)+' کندل</small>'+
+      '<small>نتیجه واقعی کف: '+Number(item.outcome.future_low.price).toFixed(5)+' · خطای قیمت: '+Number(lowMetric.absolute_price_error_pips).toFixed(1)+' پیپ · خطای زمان: '+Number(lowMetric.absolute_time_error_bars).toFixed(1)+' کندل</small>'+
+      '<small>پوشش بازه q05–q95 سقف/کف: '+(highMetric.q05_q95_interval_covered?'بله':'خیر')+' / '+(lowMetric.q05_q95_interval_covered?'بله':'خیر')+' · مهارت پیش‌بینی: هنوز اثبات نشده</small>'
+    : '<small>نتیجه آینده هنوز در دفتر ثبت نشده است؛ تا بسته‌شدن ۱۲ کندل آینده امکان اعتبارسنجی وجود ندارد.</small>'+
+      '<button type="button" class="elia98-validate-result" data-forecast-id="'+esc(item.forecast_id)+'">بررسی نتیجه پس از بسته‌شدن افق</button>';
    return '<div class="elia98-output-row forecast-row"><b>'+esc(item.forecast_id)+'</b>'+
     '<small>'+esc(new Date(item.issued_at_ms).toLocaleString('fa-IR'))+' · '+esc(item.symbol)+' · '+esc(item.timeframe)+' · '+esc(item.horizon)+'</small>'+
     '<small>سقف آینده q50: '+esc(Number(hp.q50).toFixed(5))+' · زمان میانه: '+esc(ht.q50)+' کندل</small>'+
     '<small>کف آینده q50: '+esc(Number(lp.q50).toFixed(5))+' · زمان میانه: '+esc(lt.q50)+' کندل</small>'+
     '<small>هش داده: '+esc(item.data_sha256)+' · هش مدل: '+esc(item.model_code_sha256)+'</small>'+
+    resultHtml+
     '<span class="elia98-wait">ثبت تغییرناپذیر · پژوهشی · غیرقابل معامله</span></div>';
   }).join('');
  }catch(error){target.innerHTML='<p class="elia98-muted">دفتر پیش‌بینی بارگذاری نشد: '+esc(error.message)+'</p>';}
@@ -99,5 +109,18 @@ async function createFirstSliceForecast(){
 }
 const forecastButton=$('createForecast');
 if(forecastButton)forecastButton.addEventListener('click',createFirstSliceForecast);
+const forecastLedger=$('forecastLedger');
+if(forecastLedger)forecastLedger.addEventListener('click',async event=>{
+ const button=event.target.closest('.elia98-validate-result');
+ if(!button||button.disabled)return;
+ button.disabled=true;button.textContent='در حال بررسی پنجره آینده…';
+ try{
+  const id=button.getAttribute('data-forecast-id');
+  const response=await fetch('/api/elia98/forecasts/'+encodeURIComponent(id)+'/validate',{method:'POST',cache:'no-store',headers:{'Accept':'application/json'}});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.detail||('HTTP '+response.status));
+  await refreshForecastLedger();
+ }catch(error){button.disabled=false;button.textContent='هنوز قابل اعتبارسنجی نیست: '+error.message;}
+});
 (async()=>{try{await fetch('/api/elia98/market-snapshot',{method:'GET',cache:'no-store'});}catch(_e){}await refresh();await refreshResearchEngines();await refreshResearchLedger();await refreshForecastLedger();})();
 })();
