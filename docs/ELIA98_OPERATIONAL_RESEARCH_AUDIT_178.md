@@ -136,3 +136,33 @@ Do not use synthetic test fixtures as market data. Do not select horizon lengths
 ## 8. Release and safety decision
 
 Continue only on the isolated ELIA98 research branch. Keep all forecast outputs non-executable. Do not merge, deploy to Railway production, publish an APK as install-verified, or enable any trading path based on this audit.
+
+
+## 9. Implementation increment — immutable forecast ledger (2026-12-15)
+
+The following isolated research code has now been added on this branch:
+
+- `app/quant_lab/elia98/forecast_ledger.py`
+  - Append-only SQLite forecast table under the existing application database path (`FX_APP_DB_PATH`), with a module-specific table namespace.
+  - Canonical SHA-256 hashes for frozen inputs and forecast records.
+  - SQLite triggers reject update/delete attempts against forecast rows and outcome rows.
+  - Outcomes are stored separately and require the registered future horizon to have closed.
+  - Identical frozen forecast payloads are idempotent; a second conflicting outcome is rejected.
+- `POST /api/elia98/forecasts/first-slice`
+  - Uses only the current ELIA QUANT shared read-only cache.
+  - Fixed pre-registered slice: EURUSD, M5, SCALP, 12 bars, 512 Bootstrap simulations.
+  - Fails closed if the shared snapshot, closed-bar history, or receipt-time check is unavailable.
+  - No client-supplied prices, external feed, order, signal, or production-core mutation.
+- `GET /api/elia98/forecasts`
+  - Reads frozen forecast records and ledger counts; it does not generate forecasts.
+- Added tests:
+  - `tests/test_elia98_forecast_ledger.py`
+  - `tests/test_elia98_forecast_api.py`
+
+### Important boundary
+
+The new code makes forecast registration and provenance operational as software, but it does not mean a real-market forecast has already been produced. That requires the live shared cache to pass the runtime gates and an explicit POST request. It also does not yet implement the final pivot-event labeler or walk-forward evaluator. No outcome endpoint is exposed until the event-label policy is pre-registered and reviewed.
+
+### Verification status for this increment
+
+The latest PR head at the time of this update is expected to run the isolated CI workflow. Until that run finishes against the exact head SHA, the new ledger/API tests remain pending. The APK workflow is not a scientific validation step and Android installation remains unverified.
