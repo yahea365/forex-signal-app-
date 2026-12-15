@@ -146,6 +146,21 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
             new_status = status
             reason = None
             raw = json.loads(row["raw_json"])
+            if stop is None:
+                # An active signal without a valid directional protective stop is unsafe.
+                raw["stop_loss_invalid"] = True
+                con.execute(
+                    "UPDATE signals SET status=?,stop_loss=NULL,updated_ms=?,reason=? WHERE id=?",
+                    ("INVALID_SL_QUARANTINED", now,
+                     "حد ضرر معتبر و هم‌جهت با نوع معامله موجود نیست؛ سیگنال از ارزیابی فعال خارج شد.",
+                     row["id"])
+                )
+                transitions.append({"id": row["id"], "symbol": row["symbol"],
+                                    "direction": row["direction"],
+                                    "status": "INVALID_SL_QUARANTINED",
+                                    "price": None, "reason": "INVALID_DIRECTIONAL_STOP_LOSS",
+                                    "updated_ms": now})
+                continue
             ttl = max(1, int(raw.get("expires_minutes") or 1440))
             # Evaluate the operational Exit Committee on every fresh quote cycle.
             # Actions are surfaced as phone/dashboard alerts; no broker order is sent.
@@ -248,10 +263,10 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                         continue
                 except (KeyError, TypeError, ValueError):
                     continue
-                if raw_stop is not None and stop is None:
-                    # Do not publish a signal with an unrepairable/missing directional stop.
+                if raw_stop is None or stop is None:
+                    # Never publish a signal without a valid, directionally correct SL.
                     continue
-                if raw_stop is not None and abs(stop - raw_stop) > 1e-12:
+                if abs(stop - raw_stop) > 1e-12:
                     sig["stop_loss_original"] = raw_stop
                     sig["stop_loss"] = stop
                     sig["stop_loss_repaired"] = True
