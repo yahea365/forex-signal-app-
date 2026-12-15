@@ -105,3 +105,28 @@ def test_legacy_false_sl_is_repaired_and_quarantined_not_counted_as_loss(tmp_pat
     assert item["stop_loss"] == 162.122
     assert item["status"] == "INVALID_SL_QUARANTINED"
     assert history["engine_stats"][0]["stop_losses"] == 0
+
+
+def test_new_signal_without_stop_loss_is_not_published(tmp_path):
+    db=str(tmp_path/"signals.sqlite3")
+    analysis={"symbols":{"EURUSD":{"signals":[
+        {"engine":"SCALP","direction":"BUY","entry":1.1000,
+         "take_profits":[1.1020],"expires_minutes":60}
+    ]},"GBPUSD":{"signals":[]}}}
+    result=update_signal_history(analysis,_snapshot(),db)
+    assert result["created_count"] == 0
+    assert list_signal_history(path=db)["total"] == 0
+
+
+def test_open_signal_without_repairable_stop_is_quarantined(tmp_path):
+    import sqlite3
+    db=str(tmp_path/"signals.sqlite3")
+    update_signal_history(_analysis(),_snapshot(),db)
+    con=sqlite3.connect(db)
+    con.execute("UPDATE signals SET stop_loss=NULL")
+    con.commit()
+    con.close()
+    update_signal_history({"symbols":{"EURUSD":{"signals":[]},"GBPUSD":{"signals":[]}}},_snapshot(),db)
+    item=list_signal_history(path=db)["items"][0]
+    assert item["status"] == "INVALID_SL_QUARANTINED"
+    assert item["stop_loss"] is None
