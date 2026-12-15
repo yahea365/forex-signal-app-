@@ -816,3 +816,23 @@ body[data-theme="light-premium"] .home-page-tile small{color:#60748d}
 .signal-card.signal-buy .signal-head strong{color:#49d6a0}
 .signal-card.signal-sell .signal-head strong{color:#ff7788}
 .signal-card.signal-wait .signal-head strong{color:#e9bc48}
+
+/* 1.4.3 navigation and page identity repair */
+.home-pages-section .home-pages-heading:nth-of-type(2),
+.home-pages-section .home-page-grid[aria-label="فهرست کامل صفحات برنامه"]{display:none!important}
+#panel-analysis>.grid,#panel-analysis>.panel{display:none!important}
+#panel-analysis>.home-pages-section{display:block!important;margin-top:12px}
+#panel-analysis .home-pages-section{padding:18px;border:1px solid rgba(112,191,255,.2);border-radius:22px;background:linear-gradient(145deg,rgba(17,42,66,.96),rgba(8,20,36,.98));box-shadow:0 18px 42px #0005}
+#panel-analysis .home-pages-heading{display:block;margin-bottom:14px}
+#panel-analysis .home-pages-heading h2{font-size:20px}
+#panel-analysis .home-page-grid:not([aria-label]){display:grid;grid-template-columns:1fr;gap:12px}
+#panel-analysis .home-page-tile{min-height:82px;display:flex;align-items:center;gap:14px;padding:16px;border:1px solid rgba(117,190,255,.28);border-radius:17px;background:linear-gradient(110deg,#173b5b,#12243e);color:#f4f8ff;text-align:right}
+#panel-analysis .home-page-tile:nth-child(2){background:linear-gradient(110deg,#3b285e,#192641);border-color:#9875d0}
+#panel-analysis .home-page-tile:nth-child(3){background:linear-gradient(110deg,#124b4a,#172c49);border-color:#49c9b5}
+#panel-analysis .home-tile-icon{font-size:25px}
+#panel-analysis .home-page-tile b{font-size:15px}
+#panel-analysis .home-page-tile small{display:block;margin-top:5px;color:#c1d3e6;font-size:11px}
+#panel-analysis .home-page-tile i{margin-right:auto;font-style:normal;font-size:20px}
+.page-home-button{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:8px 14px;border:1px solid rgba(110,200,190,.4);border-radius:12px;background:linear-gradient(120deg,#175c60,#254a78);color:#fff;text-decoration:none;font-weight:800}
+body[data-screen-theme="home"] .page-home-button{display:none}
+@media(min-width:560px){#panel-analysis .home-page-grid:not([aria-label]){grid-template-columns:repeat(3,minmax(0,1fr))}#panel-analysis .home-page-tile{min-height:150px;flex-direction:column;align-items:flex-start;justify-content:center}}
