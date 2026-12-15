@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Remove the optional ELIA 98 module while preserving the ELIA QUANT core."""
+"""Remove the optional YK65 research module while preserving the ELIA QUANT core."""
 from pathlib import Path
 import shutil
 import sys
@@ -52,6 +52,7 @@ def main() -> int:
     optional_paths = [
         ROOT / "app/quant_lab/elia98",
         ROOT / "app/quant_lab/mobile/elia98.html",
+        ROOT / "app/quant_lab/mobile/yk65.html",
         ROOT / "app/quant_lab/mobile/static/elia98.css",
         ROOT / "app/quant_lab/mobile/static/elia98.js",
         ROOT / ".github/workflows/elia98-module-ci.yml",
@@ -67,7 +68,7 @@ def main() -> int:
         for path in tests_dir.glob("test_elia98_*.py"):
             path.unlink()
 
-    print("ELIA 98 removed. ELIA QUANT engines, market cache, signals, history, settings and production routes were not modified.")
+    print("YK65 removed. ELIA QUANT engines, market cache, signals, history, settings and production routes were not modified.")
     return 0
 
 if __name__ == "__main__":

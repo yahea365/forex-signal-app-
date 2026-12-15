@@ -24,7 +24,7 @@ from .turning_point_forecast import bootstrap_path_extrema
 from .forecast_ledger import record_forecast, record_outcome, list_forecasts, ledger_status
 from .turning_point_labels import label_future_path_extrema, LABEL_POLICY_VERSION
 
-router = APIRouter(tags=["ELIA 98 isolated module"])
+router = APIRouter(tags=["YK65 isolated research module"])
 MOBILE_DIR = Path(__file__).resolve().parents[1] / "mobile"
 # ELIA98 reads the existing ELIA QUANT in-process read-only market cache.
 # Import is lazy to avoid api.py -> router.py startup import recursion.
@@ -204,9 +204,10 @@ def elia98_market_snapshot() -> dict:
     }
 
 
-@router.get("/elia98", include_in_schema=False, name="elia98_page")
-def elia98_page():
-    return FileResponse(MOBILE_DIR / "elia98.html")
+@router.get("/yk65", include_in_schema=False, name="yk65_page")
+@router.get("/elia98", include_in_schema=False, name="yk65_legacy_page")
+def yk65_page():
+    return FileResponse(MOBILE_DIR / "yk65.html")
 
 
 @router.get("/api/elia98/research-engines", name="elia98_research_engines")

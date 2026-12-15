@@ -70,6 +70,7 @@ def test_elia98_router_exposes_read_only_status_manifest_and_page():
 
     assert client.post("/api/elia98/status").status_code == 405
     assert client.post("/api/elia98/research-manifest").status_code == 405
+    assert client.get("/yk65").status_code == 200
     assert client.get("/elia98").status_code == 200
 
 
@@ -199,12 +200,12 @@ def test_elia98_is_a_separate_removable_tab_inside_elia_quant():
     api = (root / "app/quant_lab/api.py").read_text(encoding="utf-8")
     remover = (root / "scripts/remove_elia98.py").read_text(encoding="utf-8")
 
-    assert 'data-tab="elia98"' in shell
-    assert 'data-home-tab="elia98"' in shell
-    assert "ایلیا ۹۸" in shell
+    assert 'data-tab="yk65"' in shell
+    assert 'data-home-tab="yk65"' in shell
+    assert "YK65" in shell
     assert "۱۶ بخش تخصصی" in shell
-    assert 'data-panel="elia98"' in shell
-    assert 'src="/elia98"' in shell
+    assert 'data-panel="yk65"' in shell
+    assert 'src="/yk65"' in shell
     assert "<!-- BEGIN OPTIONAL ELIA98 NAV -->" in shell
     assert "<!-- BEGIN OPTIONAL ELIA98 PANEL -->" in shell
     assert "# BEGIN OPTIONAL ELIA98 MODULE" in api
@@ -268,7 +269,8 @@ def test_removal_script_removes_only_optional_module_in_disposable_project(tmp_p
 
     (fixture_root / "app/quant_lab/elia98").mkdir(parents=True)
     (fixture_root / "app/quant_lab/elia98/router.py").write_text("optional", encoding="utf-8")
-    (fixture_root / "app/quant_lab/mobile/elia98.html").write_text("optional", encoding="utf-8")
+    (fixture_root / "app/quant_lab/mobile/elia98.html").write_text("legacy optional", encoding="utf-8")
+    (fixture_root / "app/quant_lab/mobile/yk65.html").write_text("optional", encoding="utf-8")
     (fixture_root / "app/quant_lab/mobile/static").mkdir(parents=True, exist_ok=True)
     (fixture_root / "app/quant_lab/mobile/static/elia98.css").write_text("optional", encoding="utf-8")
     (fixture_root / "app/quant_lab/mobile/static/elia98.js").write_text("optional", encoding="utf-8")
@@ -289,6 +291,7 @@ def test_removal_script_removes_only_optional_module_in_disposable_project(tmp_p
     assert result.returncode == 0, result.stdout + result.stderr
     assert not (fixture_root / "app/quant_lab/elia98").exists()
     assert not (fixture_root / "app/quant_lab/mobile/elia98.html").exists()
+    assert not (fixture_root / "app/quant_lab/mobile/yk65.html").exists()
     assert not (fixture_root / "app/quant_lab/mobile/static/elia98.css").exists()
     assert not (fixture_root / "app/quant_lab/mobile/static/elia98.js").exists()
     assert not workflow.exists()
