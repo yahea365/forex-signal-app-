@@ -244,11 +244,15 @@ def gate_news(cfg: ScalpConfig, now: datetime, events: list) -> tuple[bool, str]
     return True, ""
 
 
-def gate_data(cfg: ScalpConfig, m15: pd.DataFrame, h1: pd.DataFrame) -> tuple[bool, str]:
-    if not isinstance(m15, pd.DataFrame) or len(m15) < cfg.min_candles_m15:
-        return False, f"INSUFFICIENT_M15({len(m15) if isinstance(m15, pd.DataFrame) else 0}/{cfg.min_candles_m15})"
-    if not isinstance(h1, pd.DataFrame) or len(h1) < cfg.min_candles_h1:
-        return False, f"INSUFFICIENT_H1({len(h1) if isinstance(h1, pd.DataFrame) else 0}/{cfg.min_candles_h1})"
+def gate_data(cfg: ScalpConfig, m15: pd.DataFrame, h1: pd.DataFrame,
+              min_candles_m15: int | None = None,
+              min_candles_h1: int | None = None) -> tuple[bool, str]:
+    required_m15 = cfg.min_candles_m15 if min_candles_m15 is None else min_candles_m15
+    required_h1 = cfg.min_candles_h1 if min_candles_h1 is None else min_candles_h1
+    if not isinstance(m15, pd.DataFrame) or len(m15) < required_m15:
+        return False, f"INSUFFICIENT_M15({len(m15) if isinstance(m15, pd.DataFrame) else 0}/{required_m15})"
+    if not isinstance(h1, pd.DataFrame) or len(h1) < required_h1:
+        return False, f"INSUFFICIENT_H1({len(h1) if isinstance(h1, pd.DataFrame) else 0}/{required_h1})"
     required = {"open", "high", "low", "close"}
     for label, frame in (("M15", m15), ("H1", h1)):
         if not required.issubset(frame.columns):
@@ -275,11 +279,15 @@ def gate_data(cfg: ScalpConfig, m15: pd.DataFrame, h1: pd.DataFrame) -> tuple[bo
     return True, ""
 
 
-def gate_volatility(cfg: ScalpConfig, m15: pd.DataFrame) -> tuple[bool, str]:
+def gate_volatility(cfg: ScalpConfig, m15: pd.DataFrame,
+                    percentile_min: float | None = None,
+                    percentile_max: float | None = None) -> tuple[bool, str]:
     pct = atr_percentile(m15, cfg.atr_period, cfg.atr_lookback)
-    if pct < cfg.atr_percentile_min:
+    lower = cfg.atr_percentile_min if percentile_min is None else percentile_min
+    upper = cfg.atr_percentile_max if percentile_max is None else percentile_max
+    if pct < lower:
         return False, f"VOL_TOO_LOW({pct:.0f})"
-    if pct > cfg.atr_percentile_max:
+    if pct > upper:
         return False, f"VOL_TOO_HIGH({pct:.0f})"
     return True, ""
 
@@ -294,7 +302,8 @@ def gate_trend_alignment(direction: str, h1: pd.DataFrame) -> tuple[bool, str]:
 
 
 def compute_targets(cfg: ScalpConfig, pair: str, entry: float, direction: str,
-                    atr_m15: float, spread_pips: float) -> Optional[ScalpTarget]:
+                    atr_m15: float, spread_pips: float,
+                    min_tp_to_spread_ratio: float | None = None) -> Optional[ScalpTarget]:
     direction = str(direction).upper()
     if direction not in ("BUY", "SELL") or not math.isfinite(entry) or entry <= 0:
         return None
@@ -303,7 +312,9 @@ def compute_targets(cfg: ScalpConfig, pair: str, entry: float, direction: str,
     ps = pip_size(pair)
     tp = min(cfg.tp_max_pips, max(cfg.tp_min_pips, cfg.tp_atr_mult * atr_m15 / ps))
     sl = min(cfg.sl_max_pips, max(cfg.sl_min_pips, cfg.sl_atr_mult * atr_m15 / ps))
-    if tp / sl < cfg.min_tp_to_sl_ratio or tp / max(spread_pips, 0.1) < cfg.min_tp_to_spread_ratio:
+    spread_ratio_floor = (cfg.min_tp_to_spread_ratio if min_tp_to_spread_ratio is None
+                          else min_tp_to_spread_ratio)
+    if tp / sl < cfg.min_tp_to_sl_ratio or tp / max(spread_pips, 0.1) < spread_ratio_floor:
         return None
     sign = 1 if direction == "BUY" else -1
     return ScalpTarget(tp, sl, entry, direction, entry + sign * tp * ps, entry - sign * sl * ps)
@@ -327,16 +338,27 @@ class ScalpDecisionEngine:
             return no_trade("PAIR_DISABLED")
         if not (math.isfinite(ctx.bid) and math.isfinite(ctx.ask) and 0 < ctx.bid <= ctx.ask):
             return no_trade("INVALID_QUOTE")
-        ok, why = gate_data(cfg, ctx.m15, ctx.h1)
+        is_eu_gu = pair in {"EURUSD", "GBPUSD"}
+        ok, why = gate_data(
+            cfg, ctx.m15, ctx.h1,
+            min_candles_m15=140 if is_eu_gu else cfg.min_candles_m15,
+            min_candles_h1=80 if is_eu_gu else cfg.min_candles_h1,
+        )
         if not ok: return no_trade(why)
         ok, why = gate_session(cfg, ctx.now_utc)
         if not ok: return no_trade(why)
         ok, why = gate_news(cfg, ctx.now_utc, ctx.upcoming_events)
         if not ok: return no_trade(why)
         spread = ctx.spread_pips
-        ok, why = (False, f"SPREAD_TOO_HIGH({spread:.2f})") if spread > cfg.max_spread_pips else (True, "")
+        pair_spread_limit = (2.0 if pair == "EURUSD" else 2.2 if pair == "GBPUSD"
+                             else cfg.max_spread_pips)
+        ok, why = (False, f"SPREAD_TOO_HIGH({spread:.2f})") if spread > pair_spread_limit else (True, "")
         if not ok: return no_trade(why)
-        ok, why = gate_volatility(cfg, ctx.m15)
+        ok, why = gate_volatility(
+            cfg, ctx.m15,
+            percentile_min=min(2.0, cfg.atr_percentile_min) if is_eu_gu else cfg.atr_percentile_min,
+            percentile_max=max(98.0, cfg.atr_percentile_max) if is_eu_gu else cfg.atr_percentile_max,
+        )
         if not ok: return no_trade(why)
         raw_probs = (ctx.model_probability_down, ctx.model_probability_flat, ctx.model_probability_up)
         if any(value is None for value in raw_probs):
@@ -355,9 +377,11 @@ class ScalpDecisionEngine:
             return no_trade("FLAT_CLASS_DOMINANT", f"DOWN={down:.4f};FLAT={flat:.4f};UP={up:.4f}",
                             confidence=flat, snapshot={"probabilities": distribution,
                                                        "probability_is_signal": False})
-        if up >= cfg.min_probability and up > down:
+        pair_min_probability = (0.51 if pair == "EURUSD" else 0.50 if pair == "GBPUSD"
+                                else cfg.min_probability)
+        if up >= pair_min_probability and up > down:
             direction, confidence = "BUY", up
-        elif down >= cfg.min_probability and down > up:
+        elif down >= pair_min_probability and down > up:
             direction, confidence = "SELL", down
         else:
             return no_trade("LOW_DIRECTIONAL_PROBABILITY",
@@ -365,12 +389,14 @@ class ScalpDecisionEngine:
                             confidence=max(down, flat, up),
                             snapshot={"probabilities": distribution, "probability_is_signal": False})
         diagnostic = {"probabilities": distribution, "probability_is_signal": False}
-        ok, why = gate_trend_alignment(direction, ctx.h1)
-        if not ok:
-            return no_trade(why, confidence=confidence, snapshot=diagnostic)
+        trend_ok, trend_reason = gate_trend_alignment(direction, ctx.h1)
+        if not trend_ok and not is_eu_gu:
+            return no_trade(trend_reason, confidence=confidence, snapshot=diagnostic)
         last = ctx.m15.iloc[-1]
         e20, e50 = ema(ctx.m15["close"], 20).iloc[-1], ema(ctx.m15["close"], 50).iloc[-1]
         confirmations, notes = 0, []
+        if not trend_ok and is_eu_gu:
+            notes.append("H1_TREND_OPPOSITION_ADVISORY_ONLY")
         if direction == "BUY" and last["close"] > e20 > e50:
             confirmations += 1; notes.append("M15_TREND_UP")
         if direction == "SELL" and last["close"] < e20 < e50:
@@ -390,7 +416,11 @@ class ScalpDecisionEngine:
                                       "confirmation_notes": notes})
         atr_value = float(atr(ctx.m15, cfg.atr_period).iloc[-1])
         entry = float(ctx.ask if direction == "BUY" else ctx.bid)
-        target = compute_targets(cfg, pair, entry, direction, atr_value, spread)
+        target = compute_targets(
+            cfg, pair, entry, direction, atr_value, spread,
+            min_tp_to_spread_ratio=(3.5 if pair == "EURUSD" else 3.2 if pair == "GBPUSD"
+                                    else cfg.min_tp_to_spread_ratio),
+        )
         if target is None:
             return no_trade("TARGETS_INVALID", confidence=confidence, snapshot=diagnostic)
         snapshot = {"spread_pips": round(spread, 3),

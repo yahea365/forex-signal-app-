@@ -5,6 +5,7 @@ on:
     branches:
       - fix/elia-stop-loss-direction-20261215
       - fix/multiday-stop-risk-cap-20261215
+      - fix/sl-preserve-signals-scalp-eu-gu-20261215
     paths:
       - "app/quant_lab/auto_signal_history.py"
       - "app/quant_lab/scalping.py"
@@ -20,8 +21,10 @@ on:
     paths:
       - "app/quant_lab/auto_signal_history.py"
       - "app/quant_lab/scalping.py"
+      - "app/quant_lab/fx_moe_signals.py"
       - "tests/test_quant_auto_signal_history.py"
       - "tests/test_quant_scalping.py"
+      - "tests/test_quant_fx_moe.py"
       - "tests/test_quant_exit_committee.py"
       - ".github/workflows/stop-loss-direction-ci.yml"
 

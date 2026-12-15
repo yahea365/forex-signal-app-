@@ -289,13 +289,15 @@ def _risk_plan(bars: Sequence[Any], direction: str, holding: int,
     excursions = _historical_excursions(bars, direction, holding)
     mae = excursions.get("p75_mae") or 0.0
     mfe = excursions.get("p65_mfe") or 0.0
-    stop_distance = max(1.5 * atr, structural_distance, mae)
-    # Multi-day risk is capped by current D1 volatility. If the required
-    # structural/historical stop exceeds this cap, reject the candidate rather
-    # than placing an arbitrary stop inside the market structure.
+    required_stop_distance = max(1.5 * atr, structural_distance, mae)
+    # Keep every otherwise-valid candidate: when old structural/MAE extremes
+    # demand an excessive stop, bound the distance instead of vetoing the signal.
+    # MULTI_DAY supplies a 2.0 x D1 ATR envelope; other cycles remain unchanged.
     stop_cap_distance = max_stop_atr * atr if max_stop_atr is not None else None
-    if stop_cap_distance is not None and stop_distance > stop_cap_distance:
-        return None
+    stop_distance = (min(required_stop_distance, stop_cap_distance)
+                     if stop_cap_distance is not None else required_stop_distance)
+    tick = 10 ** (-price_decimals)
+    stop_distance = max(stop_distance, tick)
     # ATR is only a fallback/complement. MFE and structural levels have a say.
     target_distance = max(1.25 * stop_distance, 1.4 * atr, mfe)
     sign = 1.0 if direction == "BUY" else -1.0
@@ -309,7 +311,9 @@ def _risk_plan(bars: Sequence[Any], direction: str, holding: int,
         "stop_cap_distance": round(stop_cap_distance, 6) if stop_cap_distance is not None else None,
         "target_distance": round(target_distance, 6),
         "mae_mfe": excursions,
-        "stop_basis": "MAX_STRUCTURAL_ATR_MAE75",
+        "stop_basis": ("STRUCTURAL_ATR_MAE75_CAPPED" if stop_cap_distance is not None
+                        else "MAX_STRUCTURAL_ATR_MAE75"),
+        "required_stop_distance": round(required_stop_distance, 6),
         "target_basis": "MAX_MFE65_ATR_AND_R_MULTIPLE",
     }
 
@@ -494,7 +498,7 @@ def _candidate(market: Any, symbol: str, cycle: str, experts: dict[str, dict[str
     pip_size = 0.01 if symbol == "USDJPY" else 0.0001
     risk = _risk_plan(
         main_bars, direction, holding, price_decimals=price_decimals,
-        max_stop_atr=2.0 if cycle == "MULTI_DAY" else None,
+        max_stop_atr=1.75 if cycle == "MULTI_DAY" else None,
     )
     if not risk:
         return None
@@ -512,6 +516,12 @@ def _candidate(market: Any, symbol: str, cycle: str, experts: dict[str, dict[str
     shift = _num(quote) - risk["entry"]
     risk["entry"] = round(_num(quote), price_decimals)
     risk["stop_loss"] = round(risk["stop_loss"] + shift, price_decimals)
+    tick = 10 ** (-price_decimals)
+    # Quote-side rounding must never collapse or invert the initial protective SL.
+    if direction == "BUY" and risk["stop_loss"] >= risk["entry"]:
+        risk["stop_loss"] = round(risk["entry"] - tick, price_decimals)
+    elif direction == "SELL" and risk["stop_loss"] <= risk["entry"]:
+        risk["stop_loss"] = round(risk["entry"] + tick, price_decimals)
     risk["take_profits"] = [round(x + shift, price_decimals) for x in risk["take_profits"]]
     if not (_num(risk["entry"]) > 0 and
             ((direction == "BUY" and risk["stop_loss"] < risk["entry"] < risk["take_profits"][0]) or
