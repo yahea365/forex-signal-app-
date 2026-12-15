@@ -6,6 +6,7 @@ on:
       - yk65-staging-integration-20261215
     paths:
       - "app/quant_lab/elia98/**"
+      - "app/quant_lab/yk65/**"
       - "app/quant_lab/mobile/**"
       - "app/quant_lab/api.py"
       - "android-offline-shell/**"
