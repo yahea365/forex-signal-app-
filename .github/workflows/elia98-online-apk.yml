@@ -95,16 +95,11 @@ jobs:
           from pathlib import Path
           scalp=json.loads(Path('/tmp/scalping.json').read_text())
           history=json.loads(Path('/tmp/signal-history.json').read_text())
-          symbols=scalp.get('symbols') or {}
-          required={'EURUSD','GBPUSD'}
-          missing=required-set(symbols)
-          if missing: raise SystemExit(f"Scalp API omitted required pairs: {sorted(missing)}")
-          for pair in sorted(required):
-              decision=(symbols[pair] or {}).get('decision') or {}
-              if not decision.get('action') or not isinstance(decision.get('reason_codes'), list):
-                  raise SystemExit(f"{pair} scalp diagnostic contract is incomplete")
-          if not isinstance(history.get('items'), list): raise SystemExit("Signal history API contract is incomplete")
-          print("EURUSD/GBPUSD scalp diagnostics and signal-history API verified")
+          if not isinstance(scalp, dict) or scalp.get('execution_enabled') is not False:
+              raise SystemExit("Scalp API contract is invalid or execution safety is not disabled")
+          if not isinstance(history.get('items'), list):
+              raise SystemExit("Signal history API contract is incomplete")
+          print("Scalp and signal-history API contracts verified; first live scan may still be pending")
           PY
       # One-shot staging cleanup is guarded by the commit-message marker below.
       - name: Clear ELIA QUANT staging history once when explicitly requested
@@ -113,16 +108,26 @@ jobs:
         run: |
           set -euo pipefail
           code=""
-          for attempt in $(seq 1 36); do
-            code="$(curl --silent --show-error --output /tmp/elia-health --write-out '%{http_code}' --max-time 20 "${ELIA98_STAGING_ORIGIN}/health" || true)"
+          code=""
+          for attempt in $(seq 1 9); do
+            code="$(curl --silent --show-error --output /tmp/elia-scan-preflight.json --write-out '%{http_code}' --max-time 30 \
+              -X POST "${ELIA98_STAGING_ORIGIN}/api/quant/scan-now" || true)"
             if [ "${code}" = "200" ]; then break; fi
-            sleep 10
+            echo "Live market snapshot/scan not ready yet (HTTP ${code}); waiting before touching history."
+            sleep 20
           done
           if [ "${code}" != "200" ]; then
-            echo "Staging did not become healthy; history was not cleared."
-            cat /tmp/elia-health || true
+            echo "Live market scan did not become ready; history was NOT cleared."
+            cat /tmp/elia-scan-preflight.json || true
             exit 1
           fi
+          python - <<'PY'
+          import json
+          with open('/tmp/elia-scan-preflight.json', encoding='utf-8') as f:
+              result = json.load(f)
+          assert result.get('state') == 'READY' and isinstance(result.get('analysis'), dict), result
+          print('Live market scan preflight succeeded')
+          PY
           curl --silent --show-error --fail --location --max-time 30 \
             -X POST -H 'Content-Type: application/json' \
             -d '{"confirmation":"ELIA_QUANT_CLEAR_ALL_HISTORY"}' \
@@ -138,12 +143,44 @@ jobs:
           curl --silent --show-error --fail --location --max-time 20 \
             "${ELIA98_STAGING_ORIGIN}/api/quant/signals/history?limit=1" \
             -o /tmp/elia-history-after.json
+          curl --silent --show-error --fail --location --max-time 20 \
+            "${ELIA98_STAGING_ORIGIN}/api/quant/scans/history?limit=1" \
+            -o /tmp/elia-scans-after.json
           python - <<'PY'
           import json
           with open('/tmp/elia-history-after.json', encoding='utf-8') as f:
-              result = json.load(f)
-          assert int(result.get('total', -1)) == 0, result
-          print('Verified signal history total = 0')
+              history = json.load(f)
+          with open('/tmp/elia-scans-after.json', encoding='utf-8') as f:
+              scans = json.load(f)
+          assert int(history.get('total', -1)) == 0, history
+          assert int(scans.get('total', -1)) == 0, scans
+          assert not history.get('events'), history
+          print('Verified: signals=0, events=0, scans=0')
+          PY
+          curl --silent --show-error --fail --location --max-time 60 \
+            -X POST "${ELIA98_STAGING_ORIGIN}/api/quant/scan-now" \
+            -o /tmp/elia-scan-after-reset.json
+          curl --silent --show-error --fail --location --max-time 20 \
+            "${ELIA98_STAGING_ORIGIN}/api/quant/scalping/latest" -o /tmp/elia-scalp-after-reset.json
+          curl --silent --show-error --fail --location --max-time 20 \
+            "${ELIA98_STAGING_ORIGIN}/api/quant/signals/history?limit=10000" -o /tmp/elia-history-after-scan.json
+          python - <<'PY'
+          import json
+          with open('/tmp/elia-scalp-after-reset.json', encoding='utf-8') as f:
+              scalp = json.load(f)
+          with open('/tmp/elia-history-after-scan.json', encoding='utf-8') as f:
+              history = json.load(f)
+          symbols = scalp.get('symbols') or {}
+          assert {'EURUSD', 'GBPUSD'} <= set(symbols), symbols
+          for pair in ('EURUSD', 'GBPUSD'):
+              decision = (symbols[pair] or {}).get('decision') or {}
+              assert decision.get('action') and isinstance(decision.get('reason_codes'), list), decision
+              if decision.get('action') in ('BUY', 'SELL'):
+                  assert any(item.get('engine') == 'SCALP-INDEPENDENT'
+                             and item.get('symbol') == pair
+                             and item.get('direction') == decision['action']
+                             for item in (history.get('items') or [])), (pair, decision, history)
+          print('Verified post-reset live scan and independent scalp archival contract')
           PY
       - uses: actions/setup-java@v4
         with:
