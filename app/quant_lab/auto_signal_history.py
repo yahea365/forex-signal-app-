@@ -251,6 +251,27 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                     (new_status, target_index, now, price, reason, row["id"]))
                 transitions.append({"id": row["id"], "symbol": row["symbol"], "direction": row["direction"],
                                     "status": new_status, "price": price, "reason": reason, "updated_ms": now})
+                if new_status == "TP1" and target_index >= 1:
+                    # TP1 is a recommendation point, not an automatic stop change/order.
+                    message = "هدف اول لمس شد؛ توصیه: حد ضرر را با بررسی قیمت اجرایی و ساختار بازار به نقطه امن منتقل و تریلینگ را فعال/به‌روزرسانی کن."
+                    event_id = str(uuid.uuid4())
+                    recommendation = {
+                        "recommendation": "TRAILING_STOP_REVIEW",
+                        "target_reached": "TP1",
+                        "manual_confirmation_required": True,
+                        "execution_enabled": False,
+                        "broker_order_sent": False,
+                        "price": price,
+                    }
+                    con.execute("""INSERT INTO signal_events
+                      (id,created_ms,symbol,signal_id,event_type,previous_direction,proposed_direction,price,message,details_json)
+                      VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                      (event_id, now, row["symbol"], row["id"], "TP1_TRAILING_RECOMMENDATION",
+                       row["direction"], row["direction"], price, message,
+                       json.dumps(recommendation, ensure_ascii=False)))
+                    exit_events.append({"id": event_id, "symbol": row["symbol"],
+                        "event": "TP1_TRAILING_RECOMMENDATION", "signal_id": row["id"],
+                        "message": message, "details": recommendation})
         # Insert only genuinely new engine-specific signals. Identical active setups are deduplicated.
         for symbol, item in (analysis.get("symbols") or {}).items():
             for sig in item.get("signals") or []:
@@ -373,7 +394,7 @@ def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = 
     con = _connect(path)
     try:
         rows = con.execute("SELECT * FROM signals WHERE created_ms>=? ORDER BY created_ms DESC LIMIT ?",
-                           (int(since_ms), max(1, min(int(limit), 300)))).fetchall()
+                           (int(since_ms), max(1, min(int(limit), 10000)))).fetchall()
         total = con.execute("SELECT COUNT(*) FROM signals").fetchone()[0]
         open_count = con.execute("SELECT COUNT(*) FROM signals WHERE status IN ('OPEN','TP1','TP2')").fetchone()[0]
         events = con.execute("SELECT * FROM signal_events ORDER BY created_ms DESC LIMIT ?",
