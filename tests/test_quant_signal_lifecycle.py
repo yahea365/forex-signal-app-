@@ -107,7 +107,7 @@ def test_tp_touch_takes_precedence_over_exit_committee_action(tmp_path, monkeypa
     assert result["transitions"][0]["status"] == "TP1"
 
 
-def test_invalid_sell_stop_below_entry_is_not_added_to_history(tmp_path, monkeypatch):
+def test_invalid_sell_stop_below_entry_is_archived_as_quarantined(tmp_path, monkeypatch):
     monkeypatch.setattr(history.time, "time", lambda: 1_800_000_000)
     db = str(tmp_path / "signals.sqlite3")
     invalid = {"symbols": {"USDJPY": {"signals": [{
@@ -116,8 +116,11 @@ def test_invalid_sell_stop_below_entry_is_not_added_to_history(tmp_path, monkeyp
         "cycle": "SCALP", "engine": "USDJPY-MEAN-REVERSION",
     }]}}}
     result = history.update_signal_history(invalid, {"quotes": {"USDJPY": {"bid": 161.80, "ask": 161.81}}}, db)
-    assert result["created_count"] == 0
-    assert history.list_signal_history(path=db)["total"] == 0
+    assert result["created_count"] == 1
+    listed = history.list_signal_history(path=db)
+    assert listed["total"] == 1
+    assert listed["items"][0]["status"] == "INVALID_STOP_GEOMETRY"
+    assert listed["items"][0]["history_integrity"]["outcome_not_reconstructed"] is True
 
 
 def test_legacy_false_sell_stop_loss_is_quarantined_not_counted_as_loss(tmp_path, monkeypatch):
