@@ -276,8 +276,35 @@ def record_outcome(
         if not row:
             raise ValueError("FORECAST_NOT_FOUND")
         required_end = row["data_cutoff_ts_ms"] + row["horizon_steps"] * row["frame_ms"]
-        if observed_through_ts_ms < required_end:
+        high = outcome.get("future_high") if isinstance(outcome, dict) else None
+        low = outcome.get("future_low") if isinstance(outcome, dict) else None
+        window_end = outcome.get("label_window_end_ts_ms") if isinstance(outcome, dict) else None
+        if outcome.get("label_type") != "FUTURE_PATH_EXTREMA_NOT_CONFIRMED_REVERSAL":
+            raise ValueError("UNSUPPORTED_OUTCOME_LABEL_TYPE")
+        if label_policy_version != "FUTURE_PATH_EXTREMA_V1" or outcome.get("label_policy_version") != label_policy_version:
+            raise ValueError("LABEL_POLICY_VERSION_MISMATCH")
+        if outcome.get("forecast_origin_close_ts_ms") != row["data_cutoff_ts_ms"]:
+            raise ValueError("OUTCOME_FORECAST_ORIGIN_MISMATCH")
+        if outcome.get("horizon_steps") != row["horizon_steps"] or outcome.get("future_bar_count") != row["horizon_steps"]:
+            raise ValueError("OUTCOME_FUTURE_BAR_COUNT_MISMATCH")
+        if outcome.get("frame_ms") != row["frame_ms"]:
+            raise ValueError("OUTCOME_FRAME_DURATION_MISMATCH")
+        if not isinstance(window_end, int) or isinstance(window_end, bool) or window_end < required_end:
+            raise ValueError("OUTCOME_WINDOW_END_INVALID")
+        if observed_through_ts_ms < max(required_end, window_end):
             raise ValueError("FUTURE_WINDOW_NOT_CLOSED")
+        if not isinstance(high, dict) or not isinstance(low, dict):
+            raise ValueError("FUTURE_EXTREMA_LABELS_REQUIRED")
+        try:
+            high_price, low_price = float(high["price"]), float(low["price"])
+            high_time, low_time = int(high["event_close_ts_ms"]), int(low["event_close_ts_ms"])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            raise ValueError("INVALID_FUTURE_EXTREMA_LABELS")
+        if (not math.isfinite(high_price) or not math.isfinite(low_price)
+                or high_price <= 0 or low_price <= 0 or high_price < low_price
+                or high_time <= row["data_cutoff_ts_ms"] or low_time <= row["data_cutoff_ts_ms"]
+                or high_time > window_end or low_time > window_end):
+            raise ValueError("INVALID_FUTURE_EXTREMA_LABELS")
         body = {
             "forecast_id": forecast_id,
             "observed_through_ts_ms": observed_through_ts_ms,
