@@ -171,3 +171,36 @@ def test_exit_committee_cannot_loosen_sell_stop(tmp_path, monkeypatch):
     history.update_signal_history({}, {"quotes": {"EURUSD": {"bid": 1.1000, "ask": 1.1002}}}, db)
     listed = history.list_signal_history(path=db)
     assert listed["items"][0]["stop_loss"] == 1.1100
+
+
+def test_issued_signal_with_invalid_stop_is_archived_not_silently_dropped(tmp_path, monkeypatch):
+    monkeypatch.setattr(history.time, "time", lambda: 1_800_000_000)
+    db = str(tmp_path / "signals.sqlite3")
+    invalid = {"symbols": {"USDJPY": {"signals": [{
+        "direction": "SELL", "entry": 161.910, "stop_loss": 161.698,
+        "take_profits": [161.669, 161.500, 161.331],
+        "cycle": "SCALP", "engine": "USDJPY-MEAN-REVERSION",
+    }]}}}
+    result = history.update_signal_history(
+        invalid, {"quotes": {"USDJPY": {"bid": 161.80, "ask": 161.81}}}, db
+    )
+    assert result["created_count"] == 1
+    listed = history.list_signal_history(path=db)
+    assert listed["total"] == 1
+    assert listed["items"][0]["status"] == "INVALID_STOP_GEOMETRY"
+    assert listed["items"][0]["history_integrity"]["outcome_not_reconstructed"] is True
+    assert listed["items"][0]["initial_stop_loss"] == 161.698
+
+
+def test_clear_all_history_removes_signals_events_and_scans_only(tmp_path):
+    db = str(tmp_path / "signals.sqlite3")
+    initial = {"quotes": {"EURUSD": {"bid": 1.1000, "ask": 1.1002}}}
+    history.update_signal_history(_analysis(), initial, db)
+    history.record_scan(
+        {"status": "SIGNALS", "symbols": {"EURUSD": {"signals": [{}]}}},
+        initial, "scan-1", db
+    )
+    before = history.clear_all_history(db)
+    assert before == {"signals": 1, "events": 0, "scans": 1}
+    assert history.list_signal_history(path=db)["total"] == 0
+    assert history.list_scan_history(path=db)["total"] == 0
