@@ -44,3 +44,27 @@ def test_unconfirmed_last_h4_leg_is_not_promoted_to_confirmed_pivot():
         }
     assert result["probability"] is None
     assert result["execution_enabled"] is False
+
+
+def test_same_adaptive_detector_supports_d1_major_parent_waves():
+    daily = []
+    price = 1.1000
+    for i in range(70):
+        phase = (i // 10) % 2
+        next_price = price + (0.0018 if phase == 0 else -0.0016)
+        daily.append({
+            "ts": 1_700_000_000_000 + i * 86_400_000,
+            "open": price,
+            "high": max(price, next_price) + 0.0003,
+            "low": min(price, next_price) - 0.0003,
+            "close": next_price,
+        })
+        price = next_price
+    result = identify_atr_adaptive_swings(
+        daily, timeframe="D1", frame_ms=86_400_000, wave_class="MAJOR_WAVE"
+    )
+    assert result["state"] == "READY"
+    assert result["timeframe"] == "D1"
+    assert result["wave_class"] == "MAJOR_WAVE"
+    assert result["waves"]
+    assert all("duration_bars" in wave for wave in result["waves"])
