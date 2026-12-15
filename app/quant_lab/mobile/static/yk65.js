@@ -21,7 +21,9 @@ frames.forEach(frame=>{
  const upper=rows.map((r,i)=>x(i)+','+y(Number(r.q95))).join(' ');
  const lower=rows.slice().reverse().map((r,j)=>{const i=rows.length-1-j;return x(i)+','+y(Number(rows[i].q05));}).join(' ');
  const median=rows.map((r,i)=>x(i)+','+y(Number(r.q50))).join(' ');
- chart.innerHTML='<path d="M25 35H675M25 120H675M25 205H675" stroke="#29415d"/><polygon points="'+upper+' '+lower+'" fill="#5ca9ff" opacity=".18"/><polyline points="'+median+'" fill="none" stroke="#49d6a0" stroke-width="3"/><text x="30" y="18" fill="#a8bbd2">q05–q95 · میانه q50</text>';
+ const refsForChart=Array.isArray(layer.support_resistance)?layer.support_resistance:[];
+ const zones=refsForChart.filter(z=>Number(z.upper)>=lo&&Number(z.lower)<=hi).slice(0,8).map(z=>{const top=y(Math.min(hi,Number(z.upper))),bottom=y(Math.max(lo,Number(z.lower)));const color=z.kind==='RESISTANCE_REFERENCE'?'#f59e0b':'#34d399';return '<rect x="25" y="'+Math.min(top,bottom)+'" width="650" height="'+Math.max(2,Math.abs(bottom-top))+'" fill="'+color+'" opacity=".10"/><line x1="25" x2="675" y1="'+y((Number(z.lower)+Number(z.upper))/2)+'" y2="'+y((Number(z.lower)+Number(z.upper))/2)+'" stroke="'+color+'" stroke-dasharray="7 5" opacity=".7"/>';}).join('');
+ chart.innerHTML='<path d="M25 35H675M25 120H675M25 205H675" stroke="#29415d"/>'+zones+'<polygon points="'+upper+' '+lower+'" fill="#5ca9ff" opacity=".18"/><polyline points="'+median+'" fill="none" stroke="#49d6a0" stroke-width="3"/><text x="30" y="18" fill="#a8bbd2">q05–q95 · میانه q50 · سطوح مرجع</text>';
  const turns=Array.isArray(layer.turning_candidates)?layer.turning_candidates:[];
  const refs=Array.isArray(layer.support_resistance)?layer.support_resistance:[];
  const interactions=Array.isArray(layer.forecast_interactions)?layer.forecast_interactions:[];
