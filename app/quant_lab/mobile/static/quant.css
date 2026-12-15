@@ -809,3 +809,10 @@ body[data-theme="light-premium"] .home-page-tile small{color:#60748d}
 :root[data-signal-card-size="large"] .yk-signal-card,:root[data-signal-card-size="large"] .e98-card,:root[data-signal-card-size="large"] .signal-card{padding:18px;gap:13px;font-size:15px}
 :root[data-signal-card-size="large"] .yk-signal-card strong,:root[data-signal-card-size="large"] .e98-card strong{font-size:21px}
 :root[data-signal-card-size="normal"] .yk-signal-card,:root[data-signal-card-size="normal"] .e98-card,:root[data-signal-card-size="normal"] .signal-card{font-size:12px}
+
+.signal-card.signal-buy{border-color:rgba(48,215,145,.72);box-shadow:inset 3px 0 #20c98a}
+.signal-card.signal-sell{border-color:rgba(255,89,103,.72);box-shadow:inset 3px 0 #ff5967}
+.signal-card.signal-wait{border-color:rgba(233,188,72,.72);box-shadow:inset 3px 0 #e9bc48}
+.signal-card.signal-buy .signal-head strong{color:#49d6a0}
+.signal-card.signal-sell .signal-head strong{color:#ff7788}
+.signal-card.signal-wait .signal-head strong{color:#e9bc48}
