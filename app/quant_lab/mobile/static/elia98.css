@@ -94,3 +94,9 @@ footer{text-align:center;color:#91a5bd;font-size:11px;margin-top:20px}
  .elia98-output-row .price-grid{grid-template-columns:1fr!important}
  .elia98-output-row .price-cell.entry strong,.elia98-output-row .price-cell.stop strong,.elia98-output-row .price-cell.target strong{font-size:20px!important}
 }
+
+.elia98-header-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.elia98-retry{border:1px solid #6b87ae;border-radius:10px;padding:9px 12px;background:#1a3150;color:#eaf4ff;font-weight:800;font-size:12px}
+.elia98-retry:disabled{opacity:.55}
+.elia98-market-state{margin:12px 0;padding:12px 14px;border:1px solid #405b78;border-radius:12px;background:#102239;color:#dcecff;font-size:13px;line-height:2;overflow-wrap:anywhere}
+.elia98-market-state strong{color:#8bc4ff}
