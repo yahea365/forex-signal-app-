@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from .turning_point_labels import label_future_path_extrema
-from .turning_point_forecast import _validate_bars
+from .turning_point_forecast import _validate_bars, bootstrap_path_extrema
 
 MODEL_ID = "EMPIRICAL_BOOTSTRAP_OHLC_PATH_EXTREMA_V1"
 MODEL_SOURCE_PATH = Path(__file__).with_name("turning_point_forecast.py")
@@ -246,6 +246,12 @@ def record_forecast(
     if forecast.get("execution_enabled") is not False:
         raise ValueError("EXECUTION_MUST_REMAIN_DISABLED")
     _validate_forecast_record_inputs(bars=bars, forecast=forecast, data_cutoff_ts_ms=data_cutoff_ts_ms, horizon_steps=horizon_steps, frame_ms=frame_ms)
+    recomputed_forecast = bootstrap_path_extrema(
+        bars, horizon_steps, frame_ms=frame_ms,
+        snapshot_id=snapshot_id, simulations=int(forecast.get("simulation_count", 0)),
+    )
+    if _canonical(recomputed_forecast) != _canonical(forecast):
+        raise ValueError("FORECAST_OUTPUT_NOT_REPRODUCIBLE_FROM_FROZEN_INPUTS")
     issued = int(issued_at_ms if issued_at_ms is not None else time.time() * 1000)
     if issued < data_received_at_ms:
         raise ValueError("ISSUED_BEFORE_DATA_RECEIPT")
