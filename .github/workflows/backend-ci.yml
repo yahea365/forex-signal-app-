@@ -2,7 +2,7 @@ name: Verify online backend and Docker image
 
 on:
   push:
-    branches: [main, "feature/online-cloud-deployment"]
+    branches: [main, "feature/online-cloud-deployment", "fix/online-apk-runtime-config-android14-20261215"]
     paths:
       - "app/**"
       - "tests/**"
@@ -52,6 +52,7 @@ jobs:
         run: |
           node --check app/static/api-base.js
           node --check app/static/sw.js
+          node --check app/quant_lab/mobile/static/quant.js
           python - <<'PY'
           from html.parser import HTMLParser
           from pathlib import Path
