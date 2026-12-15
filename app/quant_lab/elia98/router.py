@@ -204,9 +204,10 @@ def elia98_market_snapshot() -> dict:
     }
 
 
-@router.get("/elia98", include_in_schema=False, name="elia98_page")
-def elia98_page():
-    return FileResponse(MOBILE_DIR / "elia98.html")
+@router.get("/yk65", include_in_schema=False, name="yk65_page")
+@router.get("/elia98", include_in_schema=False, name="yk65_legacy_page")
+def yk65_page():
+    return FileResponse(MOBILE_DIR / "yk65.html")
 
 
 @router.get("/api/elia98/research-engines", name="elia98_research_engines")
