@@ -555,6 +555,9 @@ class ScalpTracker:
 class ScalpMetrics:
     @staticmethod
     def summary(closed: list[ScalpCandidate]) -> dict:
+        # Invalid legacy stops are quarantined and excluded from performance metrics.
+        closed = [candidate for candidate in closed
+                  if candidate.status != "INVALID_SL_QUARANTINED"]
         if not closed: return {"n": 0, "execution_enabled": False}
         n = len(closed)
         wins = sum(1 for c in closed if (c.pnl_pips or 0) > 0)
