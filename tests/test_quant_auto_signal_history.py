@@ -98,6 +98,7 @@ def test_legacy_false_sl_is_repaired_and_quarantined_not_counted_as_loss(tmp_pat
     update_signal_history(analysis,{"quotes":{"USDJPY":{"bid":161.900,"ask":161.902}}},db)
     con=sqlite3.connect(db)
     con.execute("UPDATE signals SET stop_loss=161.698,status='SL',reason='حد ضرر لمس شد'")
+    con.execute("DELETE FROM schema_migrations WHERE version='directional_stop_loss_v1'")
     con.commit(); con.close()
     history=list_signal_history(path=db)
     item=history["items"][0]
