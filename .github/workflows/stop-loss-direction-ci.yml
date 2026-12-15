@@ -1,6 +1,16 @@
 name: ELIA QUANT stop-loss direction regression
 
 on:
+  push:
+    branches:
+      - fix/elia-stop-loss-direction-20261215
+    paths:
+      - "app/quant_lab/auto_signal_history.py"
+      - "app/quant_lab/scalping.py"
+      - "tests/test_quant_auto_signal_history.py"
+      - "tests/test_quant_scalping.py"
+      - "tests/test_quant_exit_committee.py"
+      - ".github/workflows/stop-loss-direction-ci.yml"
   pull_request:
     branches:
       - release/elia-quant-android14-staging-20261212
@@ -9,6 +19,7 @@ on:
       - "app/quant_lab/scalping.py"
       - "tests/test_quant_auto_signal_history.py"
       - "tests/test_quant_scalping.py"
+      - "tests/test_quant_exit_committee.py"
       - ".github/workflows/stop-loss-direction-ci.yml"
 
 permissions:
