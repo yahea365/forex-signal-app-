@@ -35,7 +35,12 @@ def _finite(value: Any) -> bool:
 
 def _validated_bars(snapshot: dict, symbol: str, frame: str) -> list[dict] | None:
     root = snapshot.get("bars")
-    rows = ((root or {}).get(symbol) or {}).get(frame) if isinstance(root, dict) else None
+    if not isinstance(root, dict):
+        return None
+    symbol_root = root.get(symbol)
+    if not isinstance(symbol_root, dict):
+        return None
+    rows = symbol_root.get(frame)
     if not isinstance(rows, list) or len(rows) < 60:
         return None
     out = []
