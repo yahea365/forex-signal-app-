@@ -205,18 +205,23 @@ def elia98_market_snapshot() -> dict:
 
 
 @router.get("/yk65", include_in_schema=False, name="yk65_page")
-@router.get("/elia98", include_in_schema=False, name="yk65_legacy_page")
 def yk65_page():
     return FileResponse(MOBILE_DIR / "yk65.html")
 
 
-@router.get("/api/elia98/research-engines", name="elia98_research_engines")
+@router.get("/elia98", include_in_schema=False, name="elia98_page")
+def elia98_page():
+    return FileResponse(MOBILE_DIR / "elia98.html")
+
+
+@router.get("/api/yk65/research-engines", name="yk65_research_engines")
+@router.get("/api/elia98/research-engines", name="elia98_research_engines_legacy")
 def elia98_research_engines() -> dict:
-    """Run the eight isolated research diagnostics on the shared read-only snapshot."""
+    """Run the eight isolated YK65 diagnostics on the shared read-only snapshot."""
     snapshot, market = _shared_quant_snapshot()
     outputs = run_research_engines(snapshot)
     return {
-        "module": "ELIA 98",
+        "module": "YK65",
         "engine_count": 8,
         "output_count": len(outputs),
         "state": "RESEARCH_SHADOW" if snapshot and snapshot.get("data_valid") is True else "WAIT_DATA",
