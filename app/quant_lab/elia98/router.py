@@ -19,7 +19,7 @@ from .engine_contracts import build_decisions
 from .strategies import ENGINES, run_all_engines
 from .macro_context import annotate_engine_outputs
 from .research_manifest import get_research_manifest
-from ..yk65.research_engines import run_research_engines, _validated_bars
+from ..yk65.research_engines import run_research_engines
 from .turning_point_forecast import bootstrap_path_extrema
 from .forecast_ledger import record_forecast, record_outcome, list_forecasts, ledger_status
 from .turning_point_labels import label_future_path_extrema, LABEL_POLICY_VERSION
@@ -89,6 +89,36 @@ def _shared_quant_snapshot(cache: dict[str, Any] | None = None) -> tuple[dict[st
     except Exception as exc:
         return None, {"state": "WAIT", "reason": type(exc).__name__,
                       "read_only": True, "execution_enabled": False}
+
+
+def _elia98_validated_bars(snapshot: dict, symbol: str, frame: str) -> list[dict] | None:
+    """ELIA 98's own completed-bar validator; deliberately independent of YK65."""
+    root = snapshot.get("bars")
+    symbol_root = root.get(symbol) if isinstance(root, dict) else None
+    rows = symbol_root.get(frame) if isinstance(symbol_root, dict) else None
+    if not isinstance(rows, list) or len(rows) < 60:
+        return None
+    out = []
+    previous_ts = -1
+    for row in rows:
+        if not isinstance(row, dict):
+            return None
+        ts = row.get("ts")
+        values = [row.get(key) for key in ("open", "high", "low", "close")]
+        if not isinstance(ts, int) or isinstance(ts, bool) or ts <= previous_ts:
+            return None
+        if row.get("complete") is False:
+            return None
+        if not all(isinstance(value, (int, float)) and not isinstance(value, bool)
+                   and value > 0 and value == value and abs(value) != float("inf")
+                   for value in values):
+            return None
+        op, high, low, close = map(float, values)
+        if low > min(op, close) or high < max(op, close) or low > high:
+            return None
+        previous_ts = ts
+        out.append({"ts": ts, "open": op, "high": high, "low": low, "close": close})
+    return out
 
 
 def build_status() -> dict:
@@ -250,7 +280,7 @@ def elia98_create_first_slice_forecast() -> dict:
     # Validate only the inputs required by this pre-registered EURUSD/M5 slice.
     # Other symbols/timeframes remain relevant to the broader module, not this experiment.
     slice_snapshot = {**snapshot, "data_valid": True}
-    bars = _validated_bars(slice_snapshot, "EURUSD", "M5")
+    bars = _elia98_validated_bars(slice_snapshot, "EURUSD", "M5")
     if not bars:
         raise HTTPException(status_code=503, detail="EURUSD_M5_CLOSED_BARS_NOT_READY")
     frame_ms = 300_000
@@ -315,7 +345,7 @@ def elia98_validate_forecast_outcome(forecast_id: str) -> dict:
         if not snapshot or snapshot.get("provider") != "ELIA_QUANT_SHARED_READ_ONLY":
             raise HTTPException(status_code=503, detail="ELIA_QUANT_SHARED_MARKET_DATA_NOT_READY")
         slice_snapshot = {**snapshot, "data_valid": True}
-        bars = _validated_bars(slice_snapshot, "EURUSD", item["timeframe"])
+        bars = _elia98_validated_bars(slice_snapshot, "EURUSD", item["timeframe"])
         if not bars:
             raise HTTPException(status_code=503, detail="EURUSD_FUTURE_BARS_NOT_READY")
         origin = int(item["data_cutoff_ts_ms"])
