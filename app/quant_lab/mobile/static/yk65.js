@@ -24,11 +24,13 @@ frames.forEach(frame=>{
  chart.innerHTML='<path d="M25 35H675M25 120H675M25 205H675" stroke="#29415d"/><polygon points="'+upper+' '+lower+'" fill="#5ca9ff" opacity=".18"/><polyline points="'+median+'" fill="none" stroke="#49d6a0" stroke-width="3"/><text x="30" y="18" fill="#a8bbd2">q05–q95 · میانه q50</text>';
  const turns=Array.isArray(layer.turning_candidates)?layer.turning_candidates:[];
  const refs=Array.isArray(layer.support_resistance)?layer.support_resistance:[];
+ const interactions=Array.isArray(layer.forecast_interactions)?layer.forecast_interactions:[];
  const fmtTime=t=>{try{return new Date(Number(t)).toLocaleString('fa-IR',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});}catch(_){return '—';}};
  const points=rows.map(r=>'<div class="yk-row">گام '+r.step+' · قیمت میانه '+fmt(r.q50)+' · بازه '+fmt(r.q05)+' تا '+fmt(r.q95)+' · زمان '+esc(fmtTime(r.event_time_ms))+'</div>').join('');
  const turnHtml=turns.length?turns.map(t=>'<div class="yk-row">نقطه خم احتمالی · '+esc(t.candidate_type)+' · '+fmt(t.price_q50)+' · '+esc(fmtTime(t.event_time_ms))+'</div>').join(''):'<div class="yk-row">در مسیر میانه، نقطه خم معناداری استخراج نشد.</div>';
  const refHtml=refs.slice(0,8).map(r=>'<div class="yk-row">'+esc(r.kind)+' · '+fmt(r.lower)+' تا '+fmt(r.upper)+' · برخورد تاریخی: '+r.touch_count+'</div>').join('');
- textBox.innerHTML='<div class="yk-row">'+esc(layer.label||frame)+' · '+esc(layer.state||'WAIT')+' · '+rows.length+' گام آینده</div>'+points+turnHtml+refHtml;
+ const interactionHtml=interactions.slice(0,12).map(r=>'<div class="yk-row">برخورد احتمالی بازه پیش‌بینی با '+esc(r.zone_kind)+' · گام '+r.step+' · '+fmt(r.zone_lower)+' تا '+fmt(r.zone_upper)+' · '+esc(fmtTime(r.event_time_ms))+' · واکنش هنوز تأیید نشده</div>').join('');
+ textBox.innerHTML='<div class="yk-row">'+esc(layer.label||frame)+' · '+esc(layer.state||'WAIT')+' · '+rows.length+' گام آینده</div>'+points+turnHtml+interactionHtml+refHtml;
 });
 $('ykPathStatus').textContent='وضعیت نقشه: '+esc(map.state||'UNKNOWN')+' · مدل: '+esc(map.model||'YK65')+' · احتمال‌ها کالیبره نشده‌اند؛ مسیرهای قیمت، سناریوهای پژوهشی هستند.';
 }
