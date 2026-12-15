@@ -21,7 +21,8 @@ from .macro_context import annotate_engine_outputs
 from .research_manifest import get_research_manifest
 from .research_engines import run_research_engines, _validated_bars
 from .turning_point_forecast import bootstrap_path_extrema
-from .forecast_ledger import record_forecast, list_forecasts, ledger_status
+from .forecast_ledger import record_forecast, record_outcome, list_forecasts, ledger_status
+from .turning_point_labels import label_future_path_extrema, LABEL_POLICY_VERSION
 
 router = APIRouter(tags=["ELIA 98 isolated module"])
 MOBILE_DIR = Path(__file__).resolve().parents[1] / "mobile"
@@ -285,6 +286,72 @@ def elia98_create_first_slice_forecast() -> dict:
         "execution_enabled": False,
         "can_modify_elia_quant_signals": False,
     }
+
+
+
+@router.post("/api/elia98/forecasts/{forecast_id}/validate", name="elia98_validate_forecast_outcome")
+def elia98_validate_forecast_outcome(forecast_id: str) -> dict:
+    """Attach realized future-path extrema after the full registered window closes."""
+    try:
+        records = list_forecasts(limit=200, symbol="EURUSD")
+        item = next((entry for entry in records["items"] if entry["forecast_id"] == forecast_id), None)
+        if item is None:
+            raise HTTPException(status_code=404, detail="FORECAST_NOT_FOUND")
+        if item.get("outcome") is not None:
+            return {
+                "state": "ALREADY_VALIDATED",
+                "forecast_id": forecast_id,
+                "result_validation": item.get("result_validation"),
+                "outcome_sha256": item.get("outcome_sha256"),
+                "execution_enabled": False,
+            }
+        snapshot, market = _shared_quant_snapshot()
+        if not snapshot or snapshot.get("provider") != "ELIA_QUANT_SHARED_READ_ONLY":
+            raise HTTPException(status_code=503, detail="ELIA_QUANT_SHARED_MARKET_DATA_NOT_READY")
+        slice_snapshot = {**snapshot, "data_valid": True}
+        bars = _validated_bars(slice_snapshot, "EURUSD", item["timeframe"])
+        if not bars:
+            raise HTTPException(status_code=503, detail="EURUSD_FUTURE_BARS_NOT_READY")
+        origin = int(item["data_cutoff_ts_ms"])
+        future = [bar for bar in bars if int(bar["ts"]) >= origin]
+        if len(future) < int(item["horizon_steps"]):
+            raise HTTPException(status_code=409, detail="FUTURE_WINDOW_INCOMPLETE")
+        future = future[:int(item["horizon_steps"])]
+        observed = int(snapshot.get("received_at_ms") or 0)
+        try:
+            outcome = label_future_path_extrema(
+                future, forecast_origin_close_ts_ms=origin,
+                horizon_steps=int(item["horizon_steps"]),
+                frame_ms=int(item["frame_ms"]),
+                observed_through_ts_ms=observed,
+            )
+            saved = record_outcome(
+                forecast_id=forecast_id, observed_through_ts_ms=observed,
+                label_policy_version=LABEL_POLICY_VERSION, outcome=outcome,
+            )
+        except ValueError as exc:
+            detail = str(exc)
+            status = 409 if detail in {"FUTURE_WINDOW_INCOMPLETE", "FUTURE_WINDOW_NOT_CLOSED"} else 422
+            raise HTTPException(status_code=status, detail=detail)
+        refreshed = next(
+            entry for entry in list_forecasts(limit=200, symbol="EURUSD")["items"]
+            if entry["forecast_id"] == forecast_id
+        )
+        return {
+            "state": saved["state"], "forecast_id": forecast_id,
+            "outcome_record": saved,
+            "result_validation": refreshed["result_validation"],
+            "market_data": {
+                "provider": "ELIA_QUANT_SHARED_READ_ONLY",
+                "snapshot_id": snapshot.get("snapshot_id"),
+                "observed_through_ts_ms": observed, "read_only": True,
+            },
+            "execution_enabled": False,
+        }
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
 
 
 @router.get("/api/elia98/forecasts", name="elia98_forecast_ledger")
