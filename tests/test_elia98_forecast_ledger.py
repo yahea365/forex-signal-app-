@@ -192,4 +192,5 @@ def test_outcome_rejects_tampered_label_and_ledger_exposes_errors(tmp_path):
     assert item["result_validation"]["status"] == "SINGLE_RECORD_ERROR_COMPUTED"
     assert item["result_validation"]["predictive_skill_status"] == "NOT_ESTABLISHED"
     assert item["result_validation"]["metrics"]["future_high"]["absolute_price_error"] >= 0
+    assert item["result_validation"]["metrics"]["future_high"]["mean_pinball_loss"] >= 0
     assert item["result_validation"]["metrics"]["future_low"]["absolute_time_error_bars"] >= 0
