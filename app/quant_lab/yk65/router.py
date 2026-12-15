@@ -64,19 +64,19 @@ def yk65_create_first_slice_forecast(
     cutoff = int(bars[-1]["ts"] + frame_ms)
     received = int(snapshot["received_at_ms"])
     if cutoff > received:
-        raise HTTPException(status_code=409, detail="LATEST_M5_BAR_NOT_CONFIRMED_CLOSED_AT_RECEIPT")
+        raise HTTPException(status_code=409, detail=f"LATEST_{timeframe}_BAR_NOT_CONFIRMED_CLOSED_AT_RECEIPT")
     try:
         forecast = bootstrap_path_extrema(
             bars, horizon_steps, frame_ms=frame_ms,
             snapshot_id=str(snapshot["snapshot_id"]), simulations=512,
         )
         saved = record_forecast(
-            symbol="EURUSD", horizon="SCALP", timeframe="M5",
+            symbol=symbol, horizon=horizon, timeframe=timeframe,
             snapshot_id=str(snapshot["snapshot_id"]), data_cutoff_ts_ms=cutoff,
             data_received_at_ms=received, bars=bars, forecast=forecast,
             horizon_steps=horizon_steps, frame_ms=frame_ms,
-            model_version="1.0.1-research-baseline",
-            config={"bootstrap_sampling": "EMPIRICAL_OHLC_TUPLE_IID",
+            model_version="1.0.2-research-baseline",
+            config={"bootstrap_sampling": "EMPIRICAL_BOOTSTRAP_PATH_EXTREMA",
                     "simulation_count": 512, "no_trade": True},
         )
     except (ValueError, TypeError, ArithmeticError) as exc:
