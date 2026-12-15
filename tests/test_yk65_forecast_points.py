@@ -36,7 +36,10 @@ def test_yk65_bootstrap_forecast_has_six_ordered_price_time_checkpoints():
     for point in checkpoints:
         q = point["price_quantiles"]
         assert q["q05"] <= q["q25"] <= q["q50"] <= q["q75"] <= q["q95"]
-        assert point["scenario_status"] == "BASELINE_PATH_ONLY_NO_SCENARIO_APPROVAL"
+        if point["point_id"] == "A":
+            assert point["scenario_status"] == "OBSERVED_ORIGIN_NOT_A_FUTURE_PREDICTION"
+        else:
+            assert point["scenario_status"] == "BASELINE_PATH_ONLY_NO_SCENARIO_APPROVAL"
 
 
 def test_yk65_A_to_F_spans_current_price_through_shortest_horizon():
@@ -66,7 +69,10 @@ def test_yk65_ledger_accepts_valid_A_to_F_and_rejects_wrong_current_price():
         dict(point, price_quantiles=dict(point["price_quantiles"]))
         for point in forecast["checkpoint_points_A_to_F"]
     ]}
-    corrupted["checkpoint_points_A_to_F"][0]["price_quantiles"]["q50"] += 0.0001
+    corrupted["checkpoint_points_A_to_F"][0]["price_quantiles"] = {
+        key: value + 0.0001
+        for key, value in corrupted["checkpoint_points_A_to_F"][0]["price_quantiles"].items()
+    }
     try:
         _validate_forecast_record_inputs(
             bars=bars, forecast=corrupted, data_cutoff_ts_ms=cutoff,
