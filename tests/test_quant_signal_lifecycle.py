@@ -257,3 +257,23 @@ def test_tp1_touch_creates_explicit_trailing_recommendation_event(tmp_path, monk
     assert recommendation["details"]["execution_enabled"] is False
     listed = history.list_signal_history(path=db)
     assert any(e["event"] == "TP1_TRAILING_RECOMMENDATION" for e in listed["events"])
+
+
+def test_independent_scalp_engine_signal_is_archived_in_unified_history(tmp_path, monkeypatch):
+    monkeypatch.setattr(history.time, "time", lambda: 1_800_000_000)
+    db = str(tmp_path / "signals.sqlite3")
+    analysis = {"symbols": {}, "scalping": {"symbols": {"EURUSD": {
+        "decision": {"action": "SELL", "decision_id": "scalp-123", "confidence": 0.81,
+                     "target": {"entry": 1.1000, "direction": "SELL",
+                                "sl_price": 1.1010, "tp_price": 1.0980},
+                     "reason_codes": ["TEST"]}
+    }}}}
+    result = history.update_signal_history(
+        analysis, {"quotes": {"EURUSD": {"bid": 1.0999, "ask": 1.1001}}}, db
+    )
+    assert result["created_count"] == 1
+    item = history.list_signal_history(path=db)["items"][0]
+    assert item["cycle"] == "SCALP"
+    assert item["engine"] == "SCALP-INDEPENDENT"
+    assert item["direction"] == "SELL"
+    assert item["take_profits"] == [1.0980]
