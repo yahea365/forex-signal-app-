@@ -46,7 +46,7 @@ def test_yk65_hierarchy_keeps_h4_medium_and_wavelets_under_30_minutes():
         for point in layer["points"]:
             assert point["q05"] <= point["q25"] <= point["q50"] <= point["q75"] <= point["q95"]
     assert result["execution_enabled"] is False
-    assert result["probability_claim"] if "probability_claim" in result else True
+    assert result["scientific_status"] == "RESEARCH_BASELINE_NOT_VALIDATED"
 
 
 def test_yk65_missing_sub_30_minute_data_is_partial_not_fabricated():
