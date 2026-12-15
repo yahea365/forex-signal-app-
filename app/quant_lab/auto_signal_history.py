@@ -36,33 +36,41 @@ def _connect(path: str | None = None):
       proposed_direction TEXT, price REAL, message TEXT NOT NULL,
       details_json TEXT NOT NULL)""")
     con.execute("CREATE INDEX IF NOT EXISTS idx_signal_events_created ON signal_events(created_ms DESC)")
-    # One-time, idempotent repair of legacy records created with inverted stops.
-    # A historical SL outcome based on an inverted stop is quarantined, not counted as a loss.
-    legacy_rows = con.execute(
-        "SELECT id,symbol,direction,entry,stop_loss,status,raw_json FROM signals WHERE stop_loss IS NOT NULL"
-    ).fetchall()
-    for legacy in legacy_rows:
-        if _stop_is_directionally_valid(legacy["direction"], legacy["entry"], legacy["stop_loss"]):
-            continue
-        repaired = _repair_stop_loss(legacy["direction"], legacy["entry"], legacy["stop_loss"], legacy["symbol"])
-        if repaired is None:
-            continue
-        try:
-            legacy_raw = json.loads(legacy["raw_json"] or "{}")
-        except (TypeError, ValueError):
-            legacy_raw = {}
-        legacy_raw["stop_loss_original"] = legacy["stop_loss"]
-        legacy_raw["stop_loss_repaired"] = True
-        status = legacy["status"]
-        reason = None
-        if status == "SL":
-            legacy_raw["previous_status"] = "SL"
-            status = "INVALID_SL_QUARANTINED"
-            reason = "نتیجهٔ حد ضرر قبلی به‌دلیل قرارگیری حد ضرر در سمت اشتباه ورود قرنطینه شد؛ زیان معتبر محسوب نمی‌شود."
-        con.execute(
-            "UPDATE signals SET stop_loss=?,status=?,reason=COALESCE(?,reason),raw_json=? WHERE id=?",
-            (repaired, status, reason, json.dumps(legacy_raw, ensure_ascii=False), legacy["id"])
-        )
+    con.execute("""CREATE TABLE IF NOT EXISTS schema_migrations(
+      version TEXT PRIMARY KEY, applied_ms INTEGER NOT NULL)""")
+    migration_done = con.execute(
+        "SELECT 1 FROM schema_migrations WHERE version=?", ("directional_stop_loss_v1",)
+    ).fetchone()
+    if not migration_done:
+        # A historical SL outcome based on an inverted stop is quarantined, not counted as a loss.
+        legacy_rows = con.execute(
+            "SELECT id,symbol,direction,entry,stop_loss,status,raw_json FROM signals WHERE stop_loss IS NOT NULL"
+        ).fetchall()
+        for legacy in legacy_rows:
+            if _stop_is_directionally_valid(legacy["direction"], legacy["entry"], legacy["stop_loss"]):
+                continue
+            repaired = _repair_stop_loss(legacy["direction"], legacy["entry"], legacy["stop_loss"], legacy["symbol"])
+            if repaired is None:
+                continue
+            try:
+                legacy_raw = json.loads(legacy["raw_json"] or "{}")
+            except (TypeError, ValueError):
+                legacy_raw = {}
+            legacy_raw["stop_loss_original"] = legacy["stop_loss"]
+            legacy_raw["stop_loss_repaired"] = True
+            status = legacy["status"]
+            reason = None
+            if status == "SL":
+                legacy_raw["previous_status"] = "SL"
+                status = "INVALID_SL_QUARANTINED"
+                reason = "نتیجهٔ حد ضرر قبلی به‌دلیل قرارگیری حد ضرر در سمت اشتباه ورود قرنطینه شد؛ زیان معتبر محسوب نمی‌شود."
+            con.execute(
+                "UPDATE signals SET stop_loss=?,status=?,reason=COALESCE(?,reason),raw_json=? WHERE id=?",
+                (repaired, status, reason, json.dumps(legacy_raw, ensure_ascii=False), legacy["id"])
+            )
+    
+        con.execute("INSERT INTO schema_migrations(version,applied_ms) VALUES(?,?)",
+                    ("directional_stop_loss_v1", int(time.time() * 1000)))
     con.commit()
     return con
 
