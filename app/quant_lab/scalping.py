@@ -421,6 +421,7 @@ def _repair_scalp_candidate(candidate: ScalpCandidate) -> bool:
     if distance <= max(candidate.entry * 1e-10, 1e-12):
         return False
     candidate.sl_price = candidate.entry - distance if side == "BUY" else candidate.entry + distance
+    candidate.sl_price = round(candidate.sl_price, 3 if candidate.pair.upper().endswith("JPY") else 5)
     return _scalp_stop_valid(side, candidate.entry, candidate.sl_price)
 
 
@@ -456,8 +457,9 @@ class ScalpTracker:
                 if candidate.status == "SL" and not _scalp_stop_valid(candidate.direction, candidate.entry, candidate.sl_price):
                     distance = abs(candidate.sl_price - candidate.entry)
                     if distance > max(candidate.entry * 1e-10, 1e-12):
-                        candidate.sl_price = (candidate.entry - distance if candidate.direction == "BUY"
-                                              else candidate.entry + distance)
+                        candidate.sl_price = round((candidate.entry - distance if candidate.direction == "BUY"
+                                                else candidate.entry + distance),
+                                               3 if candidate.pair.upper().endswith("JPY") else 5)
                     candidate.status = "INVALID_SL_QUARANTINED"
                     candidate.reasons = list(candidate.reasons) + ["INVALID_DIRECTIONAL_STOP_LOSS"]
                     changed = True
