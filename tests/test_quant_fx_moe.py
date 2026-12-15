@@ -121,8 +121,11 @@ def test_usdjpy_fx_moe_uses_three_decimals_and_jpy_pip_costs():
     diag = enrich_fx_moe(market, result, {"now_ms": 1_800_000_000_000,
         "dxy": {"bars": []}}, {})
     assert "USDJPY" in diag["pair_scope"]
-    assert diag["signals_added"] >= 2
-    assert {item["engine"] for item in result["signals"]} >= {"SWING", "MULTI_DAY"}
+    assert diag["signals_added"] >= 1
+    assert "SWING" in {item["engine"] for item in result["signals"]}
+    # This fixture has an exceptionally wide D1 structure; MULTI_DAY is
+    # correctly withheld rather than published with an oversized stop.
+    assert "MULTI_DAY" not in {item["engine"] for item in result["signals"]}
     for signal in result["signals"]:
         assert signal["pip_size"] == 0.01
         assert signal["price_decimals"] == 3
