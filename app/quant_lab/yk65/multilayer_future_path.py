@@ -165,6 +165,21 @@ def _path_layer(rows: list[dict[str, float | int]], frame: str,
                              "upper": center + tolerance, "touch_count": len(cluster),
                              "source": "PAST_COMPLETED_BAR_CLUSTER_NOT_FUTURE_CERTAINTY"})
     refs.sort(key=lambda x: (x["lower"], x["kind"]))
+    interactions = []
+    for point in points:
+        band_low, band_high = float(point["q05"]), float(point["q95"])
+        for zone in refs:
+            if band_high >= float(zone["lower"]) and band_low <= float(zone["upper"]):
+                interactions.append({
+                    "step": point["step"],
+                    "event_time_ms": point["event_time_ms"],
+                    "price_q50": point["q50"],
+                    "zone_kind": zone["kind"],
+                    "zone_lower": zone["lower"],
+                    "zone_upper": zone["upper"],
+                    "touch_status": "FORECAST_ENVELOPE_OVERLAPS_HISTORICAL_REFERENCE_ZONE",
+                    "reaction_status": "UNRESOLVED_REQUIRES_FUTURE_COMPLETED_BAR_EVIDENCE",
+                })
     return {
         "frame": frame, "layer": spec["layer"], "label": spec["label"],
         "state": "RESEARCH_BASELINE_READY", "last_observed_close": last,
@@ -174,7 +189,7 @@ def _path_layer(rows: list[dict[str, float | int]], frame: str,
         "simulation_count": SIMULATIONS, "seed_sha256": seed_hash,
         "model": "EMPIRICAL_BLOCK_BOOTSTRAP_OHLC_RETURN_PATH_V1",
         "points": points, "turning_candidates": turns,
-        "support_resistance": refs,
+        "support_resistance": refs, "forecast_interactions": interactions,
         "assumptions": [
             "past completed OHLC return increments are resampled in short contiguous blocks",
             "future regime transitions and market path dependence are not fully represented",
