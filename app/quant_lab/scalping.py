@@ -455,11 +455,16 @@ class ScalpTracker:
             self._open = valid_open
             for candidate in self._closed:
                 if candidate.status == "SL" and not _scalp_stop_valid(candidate.direction, candidate.entry, candidate.sl_price):
-                    distance = abs(candidate.sl_price - candidate.entry)
-                    if distance > max(candidate.entry * 1e-10, 1e-12):
-                        candidate.sl_price = round((candidate.entry - distance if candidate.direction == "BUY"
-                                                else candidate.entry + distance),
-                                               3 if candidate.pair.upper().endswith("JPY") else 5)
+                    side = str(candidate.direction).upper()
+                    # Never infer SELL for an unknown/corrupt side. Quarantine the
+                    # historical result, but only mirror a stop for an explicit side.
+                    if side in ("BUY", "SELL") and math.isfinite(candidate.entry) and candidate.entry > 0:
+                        distance = abs(candidate.sl_price - candidate.entry)
+                        if math.isfinite(distance) and distance > max(candidate.entry * 1e-10, 1e-12):
+                            candidate.sl_price = round(
+                                candidate.entry - distance if side == "BUY" else candidate.entry + distance,
+                                3 if candidate.pair.upper().endswith("JPY") else 5
+                            )
                     candidate.status = "INVALID_SL_QUARANTINED"
                     candidate.reasons = list(candidate.reasons) + ["INVALID_DIRECTIONAL_STOP_LOSS"]
                     changed = True
