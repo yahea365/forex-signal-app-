@@ -11,7 +11,7 @@ async function refreshResearchEngines(){
   const data=await response.json();
   const labels={E1:'دینامیک قیمت',E2:'ساختار موج',E3:'موجک',E4:'نقاط چرخش',E5:'رژیم و چرخه',E6:'پیش‌بینی آماری یک کندل',E7:'زمینه بین‌بازاری',E8:'عدم‌قطعیت'};
   target.innerHTML=(data.outputs||[]).map(item=>{
-   const detail=item.metrics||item.wave_state||item.wavelet||item.turning_risk||item.regime||item.next_bar_baseline||item.cross_market||item.uncertainty_diagnostics||{};
+   const detail=item.metrics||item.wave_state||item.wavelet||item.turning_risk||item.regime||(item.next_bar_baseline?{baseline:item.next_bar_baseline,probabilistic_price_path:item.probabilistic_price_path}:null)||item.cross_market||item.uncertainty_diagnostics||{};
    return '<div class="elia98-output-row"><b>'+esc(item.engine_id)+' · '+esc(labels[item.engine_id]||item.engine_name||'')+'</b>'+
     '<small>'+esc(item.symbol)+' · '+esc(item.horizon)+' · '+esc(item.timeframe)+' · '+esc(item.state)+'</small>'+
     '<small>'+esc(JSON.stringify(detail))+'</small>'+
