@@ -325,6 +325,64 @@ def _evaluate(engine_id: str, symbol: str, horizon: str, frame: str,
     return result
 
 
+
+def _build_wave_lab(snapshot: dict[str, Any], symbol: str) -> dict[str, Any]:
+    """Build read-only, real-candle D1/H4/M15/M5 wave hierarchy for YK65 UI."""
+    from .wave_hierarchy import attach_parent_waves, identify_atr_adaptive_swings
+
+    specs = {
+        "D1": (86_400_000, "MAJOR_WAVE"),
+        "H4": (14_400_000, "MEDIUM_WAVE"),
+        "M15": (900_000, "WAVELET"),
+        "M5": (300_000, "WAVELET"),
+    }
+    raw: dict[str, dict[str, Any]] = {}
+    for timeframe, (frame_ms, wave_class) in specs.items():
+        bars = _validated_bars(snapshot, symbol, timeframe)
+        if bars is None:
+            raw[timeframe] = {
+                "state": "WAIT", "reason": "VALID_CLOSED_BAR_HISTORY_UNAVAILABLE",
+                "timeframe": timeframe, "wave_class": wave_class,
+                "candles": [], "waves": [], "method_status": "NOT_COMPUTED",
+            }
+            continue
+        structure = identify_atr_adaptive_swings(
+            bars, pip_size=0.0001, atr_period=14, reversal_atr=1.25,
+            timeframe=timeframe, frame_ms=frame_ms, wave_class=wave_class,
+        )
+        raw[timeframe] = {
+            **structure,
+            "candles": [
+                {"ts": b["ts"], "open": b["open"], "high": b["high"],
+                 "low": b["low"], "close": b["close"]}
+                for b in bars[-100:]
+            ],
+            "wavelet_detail_energy": (
+                _wavelet_energies(_returns([b["close"] for b in bars][-129:]))
+                if timeframe in ("M15", "M5") else None
+            ),
+        }
+    if raw["H4"].get("state") == "READY" and raw["D1"].get("state") == "READY":
+        raw["H4"] = attach_parent_waves(raw["H4"], raw["D1"])
+    for timeframe in ("M15", "M5"):
+        if raw[timeframe].get("state") == "READY" and raw["H4"].get("state") == "READY":
+            raw[timeframe] = attach_parent_waves(raw[timeframe], raw["H4"])
+    return {
+        "state": "READY" if raw["H4"].get("state") == "READY" else "PARTIAL",
+        "symbol": symbol,
+        "layers": raw,
+        "hierarchy": {
+            "major": "D1", "medium": "H4",
+            "wavelets": ["M15", "M5"],
+            "wavelet_max_duration_minutes": 30,
+            "H4_is_wavelet": False,
+        },
+        "data_policy": "VALIDATED_CLOSED_REAL_CANDLES_ONLY",
+        "method_status": "CAUSAL_ATR_ADAPTIVE_DESCRIPTIVE_HEURISTIC_NOT_VALIDATED",
+        "predictive_validity": "NOT_ESTABLISHED",
+        "execution_enabled": False,
+    }
+
 def run_research_engines(snapshot: dict[str, Any] | None) -> list[dict[str, Any]]:
     """Run 8 conceptual research engines × 2 pairs × 3 horizons (48 slots)."""
     outputs = []
@@ -346,6 +404,8 @@ def run_research_engines(snapshot: dict[str, Any] | None) -> list[dict[str, Any]
                 item["engine_name"] = next(name for eid, _key, name in ENGINE_SPECS if eid == engine_id)
                 if bars is not None and engine_id in {"E2", "E3", "E6"}:
                     item["chart_series"] = [{"ts": bar["ts"], "close": bar["close"]} for bar in bars[-120:]]
+                if bars is not None and engine_id == "E2":
+                    item["wave_lab"] = _build_wave_lab(snapshot, symbol)
                 if bars is not None and engine_id == "E6":
                     path = (item.get("probabilistic_price_path") or {}).get("path_quantiles") or []
                     if path:
