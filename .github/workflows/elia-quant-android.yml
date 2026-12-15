@@ -138,7 +138,7 @@ jobs:
             > android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk.sha256
 
       - name: Upload ELIA QUANT offline APK
-        if: ${{ github.ref != 'refs/heads/repair/usdjpy-calculation-audit-20261212' && github.head_ref != 'repair/usdjpy-calculation-audit-20261212' && github.ref != 'refs/heads/design/elia-quant-account-polish' && github.head_ref != 'design/elia-quant-account-polish' && github.ref != 'refs/heads/release/elia-quant-android14-staging-20261212' && github.head_ref != 'release/elia-quant-android14-staging-20261212' && github.ref != 'refs/heads/feature/elia-quant-entry-image-holiday-history-v2' && github.head_ref != 'feature/elia-quant-entry-image-holiday-history-v2' }}
+        if: ${{ github.ref != 'refs/heads/repair/usdjpy-calculation-audit-20261212' && github.head_ref != 'repair/usdjpy-calculation-audit-20261212' && github.ref != 'refs/heads/design/elia-quant-account-polish' && github.head_ref != 'design/elia-quant-account-polish' && github.ref != 'refs/heads/release/elia-quant-android14-staging-20261212' && github.head_ref != 'release/elia-quant-android14-staging-20261212' && github.ref != 'refs/heads/feature/elia-quant-entry-image-holiday-history-v2' && github.head_ref != 'feature/elia-quant-entry-image-holiday-history-v2'  && github.ref != 'refs/heads/release/elia-quant-1.4.2-yk65-lifecycle-fix-20261215' && github.head_ref != 'release/elia-quant-1.4.2-yk65-lifecycle-fix-20261215' }}
         uses: actions/upload-artifact@v4
         with:
           name: elia-quant-android-offline-apk
