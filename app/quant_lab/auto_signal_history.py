@@ -263,7 +263,7 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                           "direction": active_swing["direction"], "status": "INVALIDATED",
                           "price": old_price, "reason": close_reason, "updated_ms": now})
                         event_id = str(uuid.uuid4())
-                        message = "برگشت روند تأیید شد؛ سیگنال سویینگ قبلی باطل شد."
+                        message = "ابطال سیگنال: " + close_reason
                         con.execute("""INSERT INTO signal_events
                           (id,created_ms,symbol,signal_id,event_type,previous_direction,proposed_direction,price,message,details_json)
                           VALUES(?,?,?,?,?,?,?,?,?,?)""",
