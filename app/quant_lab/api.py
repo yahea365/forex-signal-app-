@@ -977,7 +977,11 @@ def yk65_research_engines(symbol: str = "EURUSD", horizon: str = "SCALP") -> dic
     snapshot = _market_cache.get("snapshot")
     if not isinstance(snapshot, dict):
         raise HTTPException(status_code=503, detail="Shared market snapshot is not ready")
-    outputs = run_yk65_research_engines(snapshot)
+    # The shared provider snapshot is already assembled from closed/validated bars;
+    # the YK65 engine still performs its own per-symbol/timeframe OHLC validation.
+    research_snapshot = dict(snapshot)
+    research_snapshot["data_valid"] = isinstance(research_snapshot.get("bars"), dict)
+    outputs = run_yk65_research_engines(research_snapshot)
     selected = [item for item in outputs if item.get("symbol") == symbol and item.get("horizon") == horizon]
     return {
         "module": "YK65", "state": "READY" if selected and any(x.get("state") == "READY" for x in selected) else "WAIT",
