@@ -1,0 +1,46 @@
+from app.quant_lab.yk65.research_engines import FORECAST_STEPS
+from app.quant_lab.yk65.wave_hierarchy import identify_atr_adaptive_swings
+
+
+def _bars(scale: float, n: int = 70):
+    rows = []
+    price = 1.1000
+    for i in range(n):
+        # Alternating multi-bar legs create reversals while preserving valid OHLC.
+        phase = (i // 8) % 2
+        drift = scale * (0.0007 if phase == 0 else -0.00065)
+        next_price = price + drift
+        high = max(price, next_price) + scale * 0.00012
+        low = min(price, next_price) - scale * 0.00012
+        rows.append({
+            "ts": 1_700_000_000_000 + i * 14_400_000,
+            "open": price, "high": high, "low": low, "close": next_price,
+        })
+        price = next_price
+    return rows
+
+
+def test_multi_day_horizon_is_five_days_of_h4_bars():
+    assert FORECAST_STEPS["MULTI_DAY"] == 30
+    assert FORECAST_STEPS["MULTI_DAY"] * 4 == 120
+
+
+def test_h4_medium_wave_threshold_scales_with_market_volatility():
+    calm = identify_atr_adaptive_swings(_bars(0.5))
+    volatile = identify_atr_adaptive_swings(_bars(2.0))
+    assert calm["state"] == volatile["state"] == "READY"
+    assert calm["timeframe"] == volatile["timeframe"] == "H4"
+    assert calm["wave_class"] == volatile["wave_class"] == "MEDIUM_WAVE"
+    assert calm["fixed_pip_wave_size"] is False
+    assert volatile["adaptive_reversal_threshold_price"] > calm["adaptive_reversal_threshold_price"]
+
+
+def test_unconfirmed_last_h4_leg_is_not_promoted_to_confirmed_pivot():
+    result = identify_atr_adaptive_swings(_bars(1.0))
+    assert result["state"] == "READY"
+    if result["waves"]:
+        assert result["waves"][-1]["status"] in {
+            "UNCONFIRMED_CURRENT_LEG", "CONFIRMED_BY_LATER_REVERSAL"
+        }
+    assert result["probability"] is None
+    assert result["execution_enabled"] is False
