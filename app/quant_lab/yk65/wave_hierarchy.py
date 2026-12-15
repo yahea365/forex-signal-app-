@@ -74,7 +74,7 @@ def identify_atr_adaptive_swings(bars: list[dict[str, Any]], *, pip_size: float 
             "start_price": clean[origin]["close"], "current_extreme_price": extreme,
             "current_close": last["close"],
             "move_pips": abs(extreme - clean[origin]["close"]) / pip_size,
-            "duration_h4_bars": len(clean) - 1 - origin,
+            "duration_bars": len(clean) - 1 - origin,
             "reversal_threshold_price": threshold,
         })
     return {
@@ -97,6 +97,6 @@ def _make_wave(index: int, direction: str, start: dict, end: dict, extreme: floa
         "start_time_ms": start["ts"], "end_time_ms": end["ts"],
         "start_price": float(start["close"]), "extreme_price": float(extreme),
         "move_pips": abs(signed), "signed_move_pips": signed,
-        "duration_h4_bars": max(1, round((end["ts"] - start["ts"]) / frame_ms)),
+        "duration_bars": max(1, round((end["ts"] - start["ts"]) / frame_ms)),
         "reversal_threshold_price": threshold,
     }
