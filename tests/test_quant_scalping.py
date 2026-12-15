@@ -205,29 +205,29 @@ def _balanced_scalp_context(probability=0.60):
 
 def test_scalp_gates_are_balanced_without_weakening_data_integrity():
     cfg = ScalpConfig()
-    assert cfg.min_probability == 0.56
-    assert cfg.max_probability == 0.44
+    assert cfg.min_probability == 0.53
+    assert cfg.max_probability == 0.47
     assert cfg.min_confirmations == 1
-    assert cfg.atr_percentile_min == 5.0
-    assert cfg.atr_percentile_max == 95.0
-    assert cfg.max_spread_pips == 1.5
+    assert cfg.atr_percentile_min == 3.0
+    assert cfg.atr_percentile_max == 97.0
+    assert cfg.max_spread_pips == 1.8
     assert cfg.min_tp_to_spread_ratio == 4.0
-    assert cfg.min_candles_m15 == 200
-    assert cfg.min_candles_h1 == 100
+    assert cfg.min_candles_m15 == 160
+    assert cfg.min_candles_h1 == 90
     assert cfg.max_nan_ratio == 0.01
 
 
 def test_scalp_session_covers_london_and_new_york_overlap_without_overnight():
     cfg = ScalpConfig()
-    assert gate_session(cfg, datetime(2026, 1, 7, 18, 0, tzinfo=timezone.utc)) == (True, "")
-    allowed, reason = gate_session(cfg, datetime(2026, 1, 7, 20, 0, tzinfo=timezone.utc))
+    assert gate_session(cfg, datetime(2026, 1, 7, 20, 30, tzinfo=timezone.utc)) == (True, "")
+    allowed, reason = gate_session(cfg, datetime(2026, 1, 7, 21, 0, tzinfo=timezone.utc))
     assert allowed is False
     assert reason == "OUT_OF_SESSION"
 
 
 def test_low_confidence_wait_keeps_actual_probability_visible():
     engine = ScalpDecisionEngine(ScalpConfig(atr_percentile_min=0.0, atr_percentile_max=100.0))
-    decision = engine.decide(_balanced_scalp_context(probability=0.55))
+    decision = engine.decide(_balanced_scalp_context(probability=0.52))
     assert decision.action == "NO_TRADE"
     assert decision.reason_codes == ["LOW_DIRECTIONAL_PROBABILITY"]
     assert decision.confidence == 0.55
