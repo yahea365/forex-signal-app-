@@ -60,6 +60,39 @@ def _crossed(direction: str, price: float, level: float, is_stop: bool) -> bool:
         return price <= level if is_stop else price >= level
     return price >= level if is_stop else price <= level
 
+def _record_lifecycle_event(con: sqlite3.Connection, signal_id: str, symbol: str,
+                           event_type: str, message: str, price: float | None,
+                           details: dict[str, Any], now: int) -> None:
+    """Insert a durable, idempotent event attached to one signal."""
+    identity = f"{signal_id}|{event_type}|{message}"
+    event_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()
+    con.execute("""INSERT OR IGNORE INTO signal_events
+      (id,created_ms,symbol,signal_id,event_type,previous_direction,proposed_direction,price,message,details_json)
+      VALUES(?,?,?,?,?,?,?,?,?,?)""",
+      (event_id, now, symbol, signal_id, event_type, None, None, price, message,
+       json.dumps(details, ensure_ascii=False, sort_keys=True)))
+
+
+def _safe_trailing_stop(direction: str, current_stop: Any, proposed_stop: Any,
+                        executable_price: Any) -> float | None:
+    """Accept only a tighter stop that remains on the safe side of the quote."""
+    proposed = _finite_price(proposed_stop)
+    price = _finite_price(executable_price)
+    current = _finite_price(current_stop)
+    if proposed is None or price is None:
+        return None
+    side = str(direction).upper()
+    if side == "BUY":
+        if proposed >= price or (current is not None and proposed <= current):
+            return None
+    elif side == "SELL":
+        if proposed <= price or (current is not None and proposed >= current):
+            return None
+    else:
+        return None
+    return proposed
+
+
 def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                           path: str | None = None) -> dict[str, Any]:
     now = int(time.time() * 1000)
@@ -94,15 +127,22 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                                   "execution_enabled": False, "broker_order_sent": False, "can_close_position": False}
             prior_exit = raw.get("exit_committee") or {}
             candidate = ((exit_committee.get("components") or {}).get("atr_chandelier") or {}).get("candidate_stop")
-            proposed_stop = _finite_price(candidate)
-            if proposed_stop is not None:
+            executable_price = _price(snapshot, row["symbol"], row["direction"])
+            proposed_stop = _safe_trailing_stop(row["direction"], stop, candidate, executable_price)
+            trailing_moved = proposed_stop is not None and (
+                stop is None or abs(proposed_stop - float(stop)) > 1e-10
+            )
+            if trailing_moved:
                 stop = proposed_stop
+                _record_lifecycle_event(
+                    con, row["id"], row["symbol"], "TRAILING_STOP_MOVED",
+                    "تریلینگ و انتقال حد ضرر به " + format(stop, ".3f" if "JPY" in row["symbol"] else ".5f"), executable_price,
+                    {"stored_stop_loss": stop, "previous_stop_loss": row["stop_loss"]}, now
+                )
             raw["exit_committee"] = exit_committee
             con.execute("UPDATE signals SET stop_loss=?,raw_json=?,updated_ms=? WHERE id=?",
                         (stop, json.dumps(raw, ensure_ascii=False), now, row["id"]))
-            changed = (prior_exit.get("action") != exit_committee.get("action")
-                       or (proposed_stop is not None and
-                           (row["stop_loss"] is None or abs(proposed_stop - float(row["stop_loss"])) > 1e-10)))
+            changed = (prior_exit.get("action") != exit_committee.get("action") or trailing_moved)
             if changed and exit_committee.get("state") not in ("HOLD", "UNAVAILABLE", None):
                 event_type = ("EXIT_NOW" if exit_committee.get("action") == "EXIT_NOW"
                               else "EXIT_COMMITTEE_UPDATE")
@@ -136,6 +176,13 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                 ):
                     target_index += 1
                 if target_index > int(row["current_target"]):
+                    for touched_index in range(int(row["current_target"]) + 1, target_index + 1):
+                        target_message = "لمس هدف اول" if touched_index == 1 else f"لمس هدف {touched_index}"
+                        _record_lifecycle_event(
+                            con, row["id"], row["symbol"], f"TP{touched_index}_TOUCHED",
+                            target_message, price,
+                            {"target_index": touched_index, "target_price": targets[touched_index - 1]}, now
+                        )
                     if target_index >= len(targets):
                         new_status = f"TP{target_index}_DONE"
                         reason = f"تمام {target_index} هدف لمس شد"
@@ -149,6 +196,14 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                         exit_committee.get("action_label_fa") or "خروج توسط کمیته خروج"
                     )
             if new_status != status:
+                if new_status == "SL":
+                    _record_lifecycle_event(con, row["id"], row["symbol"], "STOP_LOSS_TOUCHED",
+                        "لمس حد ضرر", price, {"stop_loss": stop}, now)
+                elif new_status in ("INVALIDATED", "EXPIRED", "EXIT_BY_COMMITTEE"):
+                    lifecycle_reason = str(reason or new_status)
+                    _record_lifecycle_event(con, row["id"], row["symbol"], new_status,
+                        "ابطال سیگنال: " + lifecycle_reason if new_status == "INVALIDATED" else lifecycle_reason,
+                        price, {"status": new_status, "reason": lifecycle_reason}, now)
                 con.execute("UPDATE signals SET status=?,current_target=?,updated_ms=?,outcome_price=?,reason=? WHERE id=?",
                     (new_status, target_index, now, price, reason, row["id"]))
                 transitions.append({"id": row["id"], "symbol": row["symbol"], "direction": row["direction"],
@@ -208,7 +263,7 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                           "direction": active_swing["direction"], "status": "INVALIDATED",
                           "price": old_price, "reason": close_reason, "updated_ms": now})
                         event_id = str(uuid.uuid4())
-                        message = "برگشت روند تأیید شد؛ سیگنال سویینگ قبلی باطل شد."
+                        message = "ابطال سیگنال: " + close_reason
                         con.execute("""INSERT INTO signal_events
                           (id,created_ms,symbol,signal_id,event_type,previous_direction,proposed_direction,price,message,details_json)
                           VALUES(?,?,?,?,?,?,?,?,?,?)""",
@@ -304,7 +359,12 @@ def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = 
               "model_version": raw.get("model_version"), "motor_observers": raw.get("motor_observers") or [],
               "entry": r["entry"], "stop_loss": r["stop_loss"], "take_profits": json.loads(r["take_profits_json"]),
               "current_target": r["current_target"], "status": r["status"], "outcome_price": r["outcome_price"],
-              "reason": r["reason"], "exit_committee": raw.get("exit_committee") or {}})
+              "reason": r["reason"], "exit_committee": raw.get("exit_committee") or {},
+              "lifecycle_events": [{"id": e["id"], "event": e["event_type"], "created_ms": e["created_ms"],
+                "message": e["message"], "price": e["price"], "details": json.loads(e["details_json"])}
+                for e in con.execute("""SELECT * FROM signal_events WHERE signal_id=? AND event_type IN
+                  ('TP1_TOUCHED','TP2_TOUCHED','TP3_TOUCHED','TRAILING_STOP_MOVED','STOP_LOSS_TOUCHED','INVALIDATED','EXPIRED','EXIT_BY_COMMITTEE','REVERSAL_CONFIRMED')
+                  ORDER BY created_ms ASC""", (r["id"],)).fetchall()]})
     finally:
         con.close()
     return {"total": total, "open": open_count, "items": items,
