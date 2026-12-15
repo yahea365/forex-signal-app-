@@ -10,10 +10,13 @@ on:
       - fix/elia98-runtime-debug-20261215
       - fix/elia98-live-api-timeout-20261215
       - fix/online-apk-runtime-config-android14-20261215
+      - fix/signal-history-reset-lifecycle-ui-20261215
     paths:
       - "app/quant_lab/elia98/**"
       - "app/quant_lab/mobile/**"
       - "app/quant_lab/api.py"
+      - "app/quant_lab/auto_signal_history.py"
+      - "tests/test_quant_signal_lifecycle.py"
       - "app/quant_lab/scalping.py"
       - "tests/test_quant_scalping.py"
       - "android-offline-shell/**"
@@ -23,6 +26,7 @@ on:
     branches:
       - elia-quant-1.4.2-release-candidate
       - fix/scalp-stop-geometry-and-signal-visuals-20261214
+      - fix/online-apk-runtime-config-android14-20261215
     paths:
       - "app/quant_lab/elia98/**"
       - "app/quant_lab/mobile/**"
