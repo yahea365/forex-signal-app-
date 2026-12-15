@@ -58,5 +58,46 @@ async function refresh(){
   $('outputTable').innerHTML=(data.outputs||[]).map(item=>'<div class="elia98-output-row"><b>'+esc(item.engine_id)+' · '+esc(item.engine_name||'')+'</b><small>'+esc(item.symbol)+' · '+esc(item.horizon)+' · '+esc(item.reason||'')+'</small><small>DXY: '+esc(item.macro_context?.dxy?.pair_alignment||'UNKNOWN')+' · خبر مهم نزدیک: '+esc(item.macro_context?.news?.high_impact_within_15m??0)+'</small><span class="elia98-wait">'+esc(item.side||'WAIT')+'</span><small>ورود: '+esc(item.entry??'—')+' | حدضرر: '+esc(item.stop_loss??'—')+' | اهداف: '+esc((item.take_profits||[]).join(' / ')||'—')+'</small></div>').join('');
  }catch(error){$('moduleState').textContent='اتصال وضعیت ناموفق';$('engineGrid').innerHTML='<p class="elia98-muted">وضعیت ماژول دریافت نشد؛ هیچ سیگنالی ساخته نشده است. '+esc(error.message)+'</p>';$('outputTable').innerHTML='';}
 }
-(async()=>{try{await fetch('/api/elia98/market-snapshot',{method:'GET',cache:'no-store'});}catch(_e){}await refresh();await refreshResearchEngines();await refreshResearchLedger();})();
+async function refreshForecastLedger(){
+ const target=$('forecastLedger');
+ if(!target)return;
+ try{
+  const response=await fetch('/api/elia98/forecasts?limit=30',{method:'GET',cache:'no-store',headers:{'Accept':'application/json'}});
+  if(!response.ok)throw new Error('HTTP '+response.status);
+  const data=await response.json();
+  if(!data.count){target.innerHTML='<p class="elia98-muted">هنوز پیش‌بینی‌ای ثبت نشده است.</p>';return;}
+  target.innerHTML=(data.items||[]).map(item=>{
+   const high=item.forecast?.future_high||{}, low=item.forecast?.future_low||{};
+   const hp=high.price_quantiles||{}, lp=low.price_quantiles||{};
+   const ht=high.time_to_extreme_bars_quantiles||{}, lt=low.time_to_extreme_bars_quantiles||{};
+   return '<div class="elia98-output-row forecast-row"><b>'+esc(item.forecast_id)+'</b>'+
+    '<small>'+esc(new Date(item.issued_at_ms).toLocaleString('fa-IR'))+' · '+esc(item.symbol)+' · '+esc(item.timeframe)+' · '+esc(item.horizon)+'</small>'+
+    '<small>سقف آینده q50: '+esc(Number(hp.q50).toFixed(5))+' · زمان میانه: '+esc(ht.q50)+' کندل</small>'+
+    '<small>کف آینده q50: '+esc(Number(lp.q50).toFixed(5))+' · زمان میانه: '+esc(lt.q50)+' کندل</small>'+
+    '<small>هش داده: '+esc(item.data_sha256)+' · هش مدل: '+esc(item.model_code_sha256)+'</small>'+
+    '<span class="elia98-wait">ثبت قطعی · پژوهشی · غیرقابل معامله</span></div>';
+  }).join('');
+ }catch(error){target.innerHTML='<p class="elia98-muted">دفتر پیش‌بینی بارگذاری نشد: '+esc(error.message)+'</p>';}
+}
+async function createFirstSliceForecast(){
+ const button=$('createForecast'), message=$('forecastMessage');
+ if(!button||button.disabled)return;
+ button.disabled=true;button.textContent='در حال محاسبه و ثبت…';
+ message.textContent='در حال بررسی داده بسته‌شده EUR/USD در حافظه مشترک…';
+ try{
+  const response=await fetch('/api/elia98/forecasts/first-slice',{method:'POST',cache:'no-store',headers:{'Accept':'application/json'}});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.detail||('HTTP '+response.status));
+  const high=data.forecast?.future_high?.price_quantiles||{};
+  const low=data.forecast?.future_low?.price_quantiles||{};
+  message.textContent='پیش‌بینی ثبت شد · شناسه: '+(data.forecast_record?.forecast_id||'')+
+   ' · سقف میانه: '+Number(high.q50).toFixed(5)+' · کف میانه: '+Number(low.q50).toFixed(5)+
+   ' · وضعیت: پژوهشی و تأییدنشده';
+  await refreshForecastLedger();
+ }catch(error){message.textContent='پیش‌بینی ثبت نشد: '+error.message+' · اگر داده کامل یا کندل بسته‌شده در دسترس نباشد، سامانه در حالت انتظار می‌ماند.';}
+ finally{button.disabled=false;button.textContent='ثبت یک پیش‌بینی جدید از داده فعلی';}
+}
+const forecastButton=$('createForecast');
+if(forecastButton)forecastButton.addEventListener('click',createFirstSliceForecast);
+(async()=>{try{await fetch('/api/elia98/market-snapshot',{method:'GET',cache:'no-store'});}catch(_e){}await refresh();await refreshResearchEngines();await refreshResearchLedger();await refreshForecastLedger();})();
 })();
