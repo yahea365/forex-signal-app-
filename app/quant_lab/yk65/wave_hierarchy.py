@@ -5,7 +5,9 @@ from statistics import median
 from typing import Any
 
 def identify_atr_adaptive_swings(bars: list[dict[str, Any]], *, pip_size: float = 0.0001,
-                                 atr_period: int = 14, reversal_atr: float = 1.25) -> dict[str, Any]:
+                                 atr_period: int = 14, reversal_atr: float = 1.25,
+                                 timeframe: str = "H4", frame_ms: int = 14_400_000,
+                                 wave_class: str = "MEDIUM_WAVE") -> dict[str, Any]:
     """Causal descriptive swing detector; confirms a pivot only after threshold reversal."""
     if not isinstance(bars, list) or len(bars) < max(atr_period + 2, 20):
         return {"state": "WAIT", "reason": "INSUFFICIENT_H4_HISTORY", "waves": []}
@@ -76,7 +78,7 @@ def identify_atr_adaptive_swings(bars: list[dict[str, Any]], *, pip_size: float 
             "reversal_threshold_price": threshold,
         })
     return {
-        "state": "READY", "timeframe": "H4", "wave_class": "MEDIUM_WAVE",
+        "state": "READY", "timeframe": timeframe, "wave_class": wave_class,
         "atr14_price": atr, "adaptive_reversal_threshold_price": threshold,
         "adaptive_reversal_threshold_pips": threshold / pip_size,
         "reversal_atr_multiplier": reversal_atr, "median_recent_true_range_price": median_range,
@@ -95,6 +97,6 @@ def _make_wave(index: int, direction: str, start: dict, end: dict, extreme: floa
         "start_time_ms": start["ts"], "end_time_ms": end["ts"],
         "start_price": float(start["close"]), "extreme_price": float(extreme),
         "move_pips": abs(signed), "signed_move_pips": signed,
-        "duration_h4_bars": max(1, round((end["ts"] - start["ts"]) / 14400000)),
+        "duration_h4_bars": max(1, round((end["ts"] - start["ts"]) / frame_ms)),
         "reversal_threshold_price": threshold,
     }
