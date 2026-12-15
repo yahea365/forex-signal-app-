@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 from .turning_point_forecast import bootstrap_path_extrema
+from .multilayer_future_path import build_multilayer_future_path
 from typing import Any
 
 SYMBOLS = ("EURUSD", "GBPUSD")
@@ -340,5 +341,7 @@ def run_research_engines(snapshot: dict[str, Any] | None) -> list[dict[str, Any]
                             "score_status": "UNCALIBRATED_STATISTICAL_BASELINE_NOT_WIN_PROBABILITY",
                             "scientific_status": "NOT_VALIDATED", "execution_enabled": False,
                         }
+                if bars is not None and engine_id == "E6":
+                    item["multilayer_future_path"] = build_multilayer_future_path(snapshot, symbol)
                 outputs.append(item)
     return outputs
