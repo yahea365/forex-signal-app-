@@ -86,3 +86,16 @@ def test_research_engine_api_is_read_only_and_returns_all_slots_when_data_is_una
     assert payload["execution_enabled"] is False
     assert payload["can_modify_elia_quant_signals"] is False
     assert all(item["state"] == "WAIT" for item in payload["outputs"])
+
+
+
+def test_malformed_snapshot_shapes_fail_closed_without_raising():
+    for snapshot in (
+        {"data_valid": True, "bars": []},
+        {"data_valid": True, "bars": {"EURUSD": []}},
+        {"data_valid": True, "bars": {"EURUSD": "not-a-frame-map"}},
+        {"data_valid": True, "bars": {"EURUSD": {"M5": "not-a-list"}}},
+    ):
+        outputs = run_research_engines(snapshot)
+        assert len(outputs) == 48
+        assert all(item["state"] == "WAIT" for item in outputs)
