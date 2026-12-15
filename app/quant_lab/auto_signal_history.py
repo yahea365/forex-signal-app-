@@ -251,7 +251,7 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                     (new_status, target_index, now, price, reason, row["id"]))
                 transitions.append({"id": row["id"], "symbol": row["symbol"], "direction": row["direction"],
                                     "status": new_status, "price": price, "reason": reason, "updated_ms": now})
-                if new_status == "TP1" and target_index >= 1:
+                if int(row["current_target"]) < 1 and target_index >= 1:
                     # TP1 is a recommendation point, not an automatic stop change/order.
                     message = "هدف اول لمس شد؛ توصیه: حد ضرر را با بررسی قیمت اجرایی و ساختار بازار به نقطه امن منتقل و تریلینگ را فعال/به‌روزرسانی کن."
                     event_id = str(uuid.uuid4())
