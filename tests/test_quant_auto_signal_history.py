@@ -54,7 +54,8 @@ def test_inverted_sell_stop_is_mirrored_without_changing_signal_direction_or_tar
     assert item["entry"] == 161.910
     assert item["stop_loss"] == 162.122
     assert item["take_profits"] == [161.669,161.500]
-    assert item["raw"]["stop_loss_repaired"] is True
+    assert analysis["symbols"]["USDJPY"]["signals"][0]["stop_loss"] == 162.122
+    assert analysis["symbols"]["USDJPY"]["signals"][0]["stop_loss_original"] == 161.698
 
 
 def test_inverted_buy_stop_is_mirrored_without_changing_direction_or_targets(tmp_path):
