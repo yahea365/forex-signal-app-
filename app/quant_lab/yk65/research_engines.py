@@ -28,7 +28,7 @@ ENGINE_SPECS = (
     ("E8", "UNCERTAINTY_VALIDATION", "Uncertainty & Validation"),
 )
 Z90 = 1.6448536269514722
-FORECAST_STEPS = {"SCALP": 12, "SWING": 8, "MULTI_DAY": 5}
+FORECAST_STEPS = {"SCALP": 12, "SWING": 8, "MULTI_DAY": 30}  # 30 H4 bars ~= five trading sessions
 
 
 def _finite(value: Any) -> bool:
@@ -175,6 +175,18 @@ def _evaluate(engine_id: str, symbol: str, horizon: str, frame: str,
             "twenty_bar_log_move": move20, "rolling_high_20": hi20,
             "rolling_low_20": lo20, "distance_from_extreme_atr": retracement,
             "pivot_confirmation": "NOT_INFERRED_WITHOUT_FUTURE_BARS",
+        }
+        if frame == "H4":
+            from .wave_hierarchy import identify_atr_adaptive_swings
+            result["medium_wave_structure"] = identify_atr_adaptive_swings(
+                bars, pip_size=0.0001, atr_period=14, reversal_atr=1.25
+            )
+        result["wave_hierarchy"] = {
+            "major_wave_timeframe": "D1",
+            "medium_wave_timeframe": "H4",
+            "wavelet_timeframes": ["M15", "M5"],
+            "wavelet_max_duration_minutes": 30,
+            "medium_waves_are_not_wavelets": True,
         }
     elif engine_id == "E3":
         result["wavelet"] = {
