@@ -14,7 +14,7 @@ function renderOutput(item){
   : '<div class="price-grid">'+priceCell('قیمت ورود',item.entry,'entry')+priceCell('حد ضرر (SL)',item.stop_loss,'stop')+priceCell('هدف ۱ (TP1)',targets[0],'target')+priceCell('هدف ۲ (TP2)',targets[1],'target')+priceCell('هدف ۳ (TP3)',targets[2],'target')+'</div>';
  const reason=item.reason?'<div class="reason">'+esc(item.reason)+'</div>':'';
  const macro='<small>DXY: '+esc(item.macro_context?.dxy?.pair_alignment||'UNKNOWN')+' · خبر مهم نزدیک: '+esc(item.macro_context?.news?.high_impact_within_15m??0)+'</small>';
- return '<article class="elia98-output-row signal-'+sideClass+'"><div class="signal-identity"><div class="pair-name '+pairClass+'">'+esc(pairLabel)+' · '+esc(item.horizon||'')+'</div><small>'+esc(item.engine_id)+' · '+esc(item.engine_name||'')+'</small></div><span class="signal-side '+sideClass+'">'+(side==='BUY'?'▲ ':'':side==='SELL'?'▼ ':'')+esc(side)+'</span>'+macro+prices+reason+'</article>';
+ return '<article class="elia98-output-row signal-'+sideClass+'"><div class="signal-identity"><div class="pair-name '+pairClass+'">'+esc(pairLabel)+' · '+esc(item.horizon||'')+'</div><small>'+esc(item.engine_id)+' · '+esc(item.engine_name||'')+'</small></div><span class="signal-side '+sideClass+'">'+(side==='BUY'?'▲ ':side==='SELL'?'▼ ':'')+esc(side)+'</span>'+macro+prices+reason+'</article>';
 }
 async function refreshResearchLedger(){
  const target=$('researchLedger');if(!target)return;
