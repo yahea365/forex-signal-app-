@@ -167,13 +167,24 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
             # A trailing update may cross entry after profit protection, but it may
             # only tighten: BUY stop never moves down; SELL stop never moves up.
             if proposed_stop is not None and stop is not None:
+                quote_price = _price(snapshot, row["symbol"], row["direction"])
                 improves = (proposed_stop >= float(stop) if row["direction"] == "BUY"
                             else proposed_stop <= float(stop))
-                if improves:
+                # Keep the trailing stop behind the executable quote. A proposed
+                # stop already crossed by price is not a valid new trailing level.
+                safely_behind_market = (
+                    quote_price is not None and
+                    (proposed_stop < quote_price if row["direction"] == "BUY"
+                     else proposed_stop > quote_price)
+                )
+                if improves and safely_behind_market:
                     stop = proposed_stop
                     accepted_stop = True
                 else:
                     exit_committee["candidate_stop_rejected"] = True
+                    exit_committee["candidate_stop_rejected_reason"] = (
+                        "NOT_TIGHTER" if not improves else "NOT_BEHIND_EXECUTABLE_PRICE"
+                    )
             raw["exit_committee"] = exit_committee
             if accepted_stop:
                 trail = raw.get("trailing_stop") or {
@@ -313,13 +324,17 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                           "proposed_direction": direction, "message": message,
                           "signal_id": active_swing["id"], "details": confirmation})
                 # Existing active setup and cooldown still deduplicate same-direction entries.
-                fp = "|".join((symbol, cycle, engine, direction))
-                existing = con.execute("SELECT id FROM signals WHERE fingerprint=? AND status IN ('OPEN','TP1','TP2')", (fp,)).fetchone()
+                # Deduplicate only the same active setup. A changed entry/SL/TP
+                # is a new issued signal and must enter the archive immediately,
+                # including SCALP signals; no time cooldown may suppress it.
+                fp = "|".join((symbol, cycle, engine, direction,
+                               f"{entry:.10g}", f"{stop:.10g}" if stop is not None else "NO_SL",
+                               ",".join(f"{value:.10g}" for value in targets)))
+                existing = con.execute(
+                    "SELECT id FROM signals WHERE fingerprint=? AND status IN ('OPEN','TP1','TP2')",
+                    (fp,)
+                ).fetchone()
                 if existing:
-                    continue
-                cooldown = 15 if "SCALP" in cycle else 240 if "SWING" in cycle else 1440
-                recent = con.execute("SELECT created_ms FROM signals WHERE fingerprint=? ORDER BY created_ms DESC LIMIT 1", (fp,)).fetchone()
-                if recent and now - int(recent["created_ms"]) < cooldown * 60_000:
                     continue
                 ident = str(uuid.uuid4())
                 archived_status = "OPEN" if geometry_valid else "INVALID_STOP_GEOMETRY"
