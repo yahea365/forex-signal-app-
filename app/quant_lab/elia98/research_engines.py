@@ -8,6 +8,7 @@ METHOD-001..070 implementations. No execution or ELIA QUANT writes occur.
 from __future__ import annotations
 
 import math
+from .turning_point_forecast import bootstrap_path_extrema
 from typing import Any
 
 SYMBOLS = ("EURUSD", "GBPUSD")
@@ -211,6 +212,12 @@ def _evaluate(engine_id: str, symbol: str, horizon: str, frame: str,
             "price_zone_status": "STRUCTURAL_REFERENCE_NOT_PREDICTED_TURNING_PRICE",
             "probability": None,
         }
+        result["bootstrap_extrema_forecast"] = bootstrap_path_extrema(
+            bars,
+            FORECAST_STEPS[horizon],
+            frame_ms={"M5": 300_000, "H1": 3_600_000, "H4": 14_400_000}[frame],
+            snapshot_id=snapshot.get("snapshot_id"),
+        )
     elif engine_id == "E5":
         short_vol, long_vol = _std(rs[-10:]), _std(rs[-40:])
         drift, vol = _mean(rs[-20:]), _std(rs[-20:])
