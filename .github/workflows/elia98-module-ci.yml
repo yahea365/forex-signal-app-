@@ -2,7 +2,7 @@ name: ELIA 98 isolated module CI
 
 on:
   pull_request:
-    branches: [baseline/elia-quant-1.4.1-approved-20261213]
+    branches: [fix/scalp-stop-geometry-and-signal-visuals-20261214, baseline/elia-quant-1.4.1-approved-20261213]
     paths:
       - "app/quant_lab/elia98/**"
       - "tests/test_elia98_research_architecture.py"
