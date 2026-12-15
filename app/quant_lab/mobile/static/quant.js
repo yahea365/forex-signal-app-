@@ -858,6 +858,17 @@ $('exportMt4Set').onclick=()=>{
 };
 loadMt4Settings();
 
+// Shared, persistent signal-card sizing across the three independent workspaces.
+const CARD_SIZE_KEY='eliaResearchCardSize';
+function applyResearchCardSize(value){
+ const allowed=['small','normal','large'];const size=allowed.includes(value)?value:'normal';
+ document.documentElement.dataset.signalCardSize=size;
+ try{localStorage.setItem(CARD_SIZE_KEY,size);}catch(_){}
+ const control=$('globalSignalCardSize');if(control)control.value=size;
+}
+applyResearchCardSize((()=>{try{return localStorage.getItem(CARD_SIZE_KEY)||'normal';}catch(_){return 'normal';}})());
+const cardSizeControl=$('globalSignalCardSize');
+if(cardSizeControl)cardSizeControl.addEventListener('change',()=>applyResearchCardSize(cardSizeControl.value));
 refreshLedgerSelect();
 
 window.testNativeNotification=function(){const b=window.FXAndroidBridge;if(!b){alert('اعلان بومی فقط در برنامه اندروید در دسترس است.');return;}try{if(!b.hasNotificationPermission()){b.requestNotificationPermission();alert('اجازه نمایش اعلان را در پنجره اندروید فعال کن؛ سپس دوباره همین دکمه را بزن.');return;}b.showNotification('ELIA QUANT','اعلان‌ها فعال هستند؛ هشدار سیگنال جدید نیز ارسال می‌شود.');}catch(e){alert('اعلان در دسترس نیست: '+e.message);}};
