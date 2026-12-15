@@ -159,12 +159,18 @@ def _evaluate_forecast_against_outcome(forecast, outcome):
         quantiles = predicted["price_quantiles"]
         actual_price, median_price = float(realized["price"]), float(quantiles["q50"])
         median_step, actual_step = float(predicted["time_to_extreme_bars_quantiles"]["q50"]), int(realized["bar_index"])
+        quantile_losses = {}
+        for quantile_key, probability in (("q05", 0.05), ("q25", 0.25), ("q50", 0.50), ("q75", 0.75), ("q95", 0.95)):
+            error = actual_price - float(quantiles[quantile_key])
+            quantile_losses[quantile_key] = max(probability * error, (probability - 1.0) * error)
         result[dimension] = {
             "realized_price": actual_price,
             "predicted_price_q50": median_price,
             "signed_price_error": actual_price - median_price,
             "absolute_price_error": abs(actual_price - median_price),
             "absolute_price_error_pips": abs(actual_price - median_price) / 0.0001,
+            "pinball_loss_by_quantile": quantile_losses,
+            "mean_pinball_loss": sum(quantile_losses.values()) / len(quantile_losses),
             "q05_q95_interval_covered": float(quantiles["q05"]) <= actual_price <= float(quantiles["q95"]),
             "realized_time_bar": actual_step,
             "predicted_time_q50_bar": median_step,
