@@ -124,8 +124,10 @@ def _correlation(a: list[float], b: list[float]) -> float | None:
 
 def _dxy_bars(snapshot: dict, frame: str) -> list[dict] | None:
     root = snapshot.get("bars")
-    if isinstance(root, dict) and isinstance((root.get("DXY") or {}).get(frame), list):
-        return root["DXY"][frame]
+    if isinstance(root, dict):
+        dxy_root = root.get("DXY")
+        if isinstance(dxy_root, dict) and isinstance(dxy_root.get(frame), list):
+            return dxy_root[frame]
     dxy = snapshot.get("dxy")
     if isinstance(dxy, dict):
         rows = dxy.get("bars") or dxy.get("candles")

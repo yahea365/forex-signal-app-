@@ -1,6 +1,24 @@
 (function(){'use strict';
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+async function refreshResearchEngines(){
+ const target=$('researchEngineGrid');
+ if(!target)return;
+ try{
+  const response=await fetch('/api/elia98/research-engines',{method:'GET',cache:'no-store',headers:{'Accept':'application/json'}});
+  if(!response.ok)throw new Error('HTTP '+response.status);
+  const data=await response.json();
+  const labels={E1:'دینامیک قیمت',E2:'ساختار موج',E3:'موجک',E4:'نقاط چرخش',E5:'رژیم و چرخه',E6:'پیش‌بینی آماری یک کندل',E7:'زمینه بین‌بازاری',E8:'عدم‌قطعیت'};
+  target.innerHTML=(data.outputs||[]).map(item=>{
+   const detail=item.metrics||item.wave_state||item.wavelet||item.turning_risk||item.regime||item.next_bar_baseline||item.cross_market||item.uncertainty_diagnostics||{};
+   return '<div class="elia98-output-row"><b>'+esc(item.engine_id)+' · '+esc(labels[item.engine_id]||item.engine_name||'')+'</b>'+
+    '<small>'+esc(item.symbol)+' · '+esc(item.horizon)+' · '+esc(item.timeframe)+' · '+esc(item.state)+'</small>'+
+    '<small>'+esc(JSON.stringify(detail))+'</small>'+
+    '<span class="elia98-wait">RESEARCH ONLY · NOT VALIDATED</span></div>';
+  }).join('')||'<p class="elia98-muted">خروجی پژوهشی موجود نیست.</p>';
+ }catch(error){target.innerHTML='<p class="elia98-muted">موتورهای پژوهشی بارگذاری نشدند: '+esc(error.message)+'</p>';}
+}
 async function refreshResearchLedger(){
  const target=$('researchLedger');
  if(!target)return;
@@ -40,5 +58,5 @@ async function refresh(){
   $('outputTable').innerHTML=(data.outputs||[]).map(item=>'<div class="elia98-output-row"><b>'+esc(item.engine_id)+' · '+esc(item.engine_name||'')+'</b><small>'+esc(item.symbol)+' · '+esc(item.horizon)+' · '+esc(item.reason||'')+'</small><small>DXY: '+esc(item.macro_context?.dxy?.pair_alignment||'UNKNOWN')+' · خبر مهم نزدیک: '+esc(item.macro_context?.news?.high_impact_within_15m??0)+'</small><span class="elia98-wait">'+esc(item.side||'WAIT')+'</span><small>ورود: '+esc(item.entry??'—')+' | حدضرر: '+esc(item.stop_loss??'—')+' | اهداف: '+esc((item.take_profits||[]).join(' / ')||'—')+'</small></div>').join('');
  }catch(error){$('moduleState').textContent='اتصال وضعیت ناموفق';$('engineGrid').innerHTML='<p class="elia98-muted">وضعیت ماژول دریافت نشد؛ هیچ سیگنالی ساخته نشده است. '+esc(error.message)+'</p>';$('outputTable').innerHTML='';}
 }
-(async()=>{try{await fetch('/api/elia98/market-snapshot',{method:'GET',cache:'no-store'});}catch(_e){}await refresh();await refreshResearchLedger();})();
+(async()=>{try{await fetch('/api/elia98/market-snapshot',{method:'GET',cache:'no-store'});}catch(_e){}await refresh();await refreshResearchEngines();await refreshResearchLedger();})();
 })();

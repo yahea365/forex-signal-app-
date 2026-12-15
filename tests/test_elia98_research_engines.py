@@ -68,3 +68,21 @@ def test_cross_market_engine_does_not_claim_causality_without_aligned_dxy():
     rows = [x for x in outputs if x["engine_id"] == "E7"]
     assert all(x["cross_market"]["dxy_return_correlation"] is None for x in rows)
     assert all(x["cross_market"]["relationship_status"] == "ASSOCIATION_ONLY_NOT_CAUSAL" for x in rows)
+
+
+def test_research_engine_api_is_read_only_and_returns_all_slots_when_data_is_unavailable():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.quant_lab.elia98.router import router
+
+    app = FastAPI()
+    app.include_router(router)
+    response = TestClient(app).get("/api/elia98/research-engines")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["engine_count"] == 8
+    assert payload["output_count"] == 48
+    assert payload["state"] == "WAIT_DATA"
+    assert payload["execution_enabled"] is False
+    assert payload["can_modify_elia_quant_signals"] is False
+    assert all(item["state"] == "WAIT" for item in payload["outputs"])
