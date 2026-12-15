@@ -164,7 +164,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: ELIA-QUANT-1.4.4-ELIA98-ONLINE-ANDROID14
+          name: ELIA-QUANT-1.4.5-SIGNAL-HISTORY-ANDROID14
           path: |
             android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk
             android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
