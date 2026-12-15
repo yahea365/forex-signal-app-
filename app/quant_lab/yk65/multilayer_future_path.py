@@ -111,12 +111,12 @@ def _path_layer(rows: list[dict[str, float | int]], frame: str,
 
     origin_ms = int(bars[-1]["ts"]) + spec["frame_ms"]
     points = []
-    for step in range(spec["steps"]):
-        values = [path[step] for path in trajectories]
+    for step_index in range(spec["steps"]):
+        values = [path[step_index] for path in trajectories]
         points.append({
-            "step": step + 1,
-            "bars_ahead": step + 1,
-            "event_time_ms": origin_ms + step * spec["frame_ms"],
+            "step": step_index + 1,
+            "bars_ahead": step_index + 1,
+            "event_time_ms": origin_ms + step_index * spec["frame_ms"],
             "q05": _quantile(values, 0.05),
             "q25": _quantile(values, 0.25),
             "q50": _quantile(values, 0.50),
