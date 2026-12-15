@@ -401,6 +401,29 @@ class ScalpDecisionEngine:
         return ScalpDecision(direction, pair, confidence, [], notes, target, snapshot)
 
 
+def _scalp_stop_valid(direction: str, entry: float, stop: float) -> bool:
+    side = str(direction).upper()
+    return ((side == "BUY" and math.isfinite(entry) and math.isfinite(stop) and 0 < stop < entry)
+            or (side == "SELL" and math.isfinite(entry) and math.isfinite(stop) and 0 < entry < stop))
+
+
+def _repair_scalp_candidate(candidate: ScalpCandidate) -> bool:
+    """Validate initial SL; preserve already-armed break-even/profit trailing stops."""
+    side = str(candidate.direction).upper()
+    if side not in ("BUY", "SELL") or not (math.isfinite(candidate.entry) and candidate.entry > 0
+                                            and math.isfinite(candidate.sl_price) and candidate.sl_price > 0):
+        return False
+    if _scalp_stop_valid(side, candidate.entry, candidate.sl_price):
+        return True
+    if candidate.breakeven_armed or candidate.trailing_active:
+        return candidate.sl_price >= candidate.entry if side == "BUY" else candidate.sl_price <= candidate.entry
+    distance = abs(candidate.sl_price - candidate.entry)
+    if distance <= max(candidate.entry * 1e-10, 1e-12):
+        return False
+    candidate.sl_price = candidate.entry - distance if side == "BUY" else candidate.entry + distance
+    return _scalp_stop_valid(side, candidate.entry, candidate.sl_price)
+
+
 class ScalpTracker:
     """Persistent shadow tracker; no order routing or broker mutation."""
     def __init__(self, cfg: ScalpConfig | None = None, path: str | Path | None = None):
@@ -430,7 +453,11 @@ class ScalpTracker:
                     changed = True
             self._open = valid_open
             for candidate in self._closed:
-                if not _scalp_stop_valid(candidate.direction, candidate.entry, candidate.sl_price):
+                if candidate.status == "SL" and not _scalp_stop_valid(candidate.direction, candidate.entry, candidate.sl_price):
+                    distance = abs(candidate.sl_price - candidate.entry)
+                    if distance > max(candidate.entry * 1e-10, 1e-12):
+                        candidate.sl_price = (candidate.entry - distance if candidate.direction == "BUY"
+                                              else candidate.entry + distance)
                     candidate.status = "INVALID_SL_QUARANTINED"
                     candidate.reasons = list(candidate.reasons) + ["INVALID_DIRECTIONAL_STOP_LOSS"]
                     changed = True
