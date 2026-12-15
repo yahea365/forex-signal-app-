@@ -516,6 +516,12 @@ def _candidate(market: Any, symbol: str, cycle: str, experts: dict[str, dict[str
     shift = _num(quote) - risk["entry"]
     risk["entry"] = round(_num(quote), price_decimals)
     risk["stop_loss"] = round(risk["stop_loss"] + shift, price_decimals)
+    tick = 10 ** (-price_decimals)
+    # Quote-side rounding must never collapse or invert the initial protective SL.
+    if direction == "BUY" and risk["stop_loss"] >= risk["entry"]:
+        risk["stop_loss"] = round(risk["entry"] - tick, price_decimals)
+    elif direction == "SELL" and risk["stop_loss"] <= risk["entry"]:
+        risk["stop_loss"] = round(risk["entry"] + tick, price_decimals)
     risk["take_profits"] = [round(x + shift, price_decimals) for x in risk["take_profits"]]
     if not (_num(risk["entry"]) > 0 and
             ((direction == "BUY" and risk["stop_loss"] < risk["entry"] < risk["take_profits"][0]) or
