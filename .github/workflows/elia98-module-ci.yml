@@ -2,7 +2,7 @@ name: ELIA 98 isolated module CI
 
 on:
   pull_request:
-    branches: [baseline/elia-quant-1.4.1-approved-20261213]
+    branches: [release/elia-quant-1.4.2-news-alerts-trailing-staging-20261214, baseline/elia-quant-1.4.1-approved-20261213]
     paths:
       - "app/quant_lab/elia98/**"
       - "tests/test_elia98_research_architecture.py"
@@ -26,7 +26,7 @@ on:
       - "Makefile"
       - ".github/workflows/elia98-module-ci.yml"
   push:
-    branches: [feature/elia98-isolated-module-20261213, feature/elia98-research-integration-20261213]
+    branches: [fix/elia98-live-status-staging-20261215, feature/elia98-isolated-module-20261213, feature/elia98-research-integration-20261213]
     paths:
       - "app/quant_lab/elia98/**"
       - "tests/test_elia98_research_architecture.py"
