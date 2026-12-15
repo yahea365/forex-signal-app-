@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 MODEL_ID = "EMPIRICAL_BOOTSTRAP_OHLC_PATH_EXTREMA_V1"
+MODEL_SOURCE_PATH = Path(__file__).with_name("turning_point_forecast.py")
 LEDGER_SCHEMA_VERSION = "1"
 
 
@@ -61,6 +62,7 @@ def _connect(path: str | None = None) -> sqlite3.Connection:
       frame_ms INTEGER NOT NULL,
       model_id TEXT NOT NULL,
       model_version TEXT NOT NULL,
+      model_code_sha256 TEXT NOT NULL,
       config_json TEXT NOT NULL,
       data_sha256 TEXT NOT NULL,
       forecast_json TEXT NOT NULL,
@@ -92,6 +94,9 @@ def _connect(path: str | None = None) -> sqlite3.Connection:
     BEFORE DELETE ON elia98_forecast_outcomes
     BEGIN SELECT RAISE(ABORT, 'ELIA98_OUTCOME_RECORD_IMMUTABLE'); END;
     """)
+    columns = {row[1] for row in con.execute("PRAGMA table_info(elia98_forecast_records)").fetchall()}
+    if "model_code_sha256" not in columns:
+        con.execute("ALTER TABLE elia98_forecast_records ADD COLUMN model_code_sha256 TEXT NOT NULL DEFAULT ''")
     return con
 
 
@@ -154,9 +159,15 @@ def record_forecast(
     if cfg["simulations"] < 128:
         raise ValueError("BOOTSTRAP_SIMULATION_COUNT_INVALID")
     data_hash = _sha256(bars)
+    model_code_hash = hashlib.sha256(MODEL_SOURCE_PATH.read_bytes()).hexdigest()
+    seed_hash = forecast.get("simulation_seed_sha256")
+    if not isinstance(seed_hash, str) or len(seed_hash) != 64:
+        raise ValueError("BOOTSTRAP_SEED_FINGERPRINT_REQUIRED")
     forecast_payload = {
         "model_id": MODEL_ID,
         "model_version": model_version,
+        "model_code_sha256": model_code_hash,
+        "simulation_seed_sha256": seed_hash,
         "symbol": symbol,
         "horizon": horizon,
         "timeframe": timeframe,
@@ -189,12 +200,12 @@ def record_forecast(
             """INSERT INTO elia98_forecast_records(
               forecast_id,issued_at_ms,symbol,horizon,timeframe,snapshot_id,
               data_cutoff_ts_ms,data_received_at_ms,horizon_steps,frame_ms,
-              model_id,model_version,config_json,data_sha256,forecast_json,
+              model_id,model_version,model_code_sha256,config_json,data_sha256,forecast_json,
               record_sha256,schema_version)
-              VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+              VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (forecast_id, issued, symbol, horizon, timeframe, snapshot_id,
              data_cutoff_ts_ms, data_received_at_ms, horizon_steps, frame_ms,
-             MODEL_ID, model_version, _canonical(cfg).decode(), data_hash,
+             MODEL_ID, model_version, model_code_hash, _canonical(cfg).decode(), data_hash,
              _canonical(forecast).decode(), record_hash, LEDGER_SCHEMA_VERSION),
         )
         con.commit()
@@ -221,7 +232,7 @@ def list_forecasts(*, limit: int = 50, symbol: str = "EURUSD",
         rows = con.execute(
             """SELECT forecast_id,issued_at_ms,symbol,horizon,timeframe,snapshot_id,
                data_cutoff_ts_ms,data_received_at_ms,horizon_steps,frame_ms,
-               model_id,model_version,config_json,data_sha256,forecast_json,
+               model_id,model_version,model_code_sha256,config_json,data_sha256,forecast_json,
                record_sha256,schema_version
                FROM elia98_forecast_records WHERE symbol=?
                ORDER BY issued_at_ms DESC LIMIT ?""",
