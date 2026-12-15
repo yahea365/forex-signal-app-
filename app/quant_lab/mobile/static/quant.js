@@ -242,7 +242,7 @@ async function loadSignalHistory(){
  if(historyFetchInFlight||document.hidden)return;
  historyFetchInFlight=true;
  try{
-  const result=await api('/api/quant/signals/history?limit=300');
+  const result=await api('/api/quant/signals/history?limit=10000');
   const items=result.items||[],events=result.events||[];
   const invalidStops=items.filter(x=>x.status==='INVALID_STOP_GEOMETRY').length;
   $('signalHistorySummary').textContent='کل ثبت‌شده: '+result.total+' · باز: '+result.open+' · حدضرر نامعتبرِ قرنطینه‌شده: '+invalidStops+' · هشدارهای برگشت: '+events.length;
@@ -255,11 +255,12 @@ async function loadSignalHistory(){
    const exit=x.exit_committee||{},parts=exit.components||{},h=parts.hurst||{},ou=parts.ou||{},div=parts.divergence||{},atr=parts.atr_chandelier||{};
    const trail=x.trailing_stop||{},trailCount=Number(trail.updates_count||0);
    const targetProgress='<span class="history-progress">اهداف لمس‌شده: '+Number(x.current_target||0)+' از '+(x.take_profits||[]).length+'</span>';
+   const tp1Recommendation=Number(x.current_target||0)>=1&&Number(x.take_profits||[]).length>1?'<div class="small history-trailing">توصیه پس از TP1: حد ضرر را با قیمت اجرایی بازبینی کن و تریلینگ را فعال/به‌روزرسانی کن؛ این فقط هشدار مدیریتی است و سفارش خودکار ارسال نمی‌شود.</div>':'';
    const trailLine=trailCount?'<div class="small history-trailing">تریلینگ فعال · حد اولیه '+(x.initial_stop_loss==null?'—':fmtPrice(x.symbol,x.initial_stop_loss))+' ← حد جاری '+(x.stop_loss==null?'—':fmtPrice(x.symbol,x.stop_loss))+' · '+trailCount+' به‌روزرسانی</div>':'';
    const exitLine=exit.version?'<div class="small exit-action '+escapeHtml(exit.severity||'')+'">کمیته خروج · '+escapeHtml(exit.action_label_fa||exit.action||exit.state||'—')+' · امتیاز '+Number(exit.score||0)+'/6 · Hurst '+(h.value==null?'—':Number(h.value).toFixed(2))+' · OU Z '+(ou.z_score==null?'—':Number(ou.z_score).toFixed(2))+' · واگرایی '+Number(div.confirmed_timeframes||0)+'/3 · حد ضرر پیشنهادی '+(atr.candidate_stop==null?'—':fmtPrice(x.symbol,atr.candidate_stop))+(exit.news_priority?' · اولویت خبر مهم':'')+(exit.manual_execution_required?' · اقدام دستی لازم است':'')+'</div>':'';
-   return '<article class="signal-card history-signal-card signal-'+(String(x.direction).toUpperCase()==='BUY'?'buy':'sell')+'"><div class="signal-head"><strong>'+escapeHtml(x.symbol)+' · '+escapeHtml(x.direction)+' · '+escapeHtml(x.cycle)+'</strong><b class="'+(x.status==='SL'||x.status==='INVALIDATED'||x.status==='INVALID_STOP_GEOMETRY'||x.status==='EXIT_BY_COMMITTEE'?'badText':x.status==='OPEN'?'wait':'goodText')+'">'+escapeHtml(labels[x.status]||x.status)+'</b></div><div class="motor-line">'+motorBadge(x)+'<span class="small">'+escapeHtml(x.source||'BASE_ENGINE')+'</span></div>'+observerBadges(x)+'<div class="signal-grid"><span class="signal-price entry">ورود: '+fmtPrice(x.symbol,x.entry)+'</span><span class="signal-price stop-loss">حد ضرر جاری: '+(x.stop_loss==null?'—':fmtPrice(x.symbol,x.stop_loss))+'</span><span class="signal-price targets">'+escapeHtml(targets||'هدف ثبت نشده')+'</span><span>موتور: '+escapeHtml(x.engine)+'</span>'+targetProgress+'</div>'+trailLine+exitLine+'<div class="small">ثبت: '+escapeHtml(time)+' · آخرین ارزیابی: '+escapeHtml(evaluated)+' · قیمت ارزیابی: '+escapeHtml(exitPrice)+(x.reason?' · '+escapeHtml(x.reason):'')+'</div></article>';
+   return '<article class="signal-card history-signal-card signal-'+(String(x.direction).toUpperCase()==='BUY'?'buy':'sell')+'"><div class="signal-head"><strong>'+escapeHtml(x.symbol)+' · '+escapeHtml(x.direction)+' · '+escapeHtml(x.cycle)+'</strong><b class="'+(x.status==='SL'||x.status==='INVALIDATED'||x.status==='INVALID_STOP_GEOMETRY'||x.status==='EXIT_BY_COMMITTEE'?'badText':x.status==='OPEN'?'wait':'goodText')+'">'+escapeHtml(labels[x.status]||x.status)+'</b></div><div class="motor-line">'+motorBadge(x)+'<span class="small">'+escapeHtml(x.source||'BASE_ENGINE')+'</span></div>'+observerBadges(x)+'<div class="signal-grid"><span class="signal-price entry">ورود: '+fmtPrice(x.symbol,x.entry)+'</span><span class="signal-price stop-loss">حد ضرر جاری: '+(x.stop_loss==null?'—':fmtPrice(x.symbol,x.stop_loss))+'</span><span class="signal-price targets">'+escapeHtml(targets||'هدف ثبت نشده')+'</span><span>موتور: '+escapeHtml(x.engine)+'</span>'+targetProgress+'</div>'+tp1Recommendation+trailLine+exitLine+'<div class="small">ثبت: '+escapeHtml(time)+' · آخرین ارزیابی: '+escapeHtml(evaluated)+' · قیمت ارزیابی: '+escapeHtml(exitPrice)+(x.reason?' · '+escapeHtml(x.reason):'')+'</div></article>';
   }).join('');
-  const eventLabels={REVERSAL_WATCH:'هشدار احتمال برگشت روند',REVERSAL_CONFIRMED:'برگشت روند تأیید شد · سیگنال قبلی باطل شد',EXIT_NOW:'کمیته خروج · خروج کامل لازم است',EXIT_COMMITTEE_UPDATE:'کمیته خروج · به‌روزرسانی مدیریت سود'};
+  const eventLabels={TP1_TRAILING_RECOMMENDATION:'هدف اول لمس شد · توصیه به تریلینگ',REVERSAL_WATCH:'هشدار احتمال برگشت روند',REVERSAL_CONFIRMED:'برگشت روند تأیید شد · سیگنال قبلی باطل شد',EXIT_NOW:'کمیته خروج · خروج کامل لازم است',EXIT_COMMITTEE_UPDATE:'کمیته خروج · به‌روزرسانی مدیریت سود'};
   const eventCards=events.map(e=>{
    const time=e.created_ms?new Date(e.created_ms).toLocaleString('fa-IR'):'—';
    const directions=(e.previous_direction||'—')+' ← '+(e.proposed_direction||'—'),d=e.details||{},parts=d.components||{},h=parts.hurst||{},ou=parts.ou||{},div=parts.divergence||{};
@@ -286,7 +287,7 @@ async function loadSignalHistory(){
   else if(freshEvents.length){
    const b=window.FXAndroidBridge;
    if(b){try{if(!b.hasNotificationPermission())b.requestNotificationPermission();freshEvents.reverse().forEach(e=>{
-    const title=e.event==='REVERSAL_CONFIRMED'?'ELIA QUANT · ابطال و برگشت تأیید شد':e.event==='EXIT_NOW'?'ELIA QUANT · کمیته خروج · خروج لازم':e.event==='EXIT_COMMITTEE_UPDATE'?'ELIA QUANT · مدیریت سود و حد ضرر متحرک':'ELIA QUANT · هشدار احتمال برگشت';
+    const title=e.event==='TP1_TRAILING_RECOMMENDATION'?'ELIA QUANT · هدف اول لمس شد · توصیه به تریلینگ':e.event==='REVERSAL_CONFIRMED'?'ELIA QUANT · ابطال و برگشت تأیید شد':e.event==='EXIT_NOW'?'ELIA QUANT · کمیته خروج · خروج لازم':e.event==='EXIT_COMMITTEE_UPDATE'?'ELIA QUANT · مدیریت سود و حد ضرر متحرک':'ELIA QUANT · هشدار احتمال برگشت';
     const body=e.symbol+' · '+(e.message||'')+' · امتیاز '+Number((e.details||{}).score||0)+'/6';
     b.showNotification(title,body);
    });}catch(_){}}
