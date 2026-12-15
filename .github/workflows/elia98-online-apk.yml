@@ -17,6 +17,7 @@ on:
       - ".github/workflows/elia98-online-apk.yml"
   pull_request:
     branches:
+      - fix/elia98-scalp-and-signal-visuals-20261214
       - elia-quant-1.4.2-release-candidate
     paths:
       - "app/quant_lab/elia98/**"
