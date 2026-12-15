@@ -34,17 +34,17 @@ class ScalpConfig:
     enabled_pairs: tuple[str, ...] = ("EURUSD", "GBPUSD", "USDJPY")
     timeframes: tuple[str, ...] = ("M15", "H1")
     log_every_tick: bool = False
-    min_candles_m15: int = 200
-    min_candles_h1: int = 100
+    min_candles_m15: int = 160
+    min_candles_h1: int = 90
     max_nan_ratio: float = 0.01
     max_gap_minutes: int = 30
-    sessions_utc: tuple[tuple[str, str], ...] = (("06:00", "20:00"),)
+    sessions_utc: tuple[tuple[str, str], ...] = (("06:00", "21:00"),)
     news_blackout_minutes: int = 30
-    max_spread_pips: float = 1.5
+    max_spread_pips: float = 1.8
     min_tp_to_spread_ratio: float = 4.0
     # Balanced volatility envelope: avoid only dead/extreme markets, not normal sessions.
-    atr_percentile_min: float = 5.0
-    atr_percentile_max: float = 95.0
+    atr_percentile_min: float = 3.0
+    atr_percentile_max: float = 97.0
     atr_period: int = 14
     atr_lookback: int = 200
     tp_min_pips: float = 5.0
@@ -57,8 +57,8 @@ class ScalpConfig:
     breakeven_at_mfe_pips: float = 3.0
     trail_at_mfe_pips: float = 6.0
     trail_gap_pips: float = 2.0
-    min_probability: float = 0.56
-    max_probability: float = 0.44
+    min_probability: float = 0.53
+    max_probability: float = 0.47
     min_confirmations: int = 1
     timeout_minutes: int = 90
     max_concurrent: int = 3
@@ -295,6 +295,11 @@ def gate_trend_alignment(direction: str, h1: pd.DataFrame) -> tuple[bool, str]:
 
 def compute_targets(cfg: ScalpConfig, pair: str, entry: float, direction: str,
                     atr_m15: float, spread_pips: float) -> Optional[ScalpTarget]:
+    direction = str(direction).upper()
+    if direction not in ("BUY", "SELL") or not math.isfinite(entry) or entry <= 0:
+        return None
+    if not math.isfinite(atr_m15) or atr_m15 <= 0 or not math.isfinite(spread_pips) or spread_pips < 0:
+        return None
     ps = pip_size(pair)
     tp = min(cfg.tp_max_pips, max(cfg.tp_min_pips, cfg.tp_atr_mult * atr_m15 / ps))
     sl = min(cfg.sl_max_pips, max(cfg.sl_min_pips, cfg.sl_atr_mult * atr_m15 / ps))
@@ -396,6 +401,30 @@ class ScalpDecisionEngine:
         return ScalpDecision(direction, pair, confidence, [], notes, target, snapshot)
 
 
+def _scalp_stop_valid(direction: str, entry: float, stop: float) -> bool:
+    side = str(direction).upper()
+    return ((side == "BUY" and math.isfinite(entry) and math.isfinite(stop) and 0 < stop < entry)
+            or (side == "SELL" and math.isfinite(entry) and math.isfinite(stop) and 0 < entry < stop))
+
+
+def _repair_scalp_candidate(candidate: ScalpCandidate) -> bool:
+    """Validate initial SL; preserve already-armed break-even/profit trailing stops."""
+    side = str(candidate.direction).upper()
+    if side not in ("BUY", "SELL") or not (math.isfinite(candidate.entry) and candidate.entry > 0
+                                            and math.isfinite(candidate.sl_price) and candidate.sl_price > 0):
+        return False
+    if _scalp_stop_valid(side, candidate.entry, candidate.sl_price):
+        return True
+    if candidate.breakeven_armed or candidate.trailing_active:
+        return candidate.sl_price >= candidate.entry if side == "BUY" else candidate.sl_price <= candidate.entry
+    distance = abs(candidate.sl_price - candidate.entry)
+    if distance <= max(candidate.entry * 1e-10, 1e-12):
+        return False
+    candidate.sl_price = candidate.entry - distance if side == "BUY" else candidate.entry + distance
+    candidate.sl_price = round(candidate.sl_price, 3 if candidate.pair.upper().endswith("JPY") else 5)
+    return _scalp_stop_valid(side, candidate.entry, candidate.sl_price)
+
+
 class ScalpTracker:
     """Persistent shadow tracker; no order routing or broker mutation."""
     def __init__(self, cfg: ScalpConfig | None = None, path: str | Path | None = None):
@@ -411,6 +440,37 @@ class ScalpTracker:
             data = json.loads(self.path.read_text(encoding="utf-8"))
             self._open = [ScalpCandidate.from_dict(x) for x in data.get("open", [])]
             self._closed = [ScalpCandidate.from_dict(x) for x in data.get("closed", [])[-2000:]]
+            changed = False
+            valid_open = []
+            for candidate in self._open:
+                if _repair_scalp_candidate(candidate):
+                    valid_open.append(candidate)
+                    changed = True
+                else:
+                    candidate.status = "INVALID_SL_QUARANTINED"
+                    candidate.reasons = list(candidate.reasons) + ["INVALID_DIRECTIONAL_STOP_LOSS"]
+                    candidate.closed_at = candidate.opened_at
+                    self._closed.append(candidate)
+                    changed = True
+            self._open = valid_open
+            for candidate in self._closed:
+                if candidate.status == "SL" and not _scalp_stop_valid(candidate.direction, candidate.entry, candidate.sl_price):
+                    side = str(candidate.direction).upper()
+                    # Never infer SELL for an unknown/corrupt side. Quarantine the
+                    # historical result, but only mirror a stop for an explicit side.
+                    if side in ("BUY", "SELL") and math.isfinite(candidate.entry) and candidate.entry > 0:
+                        distance = abs(candidate.sl_price - candidate.entry)
+                        if math.isfinite(distance) and distance > max(candidate.entry * 1e-10, 1e-12):
+                            candidate.sl_price = round(
+                                candidate.entry - distance if side == "BUY" else candidate.entry + distance,
+                                3 if candidate.pair.upper().endswith("JPY") else 5
+                            )
+                    candidate.status = "INVALID_SL_QUARANTINED"
+                    candidate.reasons = list(candidate.reasons) + ["INVALID_DIRECTIONAL_STOP_LOSS"]
+                    changed = True
+            self._closed = self._closed[-2000:]
+            if changed:
+                self._save()
         except FileNotFoundError:
             self._open, self._closed = [], []
         except (OSError, ValueError, TypeError, KeyError):
@@ -447,6 +507,9 @@ class ScalpTracker:
         if self.open_count() >= self.cfg.max_concurrent:
             return None
         t = decision.target
+        if (str(t.direction).upper() != decision.action
+                or not _scalp_stop_valid(decision.action, float(t.entry), float(t.sl_price))):
+            return None
         candidate = ScalpCandidate(decision.decision_id, decision.pair, decision.action,
             t.entry, t.tp_pips, t.sl_pips, t.tp_price, t.sl_price, _datetime(ctx.now_utc),
             confidence=decision.confidence, reasons=list(decision.reason_codes))
@@ -455,6 +518,13 @@ class ScalpTracker:
 
     def update(self, candidate: ScalpCandidate, bid: float, ask: float, now: datetime) -> None:
         if candidate.status != "OPEN" or not (0 < bid <= ask): return
+        if not _repair_scalp_candidate(candidate):
+            candidate.status = "INVALID_SL_QUARANTINED"
+            candidate.reasons = list(candidate.reasons) + ["INVALID_DIRECTIONAL_STOP_LOSS"]
+            candidate.closed_at = _datetime(now)
+            if candidate in self._open: self._open.remove(candidate)
+            self._closed.append(candidate); self._save()
+            return
         now = _datetime(now); ps = pip_size(candidate.pair); buy = candidate.direction == "BUY"
         exit_px = bid if buy else ask
         pnl = ((exit_px - candidate.entry) if buy else (candidate.entry - exit_px)) / ps
@@ -490,7 +560,15 @@ class ScalpTracker:
 class ScalpMetrics:
     @staticmethod
     def summary(closed: list[ScalpCandidate]) -> dict:
-        if not closed: return {"n": 0, "execution_enabled": False}
+        # Invalid legacy stops are quarantined and excluded from performance metrics.
+        closed = [candidate for candidate in closed
+                  if candidate.status != "INVALID_SL_QUARANTINED"]
+        if not closed:
+            return {"n": 0, "tp_rate": 0.0, "sl_rate": 0.0,
+                    "breakeven_rate": 0.0, "timeout_rate": 0.0,
+                    "win_rate": 0.0, "mean_mfe_pips": 0.0,
+                    "mean_mae_pips": 0.0, "expectancy_pips": 0.0,
+                    "execution_enabled": False}
         n = len(closed)
         wins = sum(1 for c in closed if (c.pnl_pips or 0) > 0)
         return {"n": n, "tp_rate": round(sum(c.status == "TP" for c in closed)/n, 4),
