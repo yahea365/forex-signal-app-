@@ -21,14 +21,16 @@ def test_yk65_bootstrap_forecast_has_six_ordered_price_time_checkpoints():
     frame_ms = 300_000
     bars = _bars(frame_ms)
     result = bootstrap_path_extrema(
-        bars, 12, frame_ms=frame_ms, snapshot_id="test-y k65", simulations=128
+        bars, 12, frame_ms=frame_ms, snapshot_id="test-yk65", simulations=128
     )
     checkpoints = result["checkpoint_points_A_to_F"]
     assert [point["point_id"] for point in checkpoints] == list("ABCDEF")
-    assert [point["step"] for point in checkpoints] == [2, 4, 6, 8, 10, 12]
+    assert [point["step"] for point in checkpoints] == [0, 2, 5, 7, 10, 12]
+    assert checkpoints[0]["point_role"] == "CURRENT_PRICE_REFERENCE"
+    assert checkpoints[0]["price_quantiles"]["q50"] == bars[-1]["close"]
     assert [point["event_time_ms"] for point in checkpoints] == [
-        bars[-1]["ts"] + frame_ms + (step - 1) * frame_ms
-        for step in (2, 4, 6, 8, 10, 12)
+        bars[-1]["ts"] + frame_ms + max(0, step - 1) * frame_ms
+        for step in (0, 2, 5, 7, 10, 12)
     ]
     for point in checkpoints:
         q = point["price_quantiles"]
@@ -36,9 +38,11 @@ def test_yk65_bootstrap_forecast_has_six_ordered_price_time_checkpoints():
         assert point["scenario_status"] == "BASELINE_PATH_ONLY_NO_SCENARIO_APPROVAL"
 
 
-def test_yk65_does_not_invent_six_checkpoints_for_short_horizon():
+def test_yk65_A_to_F_spans_current_price_through_shortest_horizon():
     result = bootstrap_path_extrema(
         _bars(), 5, frame_ms=300_000, snapshot_id="short-horizon", simulations=128
     )
-    assert result["checkpoint_points_A_to_F"] == []
+    checkpoints = result["checkpoint_points_A_to_F"]
+    assert [point["point_id"] for point in checkpoints] == list("ABCDEF")
+    assert [point["step"] for point in checkpoints] == [0, 1, 2, 3, 4, 5]
     assert len(result["forecast_path_points"]) == 5
