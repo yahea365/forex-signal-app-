@@ -123,7 +123,8 @@
  <div class="panel">
   <h2>تاریخچه خودکار سیگنال‌ها</h2>
   <p class="muted">ثبت سمت سرور و ارزیابی پیوسته با قیمت قابل‌خروج (BUY با Bid و SELL با Ask). وضعیت‌ها: باز، TP1، TP2، TP3، حد ضرر یا پایان اعتبار. سیگنال تکراری فعال ثبت نمی‌شود.</p>
-  <div class="row"><button id="refreshSignalHistory" class="btn primary">به‌روزرسانی تاریخچه</button><span id="signalHistorySummary" class="small">در انتظار داده</span></div>
+  <div class="row history-actions"><button id="refreshSignalHistory" class="btn primary">به‌روزرسانی تاریخچه</button><button id="clearSignalHistory" class="btn danger" type="button">پاکسازی کامل تاریخچه</button><span id="signalHistorySummary" class="small">در انتظار داده</span></div>
+  <p class="small muted">پاکسازی فقط با واردکردن عبارت تأیید انجام می‌شود و سیگنال‌ها، رویدادها و تاریخچه اسکن را حذف می‌کند؛ داده‌های بازار و تنظیمات برنامه دست‌نخورده می‌مانند.</p>
   <div id="signalHistoryList" class="empty">تاریخچه هنوز بارگذاری نشده است.</div>
  </div>
 <div class="panel ledger-embedded">
