@@ -1,0 +1,318 @@
+"""Append-only ELIA98 forecast ledger, isolated from ELIA QUANT signal state.
+
+Forecast rows are immutable. Outcomes are separate append-only records and are
+created only after the registered future window has closed. This module never
+places orders or writes to ELIA QUANT source caches.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import sqlite3
+import time
+import uuid
+from pathlib import Path
+from typing import Any
+
+MODEL_ID = "EMPIRICAL_BOOTSTRAP_OHLC_PATH_EXTREMA_V1"
+LEDGER_SCHEMA_VERSION = "1"
+
+
+def _db_path(path: str | None = None) -> str:
+    if path:
+        return path
+    configured = os.environ.get("FX_APP_DB_PATH", "").strip()
+    if configured:
+        return configured
+    return str(Path(__file__).resolve().parents[3] / "data" / "fx_app_history.sqlite3")
+
+
+def _canonical(value: Any) -> bytes:
+    return json.dumps(
+        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        allow_nan=False,
+    ).encode("utf-8")
+
+
+def _sha256(value: Any) -> str:
+    return hashlib.sha256(_canonical(value)).hexdigest()
+
+
+def _connect(path: str | None = None) -> sqlite3.Connection:
+    db = _db_path(path)
+    if db != ":memory:":
+        Path(db).expanduser().parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(db, timeout=15)
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA foreign_keys=ON")
+    con.execute("PRAGMA busy_timeout=15000")
+    con.executescript("""
+    CREATE TABLE IF NOT EXISTS elia98_forecast_records (
+      forecast_id TEXT PRIMARY KEY,
+      issued_at_ms INTEGER NOT NULL,
+      symbol TEXT NOT NULL,
+      horizon TEXT NOT NULL,
+      timeframe TEXT NOT NULL,
+      snapshot_id TEXT NOT NULL,
+      data_cutoff_ts_ms INTEGER NOT NULL,
+      data_received_at_ms INTEGER NOT NULL,
+      horizon_steps INTEGER NOT NULL,
+      frame_ms INTEGER NOT NULL,
+      model_id TEXT NOT NULL,
+      model_version TEXT NOT NULL,
+      config_json TEXT NOT NULL,
+      data_sha256 TEXT NOT NULL,
+      forecast_json TEXT NOT NULL,
+      record_sha256 TEXT NOT NULL UNIQUE,
+      schema_version TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_elia98_forecasts_symbol_issued
+      ON elia98_forecast_records(symbol, issued_at_ms);
+    CREATE TABLE IF NOT EXISTS elia98_forecast_outcomes (
+      outcome_id TEXT PRIMARY KEY,
+      forecast_id TEXT NOT NULL UNIQUE
+        REFERENCES elia98_forecast_records(forecast_id),
+      observed_through_ts_ms INTEGER NOT NULL,
+      label_policy_version TEXT NOT NULL,
+      outcome_json TEXT NOT NULL,
+      outcome_sha256 TEXT NOT NULL UNIQUE,
+      recorded_at_ms INTEGER NOT NULL
+    );
+    CREATE TRIGGER IF NOT EXISTS elia98_forecast_no_update
+    BEFORE UPDATE ON elia98_forecast_records
+    BEGIN SELECT RAISE(ABORT, 'ELIA98_FORECAST_RECORD_IMMUTABLE'); END;
+    CREATE TRIGGER IF NOT EXISTS elia98_forecast_no_delete
+    BEFORE DELETE ON elia98_forecast_records
+    BEGIN SELECT RAISE(ABORT, 'ELIA98_FORECAST_RECORD_IMMUTABLE'); END;
+    CREATE TRIGGER IF NOT EXISTS elia98_outcome_no_update
+    BEFORE UPDATE ON elia98_forecast_outcomes
+    BEGIN SELECT RAISE(ABORT, 'ELIA98_OUTCOME_RECORD_IMMUTABLE'); END;
+    CREATE TRIGGER IF NOT EXISTS elia98_outcome_no_delete
+    BEFORE DELETE ON elia98_forecast_outcomes
+    BEGIN SELECT RAISE(ABORT, 'ELIA98_OUTCOME_RECORD_IMMUTABLE'); END;
+    """)
+    return con
+
+
+def record_forecast(
+    *,
+    symbol: str,
+    horizon: str,
+    timeframe: str,
+    snapshot_id: str,
+    data_cutoff_ts_ms: int,
+    data_received_at_ms: int,
+    bars: list[dict[str, Any]],
+    forecast: dict[str, Any],
+    horizon_steps: int,
+    frame_ms: int,
+    model_version: str = "1.0.0-research-baseline",
+    config: dict[str, Any] | None = None,
+    issued_at_ms: int | None = None,
+    path: str | None = None,
+) -> dict[str, Any]:
+    """Persist one point-in-time forecast once; identical records are idempotent."""
+    symbol = str(symbol).upper()
+    if symbol != "EURUSD":
+        raise ValueError("FIRST_SLICE_SYMBOL_MUST_BE_EURUSD")
+    if horizon != "SCALP" or timeframe != "M5":
+        raise ValueError("FIRST_SLICE_MUST_BE_EURUSD_SCALP_M5")
+    if not isinstance(snapshot_id, str) or not snapshot_id.strip():
+        raise ValueError("SNAPSHOT_ID_REQUIRED")
+    for value, code in (
+        (data_cutoff_ts_ms, "DATA_CUTOFF_REQUIRED"),
+        (data_received_at_ms, "DATA_RECEIPT_TIME_REQUIRED"),
+        (horizon_steps, "HORIZON_STEPS_REQUIRED"),
+        (frame_ms, "FRAME_DURATION_REQUIRED"),
+    ):
+        if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+            raise ValueError(code)
+    if data_cutoff_ts_ms > data_received_at_ms:
+        raise ValueError("DATA_CUTOFF_AFTER_DATA_RECEIPT")
+    if not isinstance(bars, list) or len(bars) < 41:
+        raise ValueError("FORECAST_INPUT_BARS_REQUIRED")
+    if not isinstance(forecast, dict) or forecast.get("model") != MODEL_ID:
+        raise ValueError("UNSUPPORTED_FORECAST_MODEL")
+    if forecast.get("calibration_status") != "NOT_CALIBRATED":
+        raise ValueError("UNEXPECTED_CALIBRATION_STATUS")
+    if forecast.get("execution_enabled") is not False:
+        raise ValueError("EXECUTION_MUST_REMAIN_DISABLED")
+    if forecast.get("horizon_steps") != horizon_steps:
+        raise ValueError("FORECAST_HORIZON_MISMATCH")
+    if forecast.get("forecast_origin_close_ts_ms") != data_cutoff_ts_ms:
+        raise ValueError("FORECAST_ORIGIN_DATA_CUTOFF_MISMATCH")
+    issued = int(issued_at_ms if issued_at_ms is not None else time.time() * 1000)
+    if issued < data_received_at_ms:
+        raise ValueError("ISSUED_BEFORE_DATA_RECEIPT")
+    cfg = {
+        "simulations": int(forecast.get("simulation_count", 0)),
+        "horizon_steps": horizon_steps,
+        "frame_ms": frame_ms,
+        **(config or {}),
+    }
+    if cfg["simulations"] < 128:
+        raise ValueError("BOOTSTRAP_SIMULATION_COUNT_INVALID")
+    data_hash = _sha256(bars)
+    forecast_payload = {
+        "model_id": MODEL_ID,
+        "model_version": model_version,
+        "symbol": symbol,
+        "horizon": horizon,
+        "timeframe": timeframe,
+        "snapshot_id": snapshot_id,
+        "data_cutoff_ts_ms": data_cutoff_ts_ms,
+        "data_received_at_ms": data_received_at_ms,
+        "data_sha256": data_hash,
+        "horizon_steps": horizon_steps,
+        "frame_ms": frame_ms,
+        "config": cfg,
+        "forecast": forecast,
+        "issued_at_ms": issued,
+        "scientific_status": "RESEARCH_BASELINE_NOT_VALIDATED",
+        "execution_enabled": False,
+    }
+    record_hash = _sha256(forecast_payload)
+    forecast_id = record_hash[:32]
+    con = _connect(path)
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        existing = con.execute(
+            "SELECT forecast_id, record_sha256 FROM elia98_forecast_records WHERE record_sha256=?",
+            (record_hash,),
+        ).fetchone()
+        if existing:
+            con.commit()
+            return {"state": "ALREADY_RECORDED", "forecast_id": existing["forecast_id"],
+                    "record_sha256": existing["record_sha256"], "immutable": True}
+        con.execute(
+            """INSERT INTO elia98_forecast_records(
+              forecast_id,issued_at_ms,symbol,horizon,timeframe,snapshot_id,
+              data_cutoff_ts_ms,data_received_at_ms,horizon_steps,frame_ms,
+              model_id,model_version,config_json,data_sha256,forecast_json,
+              record_sha256,schema_version)
+              VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (forecast_id, issued, symbol, horizon, timeframe, snapshot_id,
+             data_cutoff_ts_ms, data_received_at_ms, horizon_steps, frame_ms,
+             MODEL_ID, model_version, _canonical(cfg).decode(), data_hash,
+             _canonical(forecast).decode(), record_hash, LEDGER_SCHEMA_VERSION),
+        )
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
+    return {"state": "RECORDED", "forecast_id": forecast_id,
+            "record_sha256": record_hash, "data_sha256": data_hash,
+            "issued_at_ms": issued, "immutable": True}
+
+
+def list_forecasts(*, limit: int = 50, symbol: str = "EURUSD",
+                   path: str | None = None) -> dict[str, Any]:
+    if not isinstance(limit, int) or isinstance(limit, bool):
+        raise ValueError("INVALID_LIMIT")
+    limit = max(1, min(limit, 200))
+    symbol = str(symbol).upper()
+    if symbol != "EURUSD":
+        raise ValueError("UNSUPPORTED_FIRST_SLICE_SYMBOL")
+    con = _connect(path)
+    try:
+        rows = con.execute(
+            """SELECT forecast_id,issued_at_ms,symbol,horizon,timeframe,snapshot_id,
+               data_cutoff_ts_ms,data_received_at_ms,horizon_steps,frame_ms,
+               model_id,model_version,config_json,data_sha256,forecast_json,
+               record_sha256,schema_version
+               FROM elia98_forecast_records WHERE symbol=?
+               ORDER BY issued_at_ms DESC LIMIT ?""",
+            (symbol, limit),
+        ).fetchall()
+    finally:
+        con.close()
+    items = []
+    for row in rows:
+        item = dict(row)
+        item["config"] = json.loads(item.pop("config_json"))
+        item["forecast"] = json.loads(item.pop("forecast_json"))
+        item["immutable"] = True
+        item["scientific_status"] = "RESEARCH_BASELINE_NOT_VALIDATED"
+        item["execution_enabled"] = False
+        items.append(item)
+    return {"items": items, "count": len(items), "persistent": True,
+            "append_only": True, "execution_enabled": False}
+
+
+def record_outcome(
+    *, forecast_id: str, observed_through_ts_ms: int,
+    label_policy_version: str, outcome: dict[str, Any],
+    recorded_at_ms: int | None = None, path: str | None = None,
+) -> dict[str, Any]:
+    """Append a post-window outcome; never alter the original forecast."""
+    if not isinstance(forecast_id, str) or not forecast_id:
+        raise ValueError("FORECAST_ID_REQUIRED")
+    if not isinstance(observed_through_ts_ms, int) or isinstance(observed_through_ts_ms, bool):
+        raise ValueError("OBSERVATION_END_REQUIRED")
+    if not isinstance(label_policy_version, str) or not label_policy_version.strip():
+        raise ValueError("LABEL_POLICY_VERSION_REQUIRED")
+    if not isinstance(outcome, dict):
+        raise ValueError("OUTCOME_OBJECT_REQUIRED")
+    con = _connect(path)
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        row = con.execute(
+            "SELECT data_cutoff_ts_ms,horizon_steps,frame_ms FROM elia98_forecast_records WHERE forecast_id=?",
+            (forecast_id,),
+        ).fetchone()
+        if not row:
+            raise ValueError("FORECAST_NOT_FOUND")
+        required_end = row["data_cutoff_ts_ms"] + row["horizon_steps"] * row["frame_ms"]
+        if observed_through_ts_ms < required_end:
+            raise ValueError("FUTURE_WINDOW_NOT_CLOSED")
+        body = {
+            "forecast_id": forecast_id,
+            "observed_through_ts_ms": observed_through_ts_ms,
+            "label_policy_version": label_policy_version,
+            "outcome": outcome,
+        }
+        digest = _sha256(body)
+        existing = con.execute(
+            "SELECT outcome_id,outcome_sha256 FROM elia98_forecast_outcomes WHERE forecast_id=?",
+            (forecast_id,),
+        ).fetchone()
+        if existing:
+            if existing["outcome_sha256"] != digest:
+                raise ValueError("OUTCOME_ALREADY_RECORDED_DIFFERENT_PAYLOAD")
+            con.commit()
+            return {"state": "ALREADY_RECORDED", "outcome_id": existing["outcome_id"],
+                    "outcome_sha256": digest, "immutable": True}
+        outcome_id = digest[:32]
+        con.execute(
+            """INSERT INTO elia98_forecast_outcomes(
+              outcome_id,forecast_id,observed_through_ts_ms,label_policy_version,
+              outcome_json,outcome_sha256,recorded_at_ms)
+              VALUES(?,?,?,?,?,?,?)""",
+            (outcome_id, forecast_id, observed_through_ts_ms,
+             label_policy_version, _canonical(outcome).decode(), digest,
+             int(recorded_at_ms if recorded_at_ms is not None else time.time() * 1000)),
+        )
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
+    return {"state": "OUTCOME_RECORDED", "outcome_id": outcome_id,
+            "outcome_sha256": digest, "immutable": True}
+
+
+def ledger_status(path: str | None = None) -> dict[str, Any]:
+    con = _connect(path)
+    try:
+        forecasts = int(con.execute("SELECT COUNT(*) FROM elia98_forecast_records").fetchone()[0])
+        outcomes = int(con.execute("SELECT COUNT(*) FROM elia98_forecast_outcomes").fetchone()[0])
+    finally:
+        con.close()
+    return {"forecast_count": forecasts, "outcome_count": outcomes,
+            "persistent": True, "append_only": True,
+            "forecast_rows_mutable": False, "outcome_rows_mutable": False,
+            "execution_enabled": False}
