@@ -240,3 +240,20 @@ def test_trailing_stop_candidate_must_remain_behind_executable_quote(tmp_path, m
     item = history.list_signal_history(path=db)["items"][0]
     assert item["stop_loss"] == 1.0900
     assert item["trailing_stop"]["updates_count"] == 0
+
+
+
+def test_tp1_touch_creates_explicit_trailing_recommendation_event(tmp_path, monkeypatch):
+    monkeypatch.setattr(history.time, "time", lambda: 1_800_000_000)
+    db = str(tmp_path / "signals.sqlite3")
+    initial = {"quotes": {"EURUSD": {"bid": 1.1000, "ask": 1.1002}}}
+    history.update_signal_history(_analysis(), initial, db)
+    target_quote = {"quotes": {"EURUSD": {"bid": 1.1015, "ask": 1.1017}}}
+    result = history.update_signal_history({}, target_quote, db)
+    assert result["transitions"][0]["status"] == "TP1"
+    recommendation = next(x for x in result["exit_events"]
+                          if x["event"] == "TP1_TRAILING_RECOMMENDATION")
+    assert recommendation["details"]["manual_confirmation_required"] is True
+    assert recommendation["details"]["execution_enabled"] is False
+    listed = history.list_signal_history(path=db)
+    assert any(e["event"] == "TP1_TRAILING_RECOMMENDATION" for e in listed["events"])
