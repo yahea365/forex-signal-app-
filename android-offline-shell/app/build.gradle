@@ -15,7 +15,6 @@ if (requestedTasks.contains('online') && !(onlineApiBaseUrl ==~ /^https:\/\/[^\s
 android {
     namespace 'app.forex.signal.analyst'
     compileSdk 35
-
     defaultConfig {
         applicationId fxApplicationId
         minSdk 26
@@ -24,38 +23,56 @@ android {
         versionName fxVersionName
         resValue 'string', 'app_name', fxAppName
         buildConfigField 'String', 'APP_LABEL', '"' + fxAppName.replace('\\', '\\\\').replace('"', '\\"') + '"'
-        // v0.3.2 keeps the latest valid statistical and AI forecasts visible during background refresh.
         buildConfigField 'String', 'FX_API_BASE_URL', '"'+onlineApiBaseUrl.replace('\\', '\\\\').replace('"', '\\"')+'"'
     }
-
     buildFeatures { buildConfig true }
     flavorDimensions += 'runtime'
     productFlavors {
-        offline {
-            dimension 'runtime'
-            versionNameSuffix '-offline'
-        }
-        online {
-            dimension 'runtime'
-            versionNameSuffix '-online'
-        }
+        offline { dimension 'runtime'; versionNameSuffix '-offline' }
+        online { dimension 'runtime'; versionNameSuffix '-online' }
     }
-
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-
     buildTypes {
         debug { applicationIdSuffix '.debug'; versionNameSuffix '-debug' }
         release {
             minifyEnabled false
-            // Signed with the standard local debug key for a directly installable test APK.
             signingConfig signingConfigs.debug
         }
     }
 }
 
+// The WebView reads this asset at runtime. BuildConfig alone is insufficient.
+def runtimeConfigFile = file('src/main/assets/www/static/runtime-config.js')
+tasks.register('writeOnlineRuntimeConfig') {
+    doLast {
+        def base = onlineApiBaseUrl.replaceAll('/+$', '')
+        if (!(base ==~ /^https:\/\/[^\s\/]+(?::[0-9]+)?$/)) {
+            throw new GradleException('Refusing to package an online APK without a valid HTTPS API origin.')
+        }
+        runtimeConfigFile.parentFile.mkdirs()
+        runtimeConfigFile.text = "/* Generated for online Android flavor. */\n" +
+            "(function(root){'use strict';root.FX_RUNTIME_CONFIG=Object.freeze({apiBaseUrl:" +
+            groovy.json.JsonOutput.toJson(base) +
+            ",offlineMode:false,backendStatus:'configured'});})(typeof window!=='undefined'?window:globalThis);\n"
+    }
+}
+tasks.register('writeOfflineRuntimeConfig') {
+    doLast {
+        runtimeConfigFile.parentFile.mkdirs()
+        runtimeConfigFile.text = "/* Generated for offline Android flavor. */\n" +
+            "(function(root){'use strict';root.FX_RUNTIME_CONFIG=Object.freeze({apiBaseUrl:'',offlineMode:true,backendStatus:'not_configured'});})(typeof window!=='undefined'?window:globalThis);\n"
+    }
+}
+tasks.configureEach { task ->
+    if (task.name ==~ /mergeOnline(Debug|Release)Assets/) {
+        task.dependsOn(tasks.named('writeOnlineRuntimeConfig'))
+    } else if (task.name ==~ /mergeOffline(Debug|Release)Assets/) {
+        task.dependsOn(tasks.named('writeOfflineRuntimeConfig'))
+    }
+}
 
 dependencies {
     implementation 'androidx.work:work-runtime:2.9.1'
