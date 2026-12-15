@@ -831,3 +831,24 @@ body[data-theme="light-premium"] .home-page-tile small{color:#60748d}
 .scalp-stop{color:#ff8998;background:#481b29;border:1px solid #e34f66}
 .scalp-target{color:#80efb5;background:#103b2b;border:1px solid #28a66f}
 @media(max-width:520px){.signal-card{padding:17px!important}.signal-card .signal-head strong{font-size:19px!important}.signal-card .signal-grid{grid-template-columns:1fr!important;font-size:17px!important}.signal-card .signal-price{font-size:18px!important}.scalp-levels{grid-template-columns:1fr}.scalp-levels span{font-size:17px!important;padding:12px!important}}
+
+
+/* ELIA QUANT signal archive: compact cards and explicit cleanup affordance */
+.history-actions{align-items:center;flex-wrap:wrap}
+.history-actions .btn{flex:0 1 auto;min-width:132px;padding:9px 12px;font-size:12px}
+.btn.danger{background:#54242d;border:1px solid #9a4652;color:#ffe7e9}
+.history-signal-card{padding:8px 10px;margin:6px 0;border-radius:9px}
+.history-signal-card .signal-head{margin-bottom:4px;gap:6px}
+.history-signal-card .signal-head strong{font-size:11px}
+.history-signal-card .signal-head b{font-size:10px}
+.history-signal-card .motor-line{margin:2px 0;font-size:10px}
+.history-signal-card .signal-grid{gap:3px 8px;font-size:10px;line-height:1.55}
+.history-signal-card .signal-grid span{min-width:0}
+.history-signal-card .small{font-size:9px;line-height:1.6}
+.history-signal-card .exit-action,.history-signal-card .history-trailing{margin-top:4px;padding-top:3px;border-top:1px solid #26364d}
+.history-progress{color:var(--green);font-weight:700}
+@media(max-width:520px){
+ .history-actions .btn{flex:1 1 44%;min-width:0}
+ .history-actions .small{flex:1 1 100%}
+ .history-signal-card .signal-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
