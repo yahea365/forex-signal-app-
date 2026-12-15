@@ -179,7 +179,18 @@ def _evaluate(engine_id: str, symbol: str, horizon: str, frame: str,
         if frame == "H4":
             from .wave_hierarchy import identify_atr_adaptive_swings
             result["medium_wave_structure"] = identify_atr_adaptive_swings(
-                bars, pip_size=0.0001, atr_period=14, reversal_atr=1.25
+                bars, pip_size=0.0001, atr_period=14, reversal_atr=1.25,
+                timeframe="H4", frame_ms=14_400_000, wave_class="MEDIUM_WAVE"
+            )
+            daily_bars = _validated_bars(snapshot, symbol, "D1")
+            result["major_wave_structure"] = (
+                identify_atr_adaptive_swings(
+                    daily_bars, pip_size=0.0001, atr_period=14, reversal_atr=1.25,
+                    timeframe="D1", frame_ms=86_400_000, wave_class="MAJOR_WAVE"
+                ) if daily_bars else {
+                    "state": "WAIT", "reason": "VALID_D1_HISTORY_UNAVAILABLE",
+                    "timeframe": "D1", "wave_class": "MAJOR_WAVE", "waves": []
+                }
             )
         result["wave_hierarchy"] = {
             "major_wave_timeframe": "D1",
