@@ -145,7 +145,7 @@ def test_forecast_record_rejects_gapped_history_and_wrong_cutoff(tmp_path):
     with pytest.raises(ValueError, match="DATA_CUTOFF_DOES_NOT_MATCH_LAST_CLOSED_BAR"):
         record_forecast(
             symbol="EURUSD", horizon="SCALP", timeframe="M5", snapshot_id="fixture",
-            data_cutoff_ts_ms=cutoff + frame_ms, data_received_at_ms=cutoff + 2000,
+            data_cutoff_ts_ms=cutoff + frame_ms, data_received_at_ms=cutoff + frame_ms + 1000,
             bars=bars, forecast=forecast, horizon_steps=12, frame_ms=frame_ms,
             path=str(tmp_path / "bad-cutoff.sqlite3"),
         )
