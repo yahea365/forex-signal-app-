@@ -1,0 +1,103 @@
+import math
+import sqlite3
+
+import pytest
+
+from app.quant_lab.elia98.forecast_ledger import (
+    list_forecasts, record_forecast, record_outcome, ledger_status,
+)
+from app.quant_lab.elia98.turning_point_forecast import bootstrap_path_extrema
+
+
+def _bars(count=80):
+    rows = []
+    close = 1.08
+    for i in range(count):
+        open_price = close
+        close *= math.exp(0.00002 + 0.00008 * math.sin(i / 5))
+        rows.append({
+            "ts": 1_700_000_000_000 + i * 300_000,
+            "open": open_price,
+            "high": max(open_price, close) * 1.0002,
+            "low": min(open_price, close) * 0.9998,
+            "close": close,
+            "complete": True,
+        })
+    return rows
+
+
+def _record(path):
+    bars = _bars()
+    frame_ms = 300_000
+    horizon_steps = 12
+    cutoff = bars[-1]["ts"] + frame_ms
+    forecast = bootstrap_path_extrema(
+        bars, horizon_steps, frame_ms=frame_ms, snapshot_id="fixture-snapshot",
+        simulations=256,
+    )
+    return record_forecast(
+        symbol="EURUSD", horizon="SCALP", timeframe="M5",
+        snapshot_id="fixture-snapshot", data_cutoff_ts_ms=cutoff,
+        data_received_at_ms=cutoff + 1_000, bars=bars, forecast=forecast,
+        horizon_steps=horizon_steps, frame_ms=frame_ms,
+        issued_at_ms=cutoff + 2_000, path=str(path),
+    )
+
+
+def test_forecast_ledger_records_and_lists_immutable_forecast(tmp_path):
+    db = tmp_path / "elia98.sqlite3"
+    result = _record(db)
+    assert result["state"] == "RECORDED"
+    assert result["immutable"] is True
+    listed = list_forecasts(path=str(db))
+    assert listed["count"] == 1
+    assert listed["items"][0]["forecast_id"] == result["forecast_id"]
+    assert listed["items"][0]["data_sha256"]
+    assert listed["items"][0]["execution_enabled"] is False
+    assert ledger_status(path=str(db))["forecast_count"] == 1
+
+
+def test_forecast_ledger_is_idempotent_for_same_frozen_payload(tmp_path):
+    db = tmp_path / "elia98.sqlite3"
+    first = _record(db)
+    second = _record(db)
+    assert first["forecast_id"] == second["forecast_id"]
+    assert second["state"] == "ALREADY_RECORDED"
+
+
+def test_forecast_row_cannot_be_updated_or_deleted(tmp_path):
+    db = tmp_path / "elia98.sqlite3"
+    result = _record(db)
+    con = sqlite3.connect(db)
+    try:
+        with pytest.raises(sqlite3.IntegrityError, match="ELIA98_FORECAST_RECORD_IMMUTABLE"):
+            con.execute("UPDATE elia98_forecast_records SET snapshot_id='tampered'")
+        with pytest.raises(sqlite3.IntegrityError, match="ELIA98_FORECAST_RECORD_IMMUTABLE"):
+            con.execute("DELETE FROM elia98_forecast_records WHERE forecast_id=?",
+                        (result["forecast_id"],))
+    finally:
+        con.close()
+
+
+def test_outcome_requires_future_window_to_close_and_is_append_only(tmp_path):
+    db = tmp_path / "elia98.sqlite3"
+    result = _record(db)
+    with pytest.raises(ValueError, match="FUTURE_WINDOW_NOT_CLOSED"):
+        record_outcome(
+            forecast_id=result["forecast_id"], observed_through_ts_ms=1_700_000_000_000,
+            label_policy_version="pivot-label-v1", outcome={"status": "OBSERVED"},
+            path=str(db),
+        )
+    required_end = 1_700_000_000_000 + (len(_bars()) - 1) * 300_000 + 300_000 + 12 * 300_000
+    outcome = {"future_high": 1.09, "future_low": 1.07, "label_status": "OBSERVED"}
+    saved = record_outcome(
+        forecast_id=result["forecast_id"], observed_through_ts_ms=required_end,
+        label_policy_version="pivot-label-v1", outcome=outcome, path=str(db),
+    )
+    repeated = record_outcome(
+        forecast_id=result["forecast_id"], observed_through_ts_ms=required_end,
+        label_policy_version="pivot-label-v1", outcome=outcome, path=str(db),
+    )
+    assert saved["state"] == "OUTCOME_RECORDED"
+    assert repeated["state"] == "ALREADY_RECORDED"
+    assert ledger_status(path=str(db))["outcome_count"] == 1
