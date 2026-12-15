@@ -187,10 +187,29 @@ def _evaluate(engine_id: str, symbol: str, horizon: str, frame: str,
         decay = abs(prior) - abs(recent)
         top = max(0.0, min(1.0, decay / (abs(prior) + _std(rs[-20:]) + 1e-12))) if prior > 0 else 0.0
         bottom = max(0.0, min(1.0, decay / (abs(prior) + _std(rs[-20:]) + 1e-12))) if prior < 0 else 0.0
+        recent_high = max(b["high"] for b in bars[-20:])
+        recent_low = min(b["low"] for b in bars[-20:])
         result["turning_risk"] = {
             "top_risk_score": top, "bottom_risk_score": bottom,
             "score_type": "HEURISTIC_UNCALIBRATED_NOT_PROBABILITY",
             "prior_mean_return": prior, "recent_mean_return": recent,
+        }
+        result["turning_point_candidates"] = {
+            "top_price_zone": {
+                "lower": max(0.0, recent_high - 0.5 * atr),
+                "upper": recent_high + 0.5 * atr,
+                "anchor": "HIGHEST_HIGH_LAST_20_COMPLETED_BARS",
+            },
+            "bottom_price_zone": {
+                "lower": max(0.0, recent_low - 0.5 * atr),
+                "upper": recent_low + 0.5 * atr,
+                "anchor": "LOWEST_LOW_LAST_20_COMPLETED_BARS",
+            },
+            "zone_width_atr": 1.0,
+            "time_to_turn": None,
+            "time_estimation_status": "NOT_ESTIMATED_NO_VALIDATED_TIME_MODEL",
+            "price_zone_status": "STRUCTURAL_REFERENCE_NOT_PREDICTED_TURNING_PRICE",
+            "probability": None,
         }
     elif engine_id == "E5":
         short_vol, long_vol = _std(rs[-10:]), _std(rs[-40:])
