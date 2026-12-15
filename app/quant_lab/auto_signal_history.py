@@ -209,7 +209,6 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                     # Do not publish a signal with an unrepairable/missing directional stop.
                     continue
                 if raw_stop is not None and abs(stop - raw_stop) > 1e-12:
-                    sig = dict(sig)
                     sig["stop_loss_original"] = raw_stop
                     sig["stop_loss"] = stop
                     sig["stop_loss_repaired"] = True
