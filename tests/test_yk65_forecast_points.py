@@ -1,4 +1,5 @@
 from app.quant_lab.yk65.turning_point_forecast import bootstrap_path_extrema
+from app.quant_lab.yk65.forecast_ledger import _validate_forecast_record_inputs
 
 
 def _bars(frame_ms=300_000, n=60):
@@ -46,3 +47,32 @@ def test_yk65_A_to_F_spans_current_price_through_shortest_horizon():
     assert [point["point_id"] for point in checkpoints] == list("ABCDEF")
     assert [point["step"] for point in checkpoints] == [0, 1, 2, 3, 4, 5]
     assert len(result["forecast_path_points"]) == 5
+
+
+
+def test_yk65_ledger_accepts_valid_A_to_F_and_rejects_wrong_current_price():
+    frame_ms = 300_000
+    bars = _bars(frame_ms)
+    forecast = bootstrap_path_extrema(
+        bars, 12, frame_ms=frame_ms, snapshot_id="ledger-validation", simulations=128
+    )
+    cutoff = bars[-1]["ts"] + frame_ms
+    _validate_forecast_record_inputs(
+        bars=bars, forecast=forecast, data_cutoff_ts_ms=cutoff,
+        horizon_steps=12, frame_ms=frame_ms,
+    )
+
+    corrupted = {**forecast, "checkpoint_points_A_to_F": [
+        dict(point, price_quantiles=dict(point["price_quantiles"]))
+        for point in forecast["checkpoint_points_A_to_F"]
+    ]}
+    corrupted["checkpoint_points_A_to_F"][0]["price_quantiles"]["q50"] += 0.0001
+    try:
+        _validate_forecast_record_inputs(
+            bars=bars, forecast=corrupted, data_cutoff_ts_ms=cutoff,
+            horizon_steps=12, frame_ms=frame_ms,
+        )
+    except ValueError as exc:
+        assert str(exc) == "YK65_CURRENT_PRICE_REFERENCE_MISMATCH"
+    else:
+        raise AssertionError("Ledger accepted an A checkpoint that differs from the observed close")
