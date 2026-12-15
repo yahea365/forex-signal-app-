@@ -194,3 +194,19 @@ def test_outcome_rejects_tampered_label_and_ledger_exposes_errors(tmp_path):
     assert item["result_validation"]["metrics"]["future_high"]["absolute_price_error"] >= 0
     assert item["result_validation"]["metrics"]["future_high"]["mean_pinball_loss"] >= 0
     assert item["result_validation"]["metrics"]["future_low"]["absolute_time_error_bars"] >= 0
+
+
+
+def test_forecast_record_rejects_output_not_reproducible_from_frozen_inputs(tmp_path):
+    bars = _bars()
+    frame_ms = 300_000
+    cutoff = bars[-1]["ts"] + frame_ms
+    forecast = bootstrap_path_extrema(bars, 12, frame_ms=frame_ms, snapshot_id="fixture", simulations=256)
+    forecast["assumptions"] = ["tampered assumption"]
+    with pytest.raises(ValueError, match="FORECAST_OUTPUT_NOT_REPRODUCIBLE_FROM_FROZEN_INPUTS"):
+        record_forecast(
+            symbol="EURUSD", horizon="SCALP", timeframe="M5", snapshot_id="fixture",
+            data_cutoff_ts_ms=cutoff, data_received_at_ms=cutoff + 1000,
+            bars=bars, forecast=forecast, horizon_steps=12, frame_ms=frame_ms,
+            path=str(tmp_path / "tampered-output.sqlite3"),
+        )
