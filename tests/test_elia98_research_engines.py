@@ -99,3 +99,17 @@ def test_malformed_snapshot_shapes_fail_closed_without_raising():
         outputs = run_research_engines(snapshot)
         assert len(outputs) == 48
         assert all(item["state"] == "WAIT" for item in outputs)
+
+
+def test_statistical_engine_emits_causal_multi_step_path_quantiles():
+    outputs = run_research_engines(valid_snapshot())
+    expected = {"SCALP": 12, "SWING": 8, "MULTI_DAY": 5}
+    rows = [x for x in outputs if x["engine_id"] == "E6"]
+    assert len(rows) == 6
+    for row in rows:
+        path = row["probabilistic_price_path"]
+        assert path["steps"] == expected[row["horizon"]]
+        assert len(path["path_quantiles"]) == path["steps"]
+        assert path["calibration_status"] == "NOT_CALIBRATED"
+        assert path["not_a_turning_point_distribution"] is True
+        assert all(point["q05"] <= point["q50"] <= point["q95"] for point in path["path_quantiles"])
