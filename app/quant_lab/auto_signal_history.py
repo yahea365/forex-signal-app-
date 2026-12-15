@@ -44,7 +44,7 @@ def _connect(path: str | None = None):
     for legacy in legacy_rows:
         if _stop_is_directionally_valid(legacy["direction"], legacy["entry"], legacy["stop_loss"]):
             continue
-        repaired = _repair_stop_loss(legacy["direction"], legacy["entry"], legacy["stop_loss"])
+        repaired = _repair_stop_loss(legacy["direction"], legacy["entry"], legacy["stop_loss"], legacy["symbol"])
         if repaired is None:
             continue
         try:
@@ -90,7 +90,7 @@ def _stop_is_directionally_valid(direction: str, entry: float, stop: Any) -> boo
     return value < float(entry) if side == "BUY" else value > float(entry)
 
 
-def _repair_stop_loss(direction: str, entry: float, stop: Any) -> float | None:
+def _repair_stop_loss(direction: str, entry: float, stop: Any, symbol: str | None = None) -> float | None:
     """Repair only an inverted SL by mirroring its distance around entry.
 
     Signal direction, entry and take-profit levels are intentionally untouched.
@@ -109,6 +109,8 @@ def _repair_stop_loss(direction: str, entry: float, stop: Any) -> float | None:
     if distance <= max(entry_value * 1e-10, 1e-12):
         return None
     repaired = entry_value - distance if side == "BUY" else entry_value + distance
+    decimals = 3 if str(symbol or "").upper().endswith("JPY") else 5 if symbol else 8
+    repaired = round(repaired, decimals)
     return repaired if _stop_is_directionally_valid(side, entry_value, repaired) else None
 
 
@@ -131,7 +133,7 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
         for row in rows:
             targets = json.loads(row["take_profits_json"])
             target_index = int(row["current_target"])
-            stop = _repair_stop_loss(row["direction"], row["entry"], row["stop_loss"])
+            stop = _repair_stop_loss(row["direction"], row["entry"], row["stop_loss"], row["symbol"])
             status = row["status"]
             new_status = status
             reason = None
@@ -154,7 +156,7 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
             candidate = ((exit_committee.get("components") or {}).get("atr_chandelier") or {}).get("candidate_stop")
             proposed_stop = _finite_price(candidate)
             # Exit Committee may tighten an SL, but it may never move it across entry.
-            current_valid_stop = _repair_stop_loss(row["direction"], row["entry"], stop)
+            current_valid_stop = _repair_stop_loss(row["direction"], row["entry"], stop, row["symbol"])
             if (proposed_stop is not None
                     and _stop_is_directionally_valid(row["direction"], row["entry"], proposed_stop)
                     and (current_valid_stop is None
@@ -232,7 +234,7 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                 try:
                     entry = float(sig["entry"])
                     raw_stop = float(sig["stop_loss"]) if sig.get("stop_loss") is not None else None
-                    stop = _repair_stop_loss(direction, entry, raw_stop)
+                    stop = _repair_stop_loss(direction, entry, raw_stop, symbol)
                     targets = [float(x) for x in (sig.get("take_profits") or [])]
                     if entry <= 0 or not targets:
                         continue
