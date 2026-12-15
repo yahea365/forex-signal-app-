@@ -166,18 +166,17 @@ def _validate_forecast_record_inputs(*, bars, forecast, data_cutoff_ts_ms, horiz
         expected_time = expected_cutoff if index == 0 else expected_cutoff + (step - 1) * frame_ms
         if point.get("event_time_ms") != expected_time:
             raise ValueError("YK65_CHECKPOINT_TIME_MISMATCH")
-            prices = point.get("price_quantiles")
-            if not isinstance(prices, dict):
-                raise ValueError("YK65_CHECKPOINT_PRICE_QUANTILES_REQUIRED")
-            values = [prices.get(q) for q in ("q05", "q25", "q50", "q75", "q95")]
-            if any(not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) or v <= 0 for v in values):
-                raise ValueError("YK65_CHECKPOINT_PRICE_INVALID")
-            if values != sorted(values):
-                raise ValueError("YK65_CHECKPOINT_QUANTILES_NOT_MONOTONIC")
-            seen_steps.append(step)
-        if seen_steps[0] != 0 or seen_steps[1:] != sorted(set(seen_steps[1:])):
-            raise ValueError("YK65_CHECKPOINTS_NOT_CHRONOLOGICAL")
-
+        prices = point.get("price_quantiles")
+        if not isinstance(prices, dict):
+            raise ValueError("YK65_CHECKPOINT_PRICE_QUANTILES_REQUIRED")
+        values = [prices.get(q) for q in ("q05", "q25", "q50", "q75", "q95")]
+        if any(not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) or v <= 0 for v in values):
+            raise ValueError("YK65_CHECKPOINT_PRICE_INVALID")
+        if values != sorted(values):
+            raise ValueError("YK65_CHECKPOINT_QUANTILES_NOT_MONOTONIC")
+        seen_steps.append(step)
+    if seen_steps[0] != 0 or seen_steps[1:] != sorted(set(seen_steps[1:])):
+        raise ValueError("YK65_CHECKPOINTS_NOT_CHRONOLOGICAL")
 
 def _evaluate_forecast_against_outcome(forecast, outcome):
     result = {}
