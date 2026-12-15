@@ -2,6 +2,19 @@
 (function(){'use strict';
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function fetchJson(path,timeoutMs=12000){
+ const controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),timeoutMs);
+ try{
+  const response=await fetch(path,{method:'GET',cache:'no-store',headers:{'Accept':'application/json'},signal:controller.signal});
+  const payload=await response.json().catch(()=>({detail:'پاسخ JSON معتبر نیست.'}));
+  if(!response.ok){const detail=payload.detail;throw new Error(typeof detail==='string'?detail:JSON.stringify(detail||('HTTP '+response.status)));}
+  return payload;
+ }catch(error){
+  if(error&&error.name==='AbortError')throw new Error('مهلت پاسخ API پس از '+Math.round(timeoutMs/1000)+' ثانیه تمام شد.');
+  throw error;
+ }finally{clearTimeout(timer);}
+}
 function priceCell(label,value,kind){return '<div class="price-cell '+kind+'"><small>'+label+'</small><strong>'+esc(value??'—')+'</strong></div>';}
 function renderOutput(item){
  const symbol=String(item.symbol||'').toUpperCase();
@@ -20,9 +33,7 @@ function renderOutput(item){
 async function refreshResearchLedger(){
  const target=$('researchLedger');if(!target)return;
  try{
-  const response=await fetch('/api/elia98/research-manifest',{method:'GET',cache:'no-store',headers:{'Accept':'application/json'}});
-  if(!response.ok)throw new Error('HTTP '+response.status);
-  const manifest=await response.json();
+  const manifest=await fetchJson('/api/elia98/research-manifest',15000);
   const families=manifest.scientific_families||[];
   const methods=manifest.method_identity_ledger||{};
   const architecture=manifest.research_architecture||{};
@@ -45,13 +56,17 @@ async function refreshResearchLedger(){
 }
 async function refresh(){
  try{
-  const response=await fetch('/api/elia98/status',{method:'GET',cache:'no-store',headers:{'Accept':'application/json'}});
-  if(!response.ok)throw new Error('HTTP '+response.status);
-  const data=await response.json();
+  const data=await fetchJson('/api/elia98/status',15000);
   $('moduleState').textContent=data.state==='WAIT_DATA'?'داده معتبر در دسترس نیست':(data.state==='SHADOW_RUNNING'?'هشت موتور در حالت پژوهشی آزمایشی فعال‌اند':'وضعیت پژوهش: '+esc(data.state||'نامشخص'));
   $('engineCount').textContent=String(data.engine_count??8);
   $('outputCount').textContent=String(data.output_count??48);
-  const market=data.market_data||{};
+  const market=data.market_data||{},validation=market.validation||{};
+  const pairs=validation.pairs||{};
+  const pairDetails=Object.entries(pairs).map(([pair,item])=>{
+   const counts=Object.entries(item.frame_counts||{}).map(([frame,count])=>frame+': '+count+'/60').join(' · ');
+   const missing=item.missing_or_short_frames||[];
+   return pair+' — Quote: '+(item.quote_state||'نامشخص')+' — '+counts+(missing.length?' — کمبود: '+missing.join(', '):'');
+  }).join(' | ');
   const quotes=Object.values(market.quotes||{});
   const candleGroups=Object.values(market.candles||{});
   const candleStates=candleGroups.flatMap(group=>Object.values(group||{}));
@@ -59,7 +74,8 @@ async function refresh(){
   const readyCandles=candleStates.filter(c=>c&&c.state==='READY').length;
   $('marketDataState').innerHTML='<strong>داده مشترک ELIA QUANT:</strong> '+esc(market.state||'نامشخص')+
    ' · اعتبار snapshot: '+(data.data_valid?'تأییدشده':'تأییدنشده')+
-   ' · قیمت‌های تازه: '+freshQuotes+'/2 · تایم‌فریم‌های آماده: '+readyCandles+'/10'+
+   (pairDetails?' · '+esc(pairDetails):' · قیمت‌های تازه: '+freshQuotes+'/2 · تایم‌فریم‌های آماده: '+readyCandles+'/10')+
+   (market.reason?' · علت: '+esc(market.reason):'')+
    (market.snapshot_id?' · شناسه: '+esc(market.snapshot_id):'')+
    (data.data_valid?'':' · تا تکمیل دادهٔ معتبر، خروجی‌ها WAIT می‌مانند.');
   $('engineGrid').innerHTML=(data.engines||[]).map(engine=>'<article class="elia98-engine"><div class="elia98-engine-head"><span>'+esc(engine.engine_id)+' · '+esc(engine.name||engine.engine_id)+'</span><span class="elia98-wait">'+esc(engine.mode==='RESEARCH_SHADOW'?'SHADOW فعال':(engine.implementation_status||'NOT_IMPLEMENTED'))+'</span></div><p>مستقل · اجرای پژوهشی روی داده مشترک · بدون معامله</p></article>').join('');
@@ -69,4 +85,6 @@ async function refresh(){
 const refreshButton=$('refreshElia98');
 if(refreshButton)refreshButton.addEventListener('click',async()=>{refreshButton.disabled=true;refreshButton.textContent='در حال دریافت…';await refresh();await refreshResearchLedger();refreshButton.disabled=false;refreshButton.textContent='به‌روزرسانی';});
 (async()=>{await refresh();await refreshResearchLedger();})();
+setInterval(refresh,30000);
+setInterval(refreshResearchLedger,300000);
 })();

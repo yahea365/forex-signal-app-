@@ -8,6 +8,7 @@ on:
       - fix/elia98-scalp-and-signal-visuals-20261214
       - fix/scalp-stop-geometry-and-signal-visuals-20261214
       - fix/elia98-runtime-debug-20261215
+      - fix/elia98-live-api-timeout-20261215
     paths:
       - "app/quant_lab/elia98/**"
       - "app/quant_lab/mobile/**"
