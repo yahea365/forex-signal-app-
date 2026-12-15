@@ -1,4 +1,4 @@
-"""Isolated, read-only API for the optional ELIA 98 module inside ELIA QUANT.
+"""Independent, read-only APIs for ELIA 98 and YK65 inside ELIA QUANT.
 
 This router does not import ELIA QUANT signal engines, modify its signal/history
 stores, or expose order execution. The original ELIA 98 engine contracts remain
@@ -19,14 +19,14 @@ from .engine_contracts import build_decisions
 from .strategies import ENGINES, run_all_engines
 from .macro_context import annotate_engine_outputs
 from .research_manifest import get_research_manifest
-from .research_engines import run_research_engines, _validated_bars
+from ..yk65.research_engines import run_research_engines, _validated_bars
 from .turning_point_forecast import bootstrap_path_extrema
 from .forecast_ledger import record_forecast, record_outcome, list_forecasts, ledger_status
 from .turning_point_labels import label_future_path_extrema, LABEL_POLICY_VERSION
 
-router = APIRouter(tags=["YK65 isolated research module"])
+router = APIRouter(tags=["ELIA 98 and YK65 independent research modules"])
 MOBILE_DIR = Path(__file__).resolve().parents[1] / "mobile"
-# ELIA98 reads the existing ELIA QUANT in-process read-only market cache.
+# Both research projects read the ELIA QUANT in-process market cache read-only.
 # Import is lazy to avoid api.py -> router.py startup import recursion.
 
 
