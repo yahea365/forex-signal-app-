@@ -9,7 +9,7 @@ from typing import Any
 def _shared_quant_snapshot(cache: dict[str, Any] | None = None) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     try:
         if cache is None:
-            from .. import api as quant_api
+            from . import api as quant_api
             cache = getattr(quant_api, "_market_cache", {}) or {}
         source = cache.get("snapshot")
         report = cache.get("report") if isinstance(cache.get("report"), dict) else {}
