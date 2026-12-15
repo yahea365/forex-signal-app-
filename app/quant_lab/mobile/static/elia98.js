@@ -47,12 +47,25 @@ async function refresh(){
   const response=await fetch('/api/elia98/status',{method:'GET',cache:'no-store',headers:{'Accept':'application/json'}});
   if(!response.ok)throw new Error('HTTP '+response.status);
   const data=await response.json();
-  $('moduleState').textContent=data.state==='WAIT_DATA'?'داده معتبر در دسترس نیست':(data.state==='SHADOW_RUNNING'?'هشت موتور در حالت پژوهشی آزمایشی فعال‌اند':'داده معتبر در دسترس نیست؛ موتورها منتظر داده‌اند');
+  $('moduleState').textContent=data.state==='WAIT_DATA'?'داده معتبر در دسترس نیست':(data.state==='SHADOW_RUNNING'?'هشت موتور در حالت پژوهشی آزمایشی فعال‌اند':'وضعیت پژوهش: '+esc(data.state||'نامشخص'));
   $('engineCount').textContent=String(data.engine_count??8);
   $('outputCount').textContent=String(data.output_count??48);
+  const market=data.market_data||{};
+  const quotes=Object.values(market.quotes||{});
+  const candleGroups=Object.values(market.candles||{});
+  const candleStates=candleGroups.flatMap(group=>Object.values(group||{}));
+  const freshQuotes=quotes.filter(q=>q&&q.state==='FRESH').length;
+  const readyCandles=candleStates.filter(c=>c&&c.state==='READY').length;
+  $('marketDataState').innerHTML='<strong>داده مشترک ELIA QUANT:</strong> '+esc(market.state||'نامشخص')+
+   ' · اعتبار snapshot: '+(data.data_valid?'تأییدشده':'تأییدنشده')+
+   ' · قیمت‌های تازه: '+freshQuotes+'/2 · تایم‌فریم‌های آماده: '+readyCandles+'/10'+
+   (market.snapshot_id?' · شناسه: '+esc(market.snapshot_id):'')+
+   (data.data_valid?'':' · تا تکمیل دادهٔ معتبر، خروجی‌ها WAIT می‌مانند.');
   $('engineGrid').innerHTML=(data.engines||[]).map(engine=>'<article class="elia98-engine"><div class="elia98-engine-head"><span>'+esc(engine.engine_id)+' · '+esc(engine.name||engine.engine_id)+'</span><span class="elia98-wait">'+esc(engine.mode==='RESEARCH_SHADOW'?'SHADOW فعال':(engine.implementation_status||'NOT_IMPLEMENTED'))+'</span></div><p>مستقل · اجرای پژوهشی روی داده مشترک · بدون معامله</p></article>').join('');
   $('outputTable').innerHTML=(data.outputs||[]).map(renderOutput).join('');
- }catch(error){$('moduleState').textContent='اتصال وضعیت ناموفق';$('engineGrid').innerHTML='<p class="elia98-muted">وضعیت ماژول دریافت نشد؛ هیچ سیگنالی ساخته نشده است. '+esc(error.message)+'</p>';$('outputTable').innerHTML='';}
+ }catch(error){$('moduleState').textContent='اتصال وضعیت ناموفق';$('marketDataState').textContent='دریافت وضعیت بازار ناموفق بود: '+error.message;$('engineGrid').innerHTML='<p class="elia98-muted">وضعیت ماژول دریافت نشد؛ هیچ سیگنالی ساخته نشده است. '+esc(error.message)+'</p>';$('outputTable').innerHTML='';}
 }
-(async()=>{try{await fetch('/api/elia98/market-snapshot',{method:'GET',cache:'no-store'});}catch(_e){}await refresh();await refreshResearchLedger();})();
+const refreshButton=$('refreshElia98');
+if(refreshButton)refreshButton.addEventListener('click',async()=>{refreshButton.disabled=true;refreshButton.textContent='در حال دریافت…';await refresh();await refreshResearchLedger();refreshButton.disabled=false;refreshButton.textContent='به‌روزرسانی';});
+(async()=>{await refresh();await refreshResearchLedger();})();
 })();
