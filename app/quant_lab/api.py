@@ -53,6 +53,7 @@ from .scalping import (ScalpConfig, ScalpDecisionEngine, ScalpTracker,
                       evaluate_scalp_snapshot)
 from .mt4_bridge import router as mt4_execution_router, enqueue_active_signals
 from .yk65.research_engines import run_research_engines as run_yk65_research_engines
+from .project_research_ledger import record_project_signal, list_project_signals
 
 
 _RELEASE_CONFIG = ReleaseConfig()
@@ -990,6 +991,81 @@ def yk65_research_engines(symbol: str = "EURUSD", horizon: str = "SCALP") -> dic
         "elia_quant_signal_write": False, "broker_orders_enabled": False,
         "scientific_status": "RESEARCH_BASELINE_NOT_VALIDATED",
     }
+
+
+@app.get("/elia98")
+def elia98_research_page() -> FileResponse:
+    """Serve the isolated ELIA 98 research workspace."""
+    return FileResponse(Path(__file__).resolve().parent / "mobile" / "elia98.html")
+
+
+@app.get("/api/elia98/research")
+def elia98_research(symbol: str = "EURUSD", horizon: str = "SCALP") -> dict[str, Any]:
+    """Numeric, explicitly unvalidated baseline; it cannot emit a trade direction."""
+    if symbol not in ("EURUSD", "GBPUSD") or horizon not in ("SCALP", "SWING", "MULTI_DAY"):
+        raise HTTPException(status_code=422, detail="Unsupported ELIA 98 symbol or horizon")
+    snapshot = _market_cache.get("snapshot")
+    if not isinstance(snapshot, dict):
+        raise HTTPException(status_code=503, detail="Shared read-only market snapshot is not ready")
+    timeframe = {"SCALP": "M5", "SWING": "H1", "MULTI_DAY": "H4"}[horizon]
+    rows = (((snapshot.get("bars") or {}).get(symbol) or {}).get(timeframe) or [])
+    closes = []
+    for row in rows:
+        try:
+            value = float(row.get("close"))
+            if value > 0 and value == value and value not in (float("inf"), float("-inf")):
+                closes.append(value)
+        except (AttributeError, TypeError, ValueError):
+            continue
+    if len(closes) < 30:
+        return {"project_id":"elia98","state":"WAIT","symbol":symbol,"horizon":horizon,
+                "side":"WAIT","reason":"حداقل ۳۰ کندل معتبر برای خط مبنای عددی لازم است.",
+                "observations":len(closes),"scientific_status":"RESEARCH_ONLY_NOT_VALIDATED",
+                "trade_vote":False,"broker_orders_enabled":False}
+    import math, statistics
+    returns = [math.log(closes[i] / closes[i-1]) for i in range(1, len(closes))]
+    window = returns[-60:]
+    n = {"SCALP":5,"SWING":12,"MULTI_DAY":24}[horizon]
+    mu = statistics.fmean(window)
+    sigma = statistics.stdev(window) if len(window)>1 else 0.0
+    current = closes[-1]
+    median = current * math.exp(mu*n)
+    radius = 1.645 * sigma * math.sqrt(n)
+    return {"project_id":"elia98","state":"RESEARCH_ONLY","symbol":symbol,"horizon":horizon,
+            "side":"WAIT","entry_reference":current,"forecast_median":median,
+            "q05":current*math.exp(mu*n-radius),"q95":current*math.exp(mu*n+radius),
+            "expected_change_percent":(median/current-1)*100,"observations":len(closes),
+            "return_window":len(window),"method":"LOG_RETURN_DRIFT_GAUSSIAN_BASELINE",
+            "scientific_status":"RESEARCH_ONLY_NOT_CALIBRATED_NO_OOS_NO_COST_AUDIT",
+            "trade_vote":False,"broker_orders_enabled":False,
+            "warning":"این خط مبنای عددی پژوهشی است؛ نه پیش‌بینی تأییدشده و نه سیگنال معاملاتی."}
+
+
+@app.get("/api/elia98/signals/history")
+def elia98_signal_history(limit: int = 50) -> dict[str, Any]:
+    return list_project_signals("elia98", limit)
+
+
+@app.post("/api/elia98/signals/record")
+def elia98_signal_record(payload: dict[str, Any]) -> dict[str, Any]:
+    try:
+        return record_project_signal("elia98", payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/yk65/signals/history")
+def yk65_signal_history(limit: int = 50) -> dict[str, Any]:
+    return list_project_signals("yk65", limit)
+
+
+@app.post("/api/yk65/signals/record")
+def yk65_signal_record(payload: dict[str, Any]) -> dict[str, Any]:
+    try:
+        return record_project_signal("yk65", payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
 
 @app.get("/health")
 def health() -> dict[str, Any]:
