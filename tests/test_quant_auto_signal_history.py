@@ -39,3 +39,49 @@ def test_scan_history_is_persistent_and_deduplicated(tmp_path):
     assert second["recorded"] is False
     assert history["total"] == 1
     assert history["items"][0]["signal_count"] == 1
+
+
+def test_inverted_sell_stop_is_mirrored_without_changing_signal_direction_or_targets(tmp_path):
+    db=str(tmp_path/"signals.sqlite3")
+    analysis={"symbols":{"USDJPY":{"signals":[
+        {"engine":"SCALP","direction":"SELL","entry":161.910,"stop_loss":161.698,
+         "take_profits":[161.669,161.500],"expires_minutes":60}
+    ]},"EURUSD":{"signals":[]},"GBPUSD":{"signals":[]}}}
+    result=update_signal_history(analysis,{"quotes":{"USDJPY":{"bid":161.900,"ask":161.902}}},db)
+    assert result["created_count"] == 1
+    item=list_signal_history(path=db)["items"][0]
+    assert item["direction"] == "SELL"
+    assert item["entry"] == 161.910
+    assert item["stop_loss"] == 162.122
+    assert item["take_profits"] == [161.669,161.500]
+    assert item["raw"]["stop_loss_repaired"] is True
+
+
+def test_inverted_buy_stop_is_mirrored_without_changing_direction_or_targets(tmp_path):
+    db=str(tmp_path/"signals.sqlite3")
+    analysis={"symbols":{"EURUSD":{"signals":[
+        {"engine":"REVERSAL","direction":"BUY","entry":1.07522,"stop_loss":1.08059,
+         "take_profits":[1.07800,1.08000],"expires_minutes":60}
+    ]},"GBPUSD":{"signals":[]}}}
+    update_signal_history(analysis,{"quotes":{"EURUSD":{"bid":1.07520,"ask":1.07522}}},db)
+    item=list_signal_history(path=db)["items"][0]
+    assert item["direction"] == "BUY"
+    assert item["stop_loss"] == 1.06985
+    assert item["take_profits"] == [1.07800,1.08000]
+
+
+def test_exit_committee_cannot_move_stop_across_entry(tmp_path, monkeypatch):
+    import app.quant_lab.exit_committee as committee
+    db=str(tmp_path/"signals.sqlite3")
+    analysis={"symbols":{"USDJPY":{"signals":[
+        {"engine":"SCALP","direction":"SELL","entry":161.910,"stop_loss":162.122,
+         "take_profits":[161.669],"expires_minutes":60}
+    ]}}}
+    update_signal_history(analysis,{"quotes":{"USDJPY":{"bid":161.900,"ask":161.902}}},db)
+    monkeypatch.setattr(committee,"evaluate_exit_committee",lambda *a,**k:{
+        "version":"test","state":"UPDATE","action":"HOLD",
+        "components":{"atr_chandelier":{"candidate_stop":161.700}},
+        "execution_enabled":False,"broker_order_sent":False})
+    update_signal_history({"symbols":{}},{"quotes":{"USDJPY":{"bid":161.900,"ask":161.902}},"bars":{"USDJPY":{}}},db)
+    item=list_signal_history(path=db)["items"][0]
+    assert item["stop_loss"] == 162.122
