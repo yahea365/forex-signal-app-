@@ -1,6 +1,19 @@
 (function(){'use strict';
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function fetchJson(path,timeoutMs=12000){
+ const controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),timeoutMs);
+ try{
+  const response=await fetch(path,{method:'GET',cache:'no-store',headers:{'Accept':'application/json'},signal:controller.signal});
+  const payload=await response.json().catch(()=>({detail:'پاسخ JSON معتبر نیست.'}));
+  if(!response.ok){const detail=payload.detail;throw new Error(typeof detail==='string'?detail:JSON.stringify(detail||('HTTP '+response.status)));}
+  return payload;
+ }catch(error){
+  if(error&&error.name==='AbortError')throw new Error('مهلت پاسخ API پس از '+Math.round(timeoutMs/1000)+' ثانیه تمام شد.');
+  throw error;
+ }finally{clearTimeout(timer);}
+}
 function priceCell(label,value,kind){return '<div class="price-cell '+kind+'"><small>'+label+'</small><strong>'+esc(value??'—')+'</strong></div>';}
 function renderOutput(item){
  const symbol=String(item.symbol||'').toUpperCase();
@@ -14,14 +27,12 @@ function renderOutput(item){
   : '<div class="price-grid">'+priceCell('قیمت ورود',item.entry,'entry')+priceCell('حد ضرر (SL)',item.stop_loss,'stop')+priceCell('هدف ۱ (TP1)',targets[0],'target')+priceCell('هدف ۲ (TP2)',targets[1],'target')+priceCell('هدف ۳ (TP3)',targets[2],'target')+'</div>';
  const reason=item.reason?'<div class="reason">'+esc(item.reason)+'</div>':'';
  const macro='<small>DXY: '+esc(item.macro_context?.dxy?.pair_alignment||'UNKNOWN')+' · خبر مهم نزدیک: '+esc(item.macro_context?.news?.high_impact_within_15m??0)+'</small>';
- return '<article class="elia98-output-row signal-'+sideClass+'"><div class="signal-identity"><div class="pair-name '+pairClass+'">'+esc(pairLabel)+' · '+esc(item.horizon||'')+'</div><small>'+esc(item.engine_id)+' · '+esc(item.engine_name||'')+'</small></div><span class="signal-side '+sideClass+'">'+(side==='BUY'?'▲ ':'':side==='SELL'?'▼ ':'')+esc(side)+'</span>'+macro+prices+reason+'</article>';
+ return '<article class="elia98-output-row signal-'+sideClass+'"><div class="signal-identity"><div class="pair-name '+pairClass+'">'+esc(pairLabel)+' · '+esc(item.horizon||'')+'</div><small>'+esc(item.engine_id)+' · '+esc(item.engine_name||'')+'</small></div><span class="signal-side '+sideClass+'">'+(side==='BUY'?'▲ ':side==='SELL'?'▼ ':'')+esc(side)+'</span>'+macro+prices+reason+'</article>';
 }
 async function refreshResearchLedger(){
  const target=$('researchLedger');if(!target)return;
  try{
-  const response=await fetch('/api/elia98/research-manifest',{method:'GET',cache:'no-store',headers:{'Accept':'application/json'}});
-  if(!response.ok)throw new Error('HTTP '+response.status);
-  const manifest=await response.json();
+  const manifest=await fetchJson('/api/elia98/research-manifest',15000);
   const families=manifest.scientific_families||[];
   const methods=manifest.method_identity_ledger||{};
   const architecture=manifest.research_architecture||{};
@@ -44,15 +55,33 @@ async function refreshResearchLedger(){
 }
 async function refresh(){
  try{
-  const response=await fetch('/api/elia98/status',{method:'GET',cache:'no-store',headers:{'Accept':'application/json'}});
-  if(!response.ok)throw new Error('HTTP '+response.status);
-  const data=await response.json();
-  $('moduleState').textContent=data.state==='WAIT_DATA'?'داده معتبر در دسترس نیست':(data.state==='SHADOW_RUNNING'?'هشت موتور در حالت پژوهشی آزمایشی فعال‌اند':'داده معتبر در دسترس نیست؛ موتورها منتظر داده‌اند');
+  const data=await fetchJson('/api/elia98/status',15000);
+  $('moduleState').textContent=data.state==='WAIT_DATA'?'انتظار داده معتبر':(data.state==='SHADOW_RUNNING'?'هشت نمونه‌موتور در حالت پژوهشی اجرا شدند':'وضعیت: '+String(data.state||'نامشخص'));
   $('engineCount').textContent=String(data.engine_count??8);
   $('outputCount').textContent=String(data.output_count??48);
+  const market=data.market_data||{},validation=market.validation||{};
+  $('marketDataState').textContent=(market.state||'نامشخص')+' · '+(data.data_valid?'داده معتبر':'داده ناقص یا نامعتبر');
+  const pairDetails=Object.entries(validation.pairs||{}).map(([pair,item])=>{
+   const counts=Object.entries(item.frame_counts||{}).map(([frame,count])=>frame+': '+count+'/60').join(' · ');
+   const missing=(item.missing_or_short_frames||[]);
+   return pair+' — Quote: '+(item.quote_state||'نامشخص')+' — '+counts+(missing.length?' — کمبود: '+missing.join(', '):'');
+  }).join(' | ');
+  $('marketDataDetails').textContent=(pairDetails||market.reason||JSON.stringify({quotes:market.quotes||{},candles:market.candles||{}}))+
+   ' · منبع: ELIA QUANT مشترک و فقط‌خواندنی · اجرای معامله: خاموش';
+
   $('engineGrid').innerHTML=(data.engines||[]).map(engine=>'<article class="elia98-engine"><div class="elia98-engine-head"><span>'+esc(engine.engine_id)+' · '+esc(engine.name||engine.engine_id)+'</span><span class="elia98-wait">'+esc(engine.mode==='RESEARCH_SHADOW'?'SHADOW فعال':(engine.implementation_status||'NOT_IMPLEMENTED'))+'</span></div><p>مستقل · اجرای پژوهشی روی داده مشترک · بدون معامله</p></article>').join('');
   $('outputTable').innerHTML=(data.outputs||[]).map(renderOutput).join('');
- }catch(error){$('moduleState').textContent='اتصال وضعیت ناموفق';$('engineGrid').innerHTML='<p class="elia98-muted">وضعیت ماژول دریافت نشد؛ هیچ سیگنالی ساخته نشده است. '+esc(error.message)+'</p>';$('outputTable').innerHTML='';}
+ }catch(error){
+  $('moduleState').textContent='خطا در دریافت وضعیت';
+  $('marketDataState').textContent='API در دسترس نیست';
+  $('marketDataDetails').textContent=error.message+' · درخواست بعدی خودکار تکرار می‌شود.';
+  $('engineGrid').innerHTML='<p class="elia98-muted">وضعیت موتور دریافت نشد؛ هیچ سیگنال جدیدی ساخته نشده است. '+esc(error.message)+'</p>';
+  $('outputTable').innerHTML='';
+ }
 }
-(async()=>{try{await fetch('/api/elia98/market-snapshot',{method:'GET',cache:'no-store'});}catch(_e){}await refresh();await refreshResearchLedger();})();
+const refreshButton=$('refreshElia98');
+if(refreshButton)refreshButton.addEventListener('click',async()=>{refreshButton.disabled=true;refreshButton.textContent='در حال بررسی…';await refresh();await refreshResearchLedger();refreshButton.disabled=false;refreshButton.textContent='به‌روزرسانی وضعیت و موتورها';});
+(async()=>{await refresh();await refreshResearchLedger();})();
+setInterval(refresh,30000);
+setInterval(refreshResearchLedger,300000);
 })();
