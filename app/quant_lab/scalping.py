@@ -356,8 +356,8 @@ class ScalpDecisionEngine:
         if not ok: return no_trade(why)
         ok, why = gate_volatility(
             cfg, ctx.m15,
-            percentile_min=2.0 if is_eu_gu else cfg.atr_percentile_min,
-            percentile_max=98.0 if is_eu_gu else cfg.atr_percentile_max,
+            percentile_min=min(2.0, cfg.atr_percentile_min) if is_eu_gu else cfg.atr_percentile_min,
+            percentile_max=max(98.0, cfg.atr_percentile_max) if is_eu_gu else cfg.atr_percentile_max,
         )
         if not ok: return no_trade(why)
         raw_probs = (ctx.model_probability_down, ctx.model_probability_flat, ctx.model_probability_up)
