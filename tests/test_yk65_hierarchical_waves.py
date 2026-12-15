@@ -1,5 +1,5 @@
 from app.quant_lab.yk65.research_engines import FORECAST_STEPS
-from app.quant_lab.yk65.wave_hierarchy import identify_atr_adaptive_swings
+from app.quant_lab.yk65.wave_hierarchy import attach_parent_waves, identify_atr_adaptive_swings
 
 
 def _bars(scale: float, n: int = 70):
@@ -68,3 +68,45 @@ def test_same_adaptive_detector_supports_d1_major_parent_waves():
     assert result["wave_class"] == "MAJOR_WAVE"
     assert result["waves"]
     assert all("duration_bars" in wave for wave in result["waves"])
+
+
+def test_h4_medium_waves_are_linked_to_their_overlapping_d1_parent():
+    medium = {
+        "waves": [{
+            "wave_id": "W1", "direction": "UP",
+            "start_time_ms": 10, "end_time_ms": 30,
+            "status": "CONFIRMED_BY_LATER_REVERSAL",
+        }]
+    }
+    major = {
+        "waves": [{
+            "wave_id": "W3", "direction": "UP",
+            "start_time_ms": 0, "end_time_ms": 40,
+            "status": "CONFIRMED_BY_LATER_REVERSAL",
+        }]
+    }
+    linked = attach_parent_waves(medium, major)
+    child = linked["waves"][0]
+    assert child["parent_wave_id"] == "W3"
+    assert child["parent_alignment"] == "ALIGNED_WITH_D1_PARENT"
+    assert child["parent_time_overlap_ms"] == 20
+    assert medium["waves"][0].get("parent_wave_id") is None
+
+
+def test_h4_counter_move_is_not_mislabeled_as_d1_trend_alignment():
+    medium = {
+        "waves": [{
+            "wave_id": "W2", "direction": "DOWN",
+            "start_time_ms": 10, "end_time_ms": 30,
+            "status": "CONFIRMED_BY_LATER_REVERSAL",
+        }]
+    }
+    major = {
+        "waves": [{
+            "wave_id": "W1", "direction": "UP",
+            "start_time_ms": 0, "end_time_ms": 40,
+            "status": "CONFIRMED_BY_LATER_REVERSAL",
+        }]
+    }
+    child = attach_parent_waves(medium, major)["waves"][0]
+    assert child["parent_alignment"] == "COUNTER_MOVE_WITHIN_D1_PARENT"
