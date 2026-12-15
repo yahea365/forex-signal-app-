@@ -4,11 +4,14 @@ on:
   push:
     branches:
       - fix/elia-stop-loss-direction-20261215
+      - fix/multiday-stop-risk-cap-20261215
     paths:
       - "app/quant_lab/auto_signal_history.py"
       - "app/quant_lab/scalping.py"
+      - "app/quant_lab/fx_moe_signals.py"
       - "tests/test_quant_auto_signal_history.py"
       - "tests/test_quant_scalping.py"
+      - "tests/test_quant_fx_moe.py"
       - "tests/test_quant_exit_committee.py"
       - ".github/workflows/stop-loss-direction-ci.yml"
   pull_request:
@@ -41,6 +44,6 @@ jobs:
       - name: Install test dependencies
         run: python -m pip install --upgrade pip && python -m pip install -r requirements-app.txt
       - name: Compile affected modules
-        run: python -m py_compile app/quant_lab/auto_signal_history.py app/quant_lab/scalping.py
+        run: python -m py_compile app/quant_lab/auto_signal_history.py app/quant_lab/scalping.py app/quant_lab/fx_moe_signals.py
       - name: Run stop-loss regression tests
-        run: python -m pytest -q tests/test_quant_auto_signal_history.py tests/test_quant_scalping.py tests/test_quant_exit_committee.py
+        run: python -m pytest -q tests/test_quant_auto_signal_history.py tests/test_quant_scalping.py tests/test_quant_exit_committee.py tests/test_quant_fx_moe.py
