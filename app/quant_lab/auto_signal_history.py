@@ -272,9 +272,38 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                     exit_events.append({"id": event_id, "symbol": row["symbol"],
                         "event": "TP1_TRAILING_RECOMMENDATION", "signal_id": row["id"],
                         "message": message, "details": recommendation})
+        # Archive baseline signals and independent scalp-engine BUY/SELL decisions
+        # through one lifecycle path. The scalp engine is advisory-only, but its
+        # issued candidates must still be visible and monitored in this history.
+        signals_by_symbol = {
+            str(symbol).upper(): list((item or {}).get("signals") or [])
+            for symbol, item in (analysis.get("symbols") or {}).items()
+            if isinstance(item, dict)
+        }
+        scalp_symbols = ((analysis.get("scalping") or {}).get("symbols") or {})
+        for scalp_symbol, scalp_item in scalp_symbols.items():
+            decision = (scalp_item or {}).get("decision") or {}
+            direction = str(decision.get("action") or "").upper()
+            target = decision.get("target") or {}
+            if direction not in ("BUY", "SELL") or not isinstance(target, dict):
+                continue
+            signals_by_symbol.setdefault(str(scalp_symbol).upper(), []).append({
+                "direction": direction,
+                "entry": target.get("entry"),
+                "stop_loss": target.get("sl_price"),
+                "take_profits": [target.get("tp_price")] if target.get("tp_price") is not None else [],
+                "cycle": "SCALP",
+                "engine": "SCALP-INDEPENDENT",
+                "source": "SCALP_ENGINE",
+                "decision_id": decision.get("decision_id"),
+                "confidence": decision.get("confidence"),
+                "reason_codes": decision.get("reason_codes") or [],
+                "meta_decision": {"state": "ACCEPTED"},
+                "execution_enabled": False,
+            })
         # Insert only genuinely new engine-specific signals. Identical active setups are deduplicated.
-        for symbol, item in (analysis.get("symbols") or {}).items():
-            for sig in item.get("signals") or []:
+        for symbol, signals in signals_by_symbol.items():
+            for sig in signals:
                 meta_state = str((sig.get("meta_decision") or {}).get("state") or "ACCEPTED").upper()
                 if meta_state in ("WATCHLIST", "REJECTED", "VETOED"):
                     continue
