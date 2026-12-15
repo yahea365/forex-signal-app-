@@ -867,6 +867,73 @@ def trained_model_predict(request: ModelPredictRequest) -> dict[str, Any]:
         raise HTTPException(status_code=503,detail=result.get("state"))
     return result
 
+@app.get("/api/elia98/status")
+def elia98_status() -> dict[str, Any]:
+    """Status for the isolated ELIA 98 shadow-research module."""
+    from .elia98 import get_latest
+    latest = get_latest()
+    market = _market_cache.get("snapshot")
+    return {
+        "module": "ELIA98",
+        "state": latest.get("state") if latest.get("updated_at_ms") else (
+            "READY_TO_RUN" if market else "WAITING_FOR_VALIDATED_MARKET_DATA"
+        ),
+        "market_data_available": bool(market),
+        "market_data_updated_at_ms": _market_cache.get("updated_at_ms"),
+        "market_data_last_error": _market_cache.get("last_error"),
+        "last_run_at_ms": latest.get("updated_at_ms"),
+        "slot_count": latest.get("slot_count", 0),
+        "engine_count": 8,
+        "symbols": ["EURUSD", "GBPUSD"],
+        "horizons": ["SCALP", "SWING", "MULTI_DAY"],
+        "execution_enabled": False,
+        "signals_published_to_elia_quant": False,
+    }
+
+
+@app.post("/api/elia98/run")
+def elia98_run() -> dict[str, Any]:
+    """Run ELIA 98 independently against the latest validated read-only snapshot."""
+    snapshot = _market_cache.get("snapshot")
+    if not isinstance(snapshot, dict):
+        detail = {
+            "state": "WAITING_FOR_VALIDATED_MARKET_DATA",
+            "reason": _market_cache.get("last_error") or "NO_VALIDATED_MARKET_SNAPSHOT",
+            "market_data_report": _market_cache.get("report"),
+        }
+        raise HTTPException(status_code=503, detail=detail)
+    try:
+        from app.elia_v3_adapter import run_v3
+    except ImportError:
+        from elia_v3_adapter import run_v3
+    try:
+        from .elia98 import run_shadow_research
+        return run_shadow_research(snapshot, run_v3)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("elia98_shadow_run_failed")
+        raise HTTPException(status_code=422, detail={
+            "state": "RESEARCH_RUN_FAILED",
+            "reason": type(exc).__name__,
+            "execution_enabled": False,
+        }) from exc
+
+
+@app.get("/api/elia98/results")
+def elia98_results() -> dict[str, Any]:
+    """Return only ELIA 98's own latest SHADOW results."""
+    from .elia98 import get_latest
+    return get_latest()
+
+
+@app.get("/api/elia98/ledger")
+def elia98_ledger(limit: int = 200) -> dict[str, Any]:
+    """Return the isolated ELIA 98 research observation ledger."""
+    from .elia98 import get_ledger
+    return get_ledger(limit)
+
+
 @app.get("/api/quant/diagnostics")
 def quant_diagnostics() -> dict[str, Any]:
     """Expose a non-secret readiness report for the ELIA QUANT dashboard."""
