@@ -6,6 +6,8 @@ No label is available until the full future-bar window has closed.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 from typing import Any
 
@@ -33,14 +35,14 @@ def label_future_path_extrema(
         raise ValueError("FUTURE_WINDOW_INCOMPLETE")
     selected = future_bars[:horizon_steps]
     clean = []
-    previous_ts = forecast_origin_close_ts_ms - 1
+    previous_ts = forecast_origin_close_ts_ms - frame_ms
     for bar in selected:
         if not isinstance(bar, dict):
             raise ValueError("INVALID_FUTURE_BAR")
         ts = bar.get("ts")
         prices = [bar.get(key) for key in ("open", "high", "low", "close")]
-        if not isinstance(ts, int) or isinstance(ts, bool) or ts < forecast_origin_close_ts_ms or ts <= previous_ts:
-            raise ValueError("INVALID_FUTURE_BAR_TIMESTAMP")
+        if not isinstance(ts, int) or isinstance(ts, bool) or ts != previous_ts + frame_ms:
+            raise ValueError("INVALID_OR_GAPPED_FUTURE_BAR_TIMESTAMP")
         if bar.get("complete") is False:
             raise ValueError("FUTURE_BAR_NOT_CLOSED")
         if any(not isinstance(value, (int, float)) or isinstance(value, bool)
@@ -65,6 +67,8 @@ def label_future_path_extrema(
         "label_window_end_ts_ms": window_end,
         "observed_through_ts_ms": observed_through_ts_ms,
         "future_bar_count": len(clean),
+        "source_future_bars": clean,
+        "future_bars_sha256": hashlib.sha256(json.dumps(clean, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest(),
         "horizon_steps": horizon_steps,
         "frame_ms": frame_ms,
         "future_high": {
