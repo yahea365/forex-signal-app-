@@ -86,3 +86,21 @@ def test_exit_committee_cannot_move_stop_across_entry(tmp_path, monkeypatch):
     update_signal_history({"symbols":{}},{"quotes":{"USDJPY":{"bid":161.900,"ask":161.902}},"bars":{"USDJPY":{}}},db)
     item=list_signal_history(path=db)["items"][0]
     assert item["stop_loss"] == 162.122
+
+
+def test_legacy_false_sl_is_repaired_and_quarantined_not_counted_as_loss(tmp_path):
+    import sqlite3
+    db=str(tmp_path/"signals.sqlite3")
+    analysis={"symbols":{"USDJPY":{"signals":[
+        {"engine":"SCALP","direction":"SELL","entry":161.910,"stop_loss":162.122,
+         "take_profits":[161.669],"expires_minutes":60}
+    ]}}}
+    update_signal_history(analysis,{"quotes":{"USDJPY":{"bid":161.900,"ask":161.902}}},db)
+    con=sqlite3.connect(db)
+    con.execute("UPDATE signals SET stop_loss=161.698,status='SL',reason='حد ضرر لمس شد'")
+    con.commit(); con.close()
+    history=list_signal_history(path=db)
+    item=history["items"][0]
+    assert item["stop_loss"] == 162.122
+    assert item["status"] == "INVALID_SL_QUARANTINED"
+    assert history["engine_stats"][0]["stop_losses"] == 0
