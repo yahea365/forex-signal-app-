@@ -7,6 +7,7 @@ from app.quant_lab.elia98.forecast_ledger import (
     list_forecasts, record_forecast, record_outcome, ledger_status,
 )
 from app.quant_lab.elia98.turning_point_forecast import bootstrap_path_extrema
+from app.quant_lab.elia98.turning_point_labels import label_future_path_extrema, LABEL_POLICY_VERSION
 
 
 def _bars(count=80):
@@ -80,24 +81,46 @@ def test_forecast_row_cannot_be_updated_or_deleted(tmp_path):
         con.close()
 
 
+def _future_bars(origin, count=12):
+    rows = []
+    close = 1.085
+    for i in range(count):
+        open_price = close
+        close *= math.exp(0.00003 * math.cos(i / 3))
+        rows.append({
+            "ts": origin + i * 300_000,
+            "open": open_price,
+            "high": max(open_price, close) * (1.00015 + i * 0.000001),
+            "low": min(open_price, close) * (0.99985 - i * 0.000001),
+            "close": close,
+            "complete": True,
+        })
+    return rows
+
+
 def test_outcome_requires_future_window_to_close_and_is_append_only(tmp_path):
     db = tmp_path / "elia98.sqlite3"
     result = _record(db)
+    history = _bars()
+    origin = history[-1]["ts"] + 300_000
+    future = _future_bars(origin)
+    observed = future[-1]["ts"] + 300_000
+    outcome = label_future_path_extrema(
+        future, forecast_origin_close_ts_ms=origin, horizon_steps=12,
+        frame_ms=300_000, observed_through_ts_ms=observed,
+    )
     with pytest.raises(ValueError, match="FUTURE_WINDOW_NOT_CLOSED"):
         record_outcome(
-            forecast_id=result["forecast_id"], observed_through_ts_ms=1_700_000_000_000,
-            label_policy_version="pivot-label-v1", outcome={"status": "OBSERVED"},
-            path=str(db),
+            forecast_id=result["forecast_id"], observed_through_ts_ms=observed - 1,
+            label_policy_version=LABEL_POLICY_VERSION, outcome=outcome, path=str(db),
         )
-    required_end = 1_700_000_000_000 + (len(_bars()) - 1) * 300_000 + 300_000 + 12 * 300_000
-    outcome = {"future_high": 1.09, "future_low": 1.07, "label_status": "OBSERVED"}
     saved = record_outcome(
-        forecast_id=result["forecast_id"], observed_through_ts_ms=required_end,
-        label_policy_version="pivot-label-v1", outcome=outcome, path=str(db),
+        forecast_id=result["forecast_id"], observed_through_ts_ms=observed,
+        label_policy_version=LABEL_POLICY_VERSION, outcome=outcome, path=str(db),
     )
     repeated = record_outcome(
-        forecast_id=result["forecast_id"], observed_through_ts_ms=required_end,
-        label_policy_version="pivot-label-v1", outcome=outcome, path=str(db),
+        forecast_id=result["forecast_id"], observed_through_ts_ms=observed,
+        label_policy_version=LABEL_POLICY_VERSION, outcome=outcome, path=str(db),
     )
     assert saved["state"] == "OUTCOME_RECORDED"
     assert repeated["state"] == "ALREADY_RECORDED"
