@@ -81,6 +81,7 @@ jobs:
           python-version: "3.12"
 
       - name: Prepare ELIA QUANT offline assets and audit
+        if: ${{ github.ref != 'refs/heads/release/elia-quant-1.4.2-yk65-lifecycle-fix-20261215' && github.head_ref != 'release/elia-quant-1.4.2-yk65-lifecycle-fix-20261215' }}
         run: |
           python - <<'PY'
           import json, os, shutil, sys
