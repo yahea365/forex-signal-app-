@@ -55,6 +55,35 @@ def _finite_price(value: Any) -> float | None:
     except (TypeError, ValueError, OverflowError):
         return None
 
+def _stop_is_directionally_valid(direction: str, entry: float, stop: Any) -> bool:
+    value = _finite_price(stop)
+    if value is None or not math.isfinite(float(entry)) or float(entry) <= 0:
+        return False
+    return value < float(entry) if str(direction).upper() == "BUY" else value > float(entry)
+
+
+def _repair_stop_loss(direction: str, entry: float, stop: Any) -> float | None:
+    """Repair only an inverted SL by mirroring its distance around entry.
+
+    Signal direction, entry and take-profit levels are intentionally untouched.
+    Missing/zero-distance stops are not guessed.
+    """
+    value = _finite_price(stop)
+    entry_value = _finite_price(entry)
+    if entry_value is None or value is None:
+        return None
+    side = str(direction).upper()
+    if side not in ("BUY", "SELL"):
+        return None
+    if _stop_is_directionally_valid(side, entry_value, value):
+        return value
+    distance = abs(entry_value - value)
+    if distance <= max(entry_value * 1e-10, 1e-12):
+        return None
+    repaired = entry_value - distance if side == "BUY" else entry_value + distance
+    return repaired if _stop_is_directionally_valid(side, entry_value, repaired) else None
+
+
 def _crossed(direction: str, price: float, level: float, is_stop: bool) -> bool:
     if direction == "BUY":
         return price <= level if is_stop else price >= level
@@ -74,7 +103,7 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
         for row in rows:
             targets = json.loads(row["take_profits_json"])
             target_index = int(row["current_target"])
-            stop = row["stop_loss"]
+            stop = _repair_stop_loss(row["direction"], row["entry"], row["stop_loss"])
             status = row["status"]
             new_status = status
             reason = None
@@ -96,9 +125,15 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
             prior_exit = raw.get("exit_committee") or {}
             candidate = ((exit_committee.get("components") or {}).get("atr_chandelier") or {}).get("candidate_stop")
             proposed_stop = _finite_price(candidate)
-            if proposed_stop is not None:
+            # Exit Committee may tighten an SL, but it may never move it across entry.
+            if proposed_stop is not None and _stop_is_directionally_valid(row["direction"], row["entry"], proposed_stop):
                 stop = proposed_stop
             raw["exit_committee"] = exit_committee
+            raw["stop_loss_repaired"] = bool(
+                row["stop_loss"] is not None and stop is not None
+                and abs(float(row["stop_loss"]) - float(stop)) > 1e-12
+                and not _stop_is_directionally_valid(row["direction"], row["entry"], row["stop_loss"])
+            )
             con.execute("UPDATE signals SET stop_loss=?,raw_json=?,updated_ms=? WHERE id=?",
                         (stop, json.dumps(raw, ensure_ascii=False), now, row["id"]))
             changed = (prior_exit.get("action") != exit_committee.get("action")
@@ -163,12 +198,21 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                     continue
                 try:
                     entry = float(sig["entry"])
-                    stop = float(sig["stop_loss"]) if sig.get("stop_loss") is not None else None
+                    raw_stop = float(sig["stop_loss"]) if sig.get("stop_loss") is not None else None
+                    stop = _repair_stop_loss(direction, entry, raw_stop)
                     targets = [float(x) for x in (sig.get("take_profits") or [])]
                     if entry <= 0 or not targets:
                         continue
                 except (KeyError, TypeError, ValueError):
                     continue
+                if raw_stop is not None and stop is None:
+                    # Do not publish a signal with an unrepairable/missing directional stop.
+                    continue
+                if raw_stop is not None and abs(stop - raw_stop) > 1e-12:
+                    sig = dict(sig)
+                    sig["stop_loss_original"] = raw_stop
+                    sig["stop_loss"] = stop
+                    sig["stop_loss_repaired"] = True
                 cycle = str(sig.get("cycle") or sig.get("engine") or "SCALP").upper()
                 engine = str(sig.get("engine") or cycle).upper()
                 # One active SWING direction per pair across engines. Opposite proposals
