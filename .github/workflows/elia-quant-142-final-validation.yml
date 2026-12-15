@@ -1,12 +1,13 @@
 name: ELIA QUANT 1.4.2 final repair validation
 on:
   push:
-    branches: [repair/elia98-yk65-independent-pages-20261215]
+    branches: [repair/elia98-yk65-independent-pages-20261215, yk65-adaptive-h4-multiday-20261215]
     paths:
       - ".github/workflows/elia-quant-142-final-validation.yml"
       - "app/quant_lab/**"
       - "tests/test_project_research_ledger.py"
       - "tests/test_yk65_forecast_points.py"
+      - "tests/test_yk65_hierarchical_waves.py"
 permissions:
   contents: read
 jobs:
