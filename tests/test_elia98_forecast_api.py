@@ -27,12 +27,14 @@ def test_first_slice_endpoint_freezes_shared_read_only_snapshot(monkeypatch, tmp
     cutoff = bars[-1]["ts"] + 300_000
     snapshot = {
         "data_valid": False,
+        "provider": "ELIA_QUANT_SHARED_READ_ONLY",
         "snapshot_id": "quant-cache-test-v1",
         "received_at_ms": cutoff + 5_000,
         "bars": {"EURUSD": {"M5": bars}},
     }
     monkeypatch.setattr(router, "_shared_quant_snapshot", lambda: (snapshot, {
-        "state": "PARTIAL", "provider": "ELIA_QUANT_SHARED_READ_ONLY",\n        "quotes": {"EURUSD": {"state": "FRESH"}},
+        "state": "PARTIAL", "provider": "ELIA_QUANT_SHARED_READ_ONLY",
+        "quotes": {"EURUSD": {"state": "FRESH"}},
     }))
     monkeypatch.setenv("FX_APP_DB_PATH", str(tmp_path / "elia98.sqlite3"))
 
