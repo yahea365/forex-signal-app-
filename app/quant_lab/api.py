@@ -927,6 +927,13 @@ def elia98_results() -> dict[str, Any]:
     return get_latest()
 
 
+@app.get("/api/elia98/methods")
+def elia98_methods() -> dict[str, Any]:
+    """Return historical method IDs conservatively, without guessing missing titles."""
+    from .elia98 import get_method_register
+    return get_method_register()
+
+
 @app.get("/api/elia98/ledger")
 def elia98_ledger(limit: int = 200) -> dict[str, Any]:
     """Return the isolated ELIA 98 research observation ledger."""
