@@ -2,7 +2,7 @@
 
 These engines compute causal, descriptive diagnostics and one-step statistical
 baseline estimates from completed shared-cache candles. They are research
-instrumentation, not calibrated probabilities, trading signals, or historical
+instrumentation and uncalibrated numeric research signals, not approved trade signals or historical
 METHOD-001..070 implementations. No execution or ELIA QUANT writes occur.
 """
 from __future__ import annotations
