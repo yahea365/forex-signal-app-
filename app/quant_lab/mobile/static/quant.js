@@ -242,7 +242,7 @@ async function loadSignalHistory(){
  if(historyFetchInFlight||document.hidden)return;
  historyFetchInFlight=true;
  try{
-  const result=await api('/api/quant/signals/history?limit=100');
+  const result=await api('/api/quant/signals/history?limit=300');
   const items=result.items||[],events=result.events||[];
   const invalidStops=items.filter(x=>x.status==='INVALID_STOP_GEOMETRY').length;
   $('signalHistorySummary').textContent='کل ثبت‌شده: '+result.total+' · باز: '+result.open+' · حدضرر نامعتبرِ قرنطینه‌شده: '+invalidStops+' · هشدارهای برگشت: '+events.length;
