@@ -179,7 +179,6 @@ def record_forecast(
         "frame_ms": frame_ms,
         "config": cfg,
         "forecast": forecast,
-        "issued_at_ms": issued,
         "scientific_status": "RESEARCH_BASELINE_NOT_VALIDATED",
         "execution_enabled": False,
     }
