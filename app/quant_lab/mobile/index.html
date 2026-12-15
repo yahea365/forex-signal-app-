@@ -38,6 +38,7 @@
  <button type="button" data-tab="scan-history" role="tab" aria-selected="false">تاریخچه اسکن</button>
  <button type="button" data-tab="status" role="tab" aria-selected="false">وضعیت داده</button>
  <button type="button" data-tab="settings" role="tab" aria-selected="false">حساب و تنظیمات</button>
+ <button type="button" data-tab="elia98" role="tab" aria-selected="false">ایلیا 98</button>
 </nav>
 <main>
 <section id="panel-analysis" role="tabpanel" data-panel="analysis">
@@ -118,6 +119,23 @@
  <div class="panel"><h2>آمادگی مدل‌ها</h2><div id="modelReadiness" class="empty">در حال بررسی…</div></div>
 </section>
 
+<section id="panel-elia98" role="tabpanel" data-panel="elia98" hidden>
+ <div class="panel">
+  <h2>ELIA 98 · محیط مستقل پژوهش و تحلیل</h2>
+  <p class="muted">هشت هسته موجود ELIA به‌صورت مستقل و فقط‌خواندنی ارزیابی می‌شوند. داده مشترک معتبر است؛ خروجی‌ها SHADOW و پژوهشی‌اند و به سیگنال‌ها یا تاریخچه ELIA QUANT ارسال نمی‌شوند.</p>
+  <div class="row"><b>موتورهای پژوهشی</b><span id="elia98EngineCount">۸</span><b>جایگاه‌ها</b><span id="elia98SlotCount">۴۸</span><b>اجرای معامله</b><span class="goodText">غیرفعال</span></div>
+  <div class="row"><button id="elia98Run" class="btn primary">اجرای مستقل ۴۸ جایگاه</button><button id="elia98Refresh" class="btn secondary">به‌روزرسانی وضعیت</button></div>
+  <div id="elia98Status" class="info" role="status">در حال دریافت وضعیت ماژول…</div>
+  <div id="elia98Results" class="empty">هنوز اجرای پژوهشی ثبت نشده است.</div>
+ </div>
+ <div class="panel">
+  <h3>دفتر SHADOW پژوهش ELIA 98</h3>
+  <p class="muted">فقط مشاهده‌های واقعی موتورهای موجود ثبت می‌شوند. نام یا نتیجه روش‌های تاریخی ناشناخته حدس زده نمی‌شود و روش‌های نظری به‌عنوان اثبات‌شده معرفی نمی‌شوند.</p>
+  <button id="elia98LedgerRefresh" class="btn secondary">دریافت دفتر پژوهش</button>
+  <div id="elia98Ledger" class="empty">دفتر پژوهش هنوز بارگذاری نشده است.</div>
+ </div>
+ <div class="panel"><h3>مرز ایمنی</h3><p class="muted">ELIA 98 از snapshot بازار فقط‌خواندنی استفاده می‌کند؛ هیچ سفارش بروکری ثبت نمی‌کند، هیچ سیگنالی را در ELIA QUANT بازنویسی نمی‌کند و اجرای خودکار آن غیرفعال است.</p></div>
+</section>
 <section id="panel-settings" role="tabpanel" data-panel="settings" hidden>
  <div class="panel">
   <div class="settings-banner"><b>مرکز مدیریت حساب و معاملات</b><span>تمام تنظیمات حساب MT4، حجم، ریسک و محدودیت‌های سود و زیان در همین صفحه است.</span></div>
