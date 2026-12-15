@@ -1,4 +1,5 @@
 name: ELIA QUANT 1.4.2 multi-project repair tests
+# YK65 A-F ledger indentation regression gate
 on:
   push:
     branches: [repair/elia98-yk65-independent-pages-20261215]
