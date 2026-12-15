@@ -60,6 +60,21 @@ jobs:
               exit 1
             fi
           done
+          curl --silent --show-error --fail --location --max-time 20 \
+            "${ELIA98_STAGING_ORIGIN}/api/elia98/status" -o /tmp/elia98-status.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          status=json.loads(Path('/tmp/elia98-status.json').read_text())
+          assert status.get('engine_count') == 8, status
+          assert status.get('output_count') == 48, status
+          assert len(status.get('outputs') or []) == 48, status
+          assert status.get('execution_enabled') is False, status
+          print("ELIA 98 live status:", status.get("state"),
+                "data_valid=", status.get("data_valid"),
+                "engine_evaluations=", status.get("engine_evaluations"),
+                "outputs=", status.get("output_count"))
+          PY
           python - <<'PY'
           import json
           from pathlib import Path
