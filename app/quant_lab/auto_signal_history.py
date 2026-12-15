@@ -136,7 +136,7 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                 stop = proposed_stop
                 _record_lifecycle_event(
                     con, row["id"], row["symbol"], "TRAILING_STOP_MOVED",
-                    "تریلینگ و انتقال حد ضرر به " + format(stop, ".5f"), executable_price,
+                    "تریلینگ و انتقال حد ضرر به " + format(stop, ".3f" if "JPY" in row["symbol"] else ".5f"), executable_price,
                     {"stored_stop_loss": stop, "previous_stop_loss": row["stop_loss"]}, now
                 )
             raw["exit_committee"] = exit_committee
@@ -363,7 +363,7 @@ def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = 
               "lifecycle_events": [{"id": e["id"], "event": e["event_type"], "created_ms": e["created_ms"],
                 "message": e["message"], "price": e["price"], "details": json.loads(e["details_json"])}
                 for e in con.execute("SELECT * FROM signal_events WHERE signal_id=? AND event_type IN
-                  ('TP1_TOUCHED','TP2_TOUCHED','TP3_TOUCHED','TRAILING_STOP_MOVED','STOP_LOSS_TOUCHED','INVALIDATED','EXPIRED','EXIT_BY_COMMITTEE') ORDER BY created_ms ASC", (r["id"],)).fetchall()]})
+                  ('TP1_TOUCHED','TP2_TOUCHED','TP3_TOUCHED','TRAILING_STOP_MOVED','STOP_LOSS_TOUCHED','INVALIDATED','EXPIRED','EXIT_BY_COMMITTEE','REVERSAL_CONFIRMED') ORDER BY created_ms ASC", (r["id"],)).fetchall()]})
     finally:
         con.close()
     return {"total": total, "open": open_count, "items": items,
