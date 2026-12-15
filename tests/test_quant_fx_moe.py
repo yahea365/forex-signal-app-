@@ -141,7 +141,7 @@ def test_multi_day_risk_bounds_structural_stop_without_rejecting_candidate():
             for _ in range(50)]
     # An old but still included 20-day structural low would require ~300 pips.
     bars[-20] = SimpleNamespace(open=1.1000, high=1.1005, low=1.0700, close=1.1000)
-    risk = _risk_plan(bars, "BUY", holding=5, max_stop_atr=2.0)
+    risk = _risk_plan(bars, "BUY", holding=5, max_stop_atr=1.75)
     assert risk is not None
     assert risk["stop_distance"] <= risk["stop_cap_distance"]
     assert risk["required_stop_distance"] > risk["stop_cap_distance"]
@@ -152,10 +152,10 @@ def test_multi_day_risk_keeps_valid_stop_inside_two_daily_atr():
     from types import SimpleNamespace
     bars = [SimpleNamespace(open=1.1000, high=1.1005, low=1.0995, close=1.1000)
             for _ in range(50)]
-    risk = _risk_plan(bars, "BUY", holding=5, max_stop_atr=2.0)
+    risk = _risk_plan(bars, "BUY", holding=5, max_stop_atr=1.75)
     assert risk is not None
     assert risk["stop_distance"] <= risk["stop_cap_distance"]
-    assert risk["stop_cap_atr"] == 2.0
+    assert risk["stop_cap_atr"] == 1.75
 
 
 
@@ -164,7 +164,7 @@ def test_multi_day_sell_stop_is_above_entry_and_bounded():
     bars = [SimpleNamespace(open=1.1000, high=1.1005, low=1.0995, close=1.1000)
             for _ in range(50)]
     bars[-20] = SimpleNamespace(open=1.1000, high=1.1300, low=1.0995, close=1.1000)
-    risk = _risk_plan(bars, "SELL", holding=5, max_stop_atr=2.0)
+    risk = _risk_plan(bars, "SELL", holding=5, max_stop_atr=1.75)
     assert risk is not None
     assert risk["stop_loss"] > risk["entry"]
     assert risk["stop_distance"] <= risk["stop_cap_distance"]
