@@ -800,3 +800,12 @@ body[data-theme="light-premium"] .home-page-tile small{color:#60748d}
 .lifecycle-event{font-size:12px;line-height:1.8;padding:6px 9px;border-radius:8px;background:rgba(255,255,255,.035)}
 .lifecycle-target,.lifecycle-trailing{color:#f4a340;border-right:3px solid #f4a340}
 .lifecycle-stop{color:#ff646e;border-right:3px solid #ff646e}
+
+/* Shared persisted card sizing for ELIA QUANT, ELIA 98 and YK65. */
+.signal-size-setting{display:grid;gap:6px;min-width:135px;color:var(--muted);font-size:11px}
+.signal-size-setting select{background:#071522;border:1px solid var(--line);color:var(--text);border-radius:8px;padding:8px}
+:root[data-signal-card-size="small"] .yk-signal-card,:root[data-signal-card-size="small"] .e98-card,:root[data-signal-card-size="small"] .signal-card{padding:9px;gap:7px;font-size:11px}
+:root[data-signal-card-size="small"] .yk-signal-card strong,:root[data-signal-card-size="small"] .e98-card strong{font-size:14px}
+:root[data-signal-card-size="large"] .yk-signal-card,:root[data-signal-card-size="large"] .e98-card,:root[data-signal-card-size="large"] .signal-card{padding:18px;gap:13px;font-size:15px}
+:root[data-signal-card-size="large"] .yk-signal-card strong,:root[data-signal-card-size="large"] .e98-card strong{font-size:21px}
+:root[data-signal-card-size="normal"] .yk-signal-card,:root[data-signal-card-size="normal"] .e98-card,:root[data-signal-card-size="normal"] .signal-card{font-size:12px}
