@@ -1,4 +1,4 @@
-"""Eight isolated ELIA 98 research engines.
+"""Eight isolated YK65 research engines.
 
 These engines compute causal, descriptive diagnostics and one-step statistical
 baseline estimates from completed shared-cache candles. They are research
@@ -316,5 +316,29 @@ def run_research_engines(snapshot: dict[str, Any] | None) -> list[dict[str, Any]
                         item = _base(engine_id, symbol, horizon, frame, snapshot.get("snapshot_id"),
                                      state="WAIT", reason="ENGINE_INPUT_VALIDATION_FAILED")
                 item["engine_name"] = next(name for eid, _key, name in ENGINE_SPECS if eid == engine_id)
+                if bars is not None and engine_id in {"E2", "E3", "E6"}:
+                    item["chart_series"] = [{"ts": bar["ts"], "close": bar["close"]} for bar in bars[-120:]]
+                if bars is not None and engine_id == "E6":
+                    path = (item.get("probabilistic_price_path") or {}).get("path_quantiles") or []
+                    if path:
+                        final = path[-1]
+                        current = float(bars[-1]["close"])
+                        median = float(final.get("q50", current))
+                        lower = float(final.get("q05", current))
+                        upper = float(final.get("q95", current))
+                        uncertainty = max(current - lower, upper - current, 1e-12)
+                        delta = median - current
+                        threshold = 0.25 * uncertainty
+                        side = "BUY" if delta > threshold else "SELL" if delta < -threshold else "WAIT"
+                        item["numeric_signal"] = {
+                            "side": side, "entry_reference": current,
+                            "target_price": median if side != "WAIT" else None,
+                            "protective_boundary": lower if side == "BUY" else upper if side == "SELL" else None,
+                            "expected_change": delta, "expected_change_percent": (delta / current) * 100.0,
+                            "forecast_horizon_bars": len(path), "forecast_horizon_timeframe": frame,
+                            "price_range_q05_q95": {"lower": lower, "upper": upper},
+                            "score_status": "UNCALIBRATED_STATISTICAL_BASELINE_NOT_WIN_PROBABILITY",
+                            "scientific_status": "NOT_VALIDATED", "execution_enabled": False,
+                        }
                 outputs.append(item)
     return outputs
