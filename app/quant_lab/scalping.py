@@ -34,17 +34,17 @@ class ScalpConfig:
     enabled_pairs: tuple[str, ...] = ("EURUSD", "GBPUSD", "USDJPY")
     timeframes: tuple[str, ...] = ("M15", "H1")
     log_every_tick: bool = False
-    min_candles_m15: int = 200
-    min_candles_h1: int = 100
+    min_candles_m15: int = 160
+    min_candles_h1: int = 90
     max_nan_ratio: float = 0.01
     max_gap_minutes: int = 30
-    sessions_utc: tuple[tuple[str, str], ...] = (("06:00", "20:00"),)
+    sessions_utc: tuple[tuple[str, str], ...] = (("06:00", "21:00"),)
     news_blackout_minutes: int = 30
-    max_spread_pips: float = 1.5
+    max_spread_pips: float = 1.8
     min_tp_to_spread_ratio: float = 4.0
     # Balanced volatility envelope: avoid only dead/extreme markets, not normal sessions.
-    atr_percentile_min: float = 5.0
-    atr_percentile_max: float = 95.0
+    atr_percentile_min: float = 3.0
+    atr_percentile_max: float = 97.0
     atr_period: int = 14
     atr_lookback: int = 200
     tp_min_pips: float = 5.0
@@ -57,8 +57,8 @@ class ScalpConfig:
     breakeven_at_mfe_pips: float = 3.0
     trail_at_mfe_pips: float = 6.0
     trail_gap_pips: float = 2.0
-    min_probability: float = 0.56
-    max_probability: float = 0.44
+    min_probability: float = 0.53
+    max_probability: float = 0.47
     min_confirmations: int = 1
     timeout_minutes: int = 90
     max_concurrent: int = 3
