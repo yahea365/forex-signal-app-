@@ -175,6 +175,16 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                 else:
                     exit_committee["candidate_stop_rejected"] = True
             raw["exit_committee"] = exit_committee
+            if accepted_stop:
+                trail = raw.get("trailing_stop") or {
+                    "initial_stop_loss": raw.get("initial_stop_loss", row["stop_loss"]),
+                    "updates_count": 0
+                }
+                trail["current_stop"] = stop
+                trail["updated_ms"] = now
+                trail["updates_count"] = int(trail.get("updates_count") or 0) + 1
+                trail["last_candidate_stop"] = proposed_stop
+                raw["trailing_stop"] = trail
             con.execute("UPDATE signals SET stop_loss=?,raw_json=?,updated_ms=? WHERE id=?",
                         (stop, json.dumps(raw, ensure_ascii=False), now, row["id"]))
             changed = (prior_exit.get("action") != exit_committee.get("action")
@@ -240,11 +250,17 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                 if direction not in ("BUY", "SELL"):
                     continue
                 try:
-                    entry = float(sig["entry"])
-                    stop = float(sig["stop_loss"]) if sig.get("stop_loss") is not None else None
-                    targets = [float(x) for x in (sig.get("take_profits") or [])]
-                    if not _valid_initial_geometry(direction, entry, stop, targets):
+                    entry = _finite_price(sig.get("entry"))
+                    if entry is None:
                         continue
+                    stop = _finite_price(sig.get("stop_loss"))
+                    raw_targets = sig.get("take_profits") or []
+                    targets = [_finite_price(x) for x in raw_targets]
+                    geometry_valid = _valid_initial_geometry(direction, entry, stop, targets)
+                    # Preserve every actually issued directional signal in the archive.
+                    # Bad/missing SL or TP geometry is quarantined, never silently dropped
+                    # and never evaluated as a genuine stop-loss result.
+                    targets = [value for value in targets if value is not None]
                 except (KeyError, TypeError, ValueError):
                     continue
                 cycle = str(sig.get("cycle") or sig.get("engine") or "SCALP").upper()
@@ -306,14 +322,28 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                 if recent and now - int(recent["created_ms"]) < cooldown * 60_000:
                     continue
                 ident = str(uuid.uuid4())
+                archived_status = "OPEN" if geometry_valid else "INVALID_STOP_GEOMETRY"
+                archived_reason = None if geometry_valid else "سیگنال صادرشده با هندسه حد ضرر/اهداف نامعتبر یا ناقص آرشیو شد؛ نتیجه آن به‌عنوان برد/باخت محاسبه نمی‌شود."
+                raw_record = dict(sig)
+                raw_record["initial_stop_loss"] = stop
+                raw_record["trailing_stop"] = {
+                    "initial_stop_loss": stop, "current_stop": stop,
+                    "updated_ms": None, "updates_count": 0
+                }
+                if not geometry_valid:
+                    raw_record["history_integrity"] = {
+                        "state": "INVALID_STOP_GEOMETRY",
+                        "detected_at_ms": now,
+                        "outcome_not_reconstructed": True
+                    }
                 con.execute("""INSERT INTO signals(id,created_ms,updated_ms,symbol,cycle,engine,direction,entry,
-                  stop_loss,take_profits_json,current_target,status,fingerprint,raw_json)
-                  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                  stop_loss,take_profits_json,current_target,status,fingerprint,raw_json,reason)
+                  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                   (ident, now, now, symbol, cycle, engine, direction, entry, stop,
-                   json.dumps(targets), 0, "OPEN", fp, json.dumps(sig, ensure_ascii=False)))
+                   json.dumps(targets), 0, archived_status, fp, json.dumps(raw_record, ensure_ascii=False), archived_reason))
                 created.append({"id": ident, "symbol": symbol, "cycle": cycle, "engine": engine,
                                 "direction": direction, "entry": entry, "stop_loss": stop,
-                                "take_profits": targets, "status": "OPEN", "created_ms": now})
+                                "take_profits": targets, "status": archived_status, "created_ms": now})
         con.commit()
     finally:
         con.close()
@@ -382,7 +412,9 @@ def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = 
               "model_version": raw.get("model_version"), "motor_observers": raw.get("motor_observers") or [],
               "entry": r["entry"], "stop_loss": r["stop_loss"], "take_profits": json.loads(r["take_profits_json"]),
               "current_target": r["current_target"], "status": r["status"], "outcome_price": r["outcome_price"],
-              "reason": r["reason"], "exit_committee": raw.get("exit_committee") or {},
+              "reason": r["reason"], "initial_stop_loss": raw.get("initial_stop_loss", r["stop_loss"]),
+              "trailing_stop": raw.get("trailing_stop") or {},
+              "exit_committee": raw.get("exit_committee") or {},
               "history_integrity": raw.get("history_integrity") or {}})
     finally:
         con.close()
@@ -394,6 +426,25 @@ def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = 
               "price": e["price"], "message": e["message"],
               "details": json.loads(e["details_json"])} for e in events],
             "execution_enabled": False}
+
+def clear_all_history(path: str | None = None) -> dict[str, int]:
+    """Clear ELIA QUANT signal, event and scan history only; never touches market data."""
+    con = _connect(path)
+    try:
+        counts = {
+            "signals": int(con.execute("SELECT COUNT(*) FROM signals").fetchone()[0]),
+            "events": int(con.execute("SELECT COUNT(*) FROM signal_events").fetchone()[0]),
+            "scans": int(con.execute("SELECT COUNT(*) FROM scans").fetchone()[0]),
+        }
+        con.execute("DELETE FROM signals")
+        con.execute("DELETE FROM signal_events")
+        con.execute("DELETE FROM scans")
+        con.execute("DELETE FROM sqlite_sequence WHERE name='scans'")
+        con.commit()
+        return counts
+    finally:
+        con.close()
+
 
 def record_scan(analysis: dict[str, Any], snapshot: dict[str, Any],
                 signature: str, path: str | None = None) -> dict[str, Any]:
