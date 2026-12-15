@@ -1,4 +1,4 @@
-from app.quant_lab.yk65.research_engines import FORECAST_STEPS
+from app.quant_lab.yk65.research_engines import FORECAST_STEPS, _build_wave_lab
 from app.quant_lab.yk65.wave_hierarchy import attach_parent_waves, identify_atr_adaptive_swings
 
 
@@ -110,3 +110,34 @@ def test_h4_counter_move_is_not_mislabeled_as_d1_trend_alignment():
     }
     child = attach_parent_waves(medium, major)["waves"][0]
     assert child["parent_alignment"] == "COUNTER_MOVE_WITHIN_D1_PARENT"
+
+
+def test_wave_lab_builds_four_distinct_real_candle_layers():
+    base = 1_700_000_000_000
+    frames = {"D1": 86_400_000, "H4": 14_400_000, "M15": 900_000, "M5": 300_000}
+    symbol_bars = {}
+    for timeframe, frame_ms in frames.items():
+        rows = []
+        price = 1.1000
+        for i in range(70):
+            phase = (i // 8) % 2
+            next_price = price + (0.0007 if phase == 0 else -0.00065)
+            rows.append({
+                "ts": base + i * frame_ms, "open": price,
+                "high": max(price, next_price) + 0.00012,
+                "low": min(price, next_price) - 0.00012,
+                "close": next_price,
+            })
+            price = next_price
+        symbol_bars[timeframe] = rows
+    lab = _build_wave_lab({"bars": {"EURUSD": symbol_bars}}, "EURUSD")
+    assert lab["state"] == "READY"
+    assert lab["hierarchy"]["major"] == "D1"
+    assert lab["hierarchy"]["medium"] == "H4"
+    assert lab["hierarchy"]["wavelets"] == ["M15", "M5"]
+    assert lab["hierarchy"]["H4_is_wavelet"] is False
+    assert all(len(lab["layers"][tf]["candles"]) == 70 for tf in frames)
+    assert lab["layers"]["M15"]["wavelet_detail_energy"] is not None
+    assert lab["layers"]["M5"]["wavelet_detail_energy"] is not None
+    assert lab["layers"]["H4"]["wavelet_detail_energy"] is None
+    assert lab["execution_enabled"] is False
