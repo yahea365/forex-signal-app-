@@ -110,7 +110,7 @@ def _validate_forecast_record_inputs(*, bars, forecast, data_cutoff_ts_ms, horiz
     if len(clean) != len(bars):
         raise ValueError("FORECAST_INPUT_BAR_COUNT_MISMATCH")
     for index, bar in enumerate(bars):
-        if bar.get("complete") is not True:
+        if bar.get("complete") is False:
             raise ValueError("FORECAST_INPUT_CONTAINS_UNCLOSED_BAR")
         if index and bar["ts"] != bars[index - 1]["ts"] + frame_ms:
             raise ValueError("FORECAST_INPUT_BARS_NOT_CONTIGUOUS")
