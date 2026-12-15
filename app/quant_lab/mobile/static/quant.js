@@ -62,8 +62,7 @@ if(tabBar){
   });
  });
 }
-const homePageGrid=document.querySelector('.home-page-grid');
-if(homePageGrid){
+document.querySelectorAll('.home-page-grid').forEach(homePageGrid=>{
  homePageGrid.addEventListener('click',event=>{
   const tile=event.target&&event.target.closest?event.target.closest('button[data-home-tab]'):null;
   if(!tile||!homePageGrid.contains(tile))return;
@@ -74,7 +73,7 @@ if(homePageGrid){
    if(panel)panel.scrollIntoView({behavior:'smooth',block:'start'});
   }
  });
-}
+});
 activeTab(document.querySelector('.tabs [data-tab].active')?.dataset.tab||'analysis');
 document.documentElement.dataset.quantNavigation='ready';
 (()=>{const picker=$('eliaThemeSelect');if(!picker)return;const allowed=['dark-pro','midnight-blue','light-premium','quant-draw'];let saved='quant-draw';try{saved=localStorage.getItem('elia_quant_home_theme_v1')||localStorage.getItem('elia_trade_theme')||saved}catch(_){}const apply=value=>{const theme=allowed.includes(value)?value:'quant-draw';document.body.dataset.theme=theme;picker.value=theme;const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=theme==='light-premium'?'#f1f5fa':theme==='midnight-blue'?'#071426':theme==='quant-draw'?'#050b17':'#090909';try{localStorage.setItem('elia_quant_home_theme_v1',theme);localStorage.setItem('elia_trade_theme',theme)}catch(_){}};apply(saved);picker.addEventListener('change',()=>apply(picker.value));})();
@@ -385,7 +384,7 @@ function renderSignalPage(r,generatedAtMs){
  for(const [sym,item] of Object.entries(r.symbols||{})){
   const signals=item.signals||[];
   if(!signals.length){
-   out.push('<article class="signal-card"><div class="signal-head"><strong>'+escapeHtml(sym)+' · WAIT</strong><b class="wait">در انتظار</b></div><div class="small">'+escapeHtml((item.blocked_reasons||[]).join('؛ ')||item.market_status||'هنوز الگوی معتبر تأیید نشده است')+'</div></article>');
+   out.push('<article class="signal-card signal-wait"><div class="signal-head"><strong>'+escapeHtml(sym)+' · WAIT</strong><b class="wait">در انتظار</b></div><div class="small">'+escapeHtml((item.blocked_reasons||[]).join('؛ ')||item.market_status||'هنوز الگوی معتبر تأیید نشده است')+'</div></article>');
    continue;
   }
   const independence=item.signal_independence||{}; const thesisSummary=r.meta_governance?.theses||[];
@@ -396,7 +395,7 @@ function renderSignalPage(r,generatedAtMs){
    const governance=x.governance||{},warnings=governance.warnings||[],meta=x.meta_decision||{};
    const stateClass=meta.state==='REJECTED'?'badText':(meta.state==='REVIEW'||meta.state==='WATCHLIST'?'wait':'goodText'); const stateLabel=meta.state==='WATCHLIST'?'واچ‌لیست · بدون ورود':meta.state==='REJECTED'?'رد خودکار':meta.state==='ACTIVE'?'فعال':meta.state||'UNKNOWN'; const thesis=x.thesis||{},risk=x.risk_governance||{}; const metaBadge='<div class="small"><b class="'+stateClass+'">متا: '+escapeHtml(stateLabel)+'</b>'+(meta.reason_codes?.length?' · '+escapeHtml(meta.reason_codes.join(' · ')):'')+'</div>'; const scoreLabel=x.score_kind==='ENGINE_STRENGTH_UNCALIBRATED'?'قدرت موتور: ':'امتیاز: '; const scoreBadge=x.score_display?.display?'<div class="small">'+scoreLabel+escapeHtml(x.score_display.display)+'</div>':''; const thesisBadge='<div class="small">تز: '+escapeHtml(thesis.id||'نامشخص')+' · بودجه ریسک تز: ۱ واحد · ضریب ریسک: '+Number(risk.risk_budget_multiplier??1).toFixed(2)+'</div>';
    const governanceBadge='<div class="small">'+(warnings.length?'<b class="wait">بازبینی ریسک: '+escapeHtml(warnings.join(' · '))+'</b>':'حاکمیت ریسک: بدون هشدار ثبت‌شده')+' · سشن '+escapeHtml(governance.session?.name||'—')+' ('+Number(governance.session?.weight??0).toFixed(2)+') · همگرایی MTF '+escapeHtml(governance.mtf_confluence?.state||'—')+'</div>';
-   out.push('<article class="signal-card"><div class="signal-head"><strong>'+escapeHtml(sym)+' · '+escapeHtml(x.direction)+' · '+escapeHtml(x.engine||x.cycle||'')+'</strong><b class="'+(meta.state==='WATCHLIST'?'wait':meta.state==='REVIEW'?'wait':'goodText')+'">'+(meta.state==='WATCHLIST'?'در انتظار تأیید':meta.state==='REVIEW'?'نیازمند بازبینی':'فعال · پژوهشی')+'</b></div>'+metaBadge+scoreBadge+thesisBadge+independenceNote+governanceBadge+'<div class="signal-issued">تاریخ و ساعت ارائه: '+escapeHtml(formatSignalDateTime(issuedAt))+'</div><div class="motor-line">'+motorBadge(x)+'<span class="small">'+escapeHtml(x.source||'BASE_ENGINE')+'</span></div>'+observerBadges(x)+'<div class="signal-grid"><span>ورود: '+fmtPrice(x.symbol,x.entry)+'</span><span>حد ضرر: '+(x.stop_loss==null?'—':fmtPrice(x.symbol,x.stop_loss))+'</span><span>'+escapeHtml(tps||'هدف ثبت نشده')+'</span><span>اعتبار زمانی: ندارد · پیگیری تا TP/SL یا ابطال ساختاری</span></div><div class="small">'+escapeHtml((x.rationale||[]).join('؛ ')||x.confidence_label||'')+'</div></article>');
+   out.push('<article class="signal-card '+(x.direction==='BUY'?'signal-buy':x.direction==='SELL'?'signal-sell':'signal-wait')+'"><div class="signal-head"><strong>'+escapeHtml(sym)+' · '+escapeHtml(x.direction)+' · '+escapeHtml(x.engine||x.cycle||'')+'</strong><b class="'+(meta.state==='WATCHLIST'?'wait':meta.state==='REVIEW'?'wait':'goodText')+'">'+(meta.state==='WATCHLIST'?'در انتظار تأیید':meta.state==='REVIEW'?'نیازمند بازبینی':'فعال · پژوهشی')+'</b></div>'+metaBadge+scoreBadge+thesisBadge+independenceNote+governanceBadge+'<div class="signal-issued">تاریخ و ساعت ارائه: '+escapeHtml(formatSignalDateTime(issuedAt))+'</div><div class="motor-line">'+motorBadge(x)+'<span class="small">'+escapeHtml(x.source||'BASE_ENGINE')+'</span></div>'+observerBadges(x)+'<div class="signal-grid"><span>ورود: '+fmtPrice(x.symbol,x.entry)+'</span><span>حد ضرر: '+(x.stop_loss==null?'—':fmtPrice(x.symbol,x.stop_loss))+'</span><span>'+escapeHtml(tps||'هدف ثبت نشده')+'</span><span>اعتبار زمانی: ندارد · پیگیری تا TP/SL یا ابطال ساختاری</span></div><div class="small">'+escapeHtml((x.rationale||[]).join('؛ ')||x.confidence_label||'')+'</div></article>');
   }
  }
  $('signalsPageOutput').innerHTML=(out.join('')||'<div class="empty">فعلاً سیگنال فعالی وجود ندارد.</div>')+'<section class="core"><strong>SMART TRAILING STOP · پیشنهاد تطبیقی</strong><div id="smartTrailingOutput" class="small">در حال بررسی خودکار سیگنال‌ها…</div></section>';
@@ -858,6 +857,17 @@ $('exportMt4Set').onclick=()=>{
 };
 loadMt4Settings();
 
+// Shared, persistent signal-card sizing across the three independent workspaces.
+const CARD_SIZE_KEY='eliaResearchCardSize';
+function applyResearchCardSize(value){
+ const allowed=['small','normal','large'];const size=allowed.includes(value)?value:'normal';
+ document.documentElement.dataset.signalCardSize=size;
+ try{localStorage.setItem(CARD_SIZE_KEY,size);}catch(_){}
+ const control=$('globalSignalCardSize');if(control)control.value=size;
+}
+applyResearchCardSize((()=>{try{return localStorage.getItem(CARD_SIZE_KEY)||'normal';}catch(_){return 'normal';}})());
+const cardSizeControl=$('globalSignalCardSize');
+if(cardSizeControl)cardSizeControl.addEventListener('change',()=>applyResearchCardSize(cardSizeControl.value));
 refreshLedgerSelect();
 
 window.testNativeNotification=function(){const b=window.FXAndroidBridge;if(!b){alert('اعلان بومی فقط در برنامه اندروید در دسترس است.');return;}try{if(!b.hasNotificationPermission()){b.requestNotificationPermission();alert('اجازه نمایش اعلان را در پنجره اندروید فعال کن؛ سپس دوباره همین دکمه را بزن.');return;}b.showNotification('ELIA QUANT','اعلان‌ها فعال هستند؛ هشدار سیگنال جدید نیز ارسال می‌شود.');}catch(e){alert('اعلان در دسترس نیست: '+e.message);}};

@@ -104,6 +104,7 @@ def bootstrap_path_extrema(
     lows: list[float] = []
     high_steps: list[float] = []
     low_steps: list[float] = []
+    path_prices_by_step: list[list[float]] = [[] for _ in range(horizon_steps)]
     high_before_low = low_before_high = same_step = 0
 
     for _ in range(simulations):
@@ -114,6 +115,7 @@ def bootstrap_path_extrema(
         for step in range(1, horizon_steps + 1):
             ret, upper, lower = samples[rng.randrange(len(samples))]
             price *= math.exp(ret)
+            path_prices_by_step[step - 1].append(price)
             future_high = price * math.exp(upper)
             future_low = price * math.exp(-lower)
             if future_high > path_high:
@@ -148,6 +150,37 @@ def bootstrap_path_extrema(
         }
 
     origin_close = int(clean[-1]["ts"] + frame_ms)
+    forecast_path_points = []
+    for step, simulated_prices in enumerate(path_prices_by_step, start=1):
+        forecast_path_points.append({
+            "step": step,
+            "event_time_ms": origin_close + (step - 1) * frame_ms,
+            "price_quantiles": {
+                f"q{int(p * 100):02d}": _quantile(simulated_prices, p)
+                for p in probabilities
+            },
+        })
+    checkpoint_points = [{
+        "point_id": "A",
+        "point_role": "CURRENT_PRICE_REFERENCE",
+        "step": 0,
+        "event_time_ms": origin_close,
+        "price_quantiles": {f"q{int(p * 100):02d}": float(clean[-1]["close"]) for p in probabilities},
+        "scenario_status": "OBSERVED_ORIGIN_NOT_A_FUTURE_PREDICTION",
+    }]
+    future_checkpoint_steps = sorted(set(
+        round(index * horizon_steps / 5) for index in range(1, 6)
+    ))
+    for label, step in zip("BCDEF", future_checkpoint_steps):
+        point = forecast_path_points[step - 1]
+        checkpoint_points.append({
+            "point_id": label,
+            "point_role": "CHRONOLOGICAL_FORECAST_WAYPOINT",
+            "step": step,
+            "event_time_ms": point["event_time_ms"],
+            "price_quantiles": point["price_quantiles"],
+            "scenario_status": "BASELINE_PATH_ONLY_NO_SCENARIO_APPROVAL",
+        })
     return {
         "model": "EMPIRICAL_BOOTSTRAP_OHLC_PATH_EXTREMA_V1",
         "estimand": "MAXIMUM_FUTURE_HIGH_AND_MINIMUM_FUTURE_LOW_WITHIN_FIXED_HORIZON",
@@ -160,6 +193,8 @@ def bootstrap_path_extrema(
         "historical_increment_count": len(samples),
         "future_high": summarize(highs, high_steps),
         "future_low": summarize(lows, low_steps),
+        "forecast_path_points": forecast_path_points,
+        "checkpoint_points_A_to_F": checkpoint_points,
         "simulated_extrema_order_frequency": {
             "high_before_low_fraction": high_before_low / simulations,
             "low_before_high_fraction": low_before_high / simulations,
