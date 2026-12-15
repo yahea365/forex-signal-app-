@@ -184,6 +184,58 @@ def run_shadow_research(snapshot: dict[str, Any], runner: Callable[[dict[str, An
     return result
 
 
+# Historical method register: only recovered titles are named. Unknown/conflicting
+# entries remain explicitly unresolved; no inferred titles are written here.
+_METHODS = []
+_KNOWN_METHOD_TITLES = {
+    1: "Log Returns",
+    2: "Velocity",
+    3: "Acceleration",
+    4: "Jerk",
+    5: "Integral of Motion",
+    6: "Area Deviation",
+    7: "Curvature",
+    48: "Neural State-Space / Multiscale (title reported; historical placement conflicts)",
+}
+for _method_id in range(1, 71):
+    if _method_id <= 7:
+        _state = "RECOVERED"
+    elif 8 <= _method_id <= 12:
+        _state = "UNRESOLVED_TITLE"
+    elif 13 <= _method_id <= 36:
+        _state = "PARTIAL_RECORD"
+    elif 37 <= _method_id <= 48:
+        _state = "HISTORICAL_CONFLICT"
+    else:
+        _state = "THEORETICAL_UNVALIDATED"
+    _METHODS.append({
+        "method_id": f"METHOD-{_method_id:03d}",
+        "title": _KNOWN_METHOD_TITLES.get(_method_id),
+        "status": _state,
+        "operational": False,
+        "scientifically_approved": False,
+    })
+
+_ACCEPTANCE_GATES = [
+    {"gate": "MATHEMATICAL", "label": "صحت ریاضی و تعریف دقیق", "state": "NOT_VERIFIED"},
+    {"gate": "STATISTICAL", "label": "اعتبار آماری و توان آزمون", "state": "NOT_VERIFIED"},
+    {"gate": "OOS_INFORMATION", "label": "اطلاعات خارج از نمونه و بدون نشت", "state": "NOT_VERIFIED"},
+    {"gate": "TEMPORAL", "label": "اعتبارسنجی زمانی و پایداری رژیم", "state": "NOT_VERIFIED"},
+    {"gate": "ECONOMIC", "label": "سودآوری خالص پس از اسپرد، کمیسیون، لغزش و سوآپ", "state": "NOT_VERIFIED"},
+]
+
+
+def get_method_register() -> dict[str, Any]:
+    return {
+        "state": "RESEARCH_LEDGER_INCOMPLETE",
+        "total_methods": len(_METHODS),
+        "items": [dict(item) for item in _METHODS],
+        "acceptance_gates": [dict(item) for item in _ACCEPTANCE_GATES],
+        "promotion_allowed": False,
+        "rule": "No method is operational until all five acceptance gates are independently passed and scientific approval is recorded.",
+    }
+
+
 def get_latest() -> dict[str, Any]:
     with _LOCK:
         return dict(_latest)
