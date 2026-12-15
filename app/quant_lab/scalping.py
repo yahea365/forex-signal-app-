@@ -558,7 +558,12 @@ class ScalpMetrics:
         # Invalid legacy stops are quarantined and excluded from performance metrics.
         closed = [candidate for candidate in closed
                   if candidate.status != "INVALID_SL_QUARANTINED"]
-        if not closed: return {"n": 0, "execution_enabled": False}
+        if not closed:
+            return {"n": 0, "tp_rate": 0.0, "sl_rate": 0.0,
+                    "breakeven_rate": 0.0, "timeout_rate": 0.0,
+                    "win_rate": 0.0, "mean_mfe_pips": 0.0,
+                    "mean_mae_pips": 0.0, "expectancy_pips": 0.0,
+                    "execution_enabled": False}
         n = len(closed)
         wins = sum(1 for c in closed if (c.pnl_pips or 0) > 0)
         return {"n": n, "tp_rate": round(sum(c.status == "TP" for c in closed)/n, 4),
