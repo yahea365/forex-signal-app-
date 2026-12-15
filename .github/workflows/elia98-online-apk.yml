@@ -41,12 +41,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for endpoint in /health /yk65 /api/elia98/status /api/elia98/research-manifest; do
+          for endpoint in /health /elia98 /yk65 /api/elia98/status /api/elia98/research-manifest /api/yk65/research-engines; do
             code="$(curl --silent --show-error --location --output /tmp/yk65-response --write-out '%{http_code}' --max-time 20 "${YK65_STAGING_ORIGIN}${endpoint}")"
             echo "Response preview: $(head -c 300 /tmp/yk65-response | tr '\\n' ' ')"
             echo "${endpoint}: HTTP ${code}"
             if [ "${code}" != "200" ]; then
-              echo "Staging is not ready for a YK65 online APK; refusing to build a misleading app."
+              echo "Staging is not ready for the separate ELIA 98 and YK65 pages/APIs; refusing to build a misleading app."
               head -c 1000 /tmp/yk65-response || true
               exit 1
             fi
