@@ -123,9 +123,8 @@ def test_usdjpy_fx_moe_uses_three_decimals_and_jpy_pip_costs():
     assert "USDJPY" in diag["pair_scope"]
     assert diag["signals_added"] >= 1
     assert "SWING" in {item["engine"] for item in result["signals"]}
-    # This fixture has an exceptionally wide D1 structure; MULTI_DAY is
-    # correctly withheld rather than published with an oversized stop.
-    assert "MULTI_DAY" not in {item["engine"] for item in result["signals"]}
+    # Wide D1 structure now adjusts the stop distance; it no longer suppresses MULTI_DAY.
+    assert "MULTI_DAY" in {item["engine"] for item in result["signals"]}
     for signal in result["signals"]:
         assert signal["pip_size"] == 0.01
         assert signal["price_decimals"] == 3
@@ -136,13 +135,17 @@ def test_usdjpy_fx_moe_uses_three_decimals_and_jpy_pip_costs():
         assert signal["execution_enabled"] is False
 
 
-def test_multi_day_risk_rejects_structural_stop_over_two_daily_atr():
+def test_multi_day_risk_bounds_structural_stop_without_rejecting_candidate():
     from types import SimpleNamespace
     bars = [SimpleNamespace(open=1.1000, high=1.1005, low=1.0995, close=1.1000)
             for _ in range(50)]
     # An old but still included 20-day structural low would require ~300 pips.
     bars[-20] = SimpleNamespace(open=1.1000, high=1.1005, low=1.0700, close=1.1000)
-    assert _risk_plan(bars, "BUY", holding=5, max_stop_atr=2.0) is None
+    risk = _risk_plan(bars, "BUY", holding=5, max_stop_atr=2.0)
+    assert risk is not None
+    assert risk["stop_distance"] <= risk["stop_cap_distance"]
+    assert risk["required_stop_distance"] > risk["stop_cap_distance"]
+    assert risk["stop_loss"] < risk["entry"]
 
 
 def test_multi_day_risk_keeps_valid_stop_inside_two_daily_atr():
@@ -153,3 +156,15 @@ def test_multi_day_risk_keeps_valid_stop_inside_two_daily_atr():
     assert risk is not None
     assert risk["stop_distance"] <= risk["stop_cap_distance"]
     assert risk["stop_cap_atr"] == 2.0
+
+
+
+def test_multi_day_sell_stop_is_above_entry_and_bounded():
+    from types import SimpleNamespace
+    bars = [SimpleNamespace(open=1.1000, high=1.1005, low=1.0995, close=1.1000)
+            for _ in range(50)]
+    bars[-20] = SimpleNamespace(open=1.1000, high=1.1300, low=1.0995, close=1.1000)
+    risk = _risk_plan(bars, "SELL", holding=5, max_stop_atr=2.0)
+    assert risk is not None
+    assert risk["stop_loss"] > risk["entry"]
+    assert risk["stop_distance"] <= risk["stop_cap_distance"]
