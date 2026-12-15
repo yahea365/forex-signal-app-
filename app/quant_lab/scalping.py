@@ -295,6 +295,11 @@ def gate_trend_alignment(direction: str, h1: pd.DataFrame) -> tuple[bool, str]:
 
 def compute_targets(cfg: ScalpConfig, pair: str, entry: float, direction: str,
                     atr_m15: float, spread_pips: float) -> Optional[ScalpTarget]:
+    direction = str(direction).upper()
+    if direction not in ("BUY", "SELL") or not math.isfinite(entry) or entry <= 0:
+        return None
+    if not math.isfinite(atr_m15) or atr_m15 <= 0 or not math.isfinite(spread_pips) or spread_pips < 0:
+        return None
     ps = pip_size(pair)
     tp = min(cfg.tp_max_pips, max(cfg.tp_min_pips, cfg.tp_atr_mult * atr_m15 / ps))
     sl = min(cfg.sl_max_pips, max(cfg.sl_min_pips, cfg.sl_atr_mult * atr_m15 / ps))
@@ -411,6 +416,27 @@ class ScalpTracker:
             data = json.loads(self.path.read_text(encoding="utf-8"))
             self._open = [ScalpCandidate.from_dict(x) for x in data.get("open", [])]
             self._closed = [ScalpCandidate.from_dict(x) for x in data.get("closed", [])[-2000:]]
+            changed = False
+            valid_open = []
+            for candidate in self._open:
+                if _repair_scalp_candidate(candidate):
+                    valid_open.append(candidate)
+                    changed = True
+                else:
+                    candidate.status = "INVALID_SL_QUARANTINED"
+                    candidate.reasons = list(candidate.reasons) + ["INVALID_DIRECTIONAL_STOP_LOSS"]
+                    candidate.closed_at = candidate.opened_at
+                    self._closed.append(candidate)
+                    changed = True
+            self._open = valid_open
+            for candidate in self._closed:
+                if not _scalp_stop_valid(candidate.direction, candidate.entry, candidate.sl_price):
+                    candidate.status = "INVALID_SL_QUARANTINED"
+                    candidate.reasons = list(candidate.reasons) + ["INVALID_DIRECTIONAL_STOP_LOSS"]
+                    changed = True
+            self._closed = self._closed[-2000:]
+            if changed:
+                self._save()
         except FileNotFoundError:
             self._open, self._closed = [], []
         except (OSError, ValueError, TypeError, KeyError):
@@ -447,6 +473,9 @@ class ScalpTracker:
         if self.open_count() >= self.cfg.max_concurrent:
             return None
         t = decision.target
+        if (str(t.direction).upper() != decision.action
+                or not _scalp_stop_valid(decision.action, float(t.entry), float(t.sl_price))):
+            return None
         candidate = ScalpCandidate(decision.decision_id, decision.pair, decision.action,
             t.entry, t.tp_pips, t.sl_pips, t.tp_price, t.sl_price, _datetime(ctx.now_utc),
             confidence=decision.confidence, reasons=list(decision.reason_codes))
@@ -455,6 +484,13 @@ class ScalpTracker:
 
     def update(self, candidate: ScalpCandidate, bid: float, ask: float, now: datetime) -> None:
         if candidate.status != "OPEN" or not (0 < bid <= ask): return
+        if not _repair_scalp_candidate(candidate):
+            candidate.status = "INVALID_SL_QUARANTINED"
+            candidate.reasons = list(candidate.reasons) + ["INVALID_DIRECTIONAL_STOP_LOSS"]
+            candidate.closed_at = _datetime(now)
+            if candidate in self._open: self._open.remove(candidate)
+            self._closed.append(candidate); self._save()
+            return
         now = _datetime(now); ps = pip_size(candidate.pair); buy = candidate.direction == "BUY"
         exit_px = bid if buy else ask
         pnl = ((exit_px - candidate.entry) if buy else (candidate.entry - exit_px)) / ps
