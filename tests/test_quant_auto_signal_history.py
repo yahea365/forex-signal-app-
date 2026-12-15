@@ -130,3 +130,39 @@ def test_open_signal_without_repairable_stop_is_quarantined(tmp_path):
     item=list_signal_history(path=db)["items"][0]
     assert item["status"] == "INVALID_SL_QUARANTINED"
     assert item["stop_loss"] is None
+
+
+def _fallback_bars():
+    return {"EURUSD":{"M15":[
+        {"open":1.1000,"high":1.1010,"low":1.0990,"close":1.1000}
+        for _ in range(24)
+    ]}}
+
+
+def test_missing_stop_uses_candle_atr_fallback_without_dropping_candidate(tmp_path):
+    db=str(tmp_path/"signals.sqlite3")
+    analysis={"symbols":{"EURUSD":{"signals":[
+        {"engine":"SCALP","cycle":"SCALP","direction":"BUY","entry":1.1000,
+         "stop_loss":None,"take_profits":[1.1020],"expires_minutes":60}
+    ]},"GBPUSD":{"signals":[]}}}
+    result=update_signal_history(analysis,{"quotes":_snapshot()["quotes"],"bars":_fallback_bars()},db)
+    assert result["created_count"] == 1
+    signal=analysis["symbols"]["EURUSD"]["signals"][0]
+    assert signal["stop_loss"] < signal["entry"]
+    assert signal["stop_loss_repair_method"] == "TIMEFRAME_ATR_STRUCTURAL_FALLBACK"
+    item=list_signal_history(path=db)["items"][0]
+    assert item["status"] == "OPEN"
+    assert item["stop_loss"] < item["entry"]
+
+
+def test_active_signal_missing_stop_is_rebuilt_from_valid_candles(tmp_path):
+    import sqlite3
+    db=str(tmp_path/"signals.sqlite3")
+    update_signal_history(_analysis(),_snapshot(),db)
+    con=sqlite3.connect(db)
+    con.execute("UPDATE signals SET stop_loss=NULL")
+    con.commit(); con.close()
+    update_signal_history({"symbols":{}},{"quotes":_snapshot()["quotes"],"bars":_fallback_bars()},db)
+    item=list_signal_history(path=db)["items"][0]
+    assert item["status"] == "OPEN"
+    assert item["stop_loss"] < item["entry"]
