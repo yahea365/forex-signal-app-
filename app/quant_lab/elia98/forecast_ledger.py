@@ -16,6 +16,9 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from .turning_point_labels import label_future_path_extrema
+from .turning_point_forecast import _validate_bars
+
 MODEL_ID = "EMPIRICAL_BOOTSTRAP_OHLC_PATH_EXTREMA_V1"
 MODEL_SOURCE_PATH = Path(__file__).with_name("turning_point_forecast.py")
 LEDGER_SCHEMA_VERSION = "1"
@@ -101,6 +104,93 @@ def _connect(path: str | None = None) -> sqlite3.Connection:
     return con
 
 
+
+def _validate_forecast_record_inputs(*, bars, forecast, data_cutoff_ts_ms, horizon_steps, frame_ms):
+    clean = _validate_bars(bars, frame_ms)
+    if len(clean) != len(bars):
+        raise ValueError("FORECAST_INPUT_BAR_COUNT_MISMATCH")
+    for index, bar in enumerate(bars):
+        if bar.get("complete") is not True:
+            raise ValueError("FORECAST_INPUT_CONTAINS_UNCLOSED_BAR")
+        if index and bar["ts"] != bars[index - 1]["ts"] + frame_ms:
+            raise ValueError("FORECAST_INPUT_BARS_NOT_CONTIGUOUS")
+    expected_cutoff = clean[-1]["ts"] + frame_ms
+    if data_cutoff_ts_ms != expected_cutoff:
+        raise ValueError("DATA_CUTOFF_DOES_NOT_MATCH_LAST_CLOSED_BAR")
+    if forecast.get("forecast_origin_close_ts_ms") != expected_cutoff:
+        raise ValueError("FORECAST_ORIGIN_DATA_CUTOFF_MISMATCH")
+    if forecast.get("horizon_steps") != horizon_steps:
+        raise ValueError("FORECAST_HORIZON_MISMATCH")
+    if forecast.get("probability_claim") is not False:
+        raise ValueError("UNSUPPORTED_PROBABILITY_CLAIM")
+    for key in ("future_high", "future_low"):
+        section = forecast.get(key)
+        if not isinstance(section, dict):
+            raise ValueError("FORECAST_EXTREMA_DISTRIBUTION_REQUIRED")
+        prices = section.get("price_quantiles")
+        times = section.get("time_to_extreme_bars_quantiles")
+        events = section.get("estimated_event_time_ms_quantiles")
+        if not isinstance(prices, dict) or not isinstance(times, dict) or not isinstance(events, dict):
+            raise ValueError("FORECAST_QUANTILE_FIELDS_REQUIRED")
+        price_values, time_values = [], []
+        for quantile in ("q05", "q25", "q50", "q75", "q95"):
+            price, step, event_time = prices.get(quantile), times.get(quantile), events.get(quantile)
+            if not isinstance(price, (int, float)) or isinstance(price, bool) or not math.isfinite(price) or price <= 0:
+                raise ValueError("INVALID_FORECAST_PRICE_QUANTILE")
+            if not isinstance(step, (int, float)) or isinstance(step, bool) or not math.isfinite(step) or step < 1 or step > horizon_steps:
+                raise ValueError("INVALID_FORECAST_TIME_QUANTILE")
+            if not isinstance(event_time, int) or isinstance(event_time, bool):
+                raise ValueError("INVALID_FORECAST_EVENT_TIME_QUANTILE")
+            price_values.append(float(price))
+            time_values.append(float(step))
+        if price_values != sorted(price_values) or time_values != sorted(time_values):
+            raise ValueError("FORECAST_QUANTILES_NOT_MONOTONIC")
+
+
+def _evaluate_forecast_against_outcome(forecast, outcome):
+    result = {}
+    for dimension in ("future_high", "future_low"):
+        predicted, realized = forecast[dimension], outcome[dimension]
+        quantiles = predicted["price_quantiles"]
+        actual_price, median_price = float(realized["price"]), float(quantiles["q50"])
+        median_step, actual_step = float(predicted["time_to_extreme_bars_quantiles"]["q50"]), int(realized["bar_index"])
+        result[dimension] = {
+            "realized_price": actual_price,
+            "predicted_price_q50": median_price,
+            "signed_price_error": actual_price - median_price,
+            "absolute_price_error": abs(actual_price - median_price),
+            "absolute_price_error_pips": abs(actual_price - median_price) / 0.0001,
+            "q05_q95_interval_covered": float(quantiles["q05"]) <= actual_price <= float(quantiles["q95"]),
+            "realized_time_bar": actual_step,
+            "predicted_time_q50_bar": median_step,
+            "absolute_time_error_bars": abs(actual_step - median_step),
+        }
+    return {
+        "status": "SINGLE_RECORD_ERROR_COMPUTED",
+        "metrics": result,
+        "calibration_status": "NOT_ESTABLISHED_SINGLE_RECORD",
+        "predictive_skill_status": "NOT_ESTABLISHED",
+        "economic_status": "NOT_TESTED",
+        "interpretation": "Descriptive error for one forecast only; no aggregate skill claim.",
+    }
+
+
+def _validate_stored_outcome(*, outcome, row, observed_through_ts_ms, label_policy_version):
+    if not isinstance(outcome.get("source_future_bars"), list):
+        raise ValueError("OUTCOME_SOURCE_FUTURE_BARS_REQUIRED")
+    if label_policy_version != "FUTURE_PATH_EXTREMA_V1" or outcome.get("label_policy_version") != label_policy_version:
+        raise ValueError("LABEL_POLICY_VERSION_MISMATCH")
+    recomputed = label_future_path_extrema(
+        outcome["source_future_bars"],
+        forecast_origin_close_ts_ms=row["data_cutoff_ts_ms"],
+        horizon_steps=row["horizon_steps"],
+        frame_ms=row["frame_ms"],
+        observed_through_ts_ms=observed_through_ts_ms,
+    )
+    if _canonical(recomputed) != _canonical(outcome):
+        raise ValueError("OUTCOME_LABEL_DOES_NOT_MATCH_SOURCE_FUTURE_BARS")
+
+
 def record_forecast(
     *,
     symbol: str,
@@ -144,10 +234,7 @@ def record_forecast(
         raise ValueError("UNEXPECTED_CALIBRATION_STATUS")
     if forecast.get("execution_enabled") is not False:
         raise ValueError("EXECUTION_MUST_REMAIN_DISABLED")
-    if forecast.get("horizon_steps") != horizon_steps:
-        raise ValueError("FORECAST_HORIZON_MISMATCH")
-    if forecast.get("forecast_origin_close_ts_ms") != data_cutoff_ts_ms:
-        raise ValueError("FORECAST_ORIGIN_DATA_CUTOFF_MISMATCH")
+    _validate_forecast_record_inputs(bars=bars, forecast=forecast, data_cutoff_ts_ms=data_cutoff_ts_ms, horizon_steps=horizon_steps, frame_ms=frame_ms)
     issued = int(issued_at_ms if issued_at_ms is not None else time.time() * 1000)
     if issued < data_received_at_ms:
         raise ValueError("ISSUED_BEFORE_DATA_RECEIPT")
@@ -230,12 +317,14 @@ def list_forecasts(*, limit: int = 50, symbol: str = "EURUSD",
     con = _connect(path)
     try:
         rows = con.execute(
-            """SELECT forecast_id,issued_at_ms,symbol,horizon,timeframe,snapshot_id,
-               data_cutoff_ts_ms,data_received_at_ms,horizon_steps,frame_ms,
-               model_id,model_version,model_code_sha256,config_json,data_sha256,forecast_json,
-               record_sha256,schema_version
-               FROM elia98_forecast_records WHERE symbol=?
-               ORDER BY issued_at_ms DESC LIMIT ?""",
+            """SELECT f.forecast_id,f.issued_at_ms,f.symbol,f.horizon,f.timeframe,f.snapshot_id,
+               f.data_cutoff_ts_ms,f.data_received_at_ms,f.horizon_steps,f.frame_ms,
+               f.model_id,f.model_version,f.model_code_sha256,f.config_json,f.data_sha256,f.forecast_json,
+               f.record_sha256,f.schema_version,o.outcome_json,o.outcome_sha256,o.observed_through_ts_ms
+               FROM elia98_forecast_records f
+               LEFT JOIN elia98_forecast_outcomes o ON o.forecast_id=f.forecast_id
+               WHERE f.symbol=?
+               ORDER BY f.issued_at_ms DESC LIMIT ?""",
             (symbol, limit),
         ).fetchall()
     finally:
@@ -245,6 +334,14 @@ def list_forecasts(*, limit: int = 50, symbol: str = "EURUSD",
         item = dict(row)
         item["config"] = json.loads(item.pop("config_json"))
         item["forecast"] = json.loads(item.pop("forecast_json"))
+        outcome_json = item.pop("outcome_json")
+        item["outcome"] = json.loads(outcome_json) if outcome_json else None
+        item["outcome_sha256"] = item.pop("outcome_sha256")
+        item["observed_through_ts_ms"] = item.pop("observed_through_ts_ms")
+        item["result_validation"] = (
+            _evaluate_forecast_against_outcome(item["forecast"], item["outcome"])
+            if item["outcome"] else {"status": "AWAITING_FUTURE_WINDOW", "predictive_skill_status": "NOT_ESTABLISHED"}
+        )
         item["immutable"] = True
         item["scientific_status"] = "RESEARCH_BASELINE_NOT_VALIDATED"
         item["execution_enabled"] = False
@@ -276,36 +373,7 @@ def record_outcome(
         ).fetchone()
         if not row:
             raise ValueError("FORECAST_NOT_FOUND")
-        required_end = row["data_cutoff_ts_ms"] + row["horizon_steps"] * row["frame_ms"]
-        high = outcome.get("future_high") if isinstance(outcome, dict) else None
-        low = outcome.get("future_low") if isinstance(outcome, dict) else None
-        window_end = outcome.get("label_window_end_ts_ms") if isinstance(outcome, dict) else None
-        if outcome.get("label_type") != "FUTURE_PATH_EXTREMA_NOT_CONFIRMED_REVERSAL":
-            raise ValueError("UNSUPPORTED_OUTCOME_LABEL_TYPE")
-        if label_policy_version != "FUTURE_PATH_EXTREMA_V1" or outcome.get("label_policy_version") != label_policy_version:
-            raise ValueError("LABEL_POLICY_VERSION_MISMATCH")
-        if outcome.get("forecast_origin_close_ts_ms") != row["data_cutoff_ts_ms"]:
-            raise ValueError("OUTCOME_FORECAST_ORIGIN_MISMATCH")
-        if outcome.get("horizon_steps") != row["horizon_steps"] or outcome.get("future_bar_count") != row["horizon_steps"]:
-            raise ValueError("OUTCOME_FUTURE_BAR_COUNT_MISMATCH")
-        if outcome.get("frame_ms") != row["frame_ms"]:
-            raise ValueError("OUTCOME_FRAME_DURATION_MISMATCH")
-        if not isinstance(window_end, int) or isinstance(window_end, bool) or window_end < required_end:
-            raise ValueError("OUTCOME_WINDOW_END_INVALID")
-        if observed_through_ts_ms < max(required_end, window_end):
-            raise ValueError("FUTURE_WINDOW_NOT_CLOSED")
-        if not isinstance(high, dict) or not isinstance(low, dict):
-            raise ValueError("FUTURE_EXTREMA_LABELS_REQUIRED")
-        try:
-            high_price, low_price = float(high["price"]), float(low["price"])
-            high_time, low_time = int(high["event_close_ts_ms"]), int(low["event_close_ts_ms"])
-        except (KeyError, TypeError, ValueError, OverflowError):
-            raise ValueError("INVALID_FUTURE_EXTREMA_LABELS")
-        if (not math.isfinite(high_price) or not math.isfinite(low_price)
-                or high_price <= 0 or low_price <= 0 or high_price < low_price
-                or high_time <= row["data_cutoff_ts_ms"] or low_time <= row["data_cutoff_ts_ms"]
-                or high_time > window_end or low_time > window_end):
-            raise ValueError("INVALID_FUTURE_EXTREMA_LABELS")
+        _validate_stored_outcome(outcome=outcome, row=row, observed_through_ts_ms=observed_through_ts_ms, label_policy_version=label_policy_version)
         body = {
             "forecast_id": forecast_id,
             "observed_through_ts_ms": observed_through_ts_ms,
