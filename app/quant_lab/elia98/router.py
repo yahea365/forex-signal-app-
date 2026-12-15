@@ -1,9 +1,8 @@
 """Independent, read-only APIs for ELIA 98 and YK65 inside ELIA QUANT.
 
-This router does not import ELIA QUANT signal engines, modify its signal/history
-stores, or expose order execution. The original ELIA 98 engine contracts remain
-WAIT-only until historical identities, METHOD mappings and implementations pass
-their own evidence and acceptance gates.
+ELIA 98 owns its strategy prototypes, method/audit manifest and forecast ledger.
+YK65 owns a separate research-engine package and numerical forecast outputs.
+Both read shared market data only; neither writes ELIA QUANT signals or executes orders.
 """
 from __future__ import annotations
 
@@ -245,8 +244,7 @@ def elia98_page():
 
 
 @router.get("/api/yk65/research-engines", name="yk65_research_engines")
-@router.get("/api/elia98/research-engines", name="elia98_research_engines_legacy")
-def elia98_research_engines() -> dict:
+def yk65_research_engines() -> dict:
     """Run the eight isolated YK65 diagnostics on the shared read-only snapshot."""
     snapshot, market = _shared_quant_snapshot()
     outputs = run_research_engines(snapshot)
