@@ -52,6 +52,7 @@ from .scalping import (ScalpConfig, ScalpDecisionEngine, ScalpTracker,
                       ScalpMetrics, ScalpBacktest, ScalpLogger, frame_from_snapshot,
                       evaluate_scalp_snapshot)
 from .mt4_bridge import router as mt4_execution_router, enqueue_active_signals
+from .yk65.research_engines import run_research_engines as run_yk65_research_engines
 
 
 _RELEASE_CONFIG = ReleaseConfig()
@@ -961,6 +962,34 @@ def quant_latest_automatic_signals() -> dict[str, Any]:
         raise HTTPException(status_code=503, detail="تحلیل خودکار هنوز آماده نیست؛ سرور پس از دریافت snapshot آن را اجرا می‌کند.")
     return {**_auto_signal_cache, "execution_enabled": False}
 
+
+@app.get("/yk65")
+def yk65_research_page() -> FileResponse:
+    """Serve the independent YK65 page; it reads the shared market cache only."""
+    return FileResponse(Path(__file__).resolve().parent / "mobile" / "yk65.html")
+
+
+@app.get("/api/yk65/research-engines")
+def yk65_research_engines(symbol: str = "EURUSD", horizon: str = "SCALP") -> dict[str, Any]:
+    """Run YK65 numeric research engines on a read-only market snapshot."""
+    if symbol not in ("EURUSD", "GBPUSD") or horizon not in ("SCALP", "SWING", "MULTI_DAY"):
+        raise HTTPException(status_code=422, detail="Unsupported YK65 symbol or horizon")
+    snapshot = _market_cache.get("snapshot")
+    if not isinstance(snapshot, dict):
+        raise HTTPException(status_code=503, detail="Shared market snapshot is not ready")
+    # The shared provider snapshot is already assembled from closed/validated bars;
+    # the YK65 engine still performs its own per-symbol/timeframe OHLC validation.
+    research_snapshot = dict(snapshot)
+    research_snapshot["data_valid"] = isinstance(research_snapshot.get("bars"), dict)
+    outputs = run_yk65_research_engines(research_snapshot)
+    selected = [item for item in outputs if item.get("symbol") == symbol and item.get("horizon") == horizon]
+    return {
+        "module": "YK65", "state": "READY" if selected and any(x.get("state") == "READY" for x in selected) else "WAIT",
+        "symbol": symbol, "horizon": horizon, "outputs": selected,
+        "read_only_market_cache": True, "elia98_dependency": False,
+        "elia_quant_signal_write": False, "broker_orders_enabled": False,
+        "scientific_status": "RESEARCH_BASELINE_NOT_VALIDATED",
+    }
 
 @app.get("/health")
 def health() -> dict[str, Any]:
