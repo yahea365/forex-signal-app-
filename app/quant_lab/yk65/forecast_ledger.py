@@ -150,6 +150,31 @@ def _validate_forecast_record_inputs(*, bars, forecast, data_cutoff_ts_ms, horiz
             raise ValueError("FORECAST_QUANTILES_NOT_MONOTONIC")
     if forecast["future_high"]["price_quantiles"]["q50"] < forecast["future_low"]["price_quantiles"]["q50"]:
         raise ValueError("FUTURE_HIGH_BELOW_FUTURE_LOW_AT_MEDIAN")
+    checkpoints = forecast.get("checkpoint_points_A_to_F")
+    if horizon_steps >= 6:
+        if not isinstance(checkpoints, list) or len(checkpoints) != 6:
+            raise ValueError("YK65_A_TO_F_CHECKPOINTS_REQUIRED")
+        expected_ids = list("ABCDEF")
+        seen_steps = []
+        for point, expected_id in zip(checkpoints, expected_ids):
+            if point.get("point_id") != expected_id or point.get("point_role") != "CHRONOLOGICAL_FORECAST_WAYPOINT":
+                raise ValueError("YK65_CHECKPOINT_IDENTITY_INVALID")
+            step = point.get("step")
+            if not isinstance(step, int) or isinstance(step, bool) or not 1 <= step <= horizon_steps:
+                raise ValueError("YK65_CHECKPOINT_STEP_INVALID")
+            if point.get("event_time_ms") != expected_cutoff + (step - 1) * frame_ms:
+                raise ValueError("YK65_CHECKPOINT_TIME_MISMATCH")
+            prices = point.get("price_quantiles")
+            if not isinstance(prices, dict):
+                raise ValueError("YK65_CHECKPOINT_PRICE_QUANTILES_REQUIRED")
+            values = [prices.get(q) for q in ("q05", "q25", "q50", "q75", "q95")]
+            if any(not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) or v <= 0 for v in values):
+                raise ValueError("YK65_CHECKPOINT_PRICE_INVALID")
+            if values != sorted(values):
+                raise ValueError("YK65_CHECKPOINT_QUANTILES_NOT_MONOTONIC")
+            seen_steps.append(step)
+        if seen_steps != sorted(set(seen_steps)):
+            raise ValueError("YK65_CHECKPOINTS_NOT_CHRONOLOGICAL")
 
 
 def _evaluate_forecast_against_outcome(forecast, outcome):
@@ -176,8 +201,28 @@ def _evaluate_forecast_against_outcome(forecast, outcome):
             "predicted_time_q50_bar": median_step,
             "absolute_time_error_bars": abs(actual_step - median_step),
         }
+    checkpoint_validation = []
+    realized_bars = outcome.get("source_future_bars") or []
+    for point in forecast.get("checkpoint_points_A_to_F", []):
+        step = int(point["step"])
+        if step <= len(realized_bars):
+            realized_bar = realized_bars[step - 1]
+            realized_close = float(realized_bar["close"])
+            median = float(point["price_quantiles"]["q50"])
+            checkpoint_validation.append({
+                "point_id": point["point_id"],
+                "forecast_step": step,
+                "forecast_event_time_ms": int(point["event_time_ms"]),
+                "realized_bar_open_ts_ms": int(realized_bar["ts"]),
+                "realized_close": realized_close,
+                "predicted_close_q50": median,
+                "signed_price_error": realized_close - median,
+                "absolute_price_error": abs(realized_close - median),
+                "absolute_price_error_pips": abs(realized_close - median) / 0.0001,
+            })
     return {
         "status": "SINGLE_RECORD_ERROR_COMPUTED",
+        "checkpoint_validation_A_to_F": checkpoint_validation,
         "metrics": result,
         "calibration_status": "NOT_ESTABLISHED_SINGLE_RECORD",
         "predictive_skill_status": "NOT_ESTABLISHED",
