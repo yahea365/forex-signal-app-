@@ -113,3 +113,16 @@ def test_statistical_engine_emits_causal_multi_step_path_quantiles():
         assert path["calibration_status"] == "NOT_CALIBRATED"
         assert path["not_a_turning_point_distribution"] is True
         assert all(point["q05"] <= point["q50"] <= point["q95"] for point in path["path_quantiles"])
+
+
+def test_turning_point_engine_reports_structural_zones_without_fake_timing_or_probability():
+    outputs = run_research_engines(valid_snapshot())
+    rows = [x for x in outputs if x["engine_id"] == "E4"]
+    assert len(rows) == 6
+    for row in rows:
+        zones = row["turning_point_candidates"]
+        assert zones["top_price_zone"]["lower"] <= zones["top_price_zone"]["upper"]
+        assert zones["bottom_price_zone"]["lower"] <= zones["bottom_price_zone"]["upper"]
+        assert zones["time_to_turn"] is None
+        assert zones["probability"] is None
+        assert zones["time_estimation_status"] == "NOT_ESTIMATED_NO_VALIDATED_TIME_MODEL"
