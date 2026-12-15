@@ -355,6 +355,21 @@ def test_tracker_quarantines_legacy_inverted_closed_scalp_stop(tmp_path):
     assert metrics["sl_rate"]==0.0
 
 
+def test_tracker_quarantines_unknown_side_without_guessing_sell(tmp_path):
+    import json
+    path=tmp_path/"scalp-state.json"
+    row={"id":"unknown-side","pair":"EURUSD","direction":"UNKNOWN","entry":1.1000,
+         "tp_pips":10.0,"sl_pips":5.0,"tp_price":1.1010,"sl_price":1.0950,
+         "opened_at":"2026-12-14T10:00:00+00:00","status":"SL","closed_at":"2026-12-14T10:10:00+00:00",
+         "close_price":1.0950,"pnl_pips":-50.0,"mfe_pips":0.0,"mae_pips":50.0,
+         "breakeven_armed":False,"trailing_active":False,"confidence":0.7,"reasons":[]}
+    path.write_text(json.dumps({"open":[],"closed":[row]}),encoding="utf-8")
+    tracker=ScalpTracker(ScalpConfig(),path)
+    quarantined=tracker.closed_candidates()[0]
+    assert quarantined.status=="INVALID_SL_QUARANTINED"
+    assert quarantined.sl_price==1.0950
+
+
 def test_tracker_preserves_legitimate_break_even_and_profit_trailing_stops(tmp_path):
     import json
     path=tmp_path/"scalp-state.json"
