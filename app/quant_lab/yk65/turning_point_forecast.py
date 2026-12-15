@@ -160,19 +160,27 @@ def bootstrap_path_extrema(
                 for p in probabilities
             },
         })
-    checkpoint_points = []
-    if horizon_steps >= 6:
-        checkpoint_steps = [round((index + 1) * horizon_steps / 6) for index in range(6)]
-        for label, step in zip("ABCDEF", checkpoint_steps):
-            point = forecast_path_points[step - 1]
-            checkpoint_points.append({
-                "point_id": label,
-                "point_role": "CHRONOLOGICAL_FORECAST_WAYPOINT",
-                "step": step,
-                "event_time_ms": point["event_time_ms"],
-                "price_quantiles": point["price_quantiles"],
-                "scenario_status": "BASELINE_PATH_ONLY_NO_SCENARIO_APPROVAL",
-            })
+    checkpoint_points = [{
+        "point_id": "A",
+        "point_role": "CURRENT_PRICE_REFERENCE",
+        "step": 0,
+        "event_time_ms": origin_close,
+        "price_quantiles": {f"q{int(p * 100):02d}": float(clean[-1]["close"]) for p in probabilities},
+        "scenario_status": "OBSERVED_ORIGIN_NOT_A_FUTURE_PREDICTION",
+    }]
+    future_checkpoint_steps = sorted(set(
+        round(index * horizon_steps / 5) for index in range(1, 6)
+    ))
+    for label, step in zip("BCDEF", future_checkpoint_steps):
+        point = forecast_path_points[step - 1]
+        checkpoint_points.append({
+            "point_id": label,
+            "point_role": "CHRONOLOGICAL_FORECAST_WAYPOINT",
+            "step": step,
+            "event_time_ms": point["event_time_ms"],
+            "price_quantiles": point["price_quantiles"],
+            "scenario_status": "BASELINE_PATH_ONLY_NO_SCENARIO_APPROVAL",
+        })
     return {
         "model": "EMPIRICAL_BOOTSTRAP_OHLC_PATH_EXTREMA_V1",
         "estimand": "MAXIMUM_FUTURE_HIGH_AND_MINIMUM_FUTURE_LOW_WITHIN_FIXED_HORIZON",
