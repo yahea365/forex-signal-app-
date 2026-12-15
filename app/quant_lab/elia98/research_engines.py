@@ -27,6 +27,7 @@ ENGINE_SPECS = (
     ("E8", "UNCERTAINTY_VALIDATION", "Uncertainty & Validation"),
 )
 Z90 = 1.6448536269514722
+FORECAST_STEPS = {"SCALP": 12, "SWING": 8, "MULTI_DAY": 5}
 
 
 def _finite(value: Any) -> bool:
@@ -210,13 +211,31 @@ def _evaluate(engine_id: str, symbol: str, horizon: str, frame: str,
             "q50": last * math.exp(mu),
             "q95": last * math.exp(mu + Z90 * sigma),
         }
+        steps = FORECAST_STEPS[horizon]
+        path = []
+        for step in range(1, steps + 1):
+            cumulative_sigma = sigma * math.sqrt(step)
+            center = last * math.exp(mu * step)
+            path.append({
+                "step": step, "bars_ahead": step,
+                "q05": center * math.exp(-Z90 * cumulative_sigma),
+                "q50": center,
+                "q95": center * math.exp(Z90 * cumulative_sigma),
+            })
         result["next_bar_baseline"] = {
-            "model": "ONE_STEP_GAUSSIAN_LOG_RETURN_BASELINE",
+            "model": "GAUSSIAN_INDEPENDENT_INCREMENT_BASELINE",
             "sample_count": len(sample), "mean_log_return": mu,
             "std_log_return": sigma, "price_quantiles": q,
-            "assumption": "NORMAL_LOG_RETURN_APPROXIMATION",
+            "assumption": "NORMAL_LOG_RETURN_WITH_INDEPENDENT_FUTURE_INCREMENTS",
             "calibration_status": "NOT_CALIBRATED",
-            "scope": "NEXT_COMPLETED_BAR_ONLY_NOT_FULL_HORIZON_PATH",
+            "scope": "RESEARCH_BASELINE_NOT_A_CALIBRATED_FORECAST",
+        }
+        result["probabilistic_price_path"] = {
+            "steps": steps, "timeframe": frame,
+            "distribution": "GAUSSIAN_CUMULATIVE_LOG_RETURN_APPROXIMATION",
+            "path_quantiles": path, "path_dependence": "NOT_MODELED",
+            "calibration_status": "NOT_CALIBRATED",
+            "not_a_turning_point_distribution": True,
         }
     elif engine_id == "E7":
         dxy_rows = _dxy_bars(snapshot, frame)
