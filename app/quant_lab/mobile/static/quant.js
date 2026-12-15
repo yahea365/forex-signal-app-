@@ -893,5 +893,47 @@ window.testNativeNotification=function(){const b=window.FXAndroidBridge;if(!b){a
 {const cached=snapshotFromChartCache();if(cached&&!snapshot){snapshot=cached;try{renderMarketPages(snapshot);}catch(_){}}}
 if(cfg.offlineMode){status('پیش‌نمایش آفلاین',false);$('buildMode').textContent='نسخه پیش‌نمایش آفلاین · برای داده زنده باید نسخه آنلاین و سرور مستقل فعال باشد.';$('modelReadiness').textContent='اتصال سرور تنظیم نشده است.';$('systemInfo').textContent='بدون اتصال سرور، هیچ پیش‌بینی زنده یا سیگنال معاملاتی تولید نمی‌شود.';$('apiOrigin').textContent='API: پیکربندی نشده';}
 else {diagnostics();loadLatestMarketData();loadLatestAutomaticSignals();loadSignalHistory();loadScanHistory();loadObserverReport();loadScalping();refreshNewsAutomatically(false);setInterval(loadSignalHistory,20000);setInterval(loadScalping,20000);setInterval(loadSmartTrailingSuggestions,20000);setInterval(refreshNewsAutomatically,300000);}
+
+/* User-controlled, independently persisted card sizing for Signals and History. */
+(function initUserCardSizing(){
+ const style=document.createElement('style');
+ style.textContent=`
+  #signalsPageOutput,#signalHistoryList{--user-card-pad:14px;--user-card-font:14px;--user-card-gap:12px}
+  #signalsPageOutput .signal-card,#signalHistoryList .signal-card,#signalHistoryList .reversal-event{
+   padding:var(--user-card-pad)!important;font-size:var(--user-card-font)!important;margin-bottom:var(--user-card-gap)!important;
+  }
+  #signalsPageOutput .signal-card .small,#signalHistoryList .signal-card .small,#signalHistoryList .reversal-event .small{font-size:calc(var(--user-card-font) - 1px)!important}
+  .user-card-size-tools{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:10px 0 12px}
+  .user-card-size-tools .size-label{font-size:12px;color:var(--muted,#94a3b8);margin-inline-end:3px}
+  .user-card-size-tools button{border:1px solid var(--border,#334155);border-radius:9px;padding:7px 12px;background:var(--surface,#101827);color:inherit;font:inherit;font-size:12px;cursor:pointer}
+  .user-card-size-tools button[aria-pressed="true"]{border-color:var(--accent,#38bdf8);background:rgba(56,189,248,.14);font-weight:700}
+ `;
+ document.head.appendChild(style);
+ const configs=[
+  {id:'signalsPageOutput',key:'elia_quant_signal_cards_size_v1',label:'اندازه کارت‌های سیگنال'},
+  {id:'signalHistoryList',key:'elia_quant_history_cards_size_v1',label:'اندازه کارت‌های تاریخچه'}
+ ];
+ const sizes={small:{pad:'9px',font:'12px',gap:'7px'},medium:{pad:'14px',font:'14px',gap:'12px'},large:{pad:'19px',font:'16px',gap:'16px'}};
+ const labels={small:'کوچک',medium:'متوسط',large:'بزرگ'};
+ function setup(config){
+  const output=document.getElementById(config.id);if(!output||config.ready)return;
+  config.ready=true;
+  const toolbar=document.createElement('div');toolbar.className='user-card-size-tools';toolbar.setAttribute('role','group');toolbar.setAttribute('aria-label',config.label);
+  const title=document.createElement('span');title.className='size-label';title.textContent=config.label+':';toolbar.appendChild(title);
+  let current='medium';try{const saved=localStorage.getItem(config.key);if(sizes[saved])current=saved;}catch(_){}
+  const apply=value=>{
+   current=sizes[value]?value:'medium';
+   const s=sizes[current];output.style.setProperty('--user-card-pad',s.pad);output.style.setProperty('--user-card-font',s.font);output.style.setProperty('--user-card-gap',s.gap);
+   toolbar.querySelectorAll('button').forEach(button=>button.setAttribute('aria-pressed',button.dataset.size===current?'true':'false'));
+   try{localStorage.setItem(config.key,current);}catch(_){}
+  };
+  Object.entries(labels).forEach(([value,label])=>{
+   const button=document.createElement('button');button.type='button';button.dataset.size=value;button.textContent=label;button.addEventListener('click',()=>apply(value));toolbar.appendChild(button);
+  });
+  output.parentNode.insertBefore(toolbar,output);apply(current);
+ }
+ const start=()=>configs.forEach(setup);
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
+})();
 })();
 // ELIA QUANT 1.3.8: market history timestamps are normalized before chart labels.
