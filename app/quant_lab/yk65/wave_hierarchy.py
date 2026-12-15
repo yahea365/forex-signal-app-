@@ -100,3 +100,39 @@ def _make_wave(index: int, direction: str, start: dict, end: dict, extreme: floa
         "duration_bars": max(1, round((end["ts"] - start["ts"]) / frame_ms)),
         "reversal_threshold_price": threshold,
     }
+
+
+def attach_parent_waves(medium: dict[str, Any], major: dict[str, Any]) -> dict[str, Any]:
+    """Attach each H4 swing to its best-overlapping D1 parent interval."""
+    import copy
+    result = copy.deepcopy(medium)
+    parents = [
+        wave for wave in (major.get("waves") or [])
+        if wave.get("status") == "CONFIRMED_BY_LATER_REVERSAL"
+        and isinstance(wave.get("start_time_ms"), int)
+        and isinstance(wave.get("end_time_ms"), int)
+    ]
+    for child in result.get("waves", []):
+        c0, c1 = child.get("start_time_ms"), child.get("end_time_ms")
+        if not isinstance(c0, int) or not isinstance(c1, int):
+            child.update(parent_wave_id=None, parent_alignment="UNMAPPED_INVALID_CHILD_TIME")
+            continue
+        best = None
+        best_overlap = 0
+        for parent in parents:
+            p0, p1 = parent["start_time_ms"], parent["end_time_ms"]
+            overlap = max(0, min(c1, p1) - max(c0, p0))
+            if overlap > best_overlap:
+                best, best_overlap = parent, overlap
+        if best is None:
+            child.update(parent_wave_id=None, parent_alignment="UNMAPPED_NO_CONFIRMED_D1_PARENT")
+            continue
+        child["parent_wave_id"] = best["wave_id"]
+        child["parent_direction"] = best["direction"]
+        child["parent_alignment"] = (
+            "ALIGNED_WITH_D1_PARENT" if child.get("direction") == best.get("direction")
+            else "COUNTER_MOVE_WITHIN_D1_PARENT"
+        )
+        child["parent_time_overlap_ms"] = best_overlap
+    result["parent_wave_linkage"] = "TEMPORAL_OVERLAP_HEURISTIC_NOT_CAUSAL"
+    return result
