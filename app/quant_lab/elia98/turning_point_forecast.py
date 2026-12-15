@@ -97,6 +97,7 @@ def bootstrap_path_extrema(
     encoded = json.dumps(seed_payload, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
     seed = int.from_bytes(hashlib.sha256(encoded).digest()[:8], "big")
     rng = random.Random(seed)
+    seed_sha256 = hashlib.sha256(encoded).hexdigest()
 
     last_close = float(clean[-1]["close"])
     highs: list[float] = []
@@ -155,6 +156,7 @@ def bootstrap_path_extrema(
         "horizon_steps": horizon_steps,
         "horizon_duration_ms": horizon_steps * frame_ms,
         "simulation_count": simulations,
+        "simulation_seed_sha256": seed_sha256,
         "historical_increment_count": len(samples),
         "future_high": summarize(highs, high_steps),
         "future_low": summarize(lows, low_steps),
