@@ -56,13 +56,13 @@ def identify_atr_adaptive_swings(bars: list[dict[str, Any]], *, pip_size: float 
             if bar["high"] >= extreme:
                 extreme, extreme_index = bar["high"], i
             if extreme - bar["close"] >= threshold:
-                waves.append(_make_wave(len(waves) + 1, "UP", clean[origin], clean[extreme_index], extreme, pip_size, threshold))
+                waves.append(_make_wave(len(waves) + 1, "UP", clean[origin], clean[extreme_index], extreme, pip_size, threshold, frame_ms))
                 origin, direction, extreme_index, extreme = extreme_index, -1, i, bar["low"]
         else:
             if bar["low"] <= extreme:
                 extreme, extreme_index = bar["low"], i
             if bar["close"] - extreme >= threshold:
-                waves.append(_make_wave(len(waves) + 1, "DOWN", clean[origin], clean[extreme_index], extreme, pip_size, threshold))
+                waves.append(_make_wave(len(waves) + 1, "DOWN", clean[origin], clean[extreme_index], extreme, pip_size, threshold, frame_ms))
                 origin, direction, extreme_index, extreme = extreme_index, 1, i, bar["high"]
     if direction:
         last = clean[-1]
@@ -89,7 +89,7 @@ def identify_atr_adaptive_swings(bars: list[dict[str, Any]], *, pip_size: float 
     }
 
 def _make_wave(index: int, direction: str, start: dict, end: dict, extreme: float,
-               pip_size: float, threshold: float) -> dict:
+               pip_size: float, threshold: float, frame_ms: int) -> dict:
     signed = (float(extreme) - float(start["close"])) / pip_size
     return {
         "wave_id": "W" + str(index), "direction": direction,
