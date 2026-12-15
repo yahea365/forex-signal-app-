@@ -60,3 +60,17 @@ def test_elia98_rejects_insufficient_market_data():
         assert "INSUFFICIENT_VALIDATED_BARS:EURUSD" in str(exc)
     else:
         raise AssertionError("insufficient market data must not produce research slots")
+
+
+def test_method_register_does_not_invent_unknown_titles_or_promote_methods():
+    register = elia98.get_method_register()
+    assert register["total_methods"] == 70
+    by_id = {row["method_id"]: row for row in register["items"]}
+    for method_id in range(8, 13):
+        row = by_id[f"METHOD-{method_id:03d}"]
+        assert row["title"] is None
+        assert row["status"] == "UNRESOLVED_TITLE"
+        assert row["operational"] is False
+    assert len(register["acceptance_gates"]) == 5
+    assert all(gate["state"] == "NOT_VERIFIED" for gate in register["acceptance_gates"])
+    assert register["promotion_allowed"] is False
