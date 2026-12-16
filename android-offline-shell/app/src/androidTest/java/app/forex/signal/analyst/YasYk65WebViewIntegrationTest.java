@@ -75,6 +75,26 @@ public final class YasYk65WebViewIntegrationTest {
                     "document.readyState === 'complete' && !!document.querySelector('[data-tab=\\\"yas\\\"]')",
                     45, "Dashboard did not finish loading with YAS navigation");
 
+            // Verify the real ELIA QUANT signal panel and its stop-loss safety rendering.
+            evaluate(webView,
+                    "document.querySelector('[data-tab=\\\"signals\\\"]').click(); true");
+            waitFor(webView,
+                    "(function(){var p=document.getElementById('signalsPageOutput');return !!p && p.querySelectorAll('.signal-card').length >= 3;})()",
+                    60, "ELIA QUANT did not render signal/WAIT cards for the three FX pairs");
+            String signalRiskAudit = evaluate(webView,
+                    "(function(){var root=document.getElementById('signalsPageOutput');" +
+                    "var active=root.querySelectorAll('.signal-buy,.signal-sell');" +
+                    "var invalid=root.querySelectorAll('.signal-invalid-stop');" +
+                    "var missing=[].slice.call(active).some(function(card){" +
+                    "var stop=card.querySelector('.signal-price.stop-loss');" +
+                    "return !stop || !stop.textContent || stop.textContent.includes('—');});" +
+                    "return JSON.stringify({cards:root.querySelectorAll('.signal-card').length," +
+                    "active:active.length,invalid:invalid.length,missingStop:missing});})()");
+            assertFalse("Signal card/stop-loss audit returned no result", signalRiskAudit.isEmpty());
+            assertTrue("Active signal cards must display a concrete stop-loss and invalid geometry must never be shown as tradable: " + signalRiskAudit,
+                    signalRiskAudit.contains("\\\"invalid\\\":0") &&
+                    signalRiskAudit.contains("\\\"missingStop\\\":false"));
+
             // Exercise the real dashboard tab and its same-origin iframe.
             evaluate(webView,
                     "document.querySelector('[data-tab=\\\"yas\\\"]').click(); true");
