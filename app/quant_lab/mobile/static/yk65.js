@@ -78,31 +78,42 @@ frames.forEach(frame=>{
  const layer=layerByFrame[frame]||{}, rows=Array.isArray(layer.points)?layer.points:[];
  const chart=$('ykPath'+frame), textBox=$('ykPath'+frame+'Text');
  if(!chart||!textBox)return;
- if(!rows.length){chart.innerHTML='<text x="350" y="115" fill="#a8bbd2" text-anchor="middle">داده معتبر '+frame+' موجود نیست</text>';textBox.innerHTML='<div class="yk-row">WAIT · کندل بسته‌شده کافی نیست؛ مسیر ساخته نشد.</div>';return;}
- const vals=rows.flatMap(r=>[Number(r.q05),Number(r.q95)]).filter(Number.isFinite);
- const lo=Math.min(...vals),hi=Math.max(...vals),span=hi-lo||1;
- const times=rows.map(r=>Number(r.event_time_ms)),validTimes=times.filter(Number.isFinite),tMin=Math.min(...validTimes),tMax=Math.max(...validTimes),tSpan=tMax-tMin;
- const x=i=>30+(tSpan>0?(times[i]-tMin)/tSpan:i/Math.max(1,rows.length-1))*640, y=v=>205-((v-lo)/span)*170;
- const upper=rows.map((r,i)=>x(i)+','+y(Number(r.q95))).join(' ');
- const lower=rows.slice().reverse().map((r,j)=>{const i=rows.length-1-j;return x(i)+','+y(Number(rows[i].q05));}).join(' ');
- const median=rows.map((r,i)=>x(i)+','+y(Number(r.q50))).join(' ');
- const refsForChart=Array.isArray(layer.support_resistance)?layer.support_resistance:[];
- const zones=refsForChart.filter(z=>Number(z.upper)>=lo&&Number(z.lower)<=hi).slice(0,8).map(z=>{const top=y(Math.min(hi,Number(z.upper))),bottom=y(Math.max(lo,Number(z.lower)));const color=z.kind==='RESISTANCE_REFERENCE'?'#f59e0b':'#34d399';return '<rect x="25" y="'+Math.min(top,bottom)+'" width="650" height="'+Math.max(2,Math.abs(bottom-top))+'" fill="'+color+'" opacity=".10"/><line x1="25" x2="675" y1="'+y((Number(z.lower)+Number(z.upper))/2)+'" y2="'+y((Number(z.lower)+Number(z.upper))/2)+'" stroke="'+color+'" stroke-dasharray="7 5" opacity=".7"/>';}).join('');
- const timeLabel=ms=>{try{return new Date(ms).toLocaleString('fa-IR',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});}catch(_){return '—';}};
- const tickIndices=[0,Math.floor((rows.length-1)/2),rows.length-1],timeTicks=tickIndices.map((i,j)=>'<text x="'+x(i)+'" y="225" fill="#8fa9c4" font-size="9" text-anchor="'+(j===0?'start':j===2?'end':'middle')+'">'+esc(timeLabel(times[i]))+'</text>').join('');
- const priceTicks=[0,1,2,3,4].map(k=>{const value=hi-(hi-lo)*k/4,yy=35+170*k/4;return '<text x="22" y="'+(yy+3)+'" fill="#8fa9c4" font-size="9" text-anchor="end">'+fmt(value)+'</text>';}).join('');
- chart.innerHTML='<path d="M25 35H675M25 77.5H675M25 120H675M25 162.5H675M25 205H675" stroke="#29415d"/>'+zones+'<polygon points="'+upper+' '+lower+'" fill="#5ca9ff" opacity=".18"/><polyline points="'+median+'" fill="none" stroke="#49d6a0" stroke-width="3"/>'+priceTicks+timeTicks+'<text x="30" y="18" fill="#a8bbd2">قیمت q05–q95 · میانه q50 · محور زمان پیش‌بینی</text>';
+ if(!rows.length){chart.innerHTML='<text x="350" y="115" fill="#a8bbd2" text-anchor="middle">داده معتبر '+frame+' موجود نیست</text>';textBox.innerHTML='<div class="yk-row">WAIT · کندل بسته‌شده کافی نیست؛ مسیر پیش‌بینی ساخته نشد.</div>';return;}
+ const originPrice=Number(layer.last_observed_close),originTime=Number(layer.last_observed_bar_ts_ms);
+ const points=rows.filter(r=>Number.isFinite(Number(r.q50))&&Number.isFinite(Number(r.event_time_ms)));
+ if(!points.length){chart.innerHTML='<text x="350" y="115" fill="#e9bc48" text-anchor="middle">نقاط پیش‌بینی معتبر نیستند</text>';textBox.textContent='WAIT · داده قیمت یا زمان معتبر برای مسیر آینده وجود ندارد.';return;}
+ const allPrices=points.flatMap(r=>[Number(r.q05),Number(r.q50),Number(r.q95)]).filter(Number.isFinite);
+ if(Number.isFinite(originPrice)&&originPrice>0)allPrices.push(originPrice);
+ const lo=Math.min(...allPrices),hi=Math.max(...allPrices),pad=(hi-lo||Math.max(Math.abs(hi)*0.00015,0.00001))*0.10,min=lo-pad,max=hi+pad,span=max-min;
+ const times=points.map(r=>Number(r.event_time_ms));
+ const tMin=Number.isFinite(originTime)?Math.min(originTime,...times):Math.min(...times);
+ const tMax=Math.max(...times),tSpan=tMax-tMin;
+ const W=700,H=250,left=86,right=18,top=28,bottom=194;
+ const xTime=t=>left+(tSpan>0?(Number(t)-tMin)/tSpan:0.5)*(W-left-right);
+ const yPrice=p=>bottom-((Number(p)-min)/span)*(bottom-top);
+ const xy=[...(Number.isFinite(originPrice)&&originPrice>0&&Number.isFinite(originTime)?[{t:originTime,p:originPrice,origin:true}]:[]),...points.map(r=>({t:Number(r.event_time_ms),p:Number(r.q50),row:r}))];
+ const upper=points.map(r=>xTime(r.event_time_ms)+','+yPrice(Number(r.q95))).join(' ');
+ const lower=points.slice().reverse().map(r=>xTime(r.event_time_ms)+','+yPrice(Number(r.q05))).join(' ');
+ const parts=['<defs><marker id="ykArrow'+frame+'" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0 0 L0 6 L7 3 z" fill="#49d6a0"/></marker></defs><rect x="0" y="0" width="'+W+'" height="'+H+'" rx="10" fill="#091726"/>'];
+ for(let g=0;g<=4;g++){const value=max-(max-min)*g/4,y=top+(bottom-top)*g/4;parts.push('<path d="M'+left+' '+y+'H'+(W-right)+'" stroke="#29415d" stroke-dasharray="3 5"/><text x="'+(left-9)+'" y="'+(y+3)+'" fill="#a9bdd3" font-size="10" text-anchor="end">'+fmt(value)+'</text>');}
+ parts.push('<text x="10" y="15" fill="#dbe8f6" font-size="10">قیمت</text>');
+ if(points.length>1)parts.push('<polygon points="'+upper+' '+lower+'" fill="#5ca9ff" opacity=".13"/>');
+ for(let i=0;i<xy.length-1;i++){const a=xy[i],b=xy[i+1];parts.push('<line x1="'+xTime(a.t)+'" y1="'+yPrice(a.p)+'" x2="'+xTime(b.t)+'" y2="'+yPrice(b.p)+'" stroke="#49d6a0" stroke-width="2.8" stroke-linecap="round" marker-end="url(#ykArrow'+frame+')"/>');}
+ xy.forEach((p,i)=>{const xx=xTime(p.t),yy=yPrice(p.p);if(p.origin){parts.push('<circle cx="'+xx+'" cy="'+yy+'" r="5" fill="#f3c66b" stroke="#091726" stroke-width="2"/><text x="'+(xx+7)+'" y="'+(yy-10)+'" fill="#f3c66b" font-size="10">مبدأ</text>');}else if(i===xy.length-1){parts.push('<circle cx="'+xx+'" cy="'+yy+'" r="5" fill="#49d6a0" stroke="#091726" stroke-width="2"/><text x="'+(xx-7)+'" y="'+(yy-11)+'" fill="#8de8d0" font-size="10" text-anchor="end">مقصد</text>');}else{parts.push('<circle cx="'+xx+'" cy="'+yy+'" r="2.5" fill="#d5f7e9"/>');}});
  const turns=Array.isArray(layer.turning_candidates)?layer.turning_candidates:[];
- const refs=Array.isArray(layer.support_resistance)?layer.support_resistance:[];
- const interactions=Array.isArray(layer.forecast_interactions)?layer.forecast_interactions:[];
- const fmtTime=t=>{try{return new Date(Number(t)).toLocaleString('fa-IR',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});}catch(_){return '—';}};
- const points=rows.map(r=>'<div class="yk-row">گام '+r.step+' · قیمت میانه '+fmt(r.q50)+' · بازه '+fmt(r.q05)+' تا '+fmt(r.q95)+' · زمان '+esc(fmtTime(r.event_time_ms))+'</div>').join('');
- const turnHtml=turns.length?turns.map(t=>'<div class="yk-row">نقطه خم احتمالی · '+esc(t.candidate_type)+' · '+fmt(t.price_q50)+' · '+esc(fmtTime(t.event_time_ms))+'</div>').join(''):'<div class="yk-row">در مسیر میانه، نقطه خم معناداری استخراج نشد.</div>';
- const refHtml=refs.slice(0,8).map(r=>'<div class="yk-row">'+esc(r.kind)+' · '+fmt(r.lower)+' تا '+fmt(r.upper)+' · برخورد تاریخی: '+r.touch_count+'</div>').join('');
- const interactionHtml=interactions.slice(0,12).map(r=>'<div class="yk-row">برخورد احتمالی بازه پیش‌بینی با '+esc(r.zone_kind)+' · گام '+r.step+' · '+fmt(r.zone_lower)+' تا '+fmt(r.zone_upper)+' · '+esc(fmtTime(r.event_time_ms))+' · واکنش هنوز تأیید نشده</div>').join('');
- textBox.innerHTML='<div class="yk-row">'+esc(layer.label||frame)+' · '+esc(layer.state||'WAIT')+' · '+rows.length+' گام آینده</div>'+points+turnHtml+interactionHtml+refHtml;
+ turns.forEach((turn,index)=>{const xx=xTime(turn.event_time_ms),yy=yPrice(turn.price_q50),isHigh=String(turn.candidate_type).includes('HIGH'),label=(isHigh?'قله':'دره')+' '+(index+1);parts.push('<circle cx="'+xx+'" cy="'+yy+'" r="5" fill="#f3c66b" stroke="#091726" stroke-width="1.5"/><text x="'+xx+'" y="'+(yy+(isHigh?-12:18))+'" fill="#f3c66b" font-size="10" text-anchor="middle">'+label+'</text>');});
+ const timeLabel=ms=>{try{return new Date(Number(ms)).toLocaleString('fa-IR',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});}catch(_){return '—';}};
+ const tickTimes=[tMin,(tMin+tMax)/2,tMax];tickTimes.forEach((t,j)=>{const anchor=j===0?'start':j===2?'end':'middle';parts.push('<text x="'+xTime(t)+'" y="216" fill="#a9bdd3" font-size="9" text-anchor="'+anchor+'">'+esc(timeLabel(t))+'</text>');});
+ const first=points[0],last=points[points.length-1];
+ parts.push('<text x="'+left+'" y="239" fill="#8fa9c4" font-size="9">مسیر میانهٔ پیش‌بینی · فلش‌ها جهت حرکت بین نقاط زمانی را نشان می‌دهند</text>');
+ chart.setAttribute('viewBox','0 0 '+W+' '+H);
+ chart.innerHTML=parts.join('');
+ const fmtTime=t=>{try{return new Date(Number(t)).toLocaleString('fa-IR',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});}catch(_){return '—';}};
+ const pointsHtml=points.map((r,i)=>'<div class="yk-row">نقطه '+(i+1)+' · قیمت میانه '+fmt(r.q50)+' · زمان '+esc(fmtTime(r.event_time_ms))+' · بازه عدم‌قطعیت '+fmt(r.q05)+' تا '+fmt(r.q95)+'</div>').join('');
+ const turnHtml=turns.length?turns.map(t=>'<div class="yk-row">چرخش احتمالی مسیر · '+esc(t.candidate_type==='PROJECTED_HIGH_CANDIDATE'?'قله پیش‌بینی‌شده':'دره پیش‌بینی‌شده')+' · '+fmt(t.price_q50)+' · '+esc(fmtTime(t.event_time_ms))+' · تأییدنشده</div>').join(''):'<div class="yk-row">در خط میانهٔ فعلی، چرخش قابل‌تشخیص وجود ندارد؛ موج برگشتی ساختگی اضافه نشد.</div>';
+ textBox.innerHTML='<div class="yk-row"><b>'+esc(layer.label||frame)+'</b> · مبدأ '+fmt(originPrice)+' ('+esc(fmtTime(originTime))+') · مقصد '+fmt(last.q50)+' ('+esc(fmtTime(last.event_time_ms))+')</div>'+turnHtml+pointsHtml;
 });
-$('ykPathStatus').textContent='وضعیت نقشه: '+esc(map.state||'UNKNOWN')+' · مدل: '+esc(map.model||'YK65')+' · احتمال‌ها کالیبره نشده‌اند؛ مسیرهای قیمت، سناریوهای پژوهشی هستند.';
+$('ykPathStatus').textContent='نقشه موجی YK65: مسیرهای قیمت میانه با پیکان جهت‌دار، مبدأ/مقصد، زمان و قیمت هر گام. برچسب قله/دره فقط خم‌های واقعی خط پیش‌بینی را نشان می‌دهد؛ این برچسب‌گذاری به‌معنای تأیید شمارش کلاسیک الیوت نیست. خروجی پژوهشی و کالیبره‌نشده است.';
 }
 async function refreshYkForecastLedger(){
  const target=$('ykForecastLedger');if(!target)return;
