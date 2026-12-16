@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=value=>Number.isFinite(Number(value))?Number(value).toFixed(5):'—';
 const SIZE_KEY='elia98_signal_card_size_v1';
-const apiBase=()=>String((window.FX_RUNTIME_CONFIG||{}).apiBaseUrl||'').replace(new RegExp('/+;
+const apiBase=()=>{const value=String((window.FX_RUNTIME_CONFIG||{}).apiBaseUrl||'');return value.endsWith('/')?value.slice(0,-1):value;};
 function setCardSize(value){const root=$('elia98Root');root.classList.remove('elia98-size-small','elia98-size-medium','elia98-size-large');root.classList.add('elia98-size-'+(value||'medium'));try{localStorage.setItem(SIZE_KEY,value||'medium');}catch(_){}}
 function loadCardSize(){let value='medium';try{value=localStorage.getItem(SIZE_KEY)||'medium';}catch(_){}const control=$('elia98CardSize');if(control){control.value=value;setCardSize(value);control.addEventListener('change',()=>setCardSize(control.value));}}
 function renderSignalCard(item){
