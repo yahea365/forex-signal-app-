@@ -116,3 +116,14 @@ def test_yas_swing_reclaim_requires_directional_close_beyond_previous_extreme():
     assert _reversal_reclaim_confirmed(bullish, Direction.BUY)
     assert _reversal_reclaim_confirmed(bearish, Direction.SELL)
     assert not _reversal_reclaim_confirmed(no_reclaim, Direction.BUY)
+
+
+
+def test_yas_frame_fingerprint_changes_when_same_timestamp_data_changes():
+    from app.quant_lab.yas.signal_engine import _frame_fingerprint
+
+    frame = bars(np.linspace(1.10, 1.15, 80), "5min")
+    changed = frame.copy()
+    changed.iloc[-1, changed.columns.get_loc("close")] += 0.00001
+    assert frame.index[-1] == changed.index[-1]
+    assert _frame_fingerprint(frame) != _frame_fingerprint(changed)
