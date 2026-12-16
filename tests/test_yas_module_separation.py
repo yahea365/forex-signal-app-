@@ -35,4 +35,5 @@ def test_yas_page_is_separate_and_declares_no_trade_execution():
 def test_android_bundle_workflow_copies_yas_route_into_both_apks():
     workflow = Path(".github/workflows/elia-quant-android.yml").read_text(encoding="utf-8")
     assert workflow.count('("yas", "yas.html")') == 2
-    assert workflow.count('shutil.copytree(staging/route, root/"build/native/www"/route, dirs_exist_ok=True)') == 2
+    assert workflow.count('for route in ("elia98", "yk65", "yas")') == 2
+    assert 'shutil.copytree(route_source,root/"build/native/www"/route,dirs_exist_ok=True)' in workflow
