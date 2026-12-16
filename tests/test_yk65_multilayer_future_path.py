@@ -43,6 +43,9 @@ def test_yk65_hierarchy_keeps_h4_medium_and_wavelets_under_30_minutes():
     for layer in layers.values():
         assert layer["state"] == "RESEARCH_BASELINE_READY"
         assert layer["points"]
+        assert len(layer["historical_bars"]) == 48
+        assert layer["historical_bars"][-1]["ts"] == layer["last_observed_bar_ts_ms"]
+        assert layer["historical_bars"][-1]["close"] == layer["last_observed_close"]
         for point in layer["points"]:
             assert point["q05"] <= point["q25"] <= point["q50"] <= point["q75"] <= point["q95"]
     assert result["execution_enabled"] is False
