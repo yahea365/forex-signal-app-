@@ -266,6 +266,12 @@ def gate_data(cfg: ScalpConfig, m15: pd.DataFrame, h1: pd.DataFrame) -> tuple[bo
     for label, frame in (("M15", m15), ("H1", h1)):
         if not required.issubset(frame.columns):
             return False, f"{label}_OHLC_COLUMNS_MISSING"
+        # Gap checks below require real timestamps; string/object indexes can
+        # otherwise raise at runtime or silently bypass timeframe validation.
+        if not isinstance(frame.index, pd.DatetimeIndex):
+            return False, f"{label}_DATETIME_INDEX_REQUIRED"
+        if frame.index.hasnans:
+            return False, f"{label}_INVALID_CANDLE_TIMESTAMP"
         if not frame.index.is_monotonic_increasing:
             return False, f"{label}_DATA_NOT_SORTED"
         if frame.index.has_duplicates:
