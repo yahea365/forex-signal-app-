@@ -19,8 +19,8 @@ function renderWave(rows,wave){
  label.textContent='قیمت بسته‌شدن واقعی با محور قیمت و زمان · '+data.length+' کندل · از '+fmt(vals[0])+' تا '+fmt(vals[vals.length-1])+(wave?' · جهت ۲۰ کندلی: '+wave.direction+' · حرکت ۵ کندلی: '+Number(wave.five_bar_log_move).toFixed(6)+' · حرکت ۲۰ کندلی: '+Number(wave.twenty_bar_log_move).toFixed(6)+' · وضعیت پیوت: '+wave.pivot_confirmation:' · وضعیت موج در خروجی موتور موجود نیست');
 }
 function renderWavelet(w,chartRows){
- const energy=(w||{}).detail_energy||{},keys=[1,2,4,8],valid=(chartRows||[]).filter(r=>Number.isFinite(Number(r.close))&&Number(r.close)>0&&Number.isFinite(Number(r.ts))).sort((a,b)=>Number(a.ts)-Number(b.ts));
- const svg=$('ykWaveletChart'),label=$('ykWaveletText'),W=900,H=520,left=88,right=22,top=14,lane=122;
+ const energy=(w||{}).detail_energy||{},keys=[1,2],valid=(chartRows||[]).filter(r=>Number.isFinite(Number(r.close))&&Number(r.close)>0&&Number.isFinite(Number(r.ts))).sort((a,b)=>Number(a.ts)-Number(b.ts));
+ const svg=$('ykWaveletChart'),label=$('ykWaveletText'),W=900,H=280,left=88,right=22,top=14,lane=122;
  svg.setAttribute('viewBox','0 0 '+W+' '+H);
  if(!valid.length||!(w||{}).transform){svg.innerHTML='<text x="450" y="250" fill="#e9bc48" text-anchor="middle">داده معتبر موجک در دسترس نیست</text>';label.textContent='برای نمایش ضرایب موجک، سری قیمت واقعی و خروجی تبدیل Haar لازم است.';return;}
  const returns=[];
@@ -47,7 +47,7 @@ function renderWavelet(w,chartRows){
   parts.push('<text x="'+x0+'" y="'+(y0+105)+'" fill="#8fa9c4" font-size="9">'+esc(first)+'</text><text x="'+x1+'" y="'+(y0+105)+'" fill="#8fa9c4" font-size="9" text-anchor="end">'+esc(last)+'</text>');
  });
  svg.innerHTML=parts.join('');
- label.textContent='ضرایب جزئیات Haar از بازده لگاریتمی کندل‌های بسته‌شده و به‌صورت علّی محاسبه شده‌اند؛ محور افقی زمان واقعی است. انرژی تجمیعی موتور: '+keys.map(k=>'S'+k+' '+(Number.isFinite(Number(energy['scale_'+k]))?Number(energy['scale_'+k]).toExponential(2):'—')).join(' · ')+'. این ضرایب ابزار تحلیل چندمقیاسی‌اند و به‌تنهایی پیش‌بینی یا احتمال برد نیستند.';
+ label.textContent='فقط دو مقیاس مجاز موجک نمایش داده می‌شود: پنجره‌های Haar برابر ۱۰ و ۲۰ دقیقه، محاسبه‌شده از بازده کندل‌های M5 بسته‌شده و به‌صورت علّی. مقیاس‌های ۴۰ و ۸۰ دقیقه حذف شده‌اند و در این ماژول موجک محسوب نمی‌شوند. انرژی تجمیعی موتور: '+keys.map(k=>'S'+k+' '+(Number.isFinite(Number(energy['scale_'+k]))?Number(energy['scale_'+k]).toExponential(2):'—')).join(' · ')+'. این ضرایب ابزار تحلیل‌اند و به‌تنهایی پیش‌بینی یا احتمال برد نیستند.';
 }
 function renderFuture(path){const rows=(path||[]).filter(x=>Number.isFinite(Number(x.q50)));if(!rows.length){$('ykFutureChart').innerHTML='';$('ykFutureText').innerHTML='<div class="yk-row">مسیر آینده در دسترس نیست.</div>';return;}const lo=Math.min(...rows.map(x=>Number(x.q05))),hi=Math.max(...rows.map(x=>Number(x.q95))),span=hi-lo||1;const y=v=>220-((v-lo)/span)*185;const x=i=>30+i*640/Math.max(1,rows.length-1);const upper=rows.map((r,i)=>x(i)+','+y(Number(r.q95))).join(' '),lower=rows.slice().reverse().map((r,j)=>{const i=rows.length-1-j;return x(i)+','+y(Number(r.q05));}).join(' '),median=rows.map((r,i)=>x(i)+','+y(Number(r.q50))).join(' ');$('ykFutureChart').innerHTML='<polygon points="'+upper+' '+lower+'" fill="#5ca9ff" opacity=".18"/><polyline points="'+median+'" fill="none" stroke="#49d6a0" stroke-width="3"/><text x="30" y="18" fill="#a8bbd2">q05–q95 · مسیر میانه q50</text>';$('ykFutureText').innerHTML='<div class="yk-row">قیمت میانه افق: '+fmt(rows[rows.length-1].q50)+' · بازه q05–q95: '+fmt(rows[rows.length-1].q05)+' تا '+fmt(rows[rows.length-1].q95)+'</div><div class="yk-row">این بازه از بازنمونه‌گیری بلوکی بازده‌های OHLC گذشته ساخته شده؛ کالیبره نشده و احتمال واقعی یا توزیع نقاط برگشت نیست.</div>';}
 function renderMultiLayer(map){
