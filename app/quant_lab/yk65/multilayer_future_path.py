@@ -188,6 +188,11 @@ def _path_layer(rows: list[dict[str, float | int]], frame: str,
         "horizon_bars": spec["steps"], "horizon_duration_ms": spec["steps"] * spec["frame_ms"],
         "simulation_count": SIMULATIONS, "seed_sha256": seed_hash,
         "model": "EMPIRICAL_BLOCK_BOOTSTRAP_OHLC_RETURN_PATH_V1",
+        "historical_bars": [
+            {"ts": int(bar["ts"]), "close": float(bar["close"]),
+             "high": float(bar["high"]), "low": float(bar["low"])}
+            for bar in bars[-48:]
+        ],
         "points": points, "turning_candidates": turns,
         "support_resistance": refs, "forecast_interactions": interactions,
         "assumptions": [
