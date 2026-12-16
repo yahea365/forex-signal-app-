@@ -41,8 +41,12 @@ function activeTab(name){
 window.eliaQuantNavigate=activeTab;
 const entryScreen=$('eliaQuantEntry'),entryButton=$('eliaEnterDashboard');
 if(entryScreen&&entryButton){entryButton.addEventListener('click',()=>{entryScreen.hidden=true;document.body.classList.remove('elia-entry-open');try{sessionStorage.setItem('eliaQuantEntrySeen','1')}catch(_){}});document.body.classList.add('elia-entry-open');}
+const entryYasButton=$('eliaEnterYas');
+if(entryScreen&&entryYasButton){entryYasButton.addEventListener('click',()=>{entryScreen.hidden=true;document.body.classList.remove('elia-entry-open');try{sessionStorage.setItem('eliaQuantEntrySeen','1')}catch(_){};if(activeTab('yas')){const panel=document.querySelector('main [data-panel="yas"]');if(panel)panel.scrollIntoView({behavior:'smooth',block:'start'});}});}
 
 const tabBar=document.querySelector('.tabs');
+const yasHeroButton=$('openYasFromHero');
+if(yasHeroButton)yasHeroButton.addEventListener('click',()=>{if(activeTab('yas')){const panel=document.querySelector('main [data-panel="yas"]');if(panel)panel.scrollIntoView({behavior:'smooth',block:'start'});}});
 const scalpRefresh=$('refreshScalping');if(scalpRefresh)scalpRefresh.addEventListener('click',loadScalping);
 if(tabBar){
  tabBar.addEventListener('click',event=>{
@@ -236,9 +240,9 @@ async function loadSignalHistory(){
  historyFetchInFlight=true;
  try{
   const result=await api('/api/quant/signals/history?limit=100');
-  const items=result.items||[],events=result.events||[];
-  $('signalHistorySummary').textContent='کل ثبت‌شده: '+result.total+' · باز: '+result.open+' · هشدارهای برگشت: '+events.length;
-  const labels={OPEN:'باز',TP1:'هدف اول',TP2:'هدف دوم',TP3:'هدف سوم',TP1_DONE:'هدف اول کامل شد',TP2_DONE:'هدف دوم کامل شد',TP3_DONE:'هدف سوم کامل شد',TP_DONE:'همه اهداف',SL:'حد ضرر',EXPIRED:'منقضی',INVALIDATED:'باطل‌شده',EXIT_BY_COMMITTEE:'خروج توسط کمیته'};
+  const items=result.items||[],events=result.events||[],invalidStops=items.filter(x=>x.status==='INVALID_STOP_GEOMETRY').length;
+  $('signalHistorySummary').textContent='کل ثبت‌شده: '+result.total+' · باز: '+result.open+' · حدضرر نامعتبر قرنطینه‌شده: '+invalidStops+' · هشدارهای برگشت: '+events.length;
+  const labels={INVALID_STOP_GEOMETRY:'حد ضرر اولیه نامعتبر · نتیجه غیرقابل اتکا',OPEN:'باز',TP1:'هدف اول',TP2:'هدف دوم',TP3:'هدف سوم',TP1_DONE:'هدف اول کامل شد',TP2_DONE:'هدف دوم کامل شد',TP3_DONE:'هدف سوم کامل شد',TP_DONE:'همه اهداف',SL:'حد ضرر',EXPIRED:'منقضی',INVALIDATED:'باطل‌شده',EXIT_BY_COMMITTEE:'خروج توسط کمیته'};
   const signalCards=items.map(x=>{
    const time=new Date(x.created_ms).toLocaleString('fa-IR');
    const evaluated=x.updated_ms?new Date(x.updated_ms).toLocaleString('fa-IR'):'—';
@@ -246,7 +250,7 @@ async function loadSignalHistory(){
    const targets=(x.take_profits||[]).map((v,i)=>'TP'+(i+1)+': '+fmtPrice(x.symbol,v)).join(' · ');
    const exit=x.exit_committee||{},parts=exit.components||{},h=parts.hurst||{},ou=parts.ou||{},div=parts.divergence||{},atr=parts.atr_chandelier||{};
    const exitLine=exit.version?'<div class="small exit-action '+escapeHtml(exit.severity||'')+'">کمیته خروج · '+escapeHtml(exit.action_label_fa||exit.action||exit.state||'—')+' · امتیاز '+Number(exit.score||0)+'/6 · Hurst '+(h.value==null?'—':Number(h.value).toFixed(2))+' · OU Z '+(ou.z_score==null?'—':Number(ou.z_score).toFixed(2))+' · واگرایی '+Number(div.confirmed_timeframes||0)+'/3 · حد ضرر پیشنهادی '+(atr.candidate_stop==null?'—':fmtPrice(x.symbol,atr.candidate_stop))+(exit.news_priority?' · اولویت خبر مهم':'')+(exit.manual_execution_required?' · اقدام دستی لازم است':'')+'</div>':'';
-   return '<article class="signal-card"><div class="signal-head"><strong>'+escapeHtml(x.symbol)+' · '+escapeHtml(x.direction)+' · '+escapeHtml(x.cycle)+'</strong><b class="'+(x.status==='SL'||x.status==='INVALIDATED'||x.status==='EXIT_BY_COMMITTEE'?'badText':x.status==='OPEN'?'wait':'goodText')+'">'+escapeHtml(labels[x.status]||x.status)+'</b></div><div class="motor-line">'+motorBadge(x)+'<span class="small">'+escapeHtml(x.source||'BASE_ENGINE')+'</span></div>'+observerBadges(x)+'<div class="signal-grid"><span>ورود: '+fmtPrice(x.symbol,x.entry)+'</span><span>حد ضرر: '+(x.stop_loss==null?'—':fmtPrice(x.symbol,x.stop_loss))+'</span><span>'+escapeHtml(targets||'هدف ثبت نشده')+'</span><span>موتور: '+escapeHtml(x.engine)+'</span></div>'+exitLine+'<div class="small">ثبت: '+escapeHtml(time)+' · آخرین ارزیابی: '+escapeHtml(evaluated)+' · قیمت ارزیابی: '+escapeHtml(exitPrice)+(x.reason?' · '+escapeHtml(x.reason):'')+'</div></article>';
+   return '<article class="signal-card signal-'+(String(x.direction).toUpperCase()==='BUY'?'buy':'sell')+'"><div class="signal-head"><strong>'+escapeHtml(x.symbol)+' · '+escapeHtml(x.direction)+' · '+escapeHtml(x.cycle)+'</strong><b class="'+(x.status==='SL'||x.status==='INVALIDATED'||x.status==='INVALID_STOP_GEOMETRY'||x.status==='EXIT_BY_COMMITTEE'?'badText':x.status==='OPEN'?'wait':'goodText')+'">'+escapeHtml(labels[x.status]||x.status)+'</b></div><div class="motor-line">'+motorBadge(x)+'<span class="small">'+escapeHtml(x.source||'BASE_ENGINE')+'</span></div>'+observerBadges(x)+'<div class="signal-grid"><span class="signal-price entry">ورود: '+fmtPrice(x.symbol,x.entry)+'</span><span class="signal-price stop-loss">حد ضرر: '+(x.stop_loss==null?'—':fmtPrice(x.symbol,x.stop_loss))+'</span><span class="signal-price targets">'+escapeHtml(targets||'هدف ثبت نشده')+'</span><span>موتور: '+escapeHtml(x.engine)+'</span></div>'+exitLine+'<div class="small">ثبت: '+escapeHtml(time)+' · آخرین ارزیابی: '+escapeHtml(evaluated)+' · قیمت ارزیابی: '+escapeHtml(exitPrice)+(x.reason?' · '+escapeHtml(x.reason):'')+'</div></article>';
   }).join('');
   const eventLabels={REVERSAL_WATCH:'هشدار احتمال برگشت روند',REVERSAL_CONFIRMED:'برگشت روند تأیید شد · سیگنال قبلی باطل شد',EXIT_NOW:'کمیته خروج · خروج کامل لازم است',EXIT_COMMITTEE_UPDATE:'کمیته خروج · به‌روزرسانی مدیریت سود'};
   const eventCards=events.map(e=>{
@@ -383,9 +387,28 @@ function observerBadges(x){const rows=Array.isArray(x?.motor_observers)?x.motor_
 function renderSignalPage(r,generatedAtMs){
  const out=[];
  for(const [sym,item] of Object.entries(r.symbols||{})){
-  const signals=item.signals||[];
+  const rawSignals=Array.isArray(item.signals)?item.signals:[];
+  const validPrice=v=>Number.isFinite(Number(v))&&Number(v)>0;
+  const validGeometry=x=>{
+   const side=String(x.direction||'').toUpperCase(),entry=Number(x.entry),stop=Number(x.stop_loss);
+   const targets=Array.isArray(x.take_profits)?x.take_profits.map(Number):[];
+   if(!validPrice(entry)||!validPrice(stop)||!targets.length||targets.some(v=>!validPrice(v)))return false;
+   return side==='BUY'?(stop<entry&&targets.every(v=>v>entry)):
+          side==='SELL'?(stop>entry&&targets.every(v=>v<entry)):false;
+  };
+  const invalidSignals=rawSignals.filter(x=>!validGeometry(x));
+  const signals=rawSignals.filter(validGeometry);
+  for(const x of invalidSignals){
+   const side=String(x.direction||'UNKNOWN').toUpperCase(),entry=validPrice(x.entry)?fmtPrice(sym,x.entry):'—',stop=validPrice(x.stop_loss)?fmtPrice(sym,x.stop_loss):'—';
+   const issue=side==='SELL'&&validPrice(x.entry)&&validPrice(x.stop_loss)&&Number(x.stop_loss)<=Number(x.entry)
+    ?'حد ضرر SELL باید بالاتر از ورود باشد'
+    :side==='BUY'&&validPrice(x.entry)&&validPrice(x.stop_loss)&&Number(x.stop_loss)>=Number(x.entry)
+     ?'حد ضرر BUY باید پایین‌تر از ورود باشد'
+     :'ورود، حد ضرر یا اهداف ناقص/نامعتبرند';
+   out.push('<article class="signal-card signal-invalid-stop"><div class="signal-head"><strong>'+escapeHtml(sym)+' · '+escapeHtml(side)+' · '+escapeHtml(x.engine||x.cycle||'')+'</strong><b class="badText">مسدود · هندسه قیمت نامعتبر</b></div><div class="signal-grid"><span>ورود: '+entry+'</span><span>حد ضرر ثبت‌شده: '+stop+'</span></div><div class="small badText">'+issue+' · این خروجی سیگنال قابل استفاده نیست و نباید معامله شود.</div></article>');
+  }
   if(!signals.length){
-   out.push('<article class="signal-card"><div class="signal-head"><strong>'+escapeHtml(sym)+' · WAIT</strong><b class="wait">در انتظار</b></div><div class="small">'+escapeHtml((item.blocked_reasons||[]).join('؛ ')||item.market_status||'هنوز الگوی معتبر تأیید نشده است')+'</div></article>');
+   if(!invalidSignals.length)out.push('<article class="signal-card"><div class="signal-head"><strong>'+escapeHtml(sym)+' · WAIT</strong><b class="wait">در انتظار</b></div><div class="small">'+escapeHtml((item.blocked_reasons||[]).join('؛ ')||item.market_status||'هنوز الگوی معتبر تأیید نشده است')+'</div></article>');
    continue;
   }
   const independence=item.signal_independence||{}; const thesisSummary=r.meta_governance?.theses||[];
@@ -394,9 +417,9 @@ function renderSignalPage(r,generatedAtMs){
    const tps=(x.take_profits||[]).map((v,i)=>'TP'+(i+1)+': '+fmtPrice(x.symbol,v)).join(' · ');
    const issuedAt=x.created_ms||x.created_at_ms||x.timestamp_ms||x.ts||generatedAtMs;
    const governance=x.governance||{},warnings=governance.warnings||[],meta=x.meta_decision||{};
-   const stateClass=meta.state==='REJECTED'?'badText':(meta.state==='REVIEW'||meta.state==='WATCHLIST'?'wait':'goodText'); const stateLabel=meta.state==='WATCHLIST'?'واچ‌لیست · بدون ورود':meta.state==='REJECTED'?'رد خودکار':meta.state==='ACTIVE'?'فعال':meta.state||'UNKNOWN'; const thesis=x.thesis||{},risk=x.risk_governance||{}; const metaBadge='<div class="small"><b class="'+stateClass+'">متا: '+escapeHtml(stateLabel)+'</b>'+(meta.reason_codes?.length?' · '+escapeHtml(meta.reason_codes.join(' · ')):'')+'</div>'; const scoreLabel=x.score_kind==='ENGINE_STRENGTH_UNCALIBRATED'?'قدرت موتور: ':'امتیاز: '; const scoreBadge=x.score_display?.display?'<div class="small">'+scoreLabel+escapeHtml(x.score_display.display)+'</div>':''; const thesisBadge='<div class="small">تز: '+escapeHtml(thesis.id||'نامشخص')+' · بودجه ریسک تز: ۱ واحد · ضریب ریسک: '+Number(risk.risk_budget_multiplier??1).toFixed(2)+'</div>';
+   const stateClass=['REJECTED','BLOCKED'].includes(meta.state)?'badText':(['REVIEW','WATCHLIST','RESEARCH_ONLY','WAIT'].includes(meta.state)?'wait':'goodText'); const stateLabels={ACTIVE:'فعال',WATCHLIST:'واچ‌لیست · بدون ورود',REVIEW:'نیازمند بازبینی',REJECTED:'رد خودکار',BLOCKED:'مسدود',RESEARCH_ONLY:'فقط پژوهشی'}; const stateLabel=stateLabels[meta.state]||meta.state||'نامشخص'; const thesis=x.thesis||{},risk=x.risk_governance||{}; const metaBadge='<div class="small"><b class="'+stateClass+'">متا: '+escapeHtml(stateLabel)+'</b>'+(meta.reason_codes?.length?' · '+escapeHtml(meta.reason_codes.join(' · ')):'')+'</div>'; const scoreLabel=x.score_kind==='ENGINE_STRENGTH_UNCALIBRATED'?'قدرت موتور: ':'امتیاز: '; const scoreBadge=x.score_display?.display?'<div class="small">'+scoreLabel+escapeHtml(x.score_display.display)+'</div>':''; const thesisBadge='<div class="small">تز: '+escapeHtml(thesis.id||'نامشخص')+' · بودجه ریسک تز: ۱ واحد · ضریب ریسک: '+Number(risk.risk_budget_multiplier??1).toFixed(2)+'</div>';
    const governanceBadge='<div class="small">'+(warnings.length?'<b class="wait">بازبینی ریسک: '+escapeHtml(warnings.join(' · '))+'</b>':'حاکمیت ریسک: بدون هشدار ثبت‌شده')+' · سشن '+escapeHtml(governance.session?.name||'—')+' ('+Number(governance.session?.weight??0).toFixed(2)+') · همگرایی MTF '+escapeHtml(governance.mtf_confluence?.state||'—')+'</div>';
-   out.push('<article class="signal-card"><div class="signal-head"><strong>'+escapeHtml(sym)+' · '+escapeHtml(x.direction)+' · '+escapeHtml(x.engine||x.cycle||'')+'</strong><b class="'+(meta.state==='WATCHLIST'?'wait':meta.state==='REVIEW'?'wait':'goodText')+'">'+(meta.state==='WATCHLIST'?'در انتظار تأیید':meta.state==='REVIEW'?'نیازمند بازبینی':'فعال · پژوهشی')+'</b></div>'+metaBadge+scoreBadge+thesisBadge+independenceNote+governanceBadge+'<div class="signal-issued">تاریخ و ساعت ارائه: '+escapeHtml(formatSignalDateTime(issuedAt))+'</div><div class="motor-line">'+motorBadge(x)+'<span class="small">'+escapeHtml(x.source||'BASE_ENGINE')+'</span></div>'+observerBadges(x)+'<div class="signal-grid"><span>ورود: '+fmtPrice(x.symbol,x.entry)+'</span><span>حد ضرر: '+(x.stop_loss==null?'—':fmtPrice(x.symbol,x.stop_loss))+'</span><span>'+escapeHtml(tps||'هدف ثبت نشده')+'</span><span>اعتبار زمانی: ندارد · پیگیری تا TP/SL یا ابطال ساختاری</span></div><div class="small">'+escapeHtml((x.rationale||[]).join('؛ ')||x.confidence_label||'')+'</div></article>');
+   out.push('<article class="signal-card signal-'+(String(x.direction).toUpperCase()==='BUY'?'buy':'sell')+'"><div class="signal-head"><strong>'+escapeHtml(sym)+' · '+escapeHtml(x.direction)+' · '+escapeHtml(x.engine||x.cycle||'')+'</strong><b class="'+stateClass+'">'+(stateLabels[meta.state]||'وضعیت نامشخص')+'</b></div>'+metaBadge+scoreBadge+thesisBadge+independenceNote+governanceBadge+'<div class="signal-issued">تاریخ و ساعت ارائه: '+escapeHtml(formatSignalDateTime(issuedAt))+'</div><div class="motor-line">'+motorBadge(x)+'<span class="small">'+escapeHtml(x.source||'BASE_ENGINE')+'</span></div>'+observerBadges(x)+'<div class="signal-grid"><span class="signal-price entry">ورود: '+fmtPrice(x.symbol,x.entry)+'</span><span class="signal-price stop-loss">حد ضرر: '+(x.stop_loss==null?'—':fmtPrice(x.symbol,x.stop_loss))+'</span><span class="signal-price targets">'+escapeHtml(tps||'هدف ثبت نشده')+'</span><span>اعتبار زمانی: ندارد · پیگیری تا TP/SL یا ابطال ساختاری</span></div><div class="small">'+escapeHtml((x.rationale||[]).join('؛ ')||x.confidence_label||'')+'</div></article>');
   }
  }
  $('signalsPageOutput').innerHTML=(out.join('')||'<div class="empty">فعلاً سیگنال فعالی وجود ندارد.</div>')+'<section class="core"><strong>SMART TRAILING STOP · پیشنهاد تطبیقی</strong><div id="smartTrailingOutput" class="small">در حال بررسی خودکار سیگنال‌ها…</div></section>';

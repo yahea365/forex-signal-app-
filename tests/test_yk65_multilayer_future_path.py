@@ -21,6 +21,7 @@ def _bars(frame_ms: int, n: int = 80):
 def test_yk65_hierarchy_keeps_h4_medium_and_wavelets_under_30_minutes():
     snapshot = {
         "snapshot_id": "test-snapshot",
+        "received_at_ms": 1_700_000_000_000 + 79 * 86_400_000 + 86_400_000,
         "bars": {
             "EURUSD": {
                 "D1": _bars(86_400_000),
@@ -55,6 +56,7 @@ def test_yk65_hierarchy_keeps_h4_medium_and_wavelets_under_30_minutes():
 def test_yk65_missing_sub_30_minute_data_is_partial_not_fabricated():
     snapshot = {
         "snapshot_id": "partial",
+        "received_at_ms": 1_700_000_000_000 + 79 * 86_400_000 + 86_400_000,
         "bars": {"GBPUSD": {"D1": _bars(86_400_000), "H4": _bars(14_400_000)}},
     }
     result = build_multilayer_future_path(snapshot, "GBPUSD")
@@ -65,3 +67,45 @@ def test_yk65_missing_sub_30_minute_data_is_partial_not_fabricated():
     assert by_frame["M15"]["state"] == "WAIT"
     assert by_frame["M5"]["state"] == "WAIT"
     assert by_frame["M15"]["points"] == []
+
+
+
+def test_yk65_rejects_unexplained_intraday_gap_in_wavelet_series():
+    m5 = _bars(300_000)
+    del m5[30:32]  # 15-minute timestamp jump: three expected M5 intervals.
+    snapshot = {
+        "snapshot_id": "m5-gap",
+        "received_at_ms": 1_700_000_000_000 + 79 * 86_400_000 + 86_400_000,
+        "bars": {
+            "EURUSD": {
+                "D1": _bars(86_400_000),
+                "H4": _bars(14_400_000),
+                "M15": _bars(900_000),
+                "M5": m5,
+            }
+        },
+    }
+    result = build_multilayer_future_path(snapshot, "EURUSD")
+    layers = {item["frame"]: item for item in result["layers"]}
+    assert result["state"] == "PARTIAL_DATA"
+    assert layers["M5"]["state"] == "WAIT"
+    assert layers["M5"]["reason"] == "INSUFFICIENT_VALID_CLOSED_BARS"
+    assert layers["M5"]["points"] == []
+
+
+
+def test_yk65_multilayer_rejects_latest_candle_not_yet_closed():
+    snapshot = {
+        "snapshot_id": "unclosed",
+        "received_at_ms": 1_700_000_000_000 + 79 * 300_000 + 300_000 - 1,
+        "bars": {"EURUSD": {
+            "D1": _bars(86_400_000),
+            "H4": _bars(14_400_000),
+            "M15": _bars(900_000),
+            "M5": _bars(300_000),
+        }},
+    }
+    result = build_multilayer_future_path(snapshot, "EURUSD")
+    assert result["state"] == "PARTIAL_DATA"
+    assert all(layer["state"] == "WAIT" for layer in result["layers"])
+    assert all(layer["points"] == [] for layer in result["layers"])

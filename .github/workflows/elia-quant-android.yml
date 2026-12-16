@@ -5,7 +5,7 @@ name: Build ELIA QUANT Android APKs
 
 on:
   push:
-    branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.2-news-impact-cnn-xgb-markers, elia-quant-1.3.7-audit-repairs, elia-quant-1.3.7-audit-fixes, repair/usdjpy-calculation-audit-20261212, feature/elia-quant-mt4-auto-execution, feature/elia-quant-home-quant-draw-default, design/elia-quant-account-polish, release/elia-quant-android14-staging-20261212, feature/elia-quant-entry-image-holiday-history-v2, fix/elia-quant-staging-memory-footprint-20261214, release/elia-quant-1.4.2-news-alerts-trailing-staging-20261214, yk65-wave-wavelet-elia143-20261216, feature/yk65-yas-signal-lab-20261216]
+    branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.2-news-impact-cnn-xgb-markers, elia-quant-1.3.7-audit-repairs, elia-quant-1.3.7-audit-fixes, repair/usdjpy-calculation-audit-20261212, feature/elia-quant-mt4-auto-execution, feature/elia-quant-home-quant-draw-default, design/elia-quant-account-polish, release/elia-quant-android14-staging-20261212, feature/elia-quant-entry-image-holiday-history-v2, fix/elia-quant-staging-memory-footprint-20261214, release/elia-quant-1.4.2-news-alerts-trailing-staging-20261214, integration/yk65-yas-dashboard-20261216, integration/yk65-yas-dashboard-20261216]
     paths:
       - "app/quant_lab/api.py"
       - "app/quant_lab/scalping.py"
@@ -48,7 +48,7 @@ on:
       - "scripts/audit_android_offline_shell.py"
       - ".github/workflows/elia-quant-android.yml"
   pull_request:
-    branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.7-audit-repairs, repair/elia-quant-auditor-usdjpy-timeouts-20261211, feature/elia-quant-mt4-auto-execution, fix/elia-quant-thesis-risk-allocation-20261214, yk65-staging-integration-20261215, yk65-wave-wavelet-elia143-20261216]
+    branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.7-audit-repairs, repair/elia-quant-auditor-usdjpy-timeouts-20261211, feature/elia-quant-mt4-auto-execution, fix/elia-quant-thesis-risk-allocation-20261214, yk65-staging-integration-20261215, integration/yk65-yas-dashboard-20261216]
   workflow_dispatch:
 
 permissions:
@@ -76,6 +76,33 @@ jobs:
           packages: platform-tools
       - name: Install Android SDK components
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+      - name: Verify Railway backend commit before online APK build
+        env:
+          EXPECTED_BACKEND_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          API_BASE_URL: ${{ env.ELIA_QUANT_ANDROID_API_BASE_URL }}
+        run: |
+          python - <<'PY'
+          import json, os, sys, time, urllib.request
+          expected = os.environ["EXPECTED_BACKEND_SHA"].strip()
+          url = os.environ["API_BASE_URL"].rstrip("/") + "/api/build-info"
+          last = "endpoint not reachable"
+          for attempt in range(90):
+              try:
+                  request = urllib.request.Request(url, headers={"Cache-Control": "no-cache"})
+                  with urllib.request.urlopen(request, timeout=8) as response:
+                      payload = json.loads(response.read().decode("utf-8"))
+                  actual = str(payload.get("git_commit") or "").strip()
+                  branch = str(payload.get("git_branch") or "").strip()
+                  last = f"deployed commit={actual or '<missing>'}, branch={branch or '<missing>'}"
+                  if actual == expected:
+                      print(f"Backend/source commit aligned: {actual} ({branch})")
+                      sys.exit(0)
+              except Exception as exc:
+                  last = f"{type(exc).__name__}: {exc}"
+              print(f"Waiting for matching Railway deployment ({attempt + 1}/90): {last}", flush=True)
+              time.sleep(10)
+          raise SystemExit(f"Refusing to build an APK against a different backend commit. Expected {expected}; last state: {last}")
+          PY
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
@@ -84,7 +111,7 @@ jobs:
           python-version: "3.12"
 
       - name: Prepare ELIA QUANT offline assets and audit
-        if: ${{ github.ref != 'refs/heads/yk65-wave-wavelet-elia143-20261216' && github.head_ref != 'yk65-wave-wavelet-elia143-20261216' }}
+        if: ${{ github.ref != 'refs/heads/integration/yk65-yas-dashboard-20261216' && github.head_ref != 'integration/yk65-yas-dashboard-20261216' }}
         run: |
           python - <<'PY'
           import json, os, shutil, sys
@@ -131,16 +158,16 @@ jobs:
           python scripts/audit_android_offline_shell.py
 
       - name: Build ELIA QUANT offline preview APK
-        if: ${{ github.ref != 'refs/heads/repair/usdjpy-calculation-audit-20261212' && github.head_ref != 'repair/usdjpy-calculation-audit-20261212' && github.ref != 'refs/heads/design/elia-quant-account-polish' && github.head_ref != 'design/elia-quant-account-polish' && github.ref != 'refs/heads/release/elia-quant-android14-staging-20261212' && github.head_ref != 'release/elia-quant-android14-staging-20261212' && github.ref != 'refs/heads/feature/elia-quant-entry-image-holiday-history-v2' && github.head_ref != 'feature/elia-quant-entry-image-holiday-history-v2' && github.ref != 'refs/heads/yk65-wave-wavelet-elia143-20261216' && github.head_ref != 'yk65-wave-wavelet-elia143-20261216' }}
+        if: ${{ github.ref != 'refs/heads/repair/usdjpy-calculation-audit-20261212' && github.head_ref != 'repair/usdjpy-calculation-audit-20261212' && github.ref != 'refs/heads/design/elia-quant-account-polish' && github.head_ref != 'design/elia-quant-account-polish' && github.ref != 'refs/heads/release/elia-quant-android14-staging-20261212' && github.head_ref != 'release/elia-quant-android14-staging-20261212' && github.ref != 'refs/heads/feature/elia-quant-entry-image-holiday-history-v2' && github.head_ref != 'feature/elia-quant-entry-image-holiday-history-v2' && github.ref != 'refs/heads/integration/yk65-yas-dashboard-20261216' && github.head_ref != 'integration/yk65-yas-dashboard-20261216' }}
         working-directory: android-offline-shell
         run: |
           gradle --no-daemon assembleOfflineDebug \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=30 -PfxVersionName=1.4.3
+            -PfxVersionCode=33 -PfxVersionName=1.4.6
 
       - name: Audit offline APK and checksum
-        if: ${{ github.ref != 'refs/heads/repair/usdjpy-calculation-audit-20261212' && github.head_ref != 'repair/usdjpy-calculation-audit-20261212' && github.ref != 'refs/heads/design/elia-quant-account-polish' && github.head_ref != 'design/elia-quant-account-polish' && github.ref != 'refs/heads/release/elia-quant-android14-staging-20261212' && github.head_ref != 'release/elia-quant-android14-staging-20261212' && github.ref != 'refs/heads/feature/elia-quant-entry-image-holiday-history-v2' && github.head_ref != 'feature/elia-quant-entry-image-holiday-history-v2' && github.ref != 'refs/heads/yk65-wave-wavelet-elia143-20261216' && github.head_ref != 'yk65-wave-wavelet-elia143-20261216' }}
+        if: ${{ github.ref != 'refs/heads/repair/usdjpy-calculation-audit-20261212' && github.head_ref != 'repair/usdjpy-calculation-audit-20261212' && github.ref != 'refs/heads/design/elia-quant-account-polish' && github.head_ref != 'design/elia-quant-account-polish' && github.ref != 'refs/heads/release/elia-quant-android14-staging-20261212' && github.head_ref != 'release/elia-quant-android14-staging-20261212' && github.ref != 'refs/heads/feature/elia-quant-entry-image-holiday-history-v2' && github.head_ref != 'feature/elia-quant-entry-image-holiday-history-v2' && github.ref != 'refs/heads/integration/yk65-yas-dashboard-20261216' && github.head_ref != 'integration/yk65-yas-dashboard-20261216' }}
         run: |
           python scripts/audit_android_apk.py \
             android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk \
@@ -149,7 +176,7 @@ jobs:
             > android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk.sha256
 
       - name: Upload ELIA QUANT offline APK
-        if: ${{ github.ref != 'refs/heads/repair/usdjpy-calculation-audit-20261212' && github.head_ref != 'repair/usdjpy-calculation-audit-20261212' && github.ref != 'refs/heads/design/elia-quant-account-polish' && github.head_ref != 'design/elia-quant-account-polish' && github.ref != 'refs/heads/release/elia-quant-android14-staging-20261212' && github.head_ref != 'release/elia-quant-android14-staging-20261212' && github.ref != 'refs/heads/feature/elia-quant-entry-image-holiday-history-v2' && github.head_ref != 'feature/elia-quant-entry-image-holiday-history-v2' && github.ref != 'refs/heads/yk65-wave-wavelet-elia143-20261216' && github.head_ref != 'yk65-wave-wavelet-elia143-20261216' }}
+        if: ${{ github.ref != 'refs/heads/repair/usdjpy-calculation-audit-20261212' && github.head_ref != 'repair/usdjpy-calculation-audit-20261212' && github.ref != 'refs/heads/design/elia-quant-account-polish' && github.head_ref != 'design/elia-quant-account-polish' && github.ref != 'refs/heads/release/elia-quant-android14-staging-20261212' && github.head_ref != 'release/elia-quant-android14-staging-20261212' && github.ref != 'refs/heads/feature/elia-quant-entry-image-holiday-history-v2' && github.head_ref != 'feature/elia-quant-entry-image-holiday-history-v2' && github.ref != 'refs/heads/integration/yk65-yas-dashboard-20261216' && github.head_ref != 'integration/yk65-yas-dashboard-20261216' }}
         uses: actions/upload-artifact@v4
         with:
           name: elia-quant-android-offline-apk
@@ -160,7 +187,7 @@ jobs:
           retention-days: 30
 
       - name: Generate online web assets
-        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || (github.ref == 'refs/heads/repair/usdjpy-calculation-audit-20261212' || github.ref == 'refs/heads/feature/elia-quant-mt4-auto-execution' || github.ref == 'refs/heads/design/elia-quant-account-polish' || github.ref == 'refs/heads/release/elia-quant-android14-staging-20261212' || (github.ref == 'refs/heads/fix/elia-quant-staging-memory-footprint-20261214' || github.ref == 'refs/heads/release/elia-quant-1.4.2-news-alerts-trailing-staging-20261214') || github.ref == 'refs/heads/feature/elia-quant-entry-image-holiday-history-v2')))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || (github.head_ref == 'repair/usdjpy-calculation-audit-20261212' || github.head_ref == 'feature/elia-quant-mt4-auto-execution' || github.head_ref == 'design/elia-quant-account-polish' || github.head_ref == 'release/elia-quant-android14-staging-20261212' || (github.head_ref == 'fix/elia-quant-staging-memory-footprint-20261214' || github.head_ref == 'release/elia-quant-1.4.2-news-alerts-trailing-staging-20261214') || github.head_ref == 'feature/elia-quant-entry-image-holiday-history-v2'))))  || github.ref == 'refs/heads/feature/yk65-yas-signal-lab-20261216' || github.head_ref == 'feature/yk65-yas-signal-lab-20261216' || github.ref == 'refs/heads/yk65-wave-wavelet-elia143-20261216' || github.head_ref == 'yk65-wave-wavelet-elia143-20261216' }}
+        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || (github.ref == 'refs/heads/repair/usdjpy-calculation-audit-20261212' || github.ref == 'refs/heads/feature/elia-quant-mt4-auto-execution' || github.ref == 'refs/heads/design/elia-quant-account-polish' || github.ref == 'refs/heads/release/elia-quant-android14-staging-20261212' || (github.ref == 'refs/heads/fix/elia-quant-staging-memory-footprint-20261214' || github.ref == 'refs/heads/release/elia-quant-1.4.2-news-alerts-trailing-staging-20261214') || github.ref == 'refs/heads/feature/elia-quant-entry-image-holiday-history-v2')))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || (github.head_ref == 'repair/usdjpy-calculation-audit-20261212' || github.head_ref == 'feature/elia-quant-mt4-auto-execution' || github.head_ref == 'design/elia-quant-account-polish' || github.head_ref == 'release/elia-quant-android14-staging-20261212' || (github.head_ref == 'fix/elia-quant-staging-memory-footprint-20261214' || github.head_ref == 'release/elia-quant-1.4.2-news-alerts-trailing-staging-20261214') || github.head_ref == 'feature/elia-quant-entry-image-holiday-history-v2'))))  || github.ref == 'refs/heads/feature/yk65-yas-signal-lab-20261216' || github.head_ref == 'feature/yk65-yas-signal-lab-20261216' || github.ref == 'refs/heads/integration/yk65-yas-dashboard-20261216' || github.head_ref == 'integration/yk65-yas-dashboard-20261216' }}
         env:
           FX_NATIVE_API_BASE_URL: ${{ env.ELIA_QUANT_ANDROID_API_BASE_URL }}
           FX_NATIVE_OFFLINE_SHELL: "false"
@@ -210,21 +237,21 @@ jobs:
           PY
 
       - name: Validate YK65 chart JavaScript syntax
-        if: ${{ github.ref == 'refs/heads/feature/yk65-yas-signal-lab-20261216' || github.head_ref == 'feature/yk65-yas-signal-lab-20261216' || github.ref == 'refs/heads/yk65-wave-wavelet-elia143-20261216' || github.head_ref == 'yk65-wave-wavelet-elia143-20261216' }}
+        if: ${{ github.ref == 'refs/heads/feature/yk65-yas-signal-lab-20261216' || github.head_ref == 'feature/yk65-yas-signal-lab-20261216' || github.ref == 'refs/heads/integration/yk65-yas-dashboard-20261216' || github.head_ref == 'integration/yk65-yas-dashboard-20261216' }}
         run: node --check app/quant_lab/mobile/static/yk65.js
 
       - name: Build online APK only with configured Quant HTTPS backend
-        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || (github.ref == 'refs/heads/repair/usdjpy-calculation-audit-20261212' || github.ref == 'refs/heads/feature/elia-quant-mt4-auto-execution' || github.ref == 'refs/heads/design/elia-quant-account-polish' || github.ref == 'refs/heads/feature/elia-quant-entry-image-holiday-history-v2' || github.ref == 'refs/heads/release/elia-quant-android14-staging-20261212' || (github.ref == 'refs/heads/fix/elia-quant-staging-memory-footprint-20261214' || github.ref == 'refs/heads/release/elia-quant-1.4.2-news-alerts-trailing-staging-20261214'))))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || (github.head_ref == 'repair/usdjpy-calculation-audit-20261212' || github.head_ref == 'feature/elia-quant-mt4-auto-execution' || github.head_ref == 'design/elia-quant-account-polish' || github.head_ref == 'feature/elia-quant-entry-image-holiday-history-v2' || github.head_ref == 'release/elia-quant-android14-staging-20261212' || (github.head_ref == 'fix/elia-quant-staging-memory-footprint-20261214' || github.head_ref == 'release/elia-quant-1.4.2-news-alerts-trailing-staging-20261214')))))  || github.ref == 'refs/heads/feature/yk65-yas-signal-lab-20261216' || github.head_ref == 'feature/yk65-yas-signal-lab-20261216' || github.ref == 'refs/heads/yk65-wave-wavelet-elia143-20261216' || github.head_ref == 'yk65-wave-wavelet-elia143-20261216' }}
+        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || (github.ref == 'refs/heads/repair/usdjpy-calculation-audit-20261212' || github.ref == 'refs/heads/feature/elia-quant-mt4-auto-execution' || github.ref == 'refs/heads/design/elia-quant-account-polish' || github.ref == 'refs/heads/feature/elia-quant-entry-image-holiday-history-v2' || github.ref == 'refs/heads/release/elia-quant-android14-staging-20261212' || (github.ref == 'refs/heads/fix/elia-quant-staging-memory-footprint-20261214' || github.ref == 'refs/heads/release/elia-quant-1.4.2-news-alerts-trailing-staging-20261214'))))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || (github.head_ref == 'repair/usdjpy-calculation-audit-20261212' || github.head_ref == 'feature/elia-quant-mt4-auto-execution' || github.head_ref == 'design/elia-quant-account-polish' || github.head_ref == 'feature/elia-quant-entry-image-holiday-history-v2' || github.head_ref == 'release/elia-quant-android14-staging-20261212' || (github.head_ref == 'fix/elia-quant-staging-memory-footprint-20261214' || github.head_ref == 'release/elia-quant-1.4.2-news-alerts-trailing-staging-20261214')))))  || github.ref == 'refs/heads/feature/yk65-yas-signal-lab-20261216' || github.head_ref == 'feature/yk65-yas-signal-lab-20261216' || github.ref == 'refs/heads/integration/yk65-yas-dashboard-20261216' || github.head_ref == 'integration/yk65-yas-dashboard-20261216' }}
         working-directory: android-offline-shell
         run: |
           gradle --no-daemon assembleOnlineRelease \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=30 -PfxVersionName=1.4.3 \
+            -PfxVersionCode=33 -PfxVersionName=1.4.6 \
             -PfxApiBaseUrl="$ELIA_QUANT_ANDROID_API_BASE_URL"
 
       - name: Audit online APK and checksum
-        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || (github.ref == 'refs/heads/repair/usdjpy-calculation-audit-20261212' || github.ref == 'refs/heads/feature/elia-quant-mt4-auto-execution' || github.ref == 'refs/heads/design/elia-quant-account-polish' || github.ref == 'refs/heads/feature/elia-quant-entry-image-holiday-history-v2' || github.ref == 'refs/heads/release/elia-quant-android14-staging-20261212' || (github.ref == 'refs/heads/fix/elia-quant-staging-memory-footprint-20261214' || github.ref == 'refs/heads/release/elia-quant-1.4.2-news-alerts-trailing-staging-20261214'))))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || (github.head_ref == 'repair/usdjpy-calculation-audit-20261212' || github.head_ref == 'feature/elia-quant-mt4-auto-execution' || github.head_ref == 'design/elia-quant-account-polish' || github.head_ref == 'feature/elia-quant-entry-image-holiday-history-v2' || github.head_ref == 'release/elia-quant-android14-staging-20261212' || (github.head_ref == 'fix/elia-quant-staging-memory-footprint-20261214' || github.head_ref == 'release/elia-quant-1.4.2-news-alerts-trailing-staging-20261214')))))  || github.ref == 'refs/heads/feature/yk65-yas-signal-lab-20261216' || github.head_ref == 'feature/yk65-yas-signal-lab-20261216' || github.ref == 'refs/heads/yk65-wave-wavelet-elia143-20261216' || github.head_ref == 'yk65-wave-wavelet-elia143-20261216' }}
+        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || (github.ref == 'refs/heads/repair/usdjpy-calculation-audit-20261212' || github.ref == 'refs/heads/feature/elia-quant-mt4-auto-execution' || github.ref == 'refs/heads/design/elia-quant-account-polish' || github.ref == 'refs/heads/feature/elia-quant-entry-image-holiday-history-v2' || github.ref == 'refs/heads/release/elia-quant-android14-staging-20261212' || (github.ref == 'refs/heads/fix/elia-quant-staging-memory-footprint-20261214' || github.ref == 'refs/heads/release/elia-quant-1.4.2-news-alerts-trailing-staging-20261214'))))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || (github.head_ref == 'repair/usdjpy-calculation-audit-20261212' || github.head_ref == 'feature/elia-quant-mt4-auto-execution' || github.head_ref == 'design/elia-quant-account-polish' || github.head_ref == 'feature/elia-quant-entry-image-holiday-history-v2' || github.head_ref == 'release/elia-quant-android14-staging-20261212' || (github.head_ref == 'fix/elia-quant-staging-memory-footprint-20261214' || github.head_ref == 'release/elia-quant-1.4.2-news-alerts-trailing-staging-20261214')))))  || github.ref == 'refs/heads/feature/yk65-yas-signal-lab-20261216' || github.head_ref == 'feature/yk65-yas-signal-lab-20261216' || github.ref == 'refs/heads/integration/yk65-yas-dashboard-20261216' || github.head_ref == 'integration/yk65-yas-dashboard-20261216' }}
         run: |
           python scripts/audit_android_apk.py \
             android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk \
@@ -234,7 +261,7 @@ jobs:
 
 
       - name: Upload ELIA QUANT online APK
-        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || (github.ref == 'refs/heads/repair/usdjpy-calculation-audit-20261212' || github.ref == 'refs/heads/feature/elia-quant-mt4-auto-execution' || github.ref == 'refs/heads/design/elia-quant-account-polish' || github.ref == 'refs/heads/feature/elia-quant-entry-image-holiday-history-v2' || github.ref == 'refs/heads/release/elia-quant-android14-staging-20261212' || (github.ref == 'refs/heads/fix/elia-quant-staging-memory-footprint-20261214' || github.ref == 'refs/heads/release/elia-quant-1.4.2-news-alerts-trailing-staging-20261214'))))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || (github.head_ref == 'repair/usdjpy-calculation-audit-20261212' || github.head_ref == 'feature/elia-quant-mt4-auto-execution' || github.head_ref == 'design/elia-quant-account-polish' || github.head_ref == 'feature/elia-quant-entry-image-holiday-history-v2' || github.head_ref == 'release/elia-quant-android14-staging-20261212' || (github.head_ref == 'fix/elia-quant-staging-memory-footprint-20261214' || github.head_ref == 'release/elia-quant-1.4.2-news-alerts-trailing-staging-20261214')))))  || github.ref == 'refs/heads/feature/yk65-yas-signal-lab-20261216' || github.head_ref == 'feature/yk65-yas-signal-lab-20261216' || github.ref == 'refs/heads/yk65-wave-wavelet-elia143-20261216' || github.head_ref == 'yk65-wave-wavelet-elia143-20261216' }}
+        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance' || (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || (github.ref == 'refs/heads/repair/usdjpy-calculation-audit-20261212' || github.ref == 'refs/heads/feature/elia-quant-mt4-auto-execution' || github.ref == 'refs/heads/design/elia-quant-account-polish' || github.ref == 'refs/heads/feature/elia-quant-entry-image-holiday-history-v2' || github.ref == 'refs/heads/release/elia-quant-android14-staging-20261212' || (github.ref == 'refs/heads/fix/elia-quant-staging-memory-footprint-20261214' || github.ref == 'refs/heads/release/elia-quant-1.4.2-news-alerts-trailing-staging-20261214'))))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-artifact-governance' || github.head_ref == 'elia-quant-1.3.7-audit-repairs' || (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || (github.head_ref == 'repair/usdjpy-calculation-audit-20261212' || github.head_ref == 'feature/elia-quant-mt4-auto-execution' || github.head_ref == 'design/elia-quant-account-polish' || github.head_ref == 'feature/elia-quant-entry-image-holiday-history-v2' || github.head_ref == 'release/elia-quant-android14-staging-20261212' || (github.head_ref == 'fix/elia-quant-staging-memory-footprint-20261214' || github.head_ref == 'release/elia-quant-1.4.2-news-alerts-trailing-staging-20261214')))))  || github.ref == 'refs/heads/feature/yk65-yas-signal-lab-20261216' || github.head_ref == 'feature/yk65-yas-signal-lab-20261216' || github.ref == 'refs/heads/integration/yk65-yas-dashboard-20261216' || github.head_ref == 'integration/yk65-yas-dashboard-20261216' }}
         uses: actions/upload-artifact@v4
         with:
           name: elia-quant-android-online-apk
@@ -245,22 +272,21 @@ jobs:
           retention-days: 30
 
       - name: Install online APK on Android 14 emulator (required for audit candidate)
-        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || (github.ref == 'refs/heads/repair/usdjpy-calculation-audit-20261212' || github.ref == 'refs/heads/feature/elia-quant-mt4-auto-execution' || github.ref == 'refs/heads/design/elia-quant-account-polish' || github.ref == 'refs/heads/feature/elia-quant-entry-image-holiday-history-v2' || github.ref == 'refs/heads/release/elia-quant-android14-staging-20261212' || (github.ref == 'refs/heads/fix/elia-quant-staging-memory-footprint-20261214' || github.ref == 'refs/heads/release/elia-quant-1.4.2-news-alerts-trailing-staging-20261214')))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || (github.head_ref == 'repair/usdjpy-calculation-audit-20261212' || github.head_ref == 'feature/elia-quant-mt4-auto-execution' || github.head_ref == 'design/elia-quant-account-polish' || github.head_ref == 'feature/elia-quant-entry-image-holiday-history-v2' || github.head_ref == 'release/elia-quant-android14-staging-20261212' || (github.head_ref == 'fix/elia-quant-staging-memory-footprint-20261214' || github.head_ref == 'release/elia-quant-1.4.2-news-alerts-trailing-staging-20261214')))) || (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance')) || github.ref == 'refs/heads/feature/yk65-yas-signal-lab-20261216' || github.head_ref == 'feature/yk65-yas-signal-lab-20261216' || github.ref == 'refs/heads/yk65-wave-wavelet-elia143-20261216' || github.head_ref == 'yk65-wave-wavelet-elia143-20261216' }}
+        if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.7-audit-fixes' || (github.ref == 'refs/heads/repair/usdjpy-calculation-audit-20261212' || github.ref == 'refs/heads/feature/elia-quant-mt4-auto-execution' || github.ref == 'refs/heads/design/elia-quant-account-polish' || github.ref == 'refs/heads/feature/elia-quant-entry-image-holiday-history-v2' || github.ref == 'refs/heads/release/elia-quant-android14-staging-20261212' || (github.ref == 'refs/heads/fix/elia-quant-staging-memory-footprint-20261214' || github.ref == 'refs/heads/release/elia-quant-1.4.2-news-alerts-trailing-staging-20261214')))) || (github.event_name == 'pull_request' && (github.head_ref == 'elia-quant-1.3.7-audit-fixes' || (github.head_ref == 'repair/usdjpy-calculation-audit-20261212' || github.head_ref == 'feature/elia-quant-mt4-auto-execution' || github.head_ref == 'design/elia-quant-account-polish' || github.head_ref == 'feature/elia-quant-entry-image-holiday-history-v2' || github.head_ref == 'release/elia-quant-android14-staging-20261212' || (github.head_ref == 'fix/elia-quant-staging-memory-footprint-20261214' || github.head_ref == 'release/elia-quant-1.4.2-news-alerts-trailing-staging-20261214')))) || (github.event_name == 'push' && (github.ref == 'refs/heads/elia-quant-1.3.2-full-motors-reversal' || github.ref == 'refs/heads/elia-quant-1.3.7-artifact-governance')) || github.ref == 'refs/heads/feature/yk65-yas-signal-lab-20261216' || github.head_ref == 'feature/yk65-yas-signal-lab-20261216' || github.ref == 'refs/heads/integration/yk65-yas-dashboard-20261216' || github.head_ref == 'integration/yk65-yas-dashboard-20261216' }}
         # Candidate branch must prove an actual Android 14 install; production branch
         # keeps its historical best-effort emulator policy.
-        continue-on-error: ${{ github.ref != 'refs/heads/elia-quant-1.3.7-audit-fixes' && github.head_ref != 'elia-quant-1.3.7-audit-fixes' && github.ref != 'refs/heads/repair/usdjpy-calculation-audit-20261212' && github.head_ref != 'repair/usdjpy-calculation-audit-20261212'  && github.ref != 'refs/heads/design/elia-quant-account-polish' && github.head_ref != 'design/elia-quant-account-polish' && github.ref != 'refs/heads/feature/elia-quant-entry-image-holiday-history-v2' && github.head_ref != 'feature/elia-quant-entry-image-holiday-history-v2' && github.ref != 'refs/heads/yk65-wave-wavelet-elia143-20261216' && github.head_ref != 'yk65-wave-wavelet-elia143-20261216' }}
+        continue-on-error: ${{ github.ref != 'refs/heads/elia-quant-1.3.7-audit-fixes' && github.head_ref != 'elia-quant-1.3.7-audit-fixes' && github.ref != 'refs/heads/repair/usdjpy-calculation-audit-20261212' && github.head_ref != 'repair/usdjpy-calculation-audit-20261212'  && github.ref != 'refs/heads/design/elia-quant-account-polish' && github.head_ref != 'design/elia-quant-account-polish' && github.ref != 'refs/heads/feature/elia-quant-entry-image-holiday-history-v2' && github.head_ref != 'feature/elia-quant-entry-image-holiday-history-v2' && github.ref != 'refs/heads/integration/yk65-yas-dashboard-20261216' && github.head_ref != 'integration/yk65-yas-dashboard-20261216' }}
         timeout-minutes: 20
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
-          target: google_apis
+          target: default
           arch: x86_64
           profile: pixel_2
           force-avd-creation: true
           disable-animations: true
-          wait-for-boot: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           cores: 4
           ram-size: 4096M

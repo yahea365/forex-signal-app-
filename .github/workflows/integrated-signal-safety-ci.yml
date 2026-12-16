@@ -1,0 +1,50 @@
+name: Integrated signal safety regression checks
+
+on:
+  push:
+    branches: [fix/integrated-safety-yas-yk65-20261216]
+    paths:
+      - "app/quant_lab/scalping.py"
+      - "app/quant_lab/auto_signal_history.py"
+      - "app/quant_lab/mobile/static/quant.js"
+      - "tests/test_quant_scalping.py"
+      - "tests/test_quant_signal_lifecycle.py"
+      - ".github/workflows/integrated-signal-safety-ci.yml"
+  pull_request:
+    branches: [feature/yk65-yas-signal-lab-20261216]
+    paths:
+      - "app/quant_lab/scalping.py"
+      - "app/quant_lab/auto_signal_history.py"
+      - "tests/test_quant_scalping.py"
+      - "tests/test_quant_signal_lifecycle.py"
+      - ".github/workflows/integrated-signal-safety-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  signal-safety:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-app.txt
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && python -m pip install -r requirements-app.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check mobile JavaScript modules
+        run: |
+          node --check app/quant_lab/mobile/static/quant.js
+          node --check app/quant_lab/mobile/static/yk65.js
+          node --check app/quant_lab/mobile/static/yas.js
+      - name: Compile signal modules
+        run: python -m py_compile app/quant_lab/scalping.py app/quant_lab/auto_signal_history.py
+      - name: Run stop geometry and lifecycle regressions
+        run: python -m pytest -q tests/test_quant_scalping.py tests/test_quant_signal_lifecycle.py
