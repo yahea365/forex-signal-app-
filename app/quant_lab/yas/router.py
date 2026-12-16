@@ -34,6 +34,20 @@ def _frame(snapshot: dict[str, Any], symbol: str, timeframe: str) -> pd.DataFram
     ).set_index("time")[["open", "high", "low", "close"]]
 
 
+def _ensure_fresh_closed_frame(frame: pd.DataFrame, timeframe: str,
+                               received_at_ms: int) -> None:
+    """Reject future or stale last-closed bars before calculating signals."""
+    duration_ms = {"M5": 300_000, "H1": 3_600_000, "H4": 14_400_000}[timeframe]
+    last_close_ms = int(frame.index[-1].timestamp() * 1000) + duration_ms
+    age_ms = int(received_at_ms) - last_close_ms
+    if age_ms < 0:
+        raise HTTPException(status_code=409, detail=f"LATEST_{timeframe}_BAR_NOT_CONFIRMED_CLOSED")
+    # Three bars of tolerance cover ordinary feed latency; a fresh quote is
+    # independently required below, so stale weekend/session data cannot signal.
+    if age_ms > 3 * duration_ms:
+        raise HTTPException(status_code=409, detail=f"LATEST_{timeframe}_BAR_STALE")
+
+
 @router.get("/api/yas/signals", name="yas_signal_test")
 def yas_signal_test(symbol: str = "EURUSD", mode: str = "ALL") -> dict:
     symbol, mode = symbol.upper(), mode.upper()
@@ -54,16 +68,12 @@ def yas_signal_test(symbol: str = "EURUSD", mode: str = "ALL") -> dict:
     if mode in {"ALL", "SCALP"}:
         m5 = _frame(snapshot, symbol, "M5")
         h1 = _frame(snapshot, symbol, "H1")
-        for tf, frame in (("M5", 300_000), ("H1", 3_600_000)):
-            last_close_ms = int((m5 if tf == "M5" else h1).index[-1].timestamp() * 1000) + frame
-            if last_close_ms > int(snapshot["received_at_ms"]):
-                raise HTTPException(status_code=409, detail=f"LATEST_{tf}_BAR_NOT_CONFIRMED_CLOSED")
+        _ensure_fresh_closed_frame(m5, "M5", int(snapshot["received_at_ms"]))
+        _ensure_fresh_closed_frame(h1, "H1", int(snapshot["received_at_ms"]))
         results["scalp"] = engine.scalp_signal(m5, h1).to_dict()
     if mode in {"ALL", "SWING"}:
         h4 = _frame(snapshot, symbol, "H4")
-        last_close_ms = int(h4.index[-1].timestamp() * 1000) + 14_400_000
-        if last_close_ms > int(snapshot["received_at_ms"]):
-            raise HTTPException(status_code=409, detail="LATEST_H4_BAR_NOT_CONFIRMED_CLOSED")
+        _ensure_fresh_closed_frame(h4, "H4", int(snapshot["received_at_ms"]))
         results["swing"] = engine.swing_signal(h4).to_dict()
 
     return {

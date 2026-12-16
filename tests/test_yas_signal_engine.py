@@ -36,8 +36,8 @@ def test_scalp_emits_one_signal_per_closed_bar():
     assert signal.mode is Mode.SCALP
     assert signal.sl < signal.entry < signal.tp
     duplicate = engine.scalp_signal(m5, h1)
-    assert not duplicate.is_valid
-    assert duplicate.reason == "DUPLICATE_CLOSED_BAR"
+    assert duplicate.is_valid
+    assert duplicate.to_dict() == signal.to_dict()
 
 
 def test_scalp_rejects_incomplete_history_and_bad_ohlc():
@@ -76,3 +76,54 @@ def test_yas_rejects_unsupported_symbol():
         assert "ONLY" in str(exc)
     else:
         raise AssertionError("USDJPY must not be enabled in YAS")
+
+
+
+def test_latest_bullish_impulse_uses_nearest_preceding_low():
+    from app.quant_lab.yas.signal_engine import _latest_bullish_impulse
+
+    lows = [(2, 1.0), (8, 1.1), (14, 1.2)]
+    highs = [(5, 1.3), (11, 1.4), (17, 1.5)]
+    assert _latest_bullish_impulse(lows, highs) == ((14, 1.2), (17, 1.5))
+
+
+def test_latest_bearish_impulse_uses_nearest_preceding_high():
+    from app.quant_lab.yas.signal_engine import _latest_bearish_impulse
+
+    highs = [(2, 1.5), (8, 1.4), (14, 1.3)]
+    lows = [(5, 1.2), (11, 1.1), (17, 1.0)]
+    assert _latest_bearish_impulse(highs, lows) == ((14, 1.3), (17, 1.0))
+
+
+def test_yas_swing_reclaim_requires_directional_close_beyond_previous_extreme():
+    from app.quant_lab.yas.signal_engine import _reversal_reclaim_confirmed
+
+    bullish = pd.DataFrame({
+        "open": [1.1000, 1.1010],
+        "high": [1.1020, 1.1040],
+        "low": [1.0990, 1.1005],
+        "close": [1.1010, 1.1030],
+    })
+    bearish = pd.DataFrame({
+        "open": [1.1030, 1.1020],
+        "high": [1.1040, 1.1030],
+        "low": [1.1010, 1.0990],
+        "close": [1.1020, 1.1000],
+    })
+    no_reclaim = bullish.copy()
+    no_reclaim.loc[1, ["open", "high", "low", "close"]] = [1.1010, 1.1025, 1.1005, 1.1020]
+
+    assert _reversal_reclaim_confirmed(bullish, Direction.BUY)
+    assert _reversal_reclaim_confirmed(bearish, Direction.SELL)
+    assert not _reversal_reclaim_confirmed(no_reclaim, Direction.BUY)
+
+
+
+def test_yas_frame_fingerprint_changes_when_same_timestamp_data_changes():
+    from app.quant_lab.yas.signal_engine import _frame_fingerprint
+
+    frame = bars(np.linspace(1.10, 1.15, 80), "5min")
+    changed = frame.copy()
+    changed.iloc[-1, changed.columns.get_loc("close")] += 0.00001
+    assert frame.index[-1] == changed.index[-1]
+    assert _frame_fingerprint(frame) != _frame_fingerprint(changed)

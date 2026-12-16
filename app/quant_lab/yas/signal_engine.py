@@ -6,7 +6,8 @@ No broker execution or writes to ELIA QUANT signal state are performed.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+import hashlib
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Optional
@@ -156,6 +157,49 @@ def fractals(high: pd.Series, low: pd.Series, window: int = 5) -> tuple[pd.Serie
     return high_points, low_points
 
 
+def _frame_fingerprint(frame: pd.DataFrame) -> tuple[str, str]:
+    """Stable timestamp plus collision-resistant digest of the complete frame."""
+    raw = pd.util.hash_pandas_object(frame, index=True).to_numpy().tobytes()
+    return str(frame.index[-1]), hashlib.sha256(raw).hexdigest()
+
+
+def _latest_bullish_impulse(pivot_lows, pivot_highs):
+    """Newest confirmed high paired with the nearest preceding confirmed low."""
+    if not pivot_highs:
+        return None
+    high_point = pivot_highs[-1]
+    preceding_lows = [point for point in pivot_lows if point[0] < high_point[0]]
+    if not preceding_lows:
+        return None
+    return max(preceding_lows, key=lambda point: point[0]), high_point
+
+
+def _latest_bearish_impulse(pivot_highs, pivot_lows):
+    """Newest confirmed low paired with the nearest preceding confirmed high."""
+    if not pivot_lows:
+        return None
+    low_point = pivot_lows[-1]
+    preceding_highs = [point for point in pivot_highs if point[0] < low_point[0]]
+    if not preceding_highs:
+        return None
+    return max(preceding_highs, key=lambda point: point[0]), low_point
+
+
+def _reversal_reclaim_confirmed(frame: pd.DataFrame, direction: Direction) -> bool:
+    """Require a completed directional candle to reclaim the prior bar extreme."""
+    if len(frame) < 2:
+        return False
+    previous = frame.iloc[-2]
+    current = frame.iloc[-1]
+    if direction is Direction.BUY:
+        return bool(current["close"] > current["open"] and
+                    current["close"] > previous["high"])
+    if direction is Direction.SELL:
+        return bool(current["close"] < current["open"] and
+                    current["close"] < previous["low"])
+    return False
+
+
 def last_swings(high: pd.Series, low: pd.Series,
                 window: int = 5) -> tuple[Optional[float], Optional[float]]:
     """Return latest confirmed swing high and low; no unconfirmed right-edge pivot."""
@@ -195,7 +239,7 @@ class SignalEngine:
         self.fib_tol_pip = 10.0
         self.swing_sl_buf_pip = 20.0
         self.swing_rr = 2.0
-        self._last_emission: dict[str, tuple[str, str]] = {}
+        self._last_emission: dict[str, tuple[str, str, Signal]] = {}
 
     def _empty(self, mode: Mode, reason: str, time_value=None) -> Signal:
         return Signal(mode=mode, time=time_value or datetime.now(timezone.utc), reason=reason)
@@ -234,14 +278,16 @@ class SignalEngine:
         direction = Direction.BUY if up else Direction.SELL
         sl_d, tp_d = self.scalp_sl_pip * self.pip, self.scalp_tp_pip * self.pip
         entry, sl, tp = (price, price - sl_d, price + tp_d) if up else (price, price + sl_d, price - tp_d)
-        bar_key = str(m5.index[-1])
-        fingerprint = (direction.name, bar_key)
-        if self._last_emission.get("scalp") == fingerprint:
-            return self._empty(Mode.SCALP, "DUPLICATE_CLOSED_BAR", m5.index[-1].to_pydatetime() if hasattr(m5.index[-1], "to_pydatetime") else None)
-        self._last_emission["scalp"] = fingerprint
-        return Signal(direction, entry, sl, tp, self.scalp_sl_pip, self.scalp_tp_pip,
-                      4, Mode.SCALP, f"SCALP_{direction.name}", m5.index[-1].to_pydatetime() if hasattr(m5.index[-1], "to_pydatetime") else datetime.now(timezone.utc),
-                      "RESEARCH_SIGNAL", "EMA_RSI_ADX_H1_CONFLUENCE")
+        bar_key, data_key = _frame_fingerprint(m5)
+        fingerprint = (direction.name, f"{bar_key}:{data_key}")
+        previous = self._last_emission.get("scalp")
+        if previous and previous[:2] == fingerprint:
+            return replace(previous[2])
+        signal = Signal(direction, entry, sl, tp, self.scalp_sl_pip, self.scalp_tp_pip,
+                        4, Mode.SCALP, f"SCALP_{direction.name}", m5.index[-1].to_pydatetime() if hasattr(m5.index[-1], "to_pydatetime") else datetime.now(timezone.utc),
+                        "RESEARCH_SIGNAL", "EMA_RSI_ADX_H1_CONFLUENCE")
+        self._last_emission["scalp"] = (*fingerprint, signal)
+        return signal
 
     def swing_signal(self, h4: pd.DataFrame) -> Signal:
         ok, reason = _validated_frame(h4, max(self.h4_ema_len, self.fractal_window * 3) + 2)
@@ -262,30 +308,34 @@ class SignalEngine:
 
         if bull:
             # Bullish impulse must be a confirmed low followed by a confirmed high.
-            candidates = [(lo, hi) for lo in pivot_lows for hi in pivot_highs if lo[0] < hi[0]]
-            if not candidates:
+            impulse = _latest_bullish_impulse(pivot_lows, pivot_highs)
+            if impulse is None:
                 return self._empty(Mode.SWING, "NO_CONFIRMED_BULLISH_LEG")
-            low_p, high_p = max(candidates, key=lambda pair: pair[1][0])
+            low_p, high_p = impulse
             if high_p[1] <= low_p[1]:
                 return self._empty(Mode.SWING, "INVALID_BULLISH_LEG")
             fib_entry = high_p[1] - (high_p[1] - low_p[1]) * self.fib_level
             if abs(close - fib_entry) > tol:
                 return self._empty(Mode.SWING, "PRICE_OUTSIDE_FIB_RETRACE")
+            if not _reversal_reclaim_confirmed(h4, Direction.BUY):
+                return self._empty(Mode.SWING, "BULLISH_RECLAIM_NOT_CONFIRMED")
             entry, sl = close, low_p[1] - self.swing_sl_buf_pip * self.pip
             if sl >= entry:
                 return self._empty(Mode.SWING, "INVALID_BUY_STOP")
             tp = entry + (entry - sl) * self.swing_rr
             direction = Direction.BUY
         else:
-            candidates = [(hi, lo) for hi in pivot_highs for lo in pivot_lows if hi[0] < lo[0]]
-            if not candidates:
+            impulse = _latest_bearish_impulse(pivot_highs, pivot_lows)
+            if impulse is None:
                 return self._empty(Mode.SWING, "NO_CONFIRMED_BEARISH_LEG")
-            high_p, low_p = max(candidates, key=lambda pair: pair[1][0])
+            high_p, low_p = impulse
             if high_p[1] <= low_p[1]:
                 return self._empty(Mode.SWING, "INVALID_BEARISH_LEG")
             fib_entry = low_p[1] + (high_p[1] - low_p[1]) * self.fib_level
             if abs(close - fib_entry) > tol:
                 return self._empty(Mode.SWING, "PRICE_OUTSIDE_FIB_RETRACE")
+            if not _reversal_reclaim_confirmed(h4, Direction.SELL):
+                return self._empty(Mode.SWING, "BEARISH_RECLAIM_NOT_CONFIRMED")
             entry, sl = close, high_p[1] + self.swing_sl_buf_pip * self.pip
             if sl <= entry:
                 return self._empty(Mode.SWING, "INVALID_SELL_STOP")
@@ -293,15 +343,17 @@ class SignalEngine:
             direction = Direction.SELL
 
         sl_pips, tp_pips = abs(entry - sl) / self.pip, abs(tp - entry) / self.pip
-        bar_key = str(h4.index[-1])
-        fingerprint = (direction.name, bar_key)
-        if self._last_emission.get("swing") == fingerprint:
-            return self._empty(Mode.SWING, "DUPLICATE_CLOSED_BAR", h4.index[-1].to_pydatetime() if hasattr(h4.index[-1], "to_pydatetime") else None)
-        self._last_emission["swing"] = fingerprint
-        return Signal(direction, entry, sl, tp, sl_pips, tp_pips, 3, Mode.SWING,
-                      f"SWING_{direction.name}_FIB_{self.fib_level}",
-                      h4.index[-1].to_pydatetime() if hasattr(h4.index[-1], "to_pydatetime") else datetime.now(timezone.utc),
-                      "RESEARCH_SIGNAL", "H4_EMA_CONFIRMED_FRACTAL_FIB")
+        bar_key, data_key = _frame_fingerprint(h4)
+        fingerprint = (direction.name, f"{bar_key}:{data_key}")
+        previous = self._last_emission.get("swing")
+        if previous and previous[:2] == fingerprint:
+            return replace(previous[2])
+        signal = Signal(direction, entry, sl, tp, sl_pips, tp_pips, 3, Mode.SWING,
+                        f"SWING_{direction.name}_FIB_{self.fib_level}",
+                        h4.index[-1].to_pydatetime() if hasattr(h4.index[-1], "to_pydatetime") else datetime.now(timezone.utc),
+                        "RESEARCH_SIGNAL", "H4_EMA_CONFIRMED_FRACTAL_FIB")
+        self._last_emission["swing"] = (*fingerprint, signal)
+        return signal
 
     def get(self, mode: Mode, **data) -> Signal:
         if mode is Mode.SCALP:
