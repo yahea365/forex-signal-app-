@@ -45,6 +45,19 @@ from .scalping import (ScalpConfig, ScalpDecisionEngine, ScalpTracker,
                       ScalpMetrics, ScalpBacktest, ScalpLogger, frame_from_snapshot,
                       evaluate_scalp_snapshot)
 
+from .yk65.research_engines import run_research_engines as run_yk65_research_engines, _validated_bars as _yk65_validated_bars
+from .yk65.turning_point_forecast import bootstrap_path_extrema as yk65_bootstrap_path_extrema
+from .yk65.forecast_ledger import (
+    record_forecast as record_yk65_forecast,
+    record_outcome as record_yk65_outcome,
+    list_forecasts as list_yk65_forecasts,
+    ledger_status as yk65_forecast_ledger_status,
+)
+from .yk65.turning_point_labels import (
+    label_future_path_extrema as label_yk65_future_path,
+    LABEL_POLICY_VERSION as YK65_LABEL_POLICY_VERSION,
+)
+
 
 _RELEASE_CONFIG = ReleaseConfig()
 _ARTIFACT_REGISTRY = ArtifactRegistry(_RELEASE_CONFIG)
@@ -888,3 +901,161 @@ def quant_diagnostics() -> dict[str, Any]:
         "warning": "مدل‌های پژوهشی تا بررسی artifact، کالیبراسیون و آزمون زنده رأی معاملاتی نمی‌دهند."
     }
 
+
+
+# Isolated YK65 read-only research API.
+
+@app.get("/yk65")
+def yk65_research_page() -> FileResponse:
+    """Serve the independent YK65 page; it reads the shared market cache only."""
+    return FileResponse(Path(__file__).resolve().parent / "mobile" / "yk65.html")
+
+
+@app.get("/api/yk65/research-engines")
+def yk65_research_engines(symbol: str = "EURUSD", horizon: str = "SCALP") -> dict[str, Any]:
+    """Run YK65 numeric research engines on a read-only market snapshot."""
+    if symbol not in ("EURUSD", "GBPUSD") or horizon not in ("SCALP", "SWING", "MULTI_DAY"):
+        raise HTTPException(status_code=422, detail="Unsupported YK65 symbol or horizon")
+    snapshot = _market_cache.get("snapshot")
+    if not isinstance(snapshot, dict):
+        raise HTTPException(status_code=503, detail="Shared market snapshot is not ready")
+    # The shared provider snapshot is already assembled from closed/validated bars;
+    # the YK65 engine still performs its own per-symbol/timeframe OHLC validation.
+    research_snapshot = dict(snapshot)
+    research_snapshot["data_valid"] = isinstance(research_snapshot.get("bars"), dict)
+    outputs = run_yk65_research_engines(research_snapshot)
+    selected = [item for item in outputs if item.get("symbol") == symbol and item.get("horizon") == horizon]
+    return {
+        "module": "YK65", "state": "READY" if selected and any(x.get("state") == "READY" for x in selected) else "WAIT",
+        "symbol": symbol, "horizon": horizon, "outputs": selected,
+        "read_only_market_cache": True, "elia98_dependency": False,
+        "elia_quant_signal_write": False, "broker_orders_enabled": False,
+        "scientific_status": "RESEARCH_BASELINE_NOT_VALIDATED",
+    }
+
+
+YK65_FORECAST_DB_PATH = Path(os.environ.get("YK65_FORECAST_LEDGER_DB", "/data/yk65_forecast_ledger.sqlite3"))
+YK65_FRAMES = {"SCALP": ("M5", 300_000, 12), "SWING": ("H1", 3_600_000, 8), "MULTI_DAY": ("H4", 14_400_000, 30)}
+
+
+@app.post("/api/yk65/forecasts/record")
+def yk65_record_numeric_forecast(
+    symbol: str = "EURUSD", horizon: str = "SCALP", horizon_steps: int | None = None
+) -> dict[str, Any]:
+    symbol, horizon = symbol.upper(), horizon.upper()
+    if symbol not in ("EURUSD", "GBPUSD") or horizon not in YK65_FRAMES:
+        raise HTTPException(status_code=422, detail="Unsupported YK65 symbol or horizon")
+    timeframe, frame_ms, default_steps = YK65_FRAMES[horizon]
+    steps = default_steps if horizon_steps is None else horizon_steps
+    if not isinstance(steps, int) or isinstance(steps, bool) or not 1 <= steps <= 240:
+        raise HTTPException(status_code=422, detail="Invalid YK65 forecast horizon steps")
+    snapshot = _market_cache.get("snapshot")
+    received = int(_market_cache.get("updated_at_ms") or 0)
+    if not isinstance(snapshot, dict) or not isinstance(snapshot.get("bars"), dict):
+        raise HTTPException(status_code=503, detail="Shared market snapshot is not ready")
+    if received <= 0 or int(time.time() * 1000) - received > 300_000:
+        raise HTTPException(status_code=503, detail="Shared market snapshot is stale")
+    bars = _yk65_validated_bars(snapshot, symbol, timeframe)
+    if not bars:
+        raise HTTPException(status_code=503, detail=f"{symbol}_{timeframe}_CLOSED_HISTORY_NOT_READY")
+    cutoff = int(bars[-1]["ts"] + frame_ms)
+    if cutoff > received:
+        raise HTTPException(status_code=409, detail=f"LATEST_{timeframe}_BAR_NOT_CONFIRMED_CLOSED")
+    try:
+        forecast = yk65_bootstrap_path_extrema(
+            bars, steps, frame_ms=frame_ms, snapshot_id=str(snapshot.get("snapshot_id")),
+            simulations=512,
+        )
+        saved = record_yk65_forecast(
+            symbol=symbol, horizon=horizon, timeframe=timeframe,
+            snapshot_id=str(snapshot.get("snapshot_id")),
+            data_cutoff_ts_ms=cutoff, data_received_at_ms=received,
+            bars=bars, forecast=forecast, horizon_steps=steps, frame_ms=frame_ms,
+            model_version="1.1.0-a-to-f-research-baseline",
+            config={"sampling": "EMPIRICAL_OHLC_INCREMENT_IID", "simulations": 512,
+                    "no_trade": True},
+            path=str(YK65_FORECAST_DB_PATH),
+        )
+    except (ValueError, TypeError, ArithmeticError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return {
+        "module": "YK65", "state": saved["state"], "forecast_record": saved,
+        "forecast": forecast, "symbol": symbol, "horizon": horizon,
+        "timeframe": timeframe, "data_cutoff_ts_ms": cutoff,
+        "data_received_at_ms": received,
+        "scientific_status": "RESEARCH_BASELINE_NOT_VALIDATED",
+        "execution_enabled": False, "read_only_market_cache": True,
+    }
+
+
+@app.get("/api/yk65/forecasts")
+def yk65_numeric_forecast_ledger(
+    limit: int = 50, symbol: str | None = None, horizon: str | None = None
+) -> dict[str, Any]:
+    try:
+        ledger = list_yk65_forecasts(
+            limit=limit, symbol=symbol, path=str(YK65_FORECAST_DB_PATH)
+        )
+        if horizon:
+            if horizon.upper() not in YK65_FRAMES:
+                raise ValueError("UNSUPPORTED_YK65_HORIZON")
+            ledger["items"] = [x for x in ledger["items"] if x["horizon"] == horizon.upper()]
+            ledger["count"] = len(ledger["items"])
+        return {
+            "module": "YK65", **ledger,
+            "ledger": yk65_forecast_ledger_status(path=str(YK65_FORECAST_DB_PATH)),
+            "scientific_status": "RESEARCH_BASELINE_NOT_VALIDATED",
+            "execution_enabled": False,
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@app.post("/api/yk65/forecasts/{forecast_id}/validate")
+def yk65_validate_numeric_forecast(forecast_id: str) -> dict[str, Any]:
+    try:
+        records = list_yk65_forecasts(limit=200, path=str(YK65_FORECAST_DB_PATH))
+        item = next((x for x in records["items"] if x["forecast_id"] == forecast_id), None)
+        if item is None:
+            raise HTTPException(status_code=404, detail="YK65_FORECAST_NOT_FOUND")
+        if item.get("outcome") is not None:
+            return {"state": "ALREADY_VALIDATED", "forecast_id": forecast_id,
+                    "result_validation": item.get("result_validation"),
+                    "execution_enabled": False}
+        snapshot = _market_cache.get("snapshot")
+        observed = int(_market_cache.get("updated_at_ms") or 0)
+        if not isinstance(snapshot, dict) or observed <= 0:
+            raise HTTPException(status_code=503, detail="SHARED_MARKET_SNAPSHOT_NOT_READY")
+        bars = _yk65_validated_bars(snapshot, item["symbol"], item["timeframe"])
+        if not bars:
+            raise HTTPException(status_code=503, detail="YK65_FUTURE_CLOSED_BARS_NOT_READY")
+        origin = int(item["data_cutoff_ts_ms"])
+        future = [bar for bar in bars if int(bar["ts"]) >= origin]
+        if len(future) < int(item["horizon_steps"]):
+            raise HTTPException(status_code=409, detail="FUTURE_WINDOW_INCOMPLETE")
+        outcome = label_yk65_future_path(
+            future[:int(item["horizon_steps"])],
+            forecast_origin_close_ts_ms=origin,
+            horizon_steps=int(item["horizon_steps"]),
+            frame_ms=int(item["frame_ms"]),
+            observed_through_ts_ms=observed,
+        )
+        saved = record_yk65_outcome(
+            forecast_id=forecast_id, observed_through_ts_ms=observed,
+            label_policy_version=YK65_LABEL_POLICY_VERSION, outcome=outcome,
+            path=str(YK65_FORECAST_DB_PATH),
+        )
+        refreshed = next(
+            x for x in list_yk65_forecasts(limit=200, path=str(YK65_FORECAST_DB_PATH))["items"]
+            if x["forecast_id"] == forecast_id
+        )
+        return {"state": saved["state"], "forecast_id": forecast_id,
+                "outcome_record": saved,
+                "result_validation": refreshed["result_validation"],
+                "execution_enabled": False}
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        detail = str(exc)
+        code = 409 if detail in {"FUTURE_WINDOW_INCOMPLETE", "FUTURE_WINDOW_NOT_CLOSED"} else 422
+        raise HTTPException(status_code=code, detail=detail)
