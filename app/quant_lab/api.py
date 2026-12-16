@@ -70,6 +70,15 @@ _news_refresh_state: dict[str, Any] = {"state":"NOT_STARTED","last_success_ms":N
 
 app = FastAPI(title="ELIA QUANT Research API", version=MODEL_VERSION,
               description="ELIA QUANT analysis with separately authenticated MT4 execution bridge.")
+
+@app.get("/api/build-info")
+def api_build_info() -> dict[str, str]:
+    """Read-only identity of the backend serving this mobile client."""
+    return {
+        "service": "elia-quant",
+        "git_commit": os.environ.get("RAILWAY_GIT_COMMIT_SHA", ""),
+        "git_branch": os.environ.get("RAILWAY_GIT_BRANCH", ""),
+    }
 app.include_router(mt4_execution_router)
 
 # BEGIN OPTIONAL ISOLATED RESEARCH MODULES
