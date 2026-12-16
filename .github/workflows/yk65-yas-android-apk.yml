@@ -126,6 +126,8 @@ jobs:
             > android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
       - name: Install and launch APK in Android 14 emulator
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 34
           target: google_apis
