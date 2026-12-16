@@ -7,6 +7,7 @@ No broker execution or writes to ELIA QUANT signal state are performed.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+import hashlib
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Optional
@@ -156,6 +157,12 @@ def fractals(high: pd.Series, low: pd.Series, window: int = 5) -> tuple[pd.Serie
     return high_points, low_points
 
 
+def _frame_fingerprint(frame: pd.DataFrame) -> tuple[str, str]:
+    """Stable timestamp plus collision-resistant digest of the complete frame."""
+    raw = pd.util.hash_pandas_object(frame, index=True).to_numpy().tobytes()
+    return str(frame.index[-1]), hashlib.sha256(raw).hexdigest()
+
+
 def _latest_bullish_impulse(pivot_lows, pivot_highs):
     """Newest confirmed high paired with the nearest preceding confirmed low."""
     if not pivot_highs:
@@ -271,8 +278,7 @@ class SignalEngine:
         direction = Direction.BUY if up else Direction.SELL
         sl_d, tp_d = self.scalp_sl_pip * self.pip, self.scalp_tp_pip * self.pip
         entry, sl, tp = (price, price - sl_d, price + tp_d) if up else (price, price + sl_d, price - tp_d)
-        bar_key = str(m5.index[-1])
-        data_key = str(int(pd.util.hash_pandas_object(m5, index=True).sum()))
+        bar_key, data_key = _frame_fingerprint(m5)
         fingerprint = (direction.name, f"{bar_key}:{data_key}")
         previous = self._last_emission.get("scalp")
         if previous and previous[:2] == fingerprint:
@@ -337,8 +343,7 @@ class SignalEngine:
             direction = Direction.SELL
 
         sl_pips, tp_pips = abs(entry - sl) / self.pip, abs(tp - entry) / self.pip
-        bar_key = str(h4.index[-1])
-        data_key = str(int(pd.util.hash_pandas_object(h4, index=True).sum()))
+        bar_key, data_key = _frame_fingerprint(h4)
         fingerprint = (direction.name, f"{bar_key}:{data_key}")
         previous = self._last_emission.get("swing")
         if previous and previous[:2] == fingerprint:
