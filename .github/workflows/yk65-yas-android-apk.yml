@@ -2,11 +2,19 @@ name: Build ELIA QUANT YK65-YAS Android APK
 
 on:
   push:
-    branches: [integration/yk65-yas-dashboard-20261216]
+    branches: [integration/yk65-yas-dashboard-20261216, fix/yk65-elliott-zoom-yas-nav-20261216, fix/integrated-safety-yas-yk65-20261216]
+  pull_request:
+    branches: [feature/yk65-yas-signal-lab-20261216]
     paths:
       - "app/quant_lab/mobile/**"
       - "app/quant_lab/yas/**"
       - "app/quant_lab/api.py"
+      - "app/quant_lab/scalping.py"
+      - "app/quant_lab/auto_signal_history.py"
+      - "app/quant_lab/mobile/static/quant.js"
+      - "app/quant_lab/mobile/static/quant.css"
+      - "tests/test_quant_scalping.py"
+      - "tests/test_quant_signal_lifecycle.py"
       - "android-offline-shell/**"
       - "scripts/generate_native_runtime_config.py"
       - "scripts/audit_native_bundle.py"
@@ -38,6 +46,33 @@ jobs:
           packages: platform-tools
       - name: Install Android SDK components
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+      - name: Wait for staging backend to match this source commit
+        env:
+          EXPECTED_BACKEND_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          API_BASE_URL: ${{ env.ELIA_QUANT_ANDROID_API_BASE_URL }}
+        run: |
+          python - <<'PY'
+          import json, os, sys, time, urllib.request
+          expected = os.environ["EXPECTED_BACKEND_SHA"].strip()
+          url = os.environ["API_BASE_URL"].rstrip("/") + "/api/build-info"
+          last = "endpoint not reachable"
+          for attempt in range(90):
+              try:
+                  request = urllib.request.Request(url, headers={"Cache-Control": "no-cache"})
+                  with urllib.request.urlopen(request, timeout=8) as response:
+                      payload = json.loads(response.read().decode("utf-8"))
+                  actual = str(payload.get("git_commit") or "").strip()
+                  branch = str(payload.get("git_branch") or "").strip()
+                  last = f"deployed commit={actual or '<missing>'}, branch={branch or '<missing>'}"
+                  if actual == expected:
+                      print(f"Backend/source commit aligned: {actual} ({branch})")
+                      sys.exit(0)
+              except Exception as exc:
+                  last = f"{type(exc).__name__}: {exc}"
+              print(f"Waiting for matching Railway deployment ({attempt + 1}/90): {last}", flush=True)
+              time.sleep(10)
+          raise SystemExit(f"Refusing to build an APK against a different backend commit. Expected {expected}; last state: {last}")
+          PY
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
@@ -107,7 +142,7 @@ jobs:
           gradle --no-daemon assembleOnlineRelease \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=33 -PfxVersionName=1.4.6 \
+            -PfxVersionCode=35 -PfxVersionName=1.4.8 \
             -PfxApiBaseUrl="$ELIA_QUANT_ANDROID_API_BASE_URL"
       - name: Audit APK and create checksum
         run: |
@@ -116,10 +151,38 @@ jobs:
             --app-id app.elia.quant --sdk "$ANDROID_SDK_ROOT" --require-internet
           sha256sum android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk \
             > android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
+      - name: Install and launch APK in Android 14 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          script: |
+            set -euo pipefail
+            gradle --no-daemon connectedOnlineDebugAndroidTest \
+              -PfxApplicationId=app.elia.quant \
+              -PfxAppName="ELIA QUANT" \
+              -PfxVersionCode=35 -PfxVersionName=1.4.8 \
+              -PfxApiBaseUrl="$ELIA_QUANT_ANDROID_API_BASE_URL"
+            adb install -r android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk
+            adb shell monkey -p app.elia.quant 1
+            sleep 10
+            if [ -z "$(adb shell pidof app.elia.quant | tr -d '\\r')" ]; then
+              echo "ELIA QUANT process did not remain alive after launch"
+              adb logcat -d -t 2500 | tail -n 250
+              exit 1
+            fi
+            if adb logcat -d -t 2500 | grep -E "FATAL EXCEPTION|Process: app.elia.quant"; then
+              echo "Fatal Android application crash detected"
+              exit 1
+            fi
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
-          name: elia-quant-1.4.6-yk65-yas-online-apk
+          name: elia-quant-1.4.8-integrated-safety-yas-yk65-online-apk
           path: |
             android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk
             android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
