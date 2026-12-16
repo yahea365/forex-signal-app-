@@ -26,8 +26,11 @@ class _AssetParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.references: list[str] = []
+        self._inside_style = False
 
-    def handle_starttag(self, _tag: str, attrs) -> None:
+    def handle_starttag(self, tag: str, attrs) -> None:
+        if tag.lower() == "style":
+            self._inside_style = True
         for key, value in attrs:
             if value is None:
                 continue
@@ -42,8 +45,48 @@ class _AssetParser(HTMLParser):
             elif key == "style":
                 self.references.extend(_css_references(value))
 
+    def handle_data(self, data: str) -> None:
+        if self._inside_style:
+            self.references.extend(_css_references(data))
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() == "style":
+            self._inside_style = False
+
+
+def _strip_css_comments(source: str) -> str:
+    """Remove CSS comments while preserving comment-like text inside strings."""
+    output: list[str] = []
+    index = 0
+    quote: str | None = None
+    while index < len(source):
+        char = source[index]
+        if quote:
+            output.append(char)
+            if char == "\\" and index + 1 < len(source):
+                index += 1
+                output.append(source[index])
+            elif char == quote:
+                quote = None
+            index += 1
+            continue
+        if char in ("\\\"", "'"):
+            quote = char
+            output.append(char)
+            index += 1
+            continue
+        if source.startswith("/*", index):
+            end = source.find("*/", index + 2)
+            index = len(source) if end < 0 else end + 2
+            output.append(" ")
+            continue
+        output.append(char)
+        index += 1
+    return "".join(output)
+
 
 def _css_references(source: str) -> list[str]:
+    source = _strip_css_comments(source)
     refs = [match.group(2).strip() for match in CSS_URL.finditer(source)]
     refs.extend(match.group(2).strip() for match in CSS_IMPORT.finditer(source))
     return [ref for ref in refs if ref]
