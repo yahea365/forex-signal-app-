@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: yk65-elia-quant-143-test-apk-${{ github.ref }}
+  group: yk65-elia-quant-143-test-apk-build-first-v2-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -105,6 +105,15 @@ jobs:
             --app-id app.elia.quant --sdk "$ANDROID_SDK_ROOT" --require-internet
           sha256sum android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk \
             > android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
+      - name: Upload ELIA QUANT 1.4.3 YK65 test APK (build-audited)
+        uses: actions/upload-artifact@v4
+        with:
+          name: elia-quant-1.4.3-yk65-online-test-apk
+          path: |
+            android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk
+            android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
       - name: Install and launch on Android 14 emulator
         timeout-minutes: 20
         uses: reactivecircus/android-emulator-runner@v2
@@ -126,12 +135,3 @@ jobs:
             adb shell am start -W -n app.elia.quant/app.forex.signal.analyst.MainActivity
             sleep 5
             adb shell dumpsys activity activities | grep -q 'app.forex.signal.analyst.MainActivity'
-      - name: Upload ELIA QUANT 1.4.3 YK65 test APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: elia-quant-1.4.3-yk65-online-test-apk
-          path: |
-            android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk
-            android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
-          if-no-files-found: error
-          retention-days: 30
