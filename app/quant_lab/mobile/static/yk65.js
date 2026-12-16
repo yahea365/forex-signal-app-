@@ -87,7 +87,7 @@ frames.forEach(frame=>{
  parts.push('<circle cx="'+X(lastBar.ts)+'" cy="'+Y(lastBar.close)+'" r="4.5" fill="#f3c66b" stroke="#091726" stroke-width="2"/><text x="'+(X(lastBar.ts)+7)+'" y="'+(Y(lastBar.close)-10)+'" fill="#f3c66b" font-size="10">آخرین قیمت واقعی</text>');
  const path=[{t:Number(lastBar.ts),p:Number(lastBar.close)},...rows.map(r=>({t:Number(r.event_time_ms),p:Number(r.q50)}))];
  for(let i=0;i<path.length-1;i++){const a=path[i],b=path[i+1];parts.push('<line x1="'+X(a.t)+'" y1="'+Y(a.p)+'" x2="'+X(b.t)+'" y2="'+Y(b.p)+'" stroke="#49d6a0" stroke-width="3.2" stroke-linecap="round" marker-end="url(#ykForecastArrow'+frame+')"/>');}
- parts.push('<text x="'+(X(lastBar.ts)+7)+'" y="'+(Y(lastBar.close)+16)+'" fill="#f3c66b" font-size="10" font-weight="700">A · مبدأ واقعی</text>');
+ parts.push('<text x="'+(X(lastBar.ts)+7)+'" y="'+(Y(lastBar.close)+16)+'" fill="#f3c66b" font-size="10" font-weight="700">مبدأ واقعی</text>');
  const waveNames=rows.length>=8?['۱','۲','۳','۴','۵','A','B','C']:rows.map((r,i)=>String(i+1));
  const waypointLabels=waveNames.map((label,i)=>({label,index:rows.length>=8?Math.round(i*(rows.length-1)/(waveNames.length-1)):i}));
  const used=new Set();
