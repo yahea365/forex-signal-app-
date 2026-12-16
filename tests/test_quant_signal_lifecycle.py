@@ -161,3 +161,30 @@ def test_non_actionable_meta_states_are_not_published_as_open_history(tmp_path, 
         )
         assert result["created_count"] == 0, state
         assert history.list_signal_history(path=db)["total"] == 0, state
+
+
+
+def test_legacy_invalid_stop_with_recorded_win_is_quarantined_too(tmp_path, monkeypatch):
+    monkeypatch.setattr(history.time, "time", lambda: 1_800_000_000)
+    db = str(tmp_path / "signals.sqlite3")
+    con = history._connect(db)
+    raw = {"direction": "SELL", "entry": 162.173, "stop_loss": 161.691,
+           "take_profits": [161.873, 161.663, 161.452]}
+    con.execute(
+        """INSERT INTO signals(id,created_ms,updated_ms,symbol,cycle,engine,direction,entry,
+        stop_loss,take_profits_json,current_target,status,fingerprint,raw_json)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        ("legacy-false-sell-win", 1_799_999_000, 1_799_999_500, "USDJPY", "SCALP",
+         "USDJPY-MEAN-REVERSION", "SELL", 162.173, 161.691,
+         json.dumps([161.873, 161.663, 161.452]), 3, "TP3_DONE",
+         "USDJPY|SCALP|USDJPY-MEAN-REVERSION|SELL", json.dumps(raw)),
+    )
+    con.commit()
+    con.close()
+
+    result = history.update_signal_history({}, {"quotes": {}}, db)
+    assert result["transition_count"] == 1
+    assert result["transitions"][0]["status"] == "INVALID_STOP_GEOMETRY"
+    listed = history.list_signal_history(path=db)
+    assert listed["items"][0]["status"] == "INVALID_STOP_GEOMETRY"
+    assert listed["items"][0]["history_integrity"]["outcome_not_reconstructed"] is True
