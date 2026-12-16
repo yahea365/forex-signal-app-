@@ -188,3 +188,6 @@ def test_legacy_invalid_stop_with_recorded_win_is_quarantined_too(tmp_path, monk
     listed = history.list_signal_history(path=db)
     assert listed["items"][0]["status"] == "INVALID_STOP_GEOMETRY"
     assert listed["items"][0]["history_integrity"]["outcome_not_reconstructed"] is True
+    stats = listed["engine_stats"][0]
+    assert stats["invalid_geometry"] == 1
+    assert stats["tp3_completed"] == 0
