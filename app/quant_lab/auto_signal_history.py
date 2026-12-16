@@ -325,9 +325,12 @@ def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = 
             stats = engine_stats.setdefault(motor_id, {
                 "motor_id": motor_id, "total": 0, "open": 0, "tp1_reached": 0,
                 "tp2_reached": 0, "tp3_completed": 0, "stop_losses": 0,
-                "invalidated": 0, "expired": 0, "exit_by_committee": 0,
+                "invalidated": 0, "expired": 0, "exit_by_committee": 0, "invalid_geometry": 0,
             })
             status = str(record["status"] or "").upper()
+            if status == "INVALID_STOP_GEOMETRY":
+                stats["invalid_geometry"] += 1
+                continue
             target = int(record["current_target"] or 0)
             stats["total"] += 1
             stats["open"] += int(status in ("OPEN", "TP1", "TP2"))
