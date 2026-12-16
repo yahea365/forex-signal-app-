@@ -43,9 +43,10 @@ def test_yk65_hierarchy_keeps_h4_medium_and_wavelets_under_30_minutes():
     assert layers["M15"]["frame_duration_ms"] < 1_800_000
     assert layers["M5"]["frame_duration_ms"] < 1_800_000
     expected_minimums = {"D1": (0.85, 50), "H4": (1.00, 25), "M15": (0.85, 5), "M5": (1.00, 5)}
-    for frame, minimum_atr in expected_minimums.items():
+    for frame, (minimum_atr, minimum_pips_floor) in expected_minimums.items():
         layer = layers[frame]
         assert layer["min_swing_atr"] == minimum_atr
+        assert layer["min_swing_pips_floor"] == minimum_pips_floor
         assert layer["min_swing_price"] >= layer["atr_price"] * minimum_atr
         assert layer["wave_filter"] == "ATR_SCALED_TIMEFRAME_MINIMUM_SWING"
         for turn in layer["turning_candidates"]:
