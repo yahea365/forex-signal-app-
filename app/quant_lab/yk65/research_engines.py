@@ -46,6 +46,15 @@ def _validated_bars(snapshot: dict, symbol: str, frame: str) -> list[dict] | Non
     rows = symbol_root.get(frame)
     if not isinstance(rows, list) or len(rows) < 60:
         return None
+    frame_ms = {"M5": 300_000, "H1": 3_600_000, "H4": 14_400_000}.get(frame)
+    if frame_ms is None:
+        return None
+    received_at_ms = snapshot.get("received_at_ms")
+    # A candle timestamp is its opening time. Without a trusted receive clock,
+    # its close cannot be proven; never treat an unknown/future bar as closed.
+    if not _finite(received_at_ms) or received_at_ms <= 0:
+        return None
+    received_at_ms = int(received_at_ms)
     out = []
     previous_ts = -1
     for row in rows:
@@ -55,11 +64,19 @@ def _validated_bars(snapshot: dict, symbol: str, frame: str) -> list[dict] | Non
         values = [row.get(k) for k in ("open", "high", "low", "close")]
         if not isinstance(ts, int) or isinstance(ts, bool) or ts <= previous_ts:
             return None
+        if ts + frame_ms > received_at_ms:
+            return None
         if row.get("complete") is False or not all(_finite(v) and v > 0 for v in values):
             return None
         op, hi, lo, cl = map(float, values)
         if lo > min(op, cl) or hi < max(op, cl) or lo > hi:
             return None
+        if previous_ts > 0:
+            gap_ms = ts - previous_ts
+            # A weekend/long market closure is not a missing intraday candle.
+            # Smaller unexplained gaps must not be compressed into one bar step.
+            if frame_ms < gap_ms <= 12 * 60 * 60 * 1000 and gap_ms > 2 * frame_ms:
+                return None
         previous_ts = ts
         out.append({"ts": ts, "open": op, "high": hi, "low": lo, "close": cl})
     return out
@@ -102,10 +119,14 @@ def _base(engine_id: str, symbol: str, horizon: str, frame: str,
     }
 
 
-def _wavelet_energies(rs: list[float]) -> dict[str, float]:
-    # Causal trailing-window Haar detail-energy estimates; no centered transform.
+def _wavelet_energies(rs: list[float], frame_ms: int = 300_000) -> dict[str, float]:
+    # Only M5 input is admitted. Two-bar and four-bar Haar windows span
+    # 10 and 20 minutes respectively; larger scales breach the strict
+    # sub-30-minute wavelet definition and are intentionally excluded.
+    if frame_ms != 300_000:
+        raise ValueError("WAVELET_INPUT_MUST_BE_M5")
     result = {}
-    for scale in (1, 2, 4, 8):
+    for scale in (1, 2):
         block = 2 * scale
         details = []
         usable = rs[-(len(rs) // block * block):]
@@ -151,6 +172,17 @@ def _evaluate(engine_id: str, symbol: str, horizon: str, frame: str,
     atr = _atr(bars)
     last = closes[-1]
     result = _base(engine_id, symbol, horizon, frame, snapshot.get("snapshot_id"))
+    if engine_id == "E3" and frame != "M5":
+        result.update(
+            state="WAIT",
+            reason="WAVELET_REQUIRES_M5_INPUT_STRICTLY_UNDER_30_MINUTES",
+            wavelet_policy={
+                "allowed_input_timeframe": "M5",
+                "allowed_detail_windows_minutes": [10, 20],
+                "excluded_timeframes": ["M15", "H1", "H4"],
+            },
+        )
+        return result
     if not _finite(atr) or atr <= 0 or len(rs) < 40:
         result.update(state="WAIT", reason="INSUFFICIENT_VALID_HISTORY")
         return result
@@ -180,7 +212,11 @@ def _evaluate(engine_id: str, symbol: str, horizon: str, frame: str,
     elif engine_id == "E3":
         result["wavelet"] = {
             "transform": "CAUSAL_TRAILING_HAAR_DETAIL_ENERGY",
-            "detail_energy": _wavelet_energies(rs[-128:]),
+            "input_timeframe": "M5",
+            "detail_energy": _wavelet_energies(rs[-128:], frame_ms=300_000),
+            "detail_window_minutes": {"scale_1": 10, "scale_2": 20},
+            "maximum_detail_window_minutes": 20,
+            "strictly_under_30_minutes": True,
             "predictive_validity": "NOT_ESTABLISHED",
         }
     elif engine_id == "E4":
@@ -317,7 +353,7 @@ def run_research_engines(snapshot: dict[str, Any] | None) -> list[dict[str, Any]
                         item = _base(engine_id, symbol, horizon, frame, snapshot.get("snapshot_id"),
                                      state="WAIT", reason="ENGINE_INPUT_VALIDATION_FAILED")
                 item["engine_name"] = next(name for eid, _key, name in ENGINE_SPECS if eid == engine_id)
-                if bars is not None and engine_id in {"E2", "E3", "E6"}:
+                if bars is not None and engine_id in {"E2", "E3", "E6"} and (engine_id != "E3" or frame == "M5"):
                     item["chart_series"] = [{"ts": bar["ts"], "close": bar["close"]} for bar in bars[-120:]]
                 if bars is not None and engine_id == "E6":
                     path = (item.get("probabilistic_price_path") or {}).get("path_quantiles") or []
