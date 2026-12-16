@@ -2,13 +2,13 @@ name: YAS signal lab checks
 
 on:
   push:
-    branches: [feature/yk65-yas-signal-lab-20261216]
+    branches: [feature/yk65-yas-signal-lab-20261216, feature/yas-full-signals-chart-history-20261216]
     paths:
       - "app/quant_lab/yas/**"
       - "app/quant_lab/api.py"
       - "app/quant_lab/mobile/**"
       - "tests/test_yas_signal_engine.py"
-      - "tests/test_yas_module_separation.py"
+      - "tests/test_yas_module_separation.py"\n      - "tests/test_yas_chart_api.py"\n      - "app/quant_lab/mobile/static/elia98.js"\n      - "app/quant_lab/mobile/elia98.html"\n      - "app/quant_lab/mobile/static/elia98.css"
       - ".github/workflows/yas-signal-lab-ci.yml"
       - "requirements-app.txt"
   workflow_dispatch:
@@ -38,6 +38,6 @@ jobs:
       - name: Compile YAS modules
         run: python -m py_compile app/quant_lab/yas/__init__.py app/quant_lab/yas/signal_engine.py app/quant_lab/yas/router.py
       - name: Run YAS tests
-        run: python -m pytest -q tests/test_yas_signal_engine.py tests/test_yas_module_separation.py
+        run: python -m pytest -q tests/test_yas_signal_engine.py tests/test_yas_module_separation.py tests/test_yas_chart_api.py
       - name: Check YAS JavaScript
-        run: node --check app/quant_lab/mobile/static/yas.js
+        run: node --check app/quant_lab/mobile/static/yas.js\n      - name: Check ELIA 98 JavaScript\n        run: node --check app/quant_lab/mobile/static/elia98.js
