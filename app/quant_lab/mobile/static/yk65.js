@@ -84,7 +84,8 @@ frames.forEach(frame=>{
  parts.push('<circle cx="'+X(lastBar.ts)+'" cy="'+Y(lastBar.close)+'" r="4.5" fill="#f3c66b" stroke="#091726" stroke-width="2"/><text x="'+(X(lastBar.ts)+7)+'" y="'+(Y(lastBar.close)-10)+'" fill="#f3c66b" font-size="10">آخرین قیمت واقعی</text>');
  const path=[{t:Number(lastBar.ts),p:Number(lastBar.close)},...rows.map(r=>({t:Number(r.event_time_ms),p:Number(r.q50)}))];
  for(let i=0;i<path.length-1;i++){const a=path[i],b=path[i+1];parts.push('<line x1="'+X(a.t)+'" y1="'+Y(a.p)+'" x2="'+X(b.t)+'" y2="'+Y(b.p)+'" stroke="#49d6a0" stroke-width="3.2" stroke-linecap="round" marker-end="url(#ykForecastArrow'+frame+')"/>');}
- const waypointLabels=rows.length>=6?['A','B','C','D','E','F'].map((v,i)=>({label:v,index:Math.round(i*(rows.length-1)/5)})):rows.map((r,i)=>({label:i===rows.length-1?'F':String.fromCharCode(65+i),index:i}));
+ parts.push('<text x="'+(X(lastBar.ts)+7)+'" y="'+(Y(lastBar.close)+16)+'" fill="#f3c66b" font-size="10" font-weight="700">A · مبدأ واقعی</text>');
+ const waypointLabels=rows.length>=5?['B','C','D','E','F'].map((v,i)=>({label:v,index:Math.round(i*(rows.length-1)/4)})):rows.map((r,i)=>({label:i===rows.length-1?'F':String.fromCharCode(66+i),index:i}));
  const used=new Set();
  waypointLabels.forEach(w=>{if(used.has(w.index))return;used.add(w.index);const r=rows[w.index],x=X(r.event_time_ms),y=Y(r.q50);parts.push('<circle cx="'+x+'" cy="'+y+'" r="4" fill="#d5f7e9" stroke="#49d6a0" stroke-width="1.5"/><text x="'+(x+5)+'" y="'+(y-9)+'" fill="#d5f7e9" font-size="11" font-weight="700">'+w.label+'</text>');});
  const turns=Array.isArray(layer.turning_candidates)?layer.turning_candidates:[];
@@ -96,7 +97,7 @@ frames.forEach(frame=>{
  const turnHtml=turns.length?turns.map(t=>'<div class="yk-row">چرخش احتمالی مسیر · '+(t.candidate_type==='PROJECTED_HIGH_CANDIDATE'?'قله احتمالی':'دره احتمالی')+' · '+fmt(t.price_q50)+' · '+esc(fmtTime(t.event_time_ms))+' · تأییدنشده</div>').join(''):'<div class="yk-row">چرخش معناداری در مسیر میانه تشخیص داده نشد.</div>';
  textBox.innerHTML='<div class="yk-row"><b>'+esc(layer.label||frame)+'</b> · تاریخچه واقعی '+history.length+' کندل · مبدأ '+fmt(originPrice)+' ('+esc(fmtTime(originTime))+') · مقصد میانه '+fmt(last.q50)+' ('+esc(fmtTime(last.event_time_ms))+')</div>'+turnHtml+points;
 });
-$('ykPathStatus').textContent='نمودار موج‌مانند چندلایه برای '+esc(map.symbol||'جفت‌ارز انتخاب‌شده')+'؛ تاریخچه واقعی و مسیر آینده از هم تفکیک شده‌اند. برچسب‌های A–F نقاط مسیرند، نه شمارش قطعی امواج الیوت؛ بازه‌ها کالیبره‌نشده‌اند.';
+$('ykPathStatus').textContent='نمودار موج‌مانند چندلایه برای '+esc(map.symbol||'جفت‌ارز انتخاب‌شده')+'؛ تاریخچه واقعی و مسیر آینده از هم تفکیک شده‌اند. A مبدأ واقعی و B–F نقاط مسیر پیش‌بینی‌اند، نه شمارش قطعی امواج الیوت؛ بازه‌ها کالیبره‌نشده‌اند.';
 }
 async function refreshYkForecastLedger(){
  const target=$('ykForecastLedger');if(!target)return;
