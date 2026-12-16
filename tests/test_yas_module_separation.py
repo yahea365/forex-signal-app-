@@ -28,6 +28,9 @@ def test_main_dashboard_exposes_yas_navigation_and_home_tile():
     assert page.index('data-tab="yas"') < page.index('data-tab="signals"')
     assert page.index('data-home-tab="yas"') < page.index('data-home-tab="signals"')
     assert 'title="YAS Signal Testing Lab"' in page
+    assert 'id="openYasFromHero"' in page
+    navigation = Path("app/quant_lab/mobile/static/quant.js").read_text(encoding="utf-8")
+    assert "openYasFromHero" in navigation and "activeTab('yas')" in navigation
 
 
 def test_yas_page_is_separate_and_declares_no_trade_execution():
