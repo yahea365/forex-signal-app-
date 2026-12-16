@@ -141,3 +141,16 @@ def test_wave_lab_builds_four_distinct_real_candle_layers():
     assert lab["layers"]["M5"]["wavelet_detail_energy"] is not None
     assert lab["layers"]["H4"]["wavelet_detail_energy"] is None
     assert lab["execution_enabled"] is False
+
+
+def test_wavelet_detail_series_contains_time_ordered_haar_coefficients():
+    from app.quant_lab.yk65.research_engines import _wavelet_detail_series
+
+    returns = [((i % 7) - 3) * 0.0001 for i in range(128)]
+    series = _wavelet_detail_series(returns)
+    assert set(series) == {"scale_1", "scale_2", "scale_4", "scale_8"}
+    for rows in series.values():
+        assert rows
+        assert all(isinstance(row["index"], int) for row in rows)
+        assert all(isinstance(row["value"], float) for row in rows)
+        assert [row["index"] for row in rows] == sorted(row["index"] for row in rows)
