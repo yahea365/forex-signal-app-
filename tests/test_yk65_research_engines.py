@@ -22,6 +22,7 @@ def test_yk65_e3_wavelets_only_run_on_m5_and_sub_30_minute_scales():
     snapshot = {
         "data_valid": True,
         "snapshot_id": "e3-sub30m-regression",
+        "received_at_ms": 1_700_000_000_000 + 79 * 86_400_000 + 86_400_000,
         "bars": {
             symbol: {
                 "M5": _bars(300_000),
