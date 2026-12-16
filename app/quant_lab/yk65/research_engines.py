@@ -28,7 +28,7 @@ ENGINE_SPECS = (
     ("E8", "UNCERTAINTY_VALIDATION", "Uncertainty & Validation"),
 )
 Z90 = 1.6448536269514722
-FORECAST_STEPS = {"SCALP": 12, "SWING": 8, "MULTI_DAY": 5}
+FORECAST_STEPS = {"SCALP": 12, "SWING": 8, "MULTI_DAY": 30}  # 30 H4 bars ~= five trading sessions
 
 
 def _finite(value: Any) -> bool:
@@ -116,6 +116,26 @@ def _wavelet_energies(rs: list[float]) -> dict[str, float]:
         result[f"scale_{scale}"] = _mean([x * x for x in details]) if details else 0.0
     return result
 
+def _wavelet_detail_series(rs: list[float], *, max_points: int = 128) -> dict[str, list[dict[str, float | int]]]:
+    """Return trailing-window Haar detail coefficients for charting, not signals."""
+    values = rs[-max_points:]
+    result: dict[str, list[dict[str, float | int]]] = {}
+    for scale in (1, 2, 4, 8):
+        block = 2 * scale
+        usable_count = len(values) // block * block
+        usable = values[-usable_count:] if usable_count else []
+        coefficients = []
+        for offset in range(0, len(usable), block):
+            left = usable[offset:offset + scale]
+            right = usable[offset + scale:offset + block]
+            if len(left) == scale and len(right) == scale:
+                coefficients.append({
+                    "index": len(values) - usable_count + offset + block,
+                    "value": (_mean(left) - _mean(right)) / math.sqrt(2.0),
+                })
+        result[f"scale_{scale}"] = coefficients
+    return result
+
 
 def _correlation(a: list[float], b: list[float]) -> float | None:
     n = min(len(a), len(b))
@@ -176,10 +196,37 @@ def _evaluate(engine_id: str, symbol: str, horizon: str, frame: str,
             "rolling_low_20": lo20, "distance_from_extreme_atr": retracement,
             "pivot_confirmation": "NOT_INFERRED_WITHOUT_FUTURE_BARS",
         }
+        if frame == "H4":
+            from .wave_hierarchy import attach_parent_waves, identify_atr_adaptive_swings
+            result["medium_wave_structure"] = identify_atr_adaptive_swings(
+                bars, pip_size=0.0001, atr_period=14, reversal_atr=1.25,
+                timeframe="H4", frame_ms=14_400_000, wave_class="MEDIUM_WAVE"
+            )
+            daily_bars = _validated_bars(snapshot, symbol, "D1")
+            result["major_wave_structure"] = (
+                identify_atr_adaptive_swings(
+                    daily_bars, pip_size=0.0001, atr_period=14, reversal_atr=1.25,
+                    timeframe="D1", frame_ms=86_400_000, wave_class="MAJOR_WAVE"
+                ) if daily_bars else {
+                    "state": "WAIT", "reason": "VALID_D1_HISTORY_UNAVAILABLE",
+                    "timeframe": "D1", "wave_class": "MAJOR_WAVE", "waves": []
+                }
+            )
+            result["medium_wave_structure"] = attach_parent_waves(
+                result["medium_wave_structure"], result["major_wave_structure"]
+            )
+        result["wave_hierarchy"] = {
+            "major_wave_timeframe": "D1",
+            "medium_wave_timeframe": "H4",
+            "wavelet_timeframes": ["M15", "M5"],
+            "wavelet_max_duration_minutes": 30,
+            "medium_waves_are_not_wavelets": True,
+        }
     elif engine_id == "E3":
         result["wavelet"] = {
             "transform": "CAUSAL_TRAILING_HAAR_DETAIL_ENERGY",
             "detail_energy": _wavelet_energies(rs[-128:]),
+            "detail_series": _wavelet_detail_series(rs[-128:]),
             "predictive_validity": "NOT_ESTABLISHED",
         }
     elif engine_id == "E4":
@@ -242,8 +289,10 @@ def _evaluate(engine_id: str, symbol: str, horizon: str, frame: str,
         for step in range(1, steps + 1):
             cumulative_sigma = sigma * math.sqrt(step)
             center = last * math.exp(mu * step)
+            frame_ms = {"M5": 300_000, "H1": 3_600_000, "H4": 14_400_000}[frame]
             path.append({
                 "step": step, "bars_ahead": step,
+                "event_time_ms": int(bars[-1]["ts"] + frame_ms + (step - 1) * frame_ms),
                 "q05": center * math.exp(-Z90 * cumulative_sigma),
                 "q50": center,
                 "q95": center * math.exp(Z90 * cumulative_sigma),
@@ -297,6 +346,68 @@ def _evaluate(engine_id: str, symbol: str, horizon: str, frame: str,
     return result
 
 
+
+def _build_wave_lab(snapshot: dict[str, Any], symbol: str) -> dict[str, Any]:
+    """Build read-only, real-candle D1/H4/M15/M5 wave hierarchy for YK65 UI."""
+    from .wave_hierarchy import attach_parent_waves, identify_atr_adaptive_swings
+
+    specs = {
+        "D1": (86_400_000, "MAJOR_WAVE"),
+        "H4": (14_400_000, "MEDIUM_WAVE"),
+        "M15": (900_000, "WAVELET"),
+        "M5": (300_000, "WAVELET"),
+    }
+    raw: dict[str, dict[str, Any]] = {}
+    for timeframe, (frame_ms, wave_class) in specs.items():
+        bars = _validated_bars(snapshot, symbol, timeframe)
+        if bars is None:
+            raw[timeframe] = {
+                "state": "WAIT", "reason": "VALID_CLOSED_BAR_HISTORY_UNAVAILABLE",
+                "timeframe": timeframe, "wave_class": wave_class,
+                "candles": [], "waves": [], "method_status": "NOT_COMPUTED",
+            }
+            continue
+        structure = identify_atr_adaptive_swings(
+            bars, pip_size=0.0001, atr_period=14, reversal_atr=1.25,
+            timeframe=timeframe, frame_ms=frame_ms, wave_class=wave_class,
+        )
+        raw[timeframe] = {
+            **structure,
+            "candles": [
+                {"ts": b["ts"], "open": b["open"], "high": b["high"],
+                 "low": b["low"], "close": b["close"]}
+                for b in bars[-100:]
+            ],
+            "wavelet_detail_energy": (
+                _wavelet_energies(_returns([b["close"] for b in bars][-129:]))
+                if timeframe in ("M15", "M5") else None
+            ),
+            "wavelet_detail_series": (
+                _wavelet_detail_series(_returns([b["close"] for b in bars][-129:]))
+                if timeframe in ("M15", "M5") else None
+            ),
+        }
+    if raw["H4"].get("state") == "READY" and raw["D1"].get("state") == "READY":
+        raw["H4"] = attach_parent_waves(raw["H4"], raw["D1"])
+    for timeframe in ("M15", "M5"):
+        if raw[timeframe].get("state") == "READY" and raw["H4"].get("state") == "READY":
+            raw[timeframe] = attach_parent_waves(raw[timeframe], raw["H4"])
+    return {
+        "state": "READY" if raw["H4"].get("state") == "READY" else "PARTIAL",
+        "symbol": symbol,
+        "layers": raw,
+        "hierarchy": {
+            "major": "D1", "medium": "H4",
+            "wavelets": ["M15", "M5"],
+            "wavelet_max_duration_minutes": 30,
+            "H4_is_wavelet": False,
+        },
+        "data_policy": "VALIDATED_CLOSED_REAL_CANDLES_ONLY",
+        "method_status": "CAUSAL_ATR_ADAPTIVE_DESCRIPTIVE_HEURISTIC_NOT_VALIDATED",
+        "predictive_validity": "NOT_ESTABLISHED",
+        "execution_enabled": False,
+    }
+
 def run_research_engines(snapshot: dict[str, Any] | None) -> list[dict[str, Any]]:
     """Run 8 conceptual research engines × 2 pairs × 3 horizons (48 slots)."""
     outputs = []
@@ -318,6 +429,8 @@ def run_research_engines(snapshot: dict[str, Any] | None) -> list[dict[str, Any]
                 item["engine_name"] = next(name for eid, _key, name in ENGINE_SPECS if eid == engine_id)
                 if bars is not None and engine_id in {"E2", "E3", "E6"}:
                     item["chart_series"] = [{"ts": bar["ts"], "close": bar["close"]} for bar in bars[-120:]]
+                if bars is not None and engine_id == "E2":
+                    item["wave_lab"] = _build_wave_lab(snapshot, symbol)
                 if bars is not None and engine_id == "E6":
                     path = (item.get("probabilistic_price_path") or {}).get("path_quantiles") or []
                     if path:

@@ -1005,7 +1005,7 @@ def yk65_research_engines(symbol: str = "EURUSD", horizon: str = "SCALP") -> dic
 
 
 YK65_FORECAST_DB_PATH = Path(os.environ.get("YK65_FORECAST_LEDGER_DB", "/data/yk65_forecast_ledger.sqlite3"))
-YK65_FRAMES = {"SCALP": ("M5", 300_000, 12), "SWING": ("H1", 3_600_000, 8), "MULTI_DAY": ("H4", 14_400_000, 5)}
+YK65_FRAMES = {"SCALP": ("M5", 300_000, 12), "SWING": ("H1", 3_600_000, 8), "MULTI_DAY": ("H4", 14_400_000, 30)}
 
 
 @app.post("/api/yk65/forecasts/record")
