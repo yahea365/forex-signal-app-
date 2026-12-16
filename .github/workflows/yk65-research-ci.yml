@@ -18,6 +18,8 @@ on:
     branches: [feature/yk65-yas-signal-lab-20261216]
     paths:
       - "app/quant_lab/yk65/**"
+      - "app/quant_lab/shared_market_snapshot.py"
+      - "tests/test_shared_market_snapshot.py"
       - "app/quant_lab/mobile/static/yk65.js"
       - "app/quant_lab/mobile/yk65.html"
       - "app/quant_lab/mobile/index.html"
@@ -47,4 +49,4 @@ jobs:
       - name: Check YK65 mobile JavaScript
         run: node --check app/quant_lab/mobile/static/yk65.js
       - name: Run YK65 wavelet and forecast regressions
-        run: python -m pytest -q tests/test_yk65_research_engines.py tests/test_yk65_multilayer_future_path.py tests/test_yk65_multi_symbol_horizon_ledger.py tests/test_yk65_module_separation.py tests/test_yk65_mobile_wavelet_ui.py
+        run: python -m pytest -q tests/test_shared_market_snapshot.py tests/test_yk65_research_engines.py tests/test_yk65_multilayer_future_path.py tests/test_yk65_multi_symbol_horizon_ledger.py tests/test_yk65_module_separation.py tests/test_yk65_mobile_wavelet_ui.py
