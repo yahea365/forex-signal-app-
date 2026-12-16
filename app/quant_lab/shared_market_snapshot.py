@@ -13,8 +13,12 @@ def _shared_quant_snapshot(cache: dict[str, Any] | None = None) -> tuple[dict[st
             cache = getattr(quant_api, "_market_cache", {}) or {}
         source = cache.get("snapshot")
         report = cache.get("report") if isinstance(cache.get("report"), dict) else {}
-        received = cache.get("updated_at_ms") or (source or {}).get("now_ms")
-        if not isinstance(source, dict) or not isinstance(received, int):
+        # Use the timestamp captured when this market snapshot was built.
+        # cache.updated_at_ms may be refreshed by news-only updates and must
+        # never be mistaken for a new market-data receive time.
+        received = source.get("now_ms") if isinstance(source, dict) else None
+        if (not isinstance(source, dict) or not isinstance(received, int)
+                or isinstance(received, bool) or received <= 0):
             return None, {"state": "WAIT", "reason": "ELIA_QUANT_SHARED_SNAPSHOT_UNAVAILABLE",
                           "read_only": True, "execution_enabled": False}
         bars_root = source.get("bars") if isinstance(source.get("bars"), dict) else {}
@@ -39,7 +43,7 @@ def _shared_quant_snapshot(cache: dict[str, Any] | None = None) -> tuple[dict[st
         )
         normalized = {
             "provider": "ELIA_QUANT_SHARED_READ_ONLY",
-            "snapshot_id": str(cache.get("updated_at_ms") or received),
+            "snapshot_id": str(received),
             "received_at_ms": int(received),
             "quotes": pair_quotes,
             "bars": pair_bars,

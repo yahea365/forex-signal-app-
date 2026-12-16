@@ -41,8 +41,12 @@ function activeTab(name){
 window.eliaQuantNavigate=activeTab;
 const entryScreen=$('eliaQuantEntry'),entryButton=$('eliaEnterDashboard');
 if(entryScreen&&entryButton){entryButton.addEventListener('click',()=>{entryScreen.hidden=true;document.body.classList.remove('elia-entry-open');try{sessionStorage.setItem('eliaQuantEntrySeen','1')}catch(_){}});document.body.classList.add('elia-entry-open');}
+const entryYasButton=$('eliaEnterYas');
+if(entryScreen&&entryYasButton){entryYasButton.addEventListener('click',()=>{entryScreen.hidden=true;document.body.classList.remove('elia-entry-open');try{sessionStorage.setItem('eliaQuantEntrySeen','1')}catch(_){};if(activeTab('yas')){const panel=document.querySelector('main [data-panel="yas"]');if(panel)panel.scrollIntoView({behavior:'smooth',block:'start'});}});}
 
 const tabBar=document.querySelector('.tabs');
+const yasHeroButton=$('openYasFromHero');
+if(yasHeroButton)yasHeroButton.addEventListener('click',()=>{if(activeTab('yas')){const panel=document.querySelector('main [data-panel="yas"]');if(panel)panel.scrollIntoView({behavior:'smooth',block:'start'});}});
 const scalpRefresh=$('refreshScalping');if(scalpRefresh)scalpRefresh.addEventListener('click',loadScalping);
 if(tabBar){
  tabBar.addEventListener('click',event=>{
