@@ -4,19 +4,23 @@ const fmt=x=>Number.isFinite(Number(x))?Number(x).toFixed(5):'—';
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function lineSvg(values,w=700,h=230,pad=24){const xs=values.map(Number).filter(Number.isFinite);if(xs.length<2)return '<text x="350" y="115" fill="#a8bbd2" text-anchor="middle">داده کافی نیست</text>';const lo=Math.min(...xs),hi=Math.max(...xs),span=hi-lo||1;const pts=xs.map((v,i)=>(pad+i*(w-2*pad)/(xs.length-1))+','+(h-pad-(v-lo)*(h-2*pad)/span)).join(' ');return '<path d="M'+pts.replace(/ /g,' L')+'" fill="none" stroke="#55c8ff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>';}
 function renderWave(rows,wave){
- const data=(rows||[]).filter(r=>Number.isFinite(Number(r.close))&&Number(r.close)>0&&Number.isFinite(Number(r.ts))).sort((a,b)=>Number(a.ts)-Number(b.ts));
- const svg=$('ykWaveChart'),label=$('ykWaveText'),W=700,H=230,left=76,right=18,top=22,bottom=188;
- if(data.length<2){svg.innerHTML='<text x="350" y="115" fill="#e9bc48" text-anchor="middle">داده معتبر موج کافی نیست</text>';label.textContent='برای ترسیم موج، دست‌کم دو کندل بسته‌شده با قیمت و زمان معتبر لازم است.';return;}
- const vals=data.map(r=>Number(r.close)),lo=Math.min(...vals),hi=Math.max(...vals),span=hi-lo||Math.max(Math.abs(hi)*1e-6,1e-8),X=i=>left+i*(W-left-right)/(data.length-1),Y=v=>bottom-(v-lo)*(bottom-top)/span,parts=['<rect x="0" y="0" width="'+W+'" height="'+H+'" rx="10" fill="#091726"/>'];
- for(let g=0;g<=4;g++){const y=top+(bottom-top)*g/4,p=hi-(hi-lo)*g/4;parts.push('<path d="M'+left+' '+y+'H'+(W-right)+'" stroke="#29415d" stroke-dasharray="3 5"/><text x="'+(left-8)+'" y="'+(y+3)+'" fill="#8fa9c4" font-size="10" text-anchor="end">'+fmt(p)+'</text>');}
- parts.push('<text x="12" y="15" fill="#b5c6d9" font-size="10">قیمت</text>');
- const points=vals.map((v,i)=>X(i)+','+Y(v)).join(' ');
- parts.push('<polyline points="'+points+'" fill="none" stroke="#55c8ff" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>');
- const last=data[data.length-1];parts.push('<circle cx="'+X(data.length-1)+'" cy="'+Y(Number(last.close))+'" r="4" fill="#50e0c2"/><text x="'+(X(data.length-1)-4)+'" y="'+(Y(Number(last.close))-9)+'" fill="#50e0c2" font-size="10" text-anchor="end">'+fmt(last.close)+'</text>');
- [0,Math.floor((data.length-1)/2),data.length-1].forEach((i,j)=>{const d=new Date(Number(data[i].ts));const t=d.toLocaleString('fa-IR',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});parts.push('<text x="'+X(i)+'" y="211" fill="#8fa9c4" font-size="9" text-anchor="'+(j===0?'start':j===2?'end':'middle')+'">'+esc(t)+'</text>');});
- parts.push('<text x="'+(W-right)+'" y="226" fill="#b5c6d9" font-size="9" text-anchor="end">زمان کندل‌های بسته‌شده</text>');
+ const data=(rows||[]).filter(r=>Number.isFinite(Number(r.close))&&Number(r.close)>0&&Number.isFinite(Number(r.ts))).sort((a,b)=>Number(a.ts)-Number(b.ts)).slice(-90);
+ const svg=$('ykWaveChart'),label=$('ykWaveText'),W=700,H=230,left=82,right=18,top=18,bottom=188;
+ if(data.length<2){svg.innerHTML='<text x="350" y="115" fill="#e9bc48" text-anchor="middle">داده واقعی کافی نیست</text>';label.textContent='برای نمودار قیمت‌دار، دست‌کم دو کندل بسته‌شده با زمان معتبر لازم است.';return;}
+ const lows=data.map(r=>Number.isFinite(Number(r.low))?Number(r.low):Number(r.close)), highs=data.map(r=>Number.isFinite(Number(r.high))?Number(r.high):Number(r.close));
+ const lo=Math.min(...lows),hi=Math.max(...highs),pad=(hi-lo||Math.max(Math.abs(hi)*0.00015,0.00001))*0.08,min=lo-pad,max=hi+pad,span=max-min;
+ const X=i=>left+(i+.5)*(W-left-right)/data.length,Y=v=>bottom-(v-min)*(bottom-top)/span,step=(W-left-right)/data.length,body=Math.max(2,Math.min(7,step*.58));
+ const parts=['<rect x="0" y="0" width="'+W+'" height="'+H+'" rx="10" fill="#091726"/>'];
+ for(let g=0;g<=4;g++){const p=max-(max-min)*g/4,y=top+(bottom-top)*g/4;parts.push('<path d="M'+left+' '+y+'H'+(W-right)+'" stroke="#29415d" stroke-dasharray="3 5"/><text x="'+(left-8)+'" y="'+(y+3)+'" fill="#9ab0c8" font-size="10" text-anchor="end">'+fmt(p)+'</text>');}
+ parts.push('<text x="12" y="13" fill="#b5c6d9" font-size="10">قیمت</text>');
+ data.forEach((r,i)=>{const o=Number.isFinite(Number(r.open))?Number(r.open):Number(r.close),c=Number(r.close),h=Number.isFinite(Number(r.high))?Number(r.high):Math.max(o,c),l=Number.isFinite(Number(r.low))?Number(r.low):Math.min(o,c),up=c>=o,color=up?'#49d6a0':'#ff7887',x=X(i);parts.push('<line x1="'+x+'" x2="'+x+'" y1="'+Y(h)+'" y2="'+Y(l)+'" stroke="'+color+'" stroke-width="1.2"/><rect x="'+(x-body/2)+'" y="'+Math.min(Y(o),Y(c))+'" width="'+body+'" height="'+Math.max(1.5,Math.abs(Y(o)-Y(c)))+'" rx=".7" fill="'+color+'"/>');});
+ // Historical swing pivots: local extrema from completed candles only.
+ const pivots=[];for(let i=3;i<data.length-3;i++){const h=highs[i],l=lows[i],isHigh=highs.slice(i-3,i).every(v=>h>=v)&&highs.slice(i+1,i+4).every(v=>h>=v),isLow=lows.slice(i-3,i).every(v=>l<=v)&&lows.slice(i+1,i+4).every(v=>l<=v);if(isHigh||isLow)pivots.push({i,v:isHigh?h:l,k:isHigh?'H':'L'});}
+ pivots.forEach(p=>{const x=X(p.i),y=Y(p.v),dy=p.k==='H'?-9:13;parts.push('<circle cx="'+x+'" cy="'+y+'" r="3" fill="#f3c66b" stroke="#091726" stroke-width="1"/><text x="'+x+'" y="'+(y+dy)+'" fill="#f3c66b" font-size="9" text-anchor="middle">'+p.k+'</text>');});
+ const ticks=[0,Math.floor((data.length-1)/2),data.length-1];ticks.forEach((i,j)=>{const d=new Date(Number(data[i].ts)),t=d.toLocaleString('fa-IR',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});parts.push('<text x="'+X(i)+'" y="208" fill="#9ab0c8" font-size="9" text-anchor="'+(j===0?'start':j===2?'end':'middle')+'">'+esc(t)+'</text>');});
+ parts.push('<text x="'+(W-right)+'" y="225" fill="#b5c6d9" font-size="9" text-anchor="end">کندل‌های تاریخی بسته‌شده · H سقف محلی · L کف محلی</text>');
  svg.innerHTML=parts.join('');
- label.textContent='قیمت بسته‌شدن واقعی با محور قیمت و زمان · '+data.length+' کندل · از '+fmt(vals[0])+' تا '+fmt(vals[vals.length-1])+(wave?' · جهت ۲۰ کندلی: '+wave.direction+' · حرکت ۵ کندلی: '+Number(wave.five_bar_log_move).toFixed(6)+' · حرکت ۲۰ کندلی: '+Number(wave.twenty_bar_log_move).toFixed(6)+' · وضعیت پیوت: '+wave.pivot_confirmation:' · وضعیت موج در خروجی موتور موجود نیست');
+ const last=data[data.length-1];label.textContent='نمودار کندلی OHLC واقعی با محور قیمت و زمان · '+data.length+' کندل · قیمت آخر '+fmt(last.close)+' · '+pivots.length+' پیوت تاریخی محلی'+(wave?' · جهت '+wave.direction+' · حرکت ۵ کندلی '+Number(wave.five_bar_log_move).toFixed(6)+' · حرکت ۲۰ کندلی '+Number(wave.twenty_bar_log_move).toFixed(6):'')+'؛ پیوت‌ها فقط از تاریخچه بسته‌شده استخراج شده‌اند.';
 }
 function renderWavelet(w,chartRows){
  const energy=(w||{}).detail_energy||{},keys=[1,2,4,8],valid=(chartRows||[]).filter(r=>Number.isFinite(Number(r.close))&&Number(r.close)>0&&Number.isFinite(Number(r.ts))).sort((a,b)=>Number(a.ts)-Number(b.ts));
