@@ -2,6 +2,16 @@ name: YAS signal lab checks
 
 on:
   push:
+    branches: [feature/yk65-yas-signal-lab-20261216, integration/yk65-yas-dashboard-20261216]
+    paths:
+      - "app/quant_lab/yas/**"
+      - "app/quant_lab/api.py"
+      - "app/quant_lab/mobile/**"
+      - "tests/test_yas_signal_engine.py"
+      - "tests/test_yas_module_separation.py"
+      - ".github/workflows/yas-signal-lab-ci.yml"
+      - "requirements-app.txt"
+  pull_request:
     branches: [feature/yk65-yas-signal-lab-20261216]
     paths:
       - "app/quant_lab/yas/**"
