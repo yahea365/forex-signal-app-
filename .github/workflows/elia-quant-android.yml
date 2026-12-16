@@ -5,7 +5,7 @@ name: Build ELIA QUANT Android APKs
 
 on:
   push:
-    branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.2-news-impact-cnn-xgb-markers, elia-quant-1.3.7-audit-repairs, elia-quant-1.3.7-audit-fixes, repair/usdjpy-calculation-audit-20261212, feature/elia-quant-mt4-auto-execution, feature/elia-quant-home-quant-draw-default, design/elia-quant-account-polish, release/elia-quant-android14-staging-20261212, feature/elia-quant-entry-image-holiday-history-v2, fix/elia-quant-staging-memory-footprint-20261214, release/elia-quant-1.4.2-news-alerts-trailing-staging-20261214, yk65-wave-wavelet-elia143-20261216]
+    branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.2-news-impact-cnn-xgb-markers, elia-quant-1.3.7-audit-repairs, elia-quant-1.3.7-audit-fixes, repair/usdjpy-calculation-audit-20261212, feature/elia-quant-mt4-auto-execution, feature/elia-quant-home-quant-draw-default, design/elia-quant-account-polish, release/elia-quant-android14-staging-20261212, feature/elia-quant-entry-image-holiday-history-v2, fix/elia-quant-staging-memory-footprint-20261214, release/elia-quant-1.4.2-news-alerts-trailing-staging-20261214, yk65-wave-wavelet-elia143-20261216, feature/yk65-yas-signal-lab-20261216]
     paths:
       - "app/quant_lab/api.py"
       - "app/quant_lab/scalping.py"
@@ -34,6 +34,8 @@ on:
       - "app/quant_lab/signal_governance.py"
       - "app/dukascopy_history_provider.py"
       - "app/quant_lab/mobile/**"
+      - "app/quant_lab/yas/**"
+      - "tests/test_yas_signal_engine.py"
       - "tests/test_quant_auditor_quarantine_timeouts.py"
       - "tests/test_quant_market_bridge.py"
       - "tests/test_dukascopy_history_provider.py"
@@ -45,7 +47,7 @@ on:
       - "scripts/audit_android_offline_shell.py"
       - ".github/workflows/elia-quant-android.yml"
   pull_request:
-    branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.7-audit-repairs, repair/elia-quant-auditor-usdjpy-timeouts-20261211, feature/elia-quant-mt4-auto-execution, fix/elia-quant-thesis-risk-allocation-20261214, yk65-staging-integration-20261215]
+    branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.7-audit-repairs, repair/elia-quant-auditor-usdjpy-timeouts-20261211, feature/elia-quant-mt4-auto-execution, fix/elia-quant-thesis-risk-allocation-20261214, yk65-staging-integration-20261215, yk65-wave-wavelet-elia143-20261216]
   workflow_dispatch:
 
 permissions:
@@ -96,7 +98,7 @@ jobs:
           staging.mkdir(parents=True)
           shutil.copy2(source/"index.html",staging/"index.html")
           # Keep the YK65 and ELIA98 local routes inside both APK web bundles.
-          for route, page in (("elia98", "elia98.html"), ("yk65", "yk65.html")):
+          for route, page in (("elia98", "elia98.html"), ("yk65", "yk65.html"), ("yas", "yas.html")):
               route_dir=staging/route
               route_dir.mkdir(parents=True,exist_ok=True)
               shutil.copy2(source/page,route_dir/"index.html")
