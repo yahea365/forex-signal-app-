@@ -212,7 +212,7 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
         for symbol, item in (analysis.get("symbols") or {}).items():
             for sig in item.get("signals") or []:
                 meta_state = str((sig.get("meta_decision") or {}).get("state") or "ACCEPTED").upper()
-                if meta_state in ("WATCHLIST", "REJECTED", "VETOED"):
+                if meta_state in ("WATCHLIST", "REVIEW", "REJECTED", "VETOED", "BLOCKED", "RESEARCH_ONLY"):
                     continue
                 direction = str(sig.get("direction", "")).upper()
                 if direction not in ("BUY", "SELL"):
