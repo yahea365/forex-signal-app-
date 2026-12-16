@@ -5,6 +5,8 @@ on:
     branches: [fix/yk65-e3-wavelet-sub30m-20261216]
     paths:
       - "app/quant_lab/yk65/**"
+      - "app/quant_lab/shared_market_snapshot.py"
+      - "tests/test_shared_market_snapshot.py"
       - "app/quant_lab/mobile/static/yk65.js"
       - "app/quant_lab/mobile/yk65.html"
       - "app/quant_lab/mobile/index.html"
