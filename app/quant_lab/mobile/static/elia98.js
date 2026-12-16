@@ -11,7 +11,7 @@ function renderSignalCard(item){
  const targets=Array.isArray(item.take_profits)?item.take_profits:(item.take_profit!=null?[item.take_profit]:[]);
  const targetHtml=targets.length?targets.map((v,i)=>'<span class="elia98-price-target"><small>هدف '+(i+1)+'</small><b>'+esc(fmt(v))+'</b></span>').join(''):'<span class="elia98-price-target"><small>هدف</small><b>—</b></span>';
  const detail=[item.engine_id,item.engine_name,item.horizon,item.timeframe].filter(Boolean).join(' · ');
- return '<article class="elia98-signal-card"><div class="elia98-signal-top"><div><div class="elia98-signal-symbol">'+esc(symbol)+'</div><small>'+esc(detail)+'</small></div><strong class="elia98-signal-side '+sideClass+'">'+esc(side)+'</strong></div><div class="elia98-signal-prices"><div class="elia98-price-entry"><small>ورود</small><b>'+esc(fmt(item.entry))+'</b></div><div class="elia98-price-stop"><small>حد ضرر</small><b>'+esc(fmt(item.stop_loss??item.sl))+'</b></div><div class="elia98-price-targets">'+targetHtml+'</div></div><div class="elia98-signal-foot"><span>'+esc(item.state||'RESEARCH_ONLY')+'</span><span>'+esc(item.reason||'')+'</span><span>'+esc(item.signal_time||item.time||'')+'</span></div><div class="elia98-signal-disclaimer">پژوهشی · اعتبارسنجی‌نشده · بدون اجرای سفارش</div></article>';
+ return '<article class="elia98-signal-card"><div class="elia98-signal-top"><div><div class="elia98-signal-symbol">'+esc(symbol)+'</div><small>'+esc(detail)+'</small></div><strong class="elia98-signal-side '+sideClass+'">'+esc(side)+'</strong></div><div class="elia98-signal-prices"><div class="elia98-price-entry"><small>ورود</small><b>'+esc(fmt(item.entry))+'</b></div><div class="elia98-price-stop"><small>حد ضرر</small><b>'+esc(fmt(item.stop_loss??item.sl))+'</b></div><div class="elia98-price-targets">'+targetHtml+'</div></div><div class="elia98-signal-foot"><span>'+esc(item.state||item.status||'RESEARCH_ONLY')+'</span><span>'+esc(item.reason||'')+'</span><span>'+esc(item.signal_time||item.time||'')+'</span></div><div class="elia98-signal-disclaimer">پژوهشی · اعتبارسنجی‌نشده · بدون اجرای سفارش</div></article>';
 }
 async function refreshResearchEngines(){
  const target=$('engineGrid');if(!target)return;
@@ -47,5 +47,5 @@ async function refresh(){
  }catch(error){$('moduleState').textContent='اتصال وضعیت ناموفق';$('engineGrid').innerHTML='<p class="elia98-muted">وضعیت ماژول دریافت نشد؛ هیچ سیگنالی ساخته نشده است. '+esc(error.message)+'</p>';$('outputTable').innerHTML='';}
 }
 loadCardSize();
-(async()=>{try{await fetch('/api/elia98/market-snapshot',{method:'GET',cache:'no-store'});}catch(_e){}await refresh();await refreshResearchEngines();await refreshResearchLedger();})();
+(async()=>{try{await fetch('/api/elia98/market-snapshot',{method:'GET',cache:'no-store'});}catch(_e){}await refresh();await refreshResearchLedger();})();
 })();
