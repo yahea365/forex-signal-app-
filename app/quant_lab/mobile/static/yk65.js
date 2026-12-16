@@ -94,18 +94,18 @@ frames.forEach(frame=>{
  const xy=[...(Number.isFinite(originPrice)&&originPrice>0&&Number.isFinite(originTime)?[{t:originTime,p:originPrice,origin:true}]:[]),...points.map(r=>({t:Number(r.event_time_ms),p:Number(r.q50),row:r}))];
  const upper=points.map(r=>xTime(r.event_time_ms)+','+yPrice(Number(r.q95))).join(' ');
  const lower=points.slice().reverse().map(r=>xTime(r.event_time_ms)+','+yPrice(Number(r.q05))).join(' ');
- const parts=['<defs><marker id="ykArrow'+frame+'" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0 0 L0 6 L7 3 z" fill="#49d6a0"/></marker></defs><rect x="0" y="0" width="'+W+'" height="'+H+'" rx="10" fill="#091726"/>'];
+ const parts=['<defs><marker id="ykArrow'+frame+'" markerWidth="14" markerHeight="14" refX="12" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L0 10 L13 5 z" fill="#49d6a0"/></marker></defs><rect x="0" y="0" width="'+W+'" height="'+H+'" rx="10" fill="#091726"/>'];
  for(let g=0;g<=4;g++){const value=max-(max-min)*g/4,y=top+(bottom-top)*g/4;parts.push('<path d="M'+left+' '+y+'H'+(W-right)+'" stroke="#29415d" stroke-dasharray="3 5"/><text x="'+(left-9)+'" y="'+(y+3)+'" fill="#a9bdd3" font-size="10" text-anchor="end">'+fmt(value)+'</text>');}
  parts.push('<text x="10" y="15" fill="#dbe8f6" font-size="10">قیمت</text>');
  if(points.length>1)parts.push('<polygon points="'+upper+' '+lower+'" fill="#5ca9ff" opacity=".13"/>');
- for(let i=0;i<xy.length-1;i++){const a=xy[i],b=xy[i+1];parts.push('<line x1="'+xTime(a.t)+'" y1="'+yPrice(a.p)+'" x2="'+xTime(b.t)+'" y2="'+yPrice(b.p)+'" stroke="#49d6a0" stroke-width="2.8" stroke-linecap="round" marker-end="url(#ykArrow'+frame+')"/>');}
+ for(let i=0;i<xy.length-1;i++){const a=xy[i],b=xy[i+1];parts.push('<line x1="'+xTime(a.t)+'" y1="'+yPrice(a.p)+'" x2="'+xTime(b.t)+'" y2="'+yPrice(b.p)+'" stroke="#49d6a0" stroke-width="3.6" stroke-linecap="round" marker-end="url(#ykArrow'+frame+')"/>');}
  xy.forEach((p,i)=>{const xx=xTime(p.t),yy=yPrice(p.p);if(p.origin){parts.push('<circle cx="'+xx+'" cy="'+yy+'" r="5" fill="#f3c66b" stroke="#091726" stroke-width="2"/><text x="'+(xx+7)+'" y="'+(yy-10)+'" fill="#f3c66b" font-size="10">مبدأ</text>');}else if(i===xy.length-1){parts.push('<circle cx="'+xx+'" cy="'+yy+'" r="5" fill="#49d6a0" stroke="#091726" stroke-width="2"/><text x="'+(xx-7)+'" y="'+(yy-11)+'" fill="#8de8d0" font-size="10" text-anchor="end">مقصد</text>');}else{parts.push('<circle cx="'+xx+'" cy="'+yy+'" r="2.5" fill="#d5f7e9"/>');}});
  const turns=Array.isArray(layer.turning_candidates)?layer.turning_candidates:[];
  turns.forEach((turn,index)=>{const xx=xTime(turn.event_time_ms),yy=yPrice(turn.price_q50),isHigh=String(turn.candidate_type).includes('HIGH'),label=(isHigh?'قله':'دره')+' '+(index+1);parts.push('<circle cx="'+xx+'" cy="'+yy+'" r="5" fill="#f3c66b" stroke="#091726" stroke-width="1.5"/><text x="'+xx+'" y="'+(yy+(isHigh?-12:18))+'" fill="#f3c66b" font-size="10" text-anchor="middle">'+label+'</text>');});
  const timeLabel=ms=>{try{return new Date(Number(ms)).toLocaleString('fa-IR',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});}catch(_){return '—';}};
  const tickTimes=[tMin,(tMin+tMax)/2,tMax];tickTimes.forEach((t,j)=>{const anchor=j===0?'start':j===2?'end':'middle';parts.push('<text x="'+xTime(t)+'" y="216" fill="#a9bdd3" font-size="9" text-anchor="'+anchor+'">'+esc(timeLabel(t))+'</text>');});
  const first=points[0],last=points[points.length-1];
- parts.push('<text x="'+left+'" y="239" fill="#8fa9c4" font-size="9">مسیر میانهٔ پیش‌بینی · فلش‌ها جهت حرکت بین نقاط زمانی را نشان می‌دهند</text>');
+ parts.push('<text x="'+left+'" y="239" fill="#8fa9c4" font-size="9">مسیر پیش‌بینی قیمت · پیکان‌های درشت جهت حرکت تا نقطه بعدی را نشان می‌دهند</text>');
  chart.setAttribute('viewBox','0 0 '+W+' '+H);
  chart.innerHTML=parts.join('');
  const fmtTime=t=>{try{return new Date(Number(t)).toLocaleString('fa-IR',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});}catch(_){return '—';}};
