@@ -158,7 +158,20 @@ class ScalpCandidate:
 def _datetime(value: Any) -> datetime:
     if isinstance(value, datetime):
         return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
-    parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    # Calendar feeds commonly expose event_at_ms as Unix milliseconds;
+    # generic timestamp/ts fields may be Unix seconds or milliseconds.
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        numeric = float(value)
+        if not math.isfinite(numeric):
+            raise ValueError("INVALID_UNIX_TIMESTAMP")
+        seconds = numeric / 1000.0 if abs(numeric) >= 100_000_000_000 else numeric
+        return datetime.fromtimestamp(seconds, tz=UTC)
+    raw = str(value).strip()
+    if raw and raw.replace(".", "", 1).lstrip("+-").isdigit():
+        numeric = float(raw)
+        seconds = numeric / 1000.0 if abs(numeric) >= 100_000_000_000 else numeric
+        return datetime.fromtimestamp(seconds, tz=UTC)
+    parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
     return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
 
 
