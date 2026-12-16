@@ -147,3 +147,17 @@ def test_legacy_invalid_sell_stop_is_quarantined_not_counted_as_sl(tmp_path, mon
     listed = history.list_signal_history(path=db)
     assert listed["items"][0]["status"] == "INVALID_STOP_GEOMETRY"
     assert listed["items"][0]["history_integrity"]["outcome_not_reconstructed"] is True
+
+
+
+def test_non_actionable_meta_states_are_not_published_as_open_history(tmp_path, monkeypatch):
+    monkeypatch.setattr(history.time, "time", lambda: 1_800_000_000)
+    for state in ("WATCHLIST", "REVIEW", "REJECTED", "VETOED", "BLOCKED", "RESEARCH_ONLY"):
+        db = str(tmp_path / f"{state.lower()}.sqlite3")
+        analysis = _analysis()
+        analysis["symbols"]["EURUSD"]["signals"][0]["meta_decision"] = {"state": state}
+        result = history.update_signal_history(
+            analysis, {"quotes": {"EURUSD": {"bid": 1.1000, "ask": 1.1002}}}, db
+        )
+        assert result["created_count"] == 0, state
+        assert history.list_signal_history(path=db)["total"] == 0, state
