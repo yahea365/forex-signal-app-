@@ -77,9 +77,14 @@ def record_candidates(analysis: dict[str,Any], scan_signature: str, path: str|No
             stop_distance = round(abs(entry - stop) / pip_size, 1) if stop is not None else None
             target_distances = [round(abs(target - entry) / pip_size, 1) for target in targets]
             setup_id = str(d.get("setup_id") or "").strip()
+            thesis_id = str(d.get("thesis_id") or "").strip()
+            # Preserve distinct entry levels within the same source candle while
+            # tolerating sub-pip quote drift across repeated scans.
+            entry_bucket = int(round(entry / pip_size))
             identity_material = json.dumps([
-                "observer-opportunity-v2", symbol, cycle, engine, direction,
-                identity_time, setup_id, stop_distance, target_distances,
+                "observer-opportunity-v3", symbol, cycle, engine, direction,
+                identity_time, thesis_id, setup_id, entry_bucket,
+                stop_distance, target_distances,
             ], ensure_ascii=False, separators=(",", ":"), allow_nan=False)
             ident=hashlib.sha256(identity_material.encode("utf-8")).hexdigest()[:32]
             requested_ttl = d.get("expires_minutes")
