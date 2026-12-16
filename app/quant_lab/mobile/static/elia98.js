@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=value=>Number.isFinite(Number(value))?Number(value).toFixed(5):'—';
-const SIZE_KEY='elia98_signal_card_size_v1';
+const SIZE_KEY='elia98_signal_card_size_v1';\nconst apiBase=()=>String((window.FX_RUNTIME_CONFIG||{}).apiBaseUrl||'').replace(/\\/$/,'');
 function setCardSize(value){const root=$('elia98Root');root.classList.remove('elia98-size-small','elia98-size-medium','elia98-size-large');root.classList.add('elia98-size-'+(value||'medium'));try{localStorage.setItem(SIZE_KEY,value||'medium');}catch(_){}}
 function loadCardSize(){let value='medium';try{value=localStorage.getItem(SIZE_KEY)||'medium';}catch(_){}const control=$('elia98CardSize');if(control){control.value=value;setCardSize(value);control.addEventListener('change',()=>setCardSize(control.value));}}
 function renderSignalCard(item){
@@ -16,7 +16,7 @@ function renderSignalCard(item){
 async function refreshResearchEngines(){
  const target=$('engineGrid');if(!target)return;
  try{
-  const response=await fetch('/api/elia98/research-engines',{method:'GET',cache:'no-store',headers:{'Accept':'application/json'}});
+  const response=await fetch(apiBase()+'/api/elia98/research-engines',{method:'GET',cache:'no-store',headers:{'Accept':'application/json'}});
   if(!response.ok)throw new Error('HTTP '+response.status);
   const data=await response.json();
   const labels={E1:'دینامیک قیمت',E2:'ساختار موج',E3:'موجک',E4:'نقاط چرخش',E5:'رژیم و چرخه',E6:'تحلیل آماری',E7:'زمینه بین‌بازاری',E8:'عدم‌قطعیت'};
@@ -29,7 +29,7 @@ async function refreshResearchEngines(){
 async function refreshResearchLedger(){
  const target=$('researchLedger');if(!target)return;
  try{
-  const response=await fetch('/api/elia98/research-manifest',{method:'GET',cache:'no-store',headers:{'Accept':'application/json'}});
+  const response=await fetch(apiBase()+'/api/elia98/research-manifest',{method:'GET',cache:'no-store',headers:{'Accept':'application/json'}});
   if(!response.ok)throw new Error('HTTP '+response.status);
   const manifest=await response.json(),families=manifest.scientific_families||[],methods=manifest.method_identity_ledger||{},architecture=manifest.research_architecture||{},methodRows=architecture.methods||[],blocks=manifest.additional_research_blocks||[],audit=manifest.audit_and_acceptance||{};
   target.innerHTML='<div class="elia98-output-row"><b>ساختار علمی</b><small>۵ خانواده · معماری ۵×۱۲ · ماتریس ۱۲×۱۲</small><span>ثبت شد</span></div>'+families.map(x=>'<div class="elia98-output-row"><b>'+esc(x.family)+'. '+esc(x.name)+'</b><small>'+esc(x.status)+'</small></div>').join('')+'<div class="elia98-output-row"><b>شناسه روش‌ها</b><small>METHOD-001 تا METHOD-070 · بدون بازنام‌گذاری</small></div>'+'<div class="elia98-output-row"><b>معماری ۱۲×۵</b><small>'+esc(architecture.disciplinary_architecture?.cell_count??60)+' جایگاه در پنج خانواده · '+esc(architecture.disciplinary_architecture?.status||'')+'</small></div>'+'<div class="elia98-output-row"><b>ماتریس ۱۲×۱۲</b><small>'+esc(architecture.interaction_matrix?.cell_count??144)+' خانه · '+esc(architecture.interaction_matrix?.status||'')+'</small></div>'+Object.entries(methods).map(([id,x])=>'<div class="elia98-output-row"><b>'+esc(id)+'</b><small>'+esc(x.name||x.note||'')+'</small><span>'+esc(x.status)+'</span></div>').join('')+methodRows.map(x=>'<div class="elia98-output-row"><b>'+esc(x.method_id)+'</b><small>'+esc(x.historical_name||x.provenance_note||'هویت در انتظار سند اصلی')+'</small><span>'+esc(x.status)+' · '+esc(x.implementation_status)+'</span></div>').join('')+blocks.map(x=>'<div class="elia98-output-row"><b>'+esc(x.name)+'</b><small>'+esc((x.scope||[]).join(' · '))+'</small><span>'+esc(x.status)+'</span></div>').join('')+'<div class="elia98-output-row"><b>آخرین مرحلهٔ ثبت‌شده</b><small>'+esc(audit.latest_documented_stage||'نامشخص')+' · '+esc((audit.latest_stage_record?.scope||[]).join('؛ '))+'</small><span>'+esc(audit.latest_stage_record?.status||'')+'</span></div>'+'<div class="elia98-output-row"><b>وضعیت AUDIT-096 تا 104</b><small>تعریف‌شده؛ اجرای تجربی و پذیرش علمی مستقل لازم است</small><span>'+esc(audit['status_of_AUDIT-096..104']||'')+'</span></div>'+'<div class="elia98-output-row"><b>اعتبار تجربی</b><small>آزمون‌های طراحی‌شده: '+esc(audit.test_inventory?.designed_tests??0)+'</small><span>آزمون تجربی تأییدشده: '+esc(audit.test_inventory?.experimentally_validated_tests_recorded??0)+'</span></div>';
@@ -37,7 +37,7 @@ async function refreshResearchLedger(){
 }
 async function refresh(){
  try{
-  const response=await fetch('/api/elia98/status',{method:'GET',cache:'no-store',headers:{'Accept':'application/json'}});
+  const response=await fetch(apiBase()+'/api/elia98/status',{method:'GET',cache:'no-store',headers:{'Accept':'application/json'}});
   if(!response.ok)throw new Error('HTTP '+response.status);
   const data=await response.json();
   $('moduleState').textContent=data.state==='WAIT_DATA'?'داده معتبر در دسترس نیست':(data.state==='SHADOW_RUNNING'?'هشت موتور در حالت پژوهشی آزمایشی فعال‌اند':'داده معتبر در دسترس نیست؛ موتورها منتظر داده‌اند');
@@ -47,5 +47,5 @@ async function refresh(){
  }catch(error){$('moduleState').textContent='اتصال وضعیت ناموفق';$('engineGrid').innerHTML='<p class="elia98-muted">وضعیت ماژول دریافت نشد؛ هیچ سیگنالی ساخته نشده است. '+esc(error.message)+'</p>';$('outputTable').innerHTML='';}
 }
 loadCardSize();
-(async()=>{try{await fetch('/api/elia98/market-snapshot',{method:'GET',cache:'no-store'});}catch(_e){}await refresh();await refreshResearchLedger();})();
+(async()=>{try{await fetch(apiBase()+'/api/elia98/market-snapshot',{method:'GET',cache:'no-store'});}catch(_e){}await refresh();await refreshResearchLedger();})();
 })();
