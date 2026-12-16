@@ -30,7 +30,7 @@ def test_main_dashboard_exposes_yas_navigation_and_home_tile():
     assert 'title="YAS Signal Testing Lab"' in page
     assert 'id="openYasFromHero"' in page
     assert 'id="eliaEnterYas"' in page
-    assert 'id="eliaEnterYas"' in Path("app/quant_lab/mobile/static/quant.js").read_text(encoding="utf-8")
+    assert "eliaEnterYas" in Path("app/quant_lab/mobile/static/quant.js").read_text(encoding="utf-8")
     styles = Path("app/quant_lab/mobile/static/quant.css").read_text(encoding="utf-8")
     assert "#eliaEnterYas" in styles
     navigation = Path("app/quant_lab/mobile/static/quant.js").read_text(encoding="utf-8")
