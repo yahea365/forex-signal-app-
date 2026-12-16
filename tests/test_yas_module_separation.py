@@ -22,7 +22,7 @@ def test_main_dashboard_exposes_yas_navigation_and_home_tile():
     assert 'data-tab="yas"' in page
     assert 'data-home-tab="yas"' in page
     assert 'id="panel-yas"' in page
-    assert 'data-src="/yas.html"' in page
+    assert 'data-src="./yas.html"' in page
 
 
 def test_yas_page_is_separate_and_declares_no_trade_execution():
