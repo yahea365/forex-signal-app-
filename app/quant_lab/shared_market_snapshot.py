@@ -43,7 +43,7 @@ def _shared_quant_snapshot(cache: dict[str, Any] | None = None) -> tuple[dict[st
         )
         normalized = {
             "provider": "ELIA_QUANT_SHARED_READ_ONLY",
-            "snapshot_id": str(cache.get("updated_at_ms") or received),
+            "snapshot_id": str(received),
             "received_at_ms": int(received),
             "quotes": pair_quotes,
             "bars": pair_bars,
