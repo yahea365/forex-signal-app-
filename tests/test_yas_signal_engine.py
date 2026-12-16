@@ -76,3 +76,43 @@ def test_yas_rejects_unsupported_symbol():
         assert "ONLY" in str(exc)
     else:
         raise AssertionError("USDJPY must not be enabled in YAS")
+
+
+def test_swing_emits_only_from_confirmed_bullish_fib_leg():
+    close = pd.Series(
+        list(np.linspace(1.0, 1.08, 68))
+        + [1.078, 1.075, 1.070, 1.075, 1.080, 1.090, 1.105, 1.120, 1.110, 1.100]
+        + list(np.linspace(1.099, 1.08905, 22)),
+        dtype=float,
+    )
+    frame = pd.DataFrame({
+        "open": close,
+        "high": close + 0.0002,
+        "low": close - 0.0002,
+        "close": close,
+    })
+    frame.index = pd.date_range("2026-01-01", periods=len(frame), freq="4h", tz="UTC")
+    signal = SignalEngine("EURUSD").swing_signal(frame)
+    assert signal.is_valid
+    assert signal.direction is Direction.BUY
+    assert signal.mode is Mode.SWING
+    assert signal.sl < signal.entry < signal.tp
+    assert signal.reward_risk == 2.0
+    assert signal.state == "RESEARCH_SIGNAL"
+    assert signal.to_dict()["execution_enabled"] is False
+
+
+def test_swing_rejects_non_chronological_or_duplicate_bars():
+    close = pd.Series(np.linspace(1.05, 1.10, 80), dtype=float)
+    frame = pd.DataFrame({
+        "open": close,
+        "high": close + 0.0002,
+        "low": close - 0.0002,
+        "close": close,
+    })
+    frame.index = pd.date_range("2026-01-01", periods=len(frame), freq="4h", tz="UTC")
+    shuffled = frame.copy()
+    shuffled.index = list(shuffled.index[:-1]) + [shuffled.index[-2]]
+    result = SignalEngine("GBPUSD").swing_signal(shuffled)
+    assert not result.is_valid
+    assert result.reason == "BARS_NOT_STRICTLY_CHRONOLOGICAL"
