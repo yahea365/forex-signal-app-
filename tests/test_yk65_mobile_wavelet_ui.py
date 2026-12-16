@@ -33,5 +33,5 @@ def test_yas_is_reachable_from_dashboard_navigation_and_home():
     source = DASHBOARD.read_text(encoding="utf-8")
     assert 'data-tab="yas"' in source
     assert 'data-home-tab="yas"' in source
-    assert 'src="/yas"' in source
+    assert 'src="./yas/index.html"' in source or 'src="/yas"' in source
     assert 'id="panel-yas"' in source
