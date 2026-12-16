@@ -3,6 +3,7 @@ from pathlib import Path
 from app.quant_lab.elia98.router import router as elia98_router
 from app.quant_lab.yk65.router import router as yk65_router
 from app.quant_lab.yas.router import router as yas_router
+from app.quant_lab.api import app as quant_app
 
 
 def _paths(router):
@@ -22,7 +23,7 @@ def test_main_dashboard_exposes_yas_navigation_and_home_tile():
     assert 'data-tab="yas"' in page
     assert 'data-home-tab="yas"' in page
     assert 'id="panel-yas"' in page
-    assert 'src="./yas/index.html"' in page
+    assert 'data-src="/yas.html"' in page
 
 
 def test_yas_page_is_separate_and_declares_no_trade_execution():
@@ -30,6 +31,12 @@ def test_yas_page_is_separate_and_declares_no_trade_execution():
     assert "آزمایشگاه مستقل تست سیگنال" in page
     assert "NO AUTO-TRADE" in page
     assert "/static/yas.js" in page
+
+
+def test_yas_mobile_page_has_same_origin_dashboard_routes():
+    paths = {route.path for route in quant_app.routes}
+    assert "/yas.html" in paths
+    assert "/yas/index.html" in paths
 
 
 def test_android_bundle_workflow_copies_yas_route_into_both_apks():
