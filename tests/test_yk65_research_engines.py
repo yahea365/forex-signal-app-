@@ -66,3 +66,22 @@ def test_yk65_research_bars_retain_long_weekend_closure():
         row["ts"] += 48 * 60 * 60 * 1000
     snapshot = {"bars": {"EURUSD": {"M5": rows}}}
     assert len(_validated_bars(snapshot, "EURUSD", "M5")) == 80
+
+
+def test_yk65_research_bars_reject_future_dated_candle():
+    rows = _bars(300_000)
+    received_at_ms = rows[-1]["ts"] - 1
+    snapshot = {
+        "received_at_ms": received_at_ms,
+        "bars": {"EURUSD": {"M5": rows}},
+    }
+    assert _validated_bars(snapshot, "EURUSD", "M5") is None
+
+
+def test_yk65_research_bars_allow_latest_candle_at_receive_time():
+    rows = _bars(300_000)
+    snapshot = {
+        "received_at_ms": rows[-1]["ts"],
+        "bars": {"EURUSD": {"M5": rows}},
+    }
+    assert len(_validated_bars(snapshot, "EURUSD", "M5")) == len(rows)
