@@ -17,6 +17,8 @@ def test_shared_snapshot_receive_clock_ignores_news_only_cache_refresh():
 
     assert snapshot is not None
     assert snapshot["received_at_ms"] == market_ts
+    assert snapshot["snapshot_id"] == str(market_ts)
+    assert status["snapshot_id"] == str(market_ts)
     assert status["last_success_ms"] == market_ts
 
 
