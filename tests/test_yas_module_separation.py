@@ -24,6 +24,10 @@ def test_main_dashboard_exposes_yas_navigation_and_home_tile():
     assert 'data-home-tab="yas"' in page
     assert 'id="panel-yas"' in page
     assert 'src="/yas/index.html"' in page
+    # Keep YAS immediately discoverable on narrow phone screens.
+    assert page.index('data-tab="yas"') < page.index('data-tab="signals"')
+    assert page.index('data-home-tab="yas"') < page.index('data-home-tab="signals"')
+    assert 'title="YAS Signal Testing Lab"' in page
 
 
 def test_yas_page_is_separate_and_declares_no_trade_execution():
