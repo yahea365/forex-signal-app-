@@ -1,0 +1,48 @@
+name: YK65 wave-scale regression
+
+on:
+  push:
+    branches:
+      - yk65-wave-scale-threshold-20261216
+    paths:
+      - "app/quant_lab/yk65/**"
+      - "app/quant_lab/mobile/static/yk65.js"
+      - "tests/test_yk65_multilayer_future_path.py"
+      - ".github/workflows/yk65-wave-scale-ci.yml"
+  pull_request:
+    branches:
+      - yk65-wave-wavelet-elia143-20261216
+    paths:
+      - "app/quant_lab/yk65/**"
+      - "app/quant_lab/mobile/static/yk65.js"
+      - "tests/test_yk65_multilayer_future_path.py"
+      - ".github/workflows/yk65-wave-scale-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: yk65-wave-scale-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-app.txt
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-app.txt
+      - name: Compile YK65 Python modules
+        run: python -m compileall -q app/quant_lab/yk65
+      - name: Run YK65 multilayer regression tests
+        run: python -m pytest -q tests/test_yk65_multilayer_future_path.py
+      - name: Check YK65 browser JavaScript syntax
+        run: node --check app/quant_lab/mobile/static/yk65.js
