@@ -86,6 +86,11 @@ jobs:
       - name: Test native bundle asset resolver
         run: python -m unittest discover -s tests -p "test_native_bundle_audit.py"
 
+      - name: Test YAS numerical signal engine
+        run: |
+          python -m pip install --disable-pip-version-check numpy pandas pytest
+          python -m pytest -q tests/test_yas_signal_engine.py
+
       - name: Prepare ELIA QUANT offline assets and audit
         if: ${{ github.ref != 'refs/heads/yk65-wave-wavelet-elia143-20261216' && github.head_ref != 'yk65-wave-wavelet-elia143-20261216' }}
         run: |
