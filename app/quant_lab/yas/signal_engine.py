@@ -178,6 +178,21 @@ def _latest_bearish_impulse(pivot_highs, pivot_lows):
     return max(preceding_highs, key=lambda point: point[0]), low_point
 
 
+def _reversal_reclaim_confirmed(frame: pd.DataFrame, direction: Direction) -> bool:
+    """Require a completed directional candle to reclaim the prior bar extreme."""
+    if len(frame) < 2:
+        return False
+    previous = frame.iloc[-2]
+    current = frame.iloc[-1]
+    if direction is Direction.BUY:
+        return bool(current["close"] > current["open"] and
+                    current["close"] > previous["high"])
+    if direction is Direction.SELL:
+        return bool(current["close"] < current["open"] and
+                    current["close"] < previous["low"])
+    return False
+
+
 def last_swings(high: pd.Series, low: pd.Series,
                 window: int = 5) -> tuple[Optional[float], Optional[float]]:
     """Return latest confirmed swing high and low; no unconfirmed right-edge pivot."""
@@ -296,6 +311,8 @@ class SignalEngine:
             fib_entry = high_p[1] - (high_p[1] - low_p[1]) * self.fib_level
             if abs(close - fib_entry) > tol:
                 return self._empty(Mode.SWING, "PRICE_OUTSIDE_FIB_RETRACE")
+            if not _reversal_reclaim_confirmed(h4, Direction.BUY):
+                return self._empty(Mode.SWING, "BULLISH_RECLAIM_NOT_CONFIRMED")
             entry, sl = close, low_p[1] - self.swing_sl_buf_pip * self.pip
             if sl >= entry:
                 return self._empty(Mode.SWING, "INVALID_BUY_STOP")
@@ -311,6 +328,8 @@ class SignalEngine:
             fib_entry = low_p[1] + (high_p[1] - low_p[1]) * self.fib_level
             if abs(close - fib_entry) > tol:
                 return self._empty(Mode.SWING, "PRICE_OUTSIDE_FIB_RETRACE")
+            if not _reversal_reclaim_confirmed(h4, Direction.SELL):
+                return self._empty(Mode.SWING, "BEARISH_RECLAIM_NOT_CONFIRMED")
             entry, sl = close, high_p[1] + self.swing_sl_buf_pip * self.pip
             if sl <= entry:
                 return self._empty(Mode.SWING, "INVALID_SELL_STOP")
