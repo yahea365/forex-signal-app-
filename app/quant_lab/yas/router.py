@@ -19,6 +19,7 @@ _FRAMES = {"SCALP": {"M5": 300_000, "H1": 3_600_000},
            "SWING": {"H4": 14_400_000}}
 
 
+@router.get("/yas/index.html", include_in_schema=False, name="yas_page_bundle")
 @router.get("/yas", include_in_schema=False, name="yas_page")
 def yas_page():
     return FileResponse(MOBILE_DIR / "yas.html")
