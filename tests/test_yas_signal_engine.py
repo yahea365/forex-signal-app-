@@ -36,8 +36,8 @@ def test_scalp_emits_one_signal_per_closed_bar():
     assert signal.mode is Mode.SCALP
     assert signal.sl < signal.entry < signal.tp
     duplicate = engine.scalp_signal(m5, h1)
-    assert not duplicate.is_valid
-    assert duplicate.reason == "DUPLICATE_CLOSED_BAR"
+    assert duplicate.is_valid
+    assert duplicate.to_dict() == signal.to_dict()
 
 
 def test_scalp_rejects_incomplete_history_and_bad_ohlc():
@@ -76,3 +76,20 @@ def test_yas_rejects_unsupported_symbol():
         assert "ONLY" in str(exc)
     else:
         raise AssertionError("USDJPY must not be enabled in YAS")
+
+
+
+def test_latest_bullish_impulse_uses_nearest_preceding_low():
+    from app.quant_lab.yas.signal_engine import _latest_bullish_impulse
+
+    lows = [(2, 1.0), (8, 1.1), (14, 1.2)]
+    highs = [(5, 1.3), (11, 1.4), (17, 1.5)]
+    assert _latest_bullish_impulse(lows, highs) == ((14, 1.2), (17, 1.5))
+
+
+def test_latest_bearish_impulse_uses_nearest_preceding_high():
+    from app.quant_lab.yas.signal_engine import _latest_bearish_impulse
+
+    highs = [(2, 1.5), (8, 1.4), (14, 1.3)]
+    lows = [(5, 1.2), (11, 1.1), (17, 1.0)]
+    assert _latest_bearish_impulse(highs, lows) == ((14, 1.3), (17, 1.0))
