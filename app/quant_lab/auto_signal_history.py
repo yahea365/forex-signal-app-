@@ -359,7 +359,8 @@ def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = 
               "model_version": raw.get("model_version"), "motor_observers": raw.get("motor_observers") or [],
               "entry": r["entry"], "stop_loss": r["stop_loss"], "take_profits": json.loads(r["take_profits_json"]),
               "current_target": r["current_target"], "status": r["status"], "outcome_price": r["outcome_price"],
-              "reason": r["reason"], "exit_committee": raw.get("exit_committee") or {}})
+              "reason": r["reason"], "exit_committee": raw.get("exit_committee") or {},
+              "history_integrity": raw.get("history_integrity") or {}})
     finally:
         con.close()
     return {"total": total, "open": open_count, "items": items,
