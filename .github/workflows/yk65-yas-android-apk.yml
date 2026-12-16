@@ -133,6 +133,11 @@ jobs:
           profile: pixel_6
           script: |
             set -euo pipefail
+            gradle --no-daemon connectedOnlineDebugAndroidTest \
+              -PfxApplicationId=app.elia.quant \
+              -PfxAppName="ELIA QUANT" \
+              -PfxVersionCode=35 -PfxVersionName=1.4.8 \
+              -PfxApiBaseUrl="$ELIA_QUANT_ANDROID_API_BASE_URL"
             adb install -r android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk
             adb shell monkey -p app.elia.quant 1
             sleep 10
