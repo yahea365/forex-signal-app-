@@ -318,7 +318,7 @@ def run_research_engines(snapshot: dict[str, Any] | None) -> list[dict[str, Any]
                                      state="WAIT", reason="ENGINE_INPUT_VALIDATION_FAILED")
                 item["engine_name"] = next(name for eid, _key, name in ENGINE_SPECS if eid == engine_id)
                 if bars is not None and engine_id in {"E2", "E3", "E6"}:
-                    item["chart_series"] = [{"ts": bar["ts"], "open": bar["open"], "high": bar["high"], "low": bar["low"], "close": bar["close"]} for bar in bars[-120:]]
+                    item["chart_series"] = [{"ts": bar["ts"], "close": bar["close"]} for bar in bars[-120:]]
                 if bars is not None and engine_id == "E6":
                     path = (item.get("probabilistic_price_path") or {}).get("path_quantiles") or []
                     if path:
