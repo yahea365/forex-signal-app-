@@ -6,6 +6,7 @@ on:
     paths:
       - "app/quant_lab/scalping.py"
       - "app/quant_lab/auto_signal_history.py"
+      - "app/quant_lab/mobile/static/quant.js"
       - "tests/test_quant_scalping.py"
       - "tests/test_quant_signal_lifecycle.py"
       - ".github/workflows/integrated-signal-safety-ci.yml"
@@ -38,8 +39,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Check mobile signal-card JavaScript
-        run: node --check app/quant_lab/mobile/static/quant.js
+      - name: Check mobile JavaScript modules
+        run: |
+          node --check app/quant_lab/mobile/static/quant.js
+          node --check app/quant_lab/mobile/static/yk65.js
+          node --check app/quant_lab/mobile/static/yas.js
       - name: Compile signal modules
         run: python -m py_compile app/quant_lab/scalping.py app/quant_lab/auto_signal_history.py
       - name: Run stop geometry and lifecycle regressions
