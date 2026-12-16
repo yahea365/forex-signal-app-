@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from app.quant_lab.yk65.multilayer_future_path import build_multilayer_future_path
 
 
@@ -71,3 +73,31 @@ def test_yk65_missing_sub_30_minute_data_is_partial_not_fabricated():
     assert by_frame["M15"]["state"] == "WAIT"
     assert by_frame["M5"]["state"] == "WAIT"
     assert by_frame["M15"]["points"] == []
+
+
+
+def test_yk65_suppresses_wave_pivots_below_timeframe_threshold():
+    snapshot = {
+        "snapshot_id": "low-excursion",
+        "bars": {
+            "EURUSD": {
+                "D1": _bars(86_400_000),
+                "H4": _bars(14_400_000),
+                "M15": _bars(900_000),
+                "M5": _bars(300_000),
+            }
+        },
+    }
+    # Force a high-volatility reference ATR while keeping the observed return
+    # path small: no projected bend may be promoted to an independent wave.
+    with patch(
+        "app.quant_lab.yk65.multilayer_future_path._atr",
+        return_value=0.02,
+    ):
+        result = build_multilayer_future_path(snapshot, "EURUSD")
+
+    assert result["state"] == "RESEARCH_BASELINE_READY"
+    for layer in result["layers"]:
+        assert layer["wave_status"] == "BELOW_MINIMUM_WAVE_THRESHOLD"
+        assert layer["turning_candidates"] == []
+        assert layer["min_swing_price"] >= 0.02 * layer["min_swing_atr"]
