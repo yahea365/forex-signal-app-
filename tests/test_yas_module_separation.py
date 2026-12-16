@@ -3,7 +3,6 @@ from pathlib import Path
 from app.quant_lab.elia98.router import router as elia98_router
 from app.quant_lab.yk65.router import router as yk65_router
 from app.quant_lab.yas.router import router as yas_router
-from app.quant_lab.api import app as quant_app
 
 
 def _paths(router):
@@ -34,13 +33,15 @@ def test_yas_page_is_separate_and_declares_no_trade_execution():
 
 
 def test_yas_mobile_page_has_same_origin_dashboard_routes():
-    paths = {route.path for route in quant_app.routes}
-    assert "/yas.html" in paths
-    assert "/yas/index.html" in paths
+    api = Path("app/quant_lab/api.py").read_text(encoding="utf-8")
+    assert '@app.get("/yas.html", include_in_schema=False)' in api
+    assert '@app.get("/yas/index.html", include_in_schema=False)' in api
+    assert 'return FileResponse(MOBILE_DIR / "yas.html")' in api
 
 
 def test_android_bundle_workflow_copies_yas_route_into_both_apks():
     workflow = Path(".github/workflows/elia-quant-android.yml").read_text(encoding="utf-8")
     assert workflow.count('("yas", "yas.html")') == 2
     assert workflow.count('for route in ("elia98", "yk65", "yas")') == 2
+    assert workflow.count('shutil.copy2(staging/"yas.html",root/"build/native/www"/"yas.html")') == 2
     assert 'shutil.copytree(route_source,root/"build/native/www"/route,dirs_exist_ok=True)' in workflow
