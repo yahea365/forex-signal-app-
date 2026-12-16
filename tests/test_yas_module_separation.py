@@ -43,5 +43,5 @@ def test_android_bundle_workflow_copies_yas_route_into_both_apks():
     workflow = Path(".github/workflows/elia-quant-android.yml").read_text(encoding="utf-8")
     assert workflow.count('("yas", "yas.html")') == 2
     assert workflow.count('for route in ("elia98", "yk65", "yas")') == 2
-    assert workflow.count('shutil.copy2(staging/"yas.html",root/"build/native/www"/"yas.html")') == 2
+    assert workflow.count('root_yas_html=(staging/"yas.html").read_text(encoding="utf-8").replace("../static/","static/")') == 2
     assert 'shutil.copytree(route_source,root/"build/native/www"/route,dirs_exist_ok=True)' in workflow
