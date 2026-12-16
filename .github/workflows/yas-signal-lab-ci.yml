@@ -2,7 +2,7 @@ name: YAS signal lab checks
 
 on:
   push:
-    branches: [feature/yk65-yas-signal-lab-20261216, feature/yas-full-signals-chart-history-20261216]
+    branches: [feature/yk65-yas-signal-lab-20261216, feature/yas-full-signals-chart-history-20261216, fix/yas-iframe-navigation-20261216, fix/yas-qodo-remediation-20261216]
     paths:
       - "app/quant_lab/yas/**"
       - "app/quant_lab/api.py"
@@ -15,6 +15,8 @@ on:
       - "app/quant_lab/mobile/static/elia98.css"
       - ".github/workflows/yas-signal-lab-ci.yml"
       - "requirements-app.txt"
+  pull_request:
+    branches: [feature/yas-full-signals-chart-history-20261216, fix/yas-iframe-navigation-20261216]
   workflow_dispatch:
 
 permissions:

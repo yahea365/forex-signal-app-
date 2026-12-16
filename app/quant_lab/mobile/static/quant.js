@@ -36,6 +36,10 @@ function activeTab(name){
   panel.setAttribute('aria-hidden',selected?'false':'true');
  });
  document.body.dataset.activeTab=name;
+ if(name==='yas'){
+  const yasFrame=document.querySelector('#panel-yas iframe[data-src]');
+  if(yasFrame&&!yasFrame.getAttribute('src'))yasFrame.setAttribute('src',yasFrame.dataset.src);
+ }
  return true;
 }
 window.eliaQuantNavigate=activeTab;
