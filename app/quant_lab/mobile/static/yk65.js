@@ -23,35 +23,51 @@ function renderWave(rows,wave){
  const last=data[data.length-1];label.textContent='نمودار کندلی OHLC واقعی با محور قیمت و زمان · '+data.length+' کندل · قیمت آخر '+fmt(last.close)+' · '+pivots.length+' پیوت تاریخی محلی'+(wave?' · جهت '+wave.direction+' · حرکت ۵ کندلی '+Number(wave.five_bar_log_move).toFixed(6)+' · حرکت ۲۰ کندلی '+Number(wave.twenty_bar_log_move).toFixed(6):'')+'؛ پیوت‌ها فقط از تاریخچه بسته‌شده استخراج شده‌اند.';
 }
 function renderWavelet(w,chartRows){
- const energy=(w||{}).detail_energy||{},keys=[1,2,4,8],valid=(chartRows||[]).filter(r=>Number.isFinite(Number(r.close))&&Number(r.close)>0&&Number.isFinite(Number(r.ts))).sort((a,b)=>Number(a.ts)-Number(b.ts));
- const svg=$('ykWaveletChart'),label=$('ykWaveletText'),W=900,H=520,left=88,right=22,top=14,lane=122;
+ const energy=(w||{}).detail_energy||{},keys=[1,2,4,8],valid=(chartRows||[]).filter(r=>Number.isFinite(Number(r.close))&&Number(r.close)>0&&Number.isFinite(Number(r.ts))).sort((a,b)=>Number(a.ts)-Number(b.ts)).slice(-128);
+ const svg=$('ykWaveletChart'),label=$('ykWaveletText'),W=900,H=650,left=92,right=24,top=14,priceLane=150,detailLane=112;
  svg.setAttribute('viewBox','0 0 '+W+' '+H);
- if(!valid.length||!(w||{}).transform){svg.innerHTML='<text x="450" y="250" fill="#e9bc48" text-anchor="middle">داده معتبر موجک در دسترس نیست</text>';label.textContent='برای نمایش ضرایب موجک، سری قیمت واقعی و خروجی تبدیل Haar لازم است.';return;}
- const returns=[];
- for(let i=1;i<valid.length;i++){const a=Number(valid[i-1].close),b=Number(valid[i].close);if(a>0&&b>0)returns.push({value:Math.log(b/a),ts:Number(valid[i].ts)});}
- const recent=returns.slice(-128),parts=['<rect x="0" y="0" width="'+W+'" height="'+H+'" rx="10" fill="#091726"/>'];
+ if(valid.length<3||!(w||{}).transform){svg.innerHTML='<text x="450" y="250" fill="#e9bc48" text-anchor="middle">داده معتبر موجک در دسترس نیست</text>';label.textContent='برای نمودار قیمت‌دار موجک، دست‌کم سه کندل واقعی با زمان معتبر و خروجی تبدیل Haar لازم است.';return;}
+ const minPrice=Math.min(...valid.map(r=>Number.isFinite(Number(r.low))?Number(r.low):Number(r.close))),maxPrice=Math.max(...valid.map(r=>Number.isFinite(Number(r.high))?Number(r.high):Number(r.close)));
+ const pricePad=(maxPrice-minPrice||Math.max(Math.abs(maxPrice)*0.0001,0.00001))*0.08,pLo=minPrice-pricePad,pHi=maxPrice+pricePad;
+ const t0=Number(valid[0].ts),t1=Number(valid[valid.length-1].ts),tSpan=t1-t0;
+ const xTime=ts=>left+(tSpan>0?(Number(ts)-t0)/tSpan:0.5)*(W-left-right);
+ const yPrice=p=>top+priceLane-22-((p-pLo)/(pHi-pLo))*(priceLane-42);
+ const parts=['<rect x="0" y="0" width="'+W+'" height="'+H+'" rx="10" fill="#091726"/>'];
+ // Price reference panel: real completed close prices, with high/low envelope.
+ const pTop=top,pBottom=top+priceLane-22;
+ parts.push('<rect x="8" y="'+pTop+'" width="884" height="'+(priceLane-6)+'" rx="8" fill="#0a192a" stroke="#29415d"/>');
+ for(let g=0;g<=4;g++){const value=pHi-(pHi-pLo)*g/4,y=yPrice(value);parts.push('<path d="M'+left+' '+y+'H'+(W-right)+'" stroke="#29415d" stroke-dasharray="3 5"/><text x="'+(left-8)+'" y="'+(y+3)+'" fill="#9ab0c8" font-size="10" text-anchor="end">'+fmt(value)+'</text>');}
+ const pricePts=valid.map(r=>xTime(r.ts)+','+yPrice(Number(r.close))).join(' ');
+ parts.push('<polyline points="'+pricePts+'" fill="none" stroke="#49d6a0" stroke-width="2.2" stroke-linejoin="round"/>');
+ valid.forEach(r=>{const x=xTime(r.ts),c=Number(r.close);parts.push('<circle cx="'+x+'" cy="'+yPrice(c)+'" r="1.8" fill="#d9f7e9"/>');});
+ const last=valid[valid.length-1],lastX=xTime(last.ts),lastY=yPrice(Number(last.close));
+ parts.push('<circle cx="'+lastX+'" cy="'+lastY+'" r="4" fill="#f3c66b"/><text x="18" y="'+(pTop+18)+'" fill="#eaf4ff" font-size="12" font-weight="700">قیمت واقعی · Close</text><text x="'+(W-right-2)+'" y="'+(lastY-8)+'" fill="#f3c66b" font-size="10" text-anchor="end">'+fmt(last.close)+'</text>');
+ // Time ticks are shared by the real-price panel and each Haar detail scale.
+ const tickIndices=[0,Math.floor((valid.length-1)/2),valid.length-1];
+ const timeLabel=ts=>new Date(Number(ts)).toLocaleString('fa-IR',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
+ tickIndices.forEach((i,j)=>{const x=xTime(valid[i].ts),anchor=j===0?'start':j===2?'end':'middle',t=esc(timeLabel(valid[i].ts));parts.push('<text x="'+x+'" y="'+(pTop+priceLane-10)+'" fill="#9ab0c8" font-size="9" text-anchor="'+anchor+'">'+t+'</text>');});
+ const returns=[];for(let i=1;i<valid.length;i++){const a=Number(valid[i-1].close),b=Number(valid[i].close);if(a>0&&b>0)returns.push({value:Math.log(b/a),ts:Number(valid[i].ts)});}
  keys.forEach((scale,idx)=>{
-  const block=2*scale,start=recent.length-(Math.floor(recent.length/block)*block),coeff=[];
-  for(let offset=start;offset+block<=recent.length;offset+=block){
-   const leftBlock=recent.slice(offset,offset+scale),rightBlock=recent.slice(offset+scale,offset+block);
+  const block=2*scale,start=returns.length-(Math.floor(returns.length/block)*block),coeff=[];
+  for(let offset=start;offset+block<=returns.length;offset+=block){
+   const leftBlock=returns.slice(offset,offset+scale),rightBlock=returns.slice(offset+scale,offset+block);
    if(leftBlock.length!==scale||rightBlock.length!==scale)continue;
-   const mean=a=>a.reduce((s,p)=>s+p.value,0)/a.length;
+   const mean=a=>a.reduce((sum,p)=>sum+p.value,0)/a.length;
    coeff.push({value:(mean(leftBlock)-mean(rightBlock))/Math.sqrt(2),ts:rightBlock[rightBlock.length-1].ts});
   }
-  const y0=top+idx*lane,mid=y0+58;
-  parts.push('<rect x="8" y="'+y0+'" width="884" height="114" rx="8" fill="'+(idx%2?'#0c1d30':'#0a192a')+'" stroke="#29415d"/>');
-  parts.push('<text x="18" y="'+(y0+17)+'" fill="#eaf4ff" font-size="12" font-weight="700">Haar · مقیاس '+scale+' (پنجره '+block+' بازده)</text>');
-  if(coeff.length<2){parts.push('<text x="450" y="'+(mid+4)+'" fill="#e9bc48" text-anchor="middle">برای این مقیاس، تاریخچه کافی نیست</text>');return;}
-  const maxAbs=Math.max(...coeff.map(p=>Math.abs(p.value)),1e-12),x0=left,x1=W-right,step=(x1-x0)/(coeff.length-1),Y=v=>mid-(v/maxAbs)*34;
+  const y0=top+priceLane+idx*detailLane,mid=y0+53;
+  parts.push('<rect x="8" y="'+y0+'" width="884" height="104" rx="8" fill="'+(idx%2?'#0c1d30':'#0a192a')+'" stroke="#29415d"/>');
+  parts.push('<text x="18" y="'+(y0+16)+'" fill="#eaf4ff" font-size="11" font-weight="700">Haar · مقیاس '+scale+' · '+block+' بازده</text>');
+  if(coeff.length<2){parts.push('<text x="450" y="'+(mid+4)+'" fill="#e9bc48" text-anchor="middle">تاریخچه کافی نیست</text>');return;}
+  const maxAbs=Math.max(...coeff.map(p=>Math.abs(p.value)),1e-12),x0=left,x1=W-right,Y=v=>mid-(v/maxAbs)*29;
   parts.push('<path d="M'+x0+' '+mid+'H'+x1+'" stroke="#7890aa" stroke-dasharray="3 4"/>');
-  const pts=coeff.map((p,i)=>(x0+i*step)+','+Y(p.value)).join(' ');
+  const pts=coeff.map(p=>xTime(p.ts)+','+Y(p.value)).join(' ');
   parts.push('<polyline points="'+pts+'" fill="none" stroke="#55c8ff" stroke-width="1.8" stroke-linejoin="round"/>');
-  coeff.forEach((p,i)=>{const x=x0+i*step,y=Y(p.value);parts.push('<circle cx="'+x+'" cy="'+y+'" r="2" fill="#8de8d0"/>');});
-  const first=new Date(coeff[0].ts).toLocaleString('fa-IR',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}),last=new Date(coeff[coeff.length-1].ts).toLocaleString('fa-IR',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
-  parts.push('<text x="'+x0+'" y="'+(y0+105)+'" fill="#8fa9c4" font-size="9">'+esc(first)+'</text><text x="'+x1+'" y="'+(y0+105)+'" fill="#8fa9c4" font-size="9" text-anchor="end">'+esc(last)+'</text>');
+  coeff.forEach(p=>{const x=xTime(p.ts),y=Y(p.value);parts.push('<circle cx="'+x+'" cy="'+y+'" r="2" fill="#8de8d0"/>');});
+  parts.push('<text x="'+(W-right-2)+'" y="'+(y0+31)+'" fill="#8fa9c4" font-size="9" text-anchor="end">ضریب جزئیات (بازده لگاریتمی، بدون واحد قیمت)</text>');
  });
  svg.innerHTML=parts.join('');
- label.textContent='ضرایب جزئیات Haar از بازده لگاریتمی کندل‌های بسته‌شده و به‌صورت علّی محاسبه شده‌اند؛ محور افقی زمان واقعی است. انرژی تجمیعی موتور: '+keys.map(k=>'S'+k+' '+(Number.isFinite(Number(energy['scale_'+k]))?Number(energy['scale_'+k]).toExponential(2):'—')).join(' · ')+'. این ضرایب ابزار تحلیل چندمقیاسی‌اند و به‌تنهایی پیش‌بینی یا احتمال برد نیستند.';
+ label.textContent='بالا: مسیر قیمت Close واقعی با محور عمودی قیمت و محور افقی زمان. پایین: ضرایب جزئیات Haar در مقیاس‌های 1، 2، 4 و 8، هم‌تراز با همان زمان. انرژی موتور: '+keys.map(k=>'S'+k+' '+(Number.isFinite(Number(energy['scale_'+k]))?Number(energy['scale_'+k]).toExponential(2):'—')).join(' · ')+'. ضرایب موجک بدون واحد قیمت‌اند و با نمودار قیمت اشتباه گرفته نمی‌شوند؛ خروجی پژوهشی و اعتبارسنجی‌نشده است.';
 }
 function renderFuture(path){const rows=(path||[]).filter(x=>Number.isFinite(Number(x.q50)));if(!rows.length){$('ykFutureChart').innerHTML='';$('ykFutureText').innerHTML='<div class="yk-row">مسیر آینده در دسترس نیست.</div>';return;}const lo=Math.min(...rows.map(x=>Number(x.q05))),hi=Math.max(...rows.map(x=>Number(x.q95))),span=hi-lo||1;const y=v=>220-((v-lo)/span)*185;const x=i=>30+i*640/Math.max(1,rows.length-1);const upper=rows.map((r,i)=>x(i)+','+y(Number(r.q95))).join(' '),lower=rows.slice().reverse().map((r,j)=>{const i=rows.length-1-j;return x(i)+','+y(Number(r.q05));}).join(' '),median=rows.map((r,i)=>x(i)+','+y(Number(r.q50))).join(' ');$('ykFutureChart').innerHTML='<polygon points="'+upper+' '+lower+'" fill="#5ca9ff" opacity=".18"/><polyline points="'+median+'" fill="none" stroke="#49d6a0" stroke-width="3"/><text x="30" y="18" fill="#a8bbd2">q05–q95 · مسیر میانه q50</text>';$('ykFutureText').innerHTML='<div class="yk-row">قیمت میانه افق: '+fmt(rows[rows.length-1].q50)+' · بازه q05–q95: '+fmt(rows[rows.length-1].q05)+' تا '+fmt(rows[rows.length-1].q95)+'</div><div class="yk-row">این بازه از بازنمونه‌گیری بلوکی بازده‌های OHLC گذشته ساخته شده؛ کالیبره نشده و احتمال واقعی یا توزیع نقاط برگشت نیست.</div>';}
 function renderMultiLayer(map){
