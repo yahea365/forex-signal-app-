@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#10162a"><title>YK65 · آزمایشگاه پیش‌بینی عددی آینده</title>
+<link rel="stylesheet" href="/static/elia98.css?v=0.3.6">
+<style>
+.yk-wrap{max-width:980px;margin:auto;padding:16px}.yk-head,.yk-panel{background:#13243a;border:1px solid #29415d;border-radius:14px;padding:14px;margin:12px 0}.yk-head h1{margin:0 0 8px;font-size:21px}.yk-muted{color:#a8bbd2;font-size:12px;line-height:2}.yk-controls{display:flex;gap:10px;flex-wrap:wrap}.yk-controls label{display:grid;gap:5px;font-size:12px;color:#a8bbd2;flex:1;min-width:120px}.yk-controls select,.yk-controls button{background:#203c5a;color:#fff;border:1px solid #547395;border-radius:9px;padding:10px;font:inherit}.yk-signal{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.yk-metric{background:#0b1a2a;border:1px solid #29415d;border-radius:10px;padding:10px;min-width:0}.yk-metric small{display:block;color:#a8bbd2;font-size:10px}.yk-metric strong{display:block;margin-top:7px;font-size:14px;overflow-wrap:anywhere}.yk-chart{width:100%;height:auto;display:block;background:#091726;border-radius:10px;border:1px solid #29415d}.yk-two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.yk-note{font-size:11px;color:#f2c56d;line-height:1.9}.yk-status{font-size:12px;color:#a8bbd2}.yk-list{display:grid;gap:7px}.yk-row{background:#0b1a2a;border:1px solid #29415d;border-radius:9px;padding:10px;font-size:12px;line-height:1.9;overflow-wrap:anywhere}@media(max-width:600px){.yk-two{grid-template-columns:1fr}.yk-signal{grid-template-columns:repeat(2,minmax(0,1fr))}}
+ .yk-subnav{display:flex;gap:8px;margin:12px 0}.yk-subnav button{flex:1;background:#13243a;color:#dbeafe;border:1px solid #29415d;border-radius:10px;padding:11px;font:inherit}.yk-subnav button.active{border-color:#49d6a0;color:#49d6a0}
+</style></head>
+<body><main class="yk-wrap">
+<header class="yk-head"><div class="elia98-brand">YK<span style="color:#49d6a0">65</span></div><h1>آزمایشگاه مستقل پیش‌بینی عددی آینده</h1><p class="yk-muted">هشت موتور پژوهشی YK65 · پیش‌بینی پیش‌نگر قیمت و مسیر آینده · مستقل از ELIA 98. داده فقط‌خواندنی از حافظه بازار ELIA QUANT دریافت می‌شود. هیچ سفارش بروکری ارسال نمی‌شود.</p><div class="elia98-tags"><span>EURUSD</span><span>GBPUSD</span><span>SCALP</span><span>SWING</span><span>MULTI-DAY</span><span>READ ONLY</span></div></header>
+<nav class="yk-subnav"><button type="button" class="active" data-yk-subpage="overview">پیش‌بینی عددی</button><button type="button" data-yk-subpage="wave-lab">آزمایشگاه موج و موجک</button></nav>
+<div id="ykOverview">
+<section class="yk-panel"><div class="yk-controls"><label>نماد<select id="ykSymbol"><option value="EURUSD">EUR/USD</option><option value="GBPUSD">GBP/USD</option></select></label><label>افق پیش‌بینی<select id="ykHorizon"><option value="SCALP">SCALP · M5</option><option value="SWING">SWING · H1</option><option value="MULTI_DAY">MULTI-DAY · H4</option></select></label><button id="ykRefresh" type="button">محاسبه مجدد</button></div><p id="ykStatus" class="yk-status">در انتظار داده معتبر…</p></section>
+<section class="yk-panel"><h2>سیگنال عددی پیش‌نگر YK65</h2><div id="ykSignal" class="yk-signal"><div class="yk-metric">در انتظار محاسبه</div></div><p class="yk-note">جهت و قیمت هدف، خروجی یک خط مبنای آماری پژوهشی هستند؛ امتیاز یا احتمال برد محسوب نمی‌شوند و تا اعتبارسنجی خارج از نمونه قابل معامله نیستند.</p></section>
+</div>
+<section id="ykWaveLab" class="yk-panel" hidden><h2>آزمایشگاه مستقل موج و موجک · پیش‌بینی حرکت آینده</h2><div class="yk-two"><div><h3>۱. نمودار ساختار موج</h3><svg id="ykWaveChart" class="yk-chart" viewBox="0 0 700 230" role="img" aria-label="نمودار موج قیمت واقعی"></svg><p id="ykWaveText" class="yk-muted">ساختار موج پس از دریافت کندل معتبر نمایش داده می‌شود.</p></div><div><h3>۲. نمودار ضرایب موجک Haar در مقیاس‌های زمانی</h3><svg id="ykWaveletChart" class="yk-chart" viewBox="0 0 900 520" role="img" aria-label="ضرایب موجک Haar در مقیاس‌های زمانی"></svg><p id="ykWaveletText" class="yk-muted">ضرایب جزئیات Haar روی بازده کندل‌های واقعی و زمان ثبت هر ضریب.</p></div></div>
+<div class="yk-panel"><h3>۳. نقشه چندلایه مسیر آینده و حرکت پلکانی</h3><p class="yk-muted">D1 موج بزرگ · H4 موج متوسط · M15 و M5 موجک‌های زیر ۳۰ دقیقه. خطوط، مسیرهای میانه و بازه‌های تجربی‌اند؛ کندل مصنوعی یا نقطه برگشت قطعی نیستند.</p>
+<div class="yk-two">
+<div><h4>D1 · موج بزرگ روزانه</h4><svg id="ykPathD1" class="yk-chart" viewBox="0 0 700 230" role="img" aria-label="مسیر احتمالی موج بزرگ روزانه"></svg><div id="ykPathD1Text" class="yk-list"></div></div>
+<div><h4>H4 · موج متوسط</h4><svg id="ykPathH4" class="yk-chart" viewBox="0 0 700 230" role="img" aria-label="مسیر احتمالی موج متوسط چهار ساعته"></svg><div id="ykPathH4Text" class="yk-list"></div></div>
+<div><h4>M15 · موجک پانزده دقیقه‌ای</h4><svg id="ykPathM15" class="yk-chart" viewBox="0 0 700 230" role="img" aria-label="مسیر احتمالی موجک پانزده دقیقه‌ای"></svg><div id="ykPathM15Text" class="yk-list"></div></div>
+<div><h4>M5 · موجک پنج دقیقه‌ای</h4><svg id="ykPathM5" class="yk-chart" viewBox="0 0 700 230" role="img" aria-label="مسیر احتمالی موجک پنج دقیقه‌ای"></svg><div id="ykPathM5Text" class="yk-list"></div></div>
+</div><p id="ykPathStatus" class="yk-note">در انتظار داده معتبر چهار لایه…</p></div></section>
+<div id="ykOverview2">
+<section class="yk-panel"><h2>۳. مسیر عددی آینده و محدوده عدم‌قطعیت</h2><svg id="ykFutureChart" class="yk-chart" viewBox="0 0 700 250" role="img" aria-label="مسیر پیش‌بینی‌شده آینده قیمت"></svg><div id="ykFutureText" class="yk-list"></div></section>
+<section class="yk-panel"><h2>دفتر پیش‌بینی عددی YK65 · ثبت پیش از وقوع</h2><p class="yk-muted">دفتر مستقل YK65 برای EURUSD و GBPUSD و افق‌های SCALP، SWING و MULTI-DAY. نماد و افق انتخاب‌شده در بالا مبنای ثبت هستند؛ نتیجه فقط پس از بسته‌شدن کامل پنجره آینده ارزیابی می‌شود.</p><button id="ykCreateForecast" type="button">ثبت پیش‌بینی جدید</button><p id="ykForecastMessage" class="yk-status" aria-live="polite">پیش‌بینی تازه فقط با فشردن دکمه ثبت می‌شود.</p><div id="ykForecastLedger" class="yk-list"><div class="yk-row">در انتظار دفتر پیش‌بینی…</div></div></section>
+<section class="yk-panel"><h2>۴. نواحی احتمالی سقف و کف</h2><div id="ykTurning" class="yk-list">در انتظار محاسبه E4…</div></section>
+<section class="yk-panel"><h2>هشت موتور مستقل YK65</h2><div id="ykEngines" class="yk-list">در انتظار اجرای موتورهای پژوهشی…</div></section>
+<section class="yk-panel"><h2>وضعیت اعتبارسنجی</h2><div class="yk-row">RESEARCH BASELINE · NOT CALIBRATED · OUT-OF-SAMPLE NOT RUN · ECONOMIC COSTS NOT TESTED · EXECUTION DISABLED</div></section>
+</div>
+<footer>YK65 · صفحه و دفتر مستقل · بدون اتصال به سیگنال‌ها یا دفتر ELIA 98</footer></main>
+<script src="/static/yk65.js?v=0.3.6" defer></script></body></html>
