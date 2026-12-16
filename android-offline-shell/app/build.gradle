@@ -46,6 +46,15 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
+    // Explicitly retain the legacy JAR-signature (v1) alongside modern APK signatures.
+    // This improves compatibility with OEM package installers while preserving modern verification.
+    signingConfigs {
+        debug {
+            enableV1Signing true
+            enableV2Signing true
+        }
+    }
+
     buildTypes {
         debug { applicationIdSuffix '.debug'; versionNameSuffix '-debug' }
         release {
