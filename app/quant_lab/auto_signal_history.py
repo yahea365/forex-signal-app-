@@ -60,6 +60,52 @@ def _crossed(direction: str, price: float, level: float, is_stop: bool) -> bool:
         return price <= level if is_stop else price >= level
     return price >= level if is_stop else price <= level
 
+def _valid_initial_geometry(direction: str, entry: Any, stop_loss: Any,
+                            targets: list[Any] | tuple[Any, ...]) -> bool:
+    entry_price = _finite_price(entry)
+    stop_price = _finite_price(stop_loss)
+    target_prices = [_finite_price(value) for value in (targets or [])]
+    if entry_price is None or stop_price is None or not target_prices or any(v is None for v in target_prices):
+        return False
+    side = str(direction or "").upper()
+    if side == "BUY":
+        return stop_price < entry_price and all(v > entry_price for v in target_prices)
+    if side == "SELL":
+        return stop_price > entry_price and all(v < entry_price for v in target_prices)
+    return False
+
+
+def _quarantine_invalid_history_rows(con: sqlite3.Connection, now: int) -> list[dict[str, Any]]:
+    rows = con.execute("SELECT * FROM signals WHERE status IN ('OPEN','TP1','TP2','SL')").fetchall()
+    transitions: list[dict[str, Any]] = []
+    for row in rows:
+        try:
+            raw = json.loads(row["raw_json"])
+            targets = json.loads(row["take_profits_json"])
+        except (TypeError, ValueError):
+            raw, targets = {}, []
+        initial_stop = raw.get("stop_loss", row["stop_loss"])
+        if _valid_initial_geometry(row["direction"], row["entry"], initial_stop, targets):
+            continue
+        integrity = {"state": "INVALID_STOP_GEOMETRY", "previous_status": str(row["status"]),
+                     "initial_stop_loss": initial_stop, "entry": row["entry"],
+                     "direction": row["direction"], "detected_at_ms": now,
+                     "outcome_not_reconstructed": True}
+        raw["history_integrity"] = integrity
+        reason = "حد ضرر اولیه نسبت به ورود/جهت سیگنال نامعتبر بوده؛ نتیجه قابل اتکا نیست."
+        con.execute("UPDATE signals SET status='INVALID_STOP_GEOMETRY',raw_json=?,updated_ms=?,reason=? WHERE id=?",
+                    (json.dumps(raw, ensure_ascii=False), now, reason, row["id"]))
+        event_id = str(uuid.uuid4())
+        con.execute("""INSERT INTO signal_events
+            (id,created_ms,symbol,signal_id,event_type,previous_direction,proposed_direction,price,message,details_json)
+            VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            (event_id, now, row["symbol"], row["id"], "INVALID_STOP_GEOMETRY",
+             row["direction"], None, None, reason, json.dumps(integrity, ensure_ascii=False)))
+        transitions.append({"id": row["id"], "symbol": row["symbol"], "direction": row["direction"],
+                            "status": "INVALID_STOP_GEOMETRY", "previous_status": str(row["status"]),
+                            "reason": reason, "updated_ms": now})
+    return transitions
+
 def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                           path: str | None = None) -> dict[str, Any]:
     now = int(time.time() * 1000)
@@ -69,6 +115,8 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
     reversal_alerts = []
     exit_events = []
     try:
+        # Keep legacy false-stop rows out of live evaluation and SL statistics.
+        transitions.extend(_quarantine_invalid_history_rows(con, now))
         # First resolve currently open records using the latest executable quote side.
         rows = con.execute("SELECT * FROM signals WHERE status IN ('OPEN','TP1','TP2')").fetchall()
         for row in rows:
@@ -95,14 +143,21 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
             prior_exit = raw.get("exit_committee") or {}
             candidate = ((exit_committee.get("components") or {}).get("atr_chandelier") or {}).get("candidate_stop")
             proposed_stop = _finite_price(candidate)
-            if proposed_stop is not None:
-                stop = proposed_stop
+            accepted_stop = False
+            if proposed_stop is not None and stop is not None:
+                improves = (proposed_stop >= float(stop) if row["direction"] == "BUY"
+                            else proposed_stop <= float(stop))
+                if improves:
+                    stop = proposed_stop
+                    accepted_stop = True
+                else:
+                    exit_committee["candidate_stop_rejected"] = True
             raw["exit_committee"] = exit_committee
             con.execute("UPDATE signals SET stop_loss=?,raw_json=?,updated_ms=? WHERE id=?",
                         (stop, json.dumps(raw, ensure_ascii=False), now, row["id"]))
             changed = (prior_exit.get("action") != exit_committee.get("action")
-                       or (proposed_stop is not None and
-                           (row["stop_loss"] is None or abs(proposed_stop - float(row["stop_loss"])) > 1e-10)))
+                       or (accepted_stop and
+                           (row["stop_loss"] is None or abs(stop - float(row["stop_loss"])) > 1e-10)))
             if changed and exit_committee.get("state") not in ("HOLD", "UNAVAILABLE", None):
                 event_type = ("EXIT_NOW" if exit_committee.get("action") == "EXIT_NOW"
                               else "EXIT_COMMITTEE_UPDATE")
@@ -166,7 +221,7 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                     entry = float(sig["entry"])
                     stop = float(sig["stop_loss"]) if sig.get("stop_loss") is not None else None
                     targets = [float(x) for x in (sig.get("take_profits") or [])]
-                    if entry <= 0 or not targets:
+                    if not _valid_initial_geometry(direction, entry, stop, targets):
                         continue
                 except (KeyError, TypeError, ValueError):
                     continue
