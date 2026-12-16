@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id);
 const fmt=x=>Number.isFinite(Number(x))?Number(x).toFixed(5):'—';
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-function setChartZoom(id,action){const svg=$(id);if(!svg)return;let z=Number(svg.dataset.zoom||1);z=action==='reset'?1:action==='in'?Math.min(4,z*1.25):Math.max(1,z/1.25);svg.dataset.zoom=String(z);const W=1000,H=420,w=W/z,h=H/z;svg.setAttribute('viewBox',((W-w)/2)+' '+((H-h)/2)+' '+w+' '+h);}
+function setChartZoom(id,action){const svg=$(id);if(!svg)return;const base=(svg.dataset.baseViewBox||'0 0 1000 420').trim().split(/\\s+/).map(Number);const bx=base[0]||0,by=base[1]||0,bw=base[2]||1000,bh=base[3]||420;let z=Number(svg.dataset.zoom||1);z=action==='reset'?1:action==='in'?Math.min(5,z*1.25):Math.max(1,z/1.25);svg.dataset.zoom=String(z);const w=bw/z,h=bh/z,cx=bx+bw/2,cy=by+bh/2;svg.setAttribute('viewBox',(cx-w/2)+' '+(cy-h/2)+' '+w+' '+h);svg.setAttribute('aria-label',(svg.getAttribute('aria-label')||'نمودار')+' · بزرگ‌نمایی '+z.toFixed(2)+' برابر');}
 document.addEventListener('click',event=>{const b=event.target.closest('[data-yk-zoom]');if(b)setChartZoom(b.dataset.target,b.dataset.ykZoom);});
 document.querySelectorAll('svg[id^="ykPath"]').forEach(svg=>{svg.addEventListener('wheel',event=>{if(!event.ctrlKey&&!event.shiftKey)return;event.preventDefault();setChartZoom(svg.id,event.deltaY<0?'in':'out');},{passive:false});});
 function lineSvg(values,w=700,h=230,pad=24){const xs=values.map(Number).filter(Number.isFinite);if(xs.length<2)return '<text x="350" y="115" fill="#a8bbd2" text-anchor="middle">داده کافی نیست</text>';const lo=Math.min(...xs),hi=Math.max(...xs),span=hi-lo||1;const pts=xs.map((v,i)=>(pad+i*(w-2*pad)/(xs.length-1))+','+(h-pad-(v-lo)*(h-2*pad)/span)).join(' ');return '<path d="M'+pts.replace(/ /g,' L')+'" fill="none" stroke="#55c8ff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>';}
@@ -88,9 +88,12 @@ frames.forEach(frame=>{
  const path=[{t:Number(lastBar.ts),p:Number(lastBar.close)},...rows.map(r=>({t:Number(r.event_time_ms),p:Number(r.q50)}))];
  for(let i=0;i<path.length-1;i++){const a=path[i],b=path[i+1];parts.push('<line x1="'+X(a.t)+'" y1="'+Y(a.p)+'" x2="'+X(b.t)+'" y2="'+Y(b.p)+'" stroke="#49d6a0" stroke-width="3.2" stroke-linecap="round" marker-end="url(#ykForecastArrow'+frame+')"/>');}
  parts.push('<text x="'+(X(lastBar.ts)+7)+'" y="'+(Y(lastBar.close)+16)+'" fill="#f3c66b" font-size="10" font-weight="700">A · مبدأ واقعی</text>');
- const waypointLabels=rows.length>=5?['B','C','D','E','F'].map((v,i)=>({label:v,index:Math.round(i*(rows.length-1)/4)})):rows.map((r,i)=>({label:i===rows.length-1?'F':String.fromCharCode(66+i),index:i}));
+ const waveNames=rows.length>=8?['۱','۲','۳','۴','۵','A','B','C']:rows.map((r,i)=>String(i+1));
+ const waypointLabels=waveNames.map((label,i)=>({label,index:rows.length>=8?Math.round(i*(rows.length-1)/(waveNames.length-1)):i}));
  const used=new Set();
- waypointLabels.forEach(w=>{if(used.has(w.index))return;used.add(w.index);const r=rows[w.index],x=X(r.event_time_ms),y=Y(r.q50);parts.push('<circle cx="'+x+'" cy="'+y+'" r="4" fill="#d5f7e9" stroke="#49d6a0" stroke-width="1.5"/><text x="'+(x+5)+'" y="'+(y-9)+'" fill="#d5f7e9" font-size="11" font-weight="700">'+w.label+'</text>');});
+ waypointLabels.forEach(w=>{if(used.has(w.index))return;used.add(w.index);const r=rows[w.index],x=X(r.event_time_ms),y=Y(r.q50),correction=/^[ABC]$/.test(w.label);parts.push('<circle cx="'+x+'" cy="'+y+'" r="'+(correction?5:6)+'" fill="'+(correction?'#f2bd6b':'#d5f7e9')+'" stroke="'+(correction?'#f2bd6b':'#49d6a0')+'" stroke-width="2"/><text x="'+(x+7)+'" y="'+(y-11)+'" fill="'+(correction?'#ffd89a':'#d5f7e9')+'" font-size="15" font-weight="900">'+w.label+'</text>');});
+ const layerName=frame==='D1'?'موج اصلی':frame==='H4'?'موج متوسط':'ریزموج';
+ parts.push('<text x="'+(W-right)+'" y="24" fill="#f3d18d" font-size="13" font-weight="700" text-anchor="end">'+layerName+' · ساختار الیوت‌مانند نمایشی</text>');
  const turns=Array.isArray(layer.turning_candidates)?layer.turning_candidates:[];
  turns.forEach((t,i)=>{const x=X(t.event_time_ms),y=Y(t.price_q50),isHigh=t.candidate_type==='PROJECTED_HIGH_CANDIDATE',label=isHigh?'قله؟':'کف؟';parts.push('<path d="M'+x+' '+(y-7)+' l7 7 -7 7 -7 -7 z" fill="'+(isHigh?'#ffbf69':'#70c9ff')+'" stroke="#091726" stroke-width="1"/><text x="'+(x+8)+'" y="'+(y+(isHigh?-12:18))+'" fill="'+(isHigh?'#ffcf91':'#91d8ff')+'" font-size="9">'+label+'</text>');});
  [tMin,(tMin+tMax)/2,tMax].forEach((t,j)=>{const anchor=j===0?'start':j===2?'end':'middle';parts.push('<text x="'+X(t)+'" y="358" fill="#a9bdd3" font-size="12" text-anchor="'+anchor+'">'+esc(fmtTime(t))+'</text>');});
@@ -100,7 +103,7 @@ frames.forEach(frame=>{
  const turnHtml=turns.length?turns.map(t=>'<div class="yk-row">چرخش احتمالی مسیر · '+(t.candidate_type==='PROJECTED_HIGH_CANDIDATE'?'قله احتمالی':'دره احتمالی')+' · '+fmt(t.price_q50)+' · '+esc(fmtTime(t.event_time_ms))+' · تأییدنشده</div>').join(''):'<div class="yk-row">چرخش معناداری در مسیر میانه تشخیص داده نشد.</div>';
  textBox.innerHTML='<div class="yk-row"><b>'+esc(layer.label||frame)+'</b> · تاریخچه واقعی '+history.length+' کندل · مبدأ '+fmt(originPrice)+' ('+esc(fmtTime(originTime))+') · مقصد میانه '+fmt(last.q50)+' ('+esc(fmtTime(last.event_time_ms))+')</div>'+turnHtml+points;
 });
-$('ykPathStatus').textContent='نمودارهای بزرگ و قابل بزرگ‌نمایی برای '+esc(map.symbol||'جفت‌ارز انتخاب‌شده')+'؛ D1 موج بزرگ، H4 موج متوسط و M15/M5 ریزموج زیر ۳۰ دقیقه‌اند. پیکان‌ها مسیر میانه آینده و لوزی‌ها نامزد چرخش‌اند؛ این‌ها ساختار موج‌مانند پژوهشی‌اند، نه شمارش قطعی الیوت. بازه‌ها کالیبره‌نشده‌اند.';
+$('ykPathStatus').textContent='نمودارهای بزرگ با زوم ۱ تا ۵ برابر برای '+esc(map.symbol||'جفت‌ارز انتخاب‌شده')+'؛ D1 موج بزرگ، H4 موج متوسط و M15/M5 ریزموج زیر ۳۰ دقیقه‌اند. پیکان‌ها مسیر میانه آینده و لوزی‌ها نامزد چرخش‌اند؛ این‌ها ساختار موج‌مانند پژوهشی‌اند، نه شمارش قطعی الیوت. بازه‌ها کالیبره‌نشده‌اند.';
 }
 async function refreshYkForecastLedger(){
  const target=$('ykForecastLedger');if(!target)return;
