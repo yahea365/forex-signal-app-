@@ -59,7 +59,7 @@ function renderWavelet(w,chartRows){
  const pricePts=valid.map(r=>xTime(r.ts)+','+yPrice(Number(r.close))).join(' ');
  parts.push('<polyline points="'+pricePts+'" fill="none" stroke="#49d6a0" stroke-width="2.2" stroke-linejoin="round"/>');
  const wh=valid.map(r=>Number.isFinite(Number(r.high))?Number(r.high):Number(r.close)),wl=valid.map(r=>Number.isFinite(Number(r.low))?Number(r.low):Number(r.close));
- const waveAtr=valid.slice(-14).reduce((sum,r,i)=>{const idx=valid.length-14+i,prev=idx>0?Number(valid[idx-1].close):Number(r.close);return sum+Math.max(wh[idx]-wl[idx],Math.abs(wh[idx]-prev),Math.abs(wl[idx]-prev));},0)/Math.min(14,valid.length);
+ const waveStart=Math.max(0,valid.length-14),waveAtr=valid.slice(waveStart).reduce((sum,r,j)=>{const idx=waveStart+j,prev=idx>0?Number(valid[idx-1].close):Number(r.close);return sum+Math.max(wh[idx]-wl[idx],Math.abs(wh[idx]-prev),Math.abs(wl[idx]-prev));},0)/Math.max(1,valid.length-waveStart);
  const wavePivots=swingPivots(wh,wl,Math.max(waveAtr*.8,Number(valid[valid.length-1].close)*0.0001*2),3);
  const px=i=>xTime(valid[i].ts),py=v=>yPrice(v);
  parts.push('<defs><marker id="ykWaveletArrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0 0 L0 6 L9 3 z" fill="#f3c66b"/></marker></defs>');
