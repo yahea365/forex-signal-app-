@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 
 from app.quant_lab.yas.signal_engine import (
-    Direction, Mode, SignalEngine, adx, rsi, _fractals
+    Direction, Mode, SignalEngine, adx, rsi, _fractals, fractals, last_swings
 )
 
 
@@ -63,6 +63,10 @@ def test_fractals_only_return_confirmed_unique_pivots():
     highs, lows = _fractals(high, low, 5)
     assert highs == [(2, 3.0), (6, 3.0)]
     assert lows == [(2, -2.0), (6, -2.0)]
+    high_series, low_series = fractals(high, low, 5)
+    assert high_series.dropna().tolist() == [3.0, 3.0]
+    assert low_series.dropna().tolist() == [-2.0, -2.0]
+    assert last_swings(high, low, 5) == (3.0, -2.0)
 
 
 def test_yas_rejects_unsupported_symbol():
