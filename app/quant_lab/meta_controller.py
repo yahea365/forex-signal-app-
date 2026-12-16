@@ -47,6 +47,38 @@ def _active_entries() -> dict[str, list[dict[str, Any]]]:
 def _thesis_key(symbol: str, direction: str) -> str:
     if symbol in ("EURUSD", "GBPUSD"): return "USD_STRENGTH" if direction == "SELL" else "USD_WEAKNESS"
     return f"{symbol}_{direction}"
+def _origin_candle_reference(snapshot: dict[str, Any], symbol: str, cycle: str,
+                             now_ms: int) -> tuple[int | None, str | None]:
+    """Return the last fully closed source candle for a candidate's own horizon."""
+    frames = {
+        "SCALP": ("M5", 300_000),
+        "SWING": ("H4", 14_400_000),
+        "MULTI_DAY": ("H4", 14_400_000),
+        "REVERSAL": ("M15", 900_000),
+    }
+    timeframe, frame_ms = frames.get(str(cycle).upper(), ("M5", 300_000))
+    rows = (((snapshot.get("bars") or {}).get(symbol) or {}).get(timeframe) or [])
+    if not isinstance(rows, list):
+        return None, timeframe
+    for row in reversed(rows):
+        if not isinstance(row, dict) or row.get("complete") is False:
+            continue
+        value = row.get("ts") or row.get("timestamp") or row.get("time")
+        try:
+            if isinstance(value, str) and not value.strip().isdigit():
+                parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    continue
+                timestamp_ms = int(parsed.timestamp() * 1000)
+            else:
+                timestamp_ms = int(float(value))
+                if timestamp_ms < 10_000_000_000:
+                    timestamp_ms *= 1000
+        except (TypeError, ValueError, OverflowError, OSError):
+            continue
+        if timestamp_ms + frame_ms <= now_ms:
+            return timestamp_ms, timeframe
+    return None, timeframe
 def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], generated_at_ms: int | None = None, prior_signals: dict[str, list[dict[str, Any]]] | None = None) -> dict[str, Any]:
     decisions = []
     summary = {"received": 0, "accepted": 0, "review": 0, "watchlist": 0, "vetoed": 0}
@@ -255,7 +287,9 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
             thesis = _thesis_key(symbol, str(signal.get("direction") or "").upper())
             signal["thesis"] = {"id": thesis, "risk_budget_unit": "ONE_RISK_PER_THESIS"}
             motor = str(signal.get("motor_id") or signal.get("source") or signal.get("engine") or signal.get("cycle") or "CORE")
-            record = {"symbol": symbol, "candidate_index": candidate["index"], "motor_id": motor, "engine": signal.get("engine"), "cycle": signal.get("cycle") or signal.get("engine"), "direction": signal.get("direction"), "entry": signal.get("entry"), "stop_loss": signal.get("stop_loss"), "take_profits": signal.get("take_profits") or [], "decision": state, "vetoed": state == "REJECTED", "reason_codes": reasons, "thesis_id": thesis, "risk_budget_multiplier": multiplier, "created_ms": generated_at_ms, "expires_minutes": signal.get("expires_minutes"), "uncertainty": signal.get("uncertainty"), "regime": signal.get("regime"), "beta": beta, "score": signal.get("score"), "engines_available": signal.get("engines_available") or signal.get("motor_observers") or {}}
+            cycle_name = str(signal.get("cycle") or signal.get("engine") or "SCALP").upper()
+            origin_ts, origin_tf = _origin_candle_reference(snapshot, symbol, cycle_name, now_ms)
+            record = {"symbol": symbol, "candidate_index": candidate["index"], "motor_id": motor, "engine": signal.get("engine"), "cycle": cycle_name, "direction": signal.get("direction"), "entry": signal.get("entry"), "stop_loss": signal.get("stop_loss"), "take_profits": signal.get("take_profits") or [], "decision": state, "vetoed": state == "REJECTED", "reason_codes": reasons, "thesis_id": thesis, "risk_budget_multiplier": multiplier, "created_ms": generated_at_ms, "expires_minutes": signal.get("expires_minutes"), "origin_candle_ts_ms": origin_ts, "origin_timeframe": origin_tf, "setup_id": signal.get("setup_id") or signal.get("signal_id"), "uncertainty": signal.get("uncertainty"), "regime": signal.get("regime"), "beta": beta, "score": signal.get("score"), "engines_available": signal.get("engines_available") or signal.get("motor_observers") or {}}
             try:
                 from .observer import feedback_for_engine
                 record["observer_feedback"] = feedback_for_engine(motor, signal.get("score"))
