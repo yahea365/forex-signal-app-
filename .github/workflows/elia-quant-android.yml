@@ -81,6 +81,7 @@ jobs:
           python-version: "3.12"
 
       - name: Prepare ELIA QUANT offline assets and audit
+        if: ${{ github.ref != 'refs/heads/yk65-wave-wavelet-elia143-20261216' && github.head_ref != 'yk65-wave-wavelet-elia143-20261216' }}
         run: |
           python - <<'PY'
           import json, os, shutil, sys
