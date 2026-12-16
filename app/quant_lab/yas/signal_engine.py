@@ -144,6 +144,26 @@ def _fractals(high: pd.Series, low: pd.Series, window: int = 5):
             [p for p in lows if p[0] < confirmed_before])
 
 
+def fractals(high: pd.Series, low: pd.Series, window: int = 5) -> tuple[pd.Series, pd.Series]:
+    """Return confirmed, unique fractal pivots as aligned pandas Series."""
+    highs, lows = _fractals(high, low, window)
+    high_points = pd.Series(np.nan, index=high.index, dtype=float)
+    low_points = pd.Series(np.nan, index=low.index, dtype=float)
+    for index, value in highs:
+        high_points.iloc[index] = value
+    for index, value in lows:
+        low_points.iloc[index] = value
+    return high_points, low_points
+
+
+def last_swings(high: pd.Series, low: pd.Series,
+                window: int = 5) -> tuple[Optional[float], Optional[float]]:
+    """Return latest confirmed swing high and low; no unconfirmed right-edge pivot."""
+    highs, lows = _fractals(high, low, window)
+    return (highs[-1][1] if highs else None,
+            lows[-1][1] if lows else None)
+
+
 def pip_size(symbol: str) -> float:
     return 0.01 if "JPY" in symbol.upper() else 0.0001
 
