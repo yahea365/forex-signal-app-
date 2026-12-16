@@ -137,7 +137,7 @@ jobs:
           gradle --no-daemon assembleOfflineDebug \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=32 -PfxVersionName=1.4.5
+            -PfxVersionCode=33 -PfxVersionName=1.4.6
 
       - name: Audit offline APK and checksum
         if: ${{ github.ref != 'refs/heads/repair/usdjpy-calculation-audit-20261212' && github.head_ref != 'repair/usdjpy-calculation-audit-20261212' && github.ref != 'refs/heads/design/elia-quant-account-polish' && github.head_ref != 'design/elia-quant-account-polish' && github.ref != 'refs/heads/release/elia-quant-android14-staging-20261212' && github.head_ref != 'release/elia-quant-android14-staging-20261212' && github.ref != 'refs/heads/feature/elia-quant-entry-image-holiday-history-v2' && github.head_ref != 'feature/elia-quant-entry-image-holiday-history-v2' && github.ref != 'refs/heads/integration/yk65-yas-dashboard-20261216' && github.head_ref != 'integration/yk65-yas-dashboard-20261216' }}
@@ -220,7 +220,7 @@ jobs:
           gradle --no-daemon assembleOnlineRelease \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=32 -PfxVersionName=1.4.5 \
+            -PfxVersionCode=33 -PfxVersionName=1.4.6 \
             -PfxApiBaseUrl="$ELIA_QUANT_ANDROID_API_BASE_URL"
 
       - name: Audit online APK and checksum
@@ -255,12 +255,11 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
-          target: google_apis
+          target: default
           arch: x86_64
           profile: pixel_2
           force-avd-creation: true
           disable-animations: true
-          wait-for-boot: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           cores: 4
           ram-size: 4096M
