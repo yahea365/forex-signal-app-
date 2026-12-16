@@ -1,0 +1,52 @@
+from app.quant_lab.yk65.research_engines import run_research_engines
+
+
+def _bars(frame_ms: int, n: int = 80):
+    rows = []
+    price = 1.10
+    for i in range(n):
+        change = 0.00012 if i % 3 else -0.00007
+        price *= 1 + change
+        rows.append({
+            "ts": 1_700_000_000_000 + i * frame_ms,
+            "open": price - 0.00003,
+            "high": price + 0.00015,
+            "low": price - 0.00015,
+            "close": price,
+            "complete": True,
+        })
+    return rows
+
+
+def test_yk65_e3_wavelets_only_run_on_m5_and_sub_30_minute_scales():
+    snapshot = {
+        "data_valid": True,
+        "snapshot_id": "e3-sub30m-regression",
+        "bars": {
+            symbol: {
+                "M5": _bars(300_000),
+                "H1": _bars(3_600_000),
+                "H4": _bars(14_400_000),
+                "M15": _bars(900_000),
+                "D1": _bars(86_400_000),
+            }
+            for symbol in ("EURUSD", "GBPUSD")
+        },
+    }
+    outputs = run_research_engines(snapshot)
+    e3 = [item for item in outputs if item["engine_id"] == "E3"]
+
+    assert len(e3) == 6
+    for item in e3:
+        if item["horizon"] == "SCALP":
+            assert item["state"] == "READY"
+            wavelet = item["wavelet"]
+            assert wavelet["input_timeframe"] == "M5"
+            assert wavelet["detail_window_minutes"] == {"scale_1": 10, "scale_2": 20}
+            assert wavelet["maximum_detail_window_minutes"] < 30
+            assert set(wavelet["detail_energy"]) == {"scale_1", "scale_2"}
+        else:
+            assert item["state"] == "WAIT"
+            assert item["reason"] == "WAVELET_REQUIRES_M5_INPUT_STRICTLY_UNDER_30_MINUTES"
+            assert "wavelet" not in item
+            assert "chart_series" not in item
