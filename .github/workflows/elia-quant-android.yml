@@ -170,6 +170,7 @@ jobs:
           # Package YK65 locally; API calls use the configured HTTPS origin.
           yk_page=(source/"yk65.html").read_text(encoding="utf-8")
           yk_page=yk_page.replace('href="/static/','href="static/').replace('src="/static/','src="static/').replace('href="/"','href="index.html"')
+          yk_page=yk_page.replace("</head>",'<script src="static/runtime-config.js"></script></head>')
           (root/"build/native/www/yk65.html").write_text(yk_page,encoding="utf-8")
           index_path=root/"build/native/www/index.html"
           index_html=index_path.read_text(encoding="utf-8").replace('href="/yk65"','href="yk65.html"')
