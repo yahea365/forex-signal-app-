@@ -1,4 +1,4 @@
-name: ELIA QUANT 1.4.2 final repair validation
+name: ELIA QUANT 1.4.2 final repair validation # YK65 price-time forecast chart validation
 on:
   push:
     branches: [repair/elia98-yk65-independent-pages-20261215, yk65-adaptive-h4-multiday-20261215, yk65-wavelet-detail-series-20261216]
