@@ -132,8 +132,6 @@ def _path_layer(rows: list[dict[str, float | int]], frame: str,
     min_swing_atr = float(spec["min_swing_atr"])
     min_swing_price = max(atr * min_swing_atr, last * 1e-7)
     min_swing_pips = min_swing_price / 0.0001  # EURUSD and GBPUSD pip size
-    turns = []
-    accepted_pivot = {"index": 0, "price": last, "kind": "ORIGIN"}
     candidates = []
     for i in range(1, len(median) - 1):
         left, mid, right = median[i - 1], median[i], median[i + 1]
@@ -141,43 +139,38 @@ def _path_layer(rows: list[dict[str, float | int]], frame: str,
                 "PROJECTED_LOW_CANDIDATE" if mid <= left and mid < right else None)
         if kind:
             candidates.append({"index": i, "price": mid, "kind": kind})
+
+    # A same-side candidate extends the current extreme; only an opposite-side
+    # reversal beyond the ATR threshold creates a new visible wave segment.
+    accepted = [{"index": 0, "price": last, "kind": "ORIGIN"}]
     for candidate in candidates:
-        delta = candidate["price"] - accepted_pivot["price"]
-        same_direction = (
-            accepted_pivot["kind"] == candidate["kind"]
-            or accepted_pivot["kind"] == "ORIGIN"
-        )
-        if same_direction:
-            if abs(delta) > min_swing_price and (
-                not turns or abs(delta) > abs(turns[-1]["price_q50"] - accepted_pivot["price"])
-            ):
-                turns.append({
-                    "step": candidate["index"],
-                    "price_q50": candidate["price"],
-                    "event_time_ms": origin_ms + (candidate["index"] - 1) * spec["frame_ms"],
-                    "candidate_type": candidate["kind"],
-                    "swing_from_price": accepted_pivot["price"],
-                    "swing_size_price": abs(delta),
-                    "swing_size_pips": abs(delta) / 0.0001,
-                    "swing_size_atr": abs(delta) / atr if atr > 0 else None,
-                    "minimum_swing_atr": min_swing_atr,
-                    "status": "UNCONFIRMED_FORECAST_PATH_BEND",
-                })
-                accepted_pivot = candidate
-        elif abs(delta) >= min_swing_price:
-            turns.append({
-                "step": candidate["index"],
-                "price_q50": candidate["price"],
-                "event_time_ms": origin_ms + (candidate["index"] - 1) * spec["frame_ms"],
-                "candidate_type": candidate["kind"],
-                "swing_from_price": accepted_pivot["price"],
-                "swing_size_price": abs(delta),
-                "swing_size_pips": abs(delta) / 0.0001,
-                "swing_size_atr": abs(delta) / atr if atr > 0 else None,
-                "minimum_swing_atr": min_swing_atr,
-                "status": "UNCONFIRMED_FORECAST_PATH_BEND",
-            })
-            accepted_pivot = candidate
+        previous = accepted[-1]
+        if previous["kind"] == candidate["kind"]:
+            extends = (
+                candidate["price"] > previous["price"]
+                if candidate["kind"] == "PROJECTED_HIGH_CANDIDATE"
+                else candidate["price"] < previous["price"]
+            )
+            if extends:
+                accepted[-1] = candidate
+        elif abs(candidate["price"] - previous["price"]) >= min_swing_price:
+            accepted.append(candidate)
+
+    turns = []
+    for previous, candidate in zip(accepted[:-1], accepted[1:]):
+        swing_size = abs(candidate["price"] - previous["price"])
+        turns.append({
+            "step": candidate["index"],
+            "price_q50": candidate["price"],
+            "event_time_ms": origin_ms + (candidate["index"] - 1) * spec["frame_ms"],
+            "candidate_type": candidate["kind"],
+            "swing_from_price": previous["price"],
+            "swing_size_price": swing_size,
+            "swing_size_pips": swing_size / 0.0001,
+            "swing_size_atr": swing_size / atr if atr > 0 else None,
+            "minimum_swing_atr": min_swing_atr,
+            "status": "UNCONFIRMED_FORECAST_PATH_BEND",
+        })
 
     max_excursion = max(abs(value - last) for value in median[1:])
     wave_status = ("SIGNIFICANT_MOVE_ABOVE_TIMEFRAME_THRESHOLD"
