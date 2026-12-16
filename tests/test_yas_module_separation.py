@@ -49,3 +49,16 @@ def test_android_bundle_workflow_copies_yas_route_into_both_apks():
     assert workflow.count('("yas", "yas.html")') == 2
     assert workflow.count('for route in ("elia98", "yk65", "yas")') == 2
     assert 'shutil.copytree(route_source,root/"build/native/www"/route,dirs_exist_ok=True)' in workflow
+
+
+
+def test_yas_and_yk65_iframe_routes_load_runtime_config_for_online_apk():
+    yas_page = Path("app/quant_lab/mobile/yas.html").read_text(encoding="utf-8")
+    yk65_page = Path("app/quant_lab/mobile/yk65.html").read_text(encoding="utf-8")
+    yas_js = Path("app/quant_lab/mobile/static/yas.js").read_text(encoding="utf-8")
+    yk65_js = Path("app/quant_lab/mobile/static/yk65.js").read_text(encoding="utf-8")
+    assert "../static/runtime-config.js" in yas_page
+    assert "/static/runtime-config.js" in yk65_page
+    assert "window.FX_RUNTIME_CONFIG" in yas_js
+    assert "window.FX_RUNTIME_CONFIG" in yk65_js
+    assert "fetch(apiUrl('/api/yk65/" in yk65_js
