@@ -313,3 +313,22 @@ def test_probationary_release_only_publishes_gated_directional_decisions():
     assert _scalp_release_status("SELL") == "PROBATIONARY_ACTIVE"
     assert _scalp_release_status("NO_TRADE") == "WAIT"
     assert _scalp_release_status("WAIT") == "WAIT"
+
+
+
+def test_sell_stop_geometry_requires_stop_above_entry_and_targets_below():
+    from app.quant_lab.scalping import valid_price_geometry
+    assert valid_price_geometry("SELL", 162.173, 162.273, [161.873, 161.663, 161.452])
+    assert not valid_price_geometry("SELL", 162.173, 161.691, [161.873, 161.663, 161.452])
+    assert valid_price_geometry("BUY", 1.0800, 1.0790, [1.0810, 1.0820])
+    assert not valid_price_geometry("BUY", 1.0800, 1.0810, [1.0815])
+
+
+def test_usdjpy_scalp_is_visible_but_blocked_pending_contract_audit():
+    ctx = ScalpContext(
+        "USDJPY", datetime(2026, 1, 7, 9, tzinfo=timezone.utc),
+        pd.DataFrame(), pd.DataFrame(), 162.170, 162.175
+    )
+    decision = ScalpDecisionEngine(ScalpConfig()).decide(ctx)
+    assert decision.action == "NO_TRADE"
+    assert decision.reason_codes == ["PAIR_PENDING_PIP_VALUE_VERIFICATION"]
