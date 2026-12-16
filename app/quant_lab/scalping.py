@@ -140,6 +140,7 @@ class ScalpCandidate:
     trailing_active: bool = False
     confidence: float = 0.0
     reasons: list[str] = field(default_factory=list)
+    initial_sl_price: Optional[float] = None
 
     def to_dict(self) -> dict:
         row = asdict(self)
@@ -476,14 +477,16 @@ class ScalpTracker:
             return None
         candidate = ScalpCandidate(decision.decision_id, decision.pair, decision.action,
             t.entry, t.tp_pips, t.sl_pips, t.tp_price, t.sl_price, _datetime(ctx.now_utc),
-            confidence=decision.confidence, reasons=list(decision.reason_codes))
+            confidence=decision.confidence, reasons=list(decision.reason_codes),
+            initial_sl_price=t.sl_price)
         self._open.append(candidate); self._save()
         return candidate
 
     def update(self, candidate: ScalpCandidate, bid: float, ask: float, now: datetime) -> None:
         if candidate.status != "OPEN" or not (0 < bid <= ask): return
         now = _datetime(now); ps = pip_size(candidate.pair); buy = candidate.direction == "BUY"
-        if not valid_price_geometry(candidate.direction, candidate.entry, candidate.sl_price, [candidate.tp_price]):
+        initial_stop = candidate.initial_sl_price if candidate.initial_sl_price is not None else candidate.sl_price
+        if not valid_price_geometry(candidate.direction, candidate.entry, initial_stop, [candidate.tp_price]):
             candidate.status = "QUARANTINED"
             candidate.closed_at = now
             candidate.reasons = list(candidate.reasons) + ["INVALID_INITIAL_STOP_GEOMETRY"]
