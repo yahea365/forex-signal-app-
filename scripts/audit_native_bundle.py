@@ -1,20 +1,106 @@
 #!/usr/bin/env python3
-"""Audit a generated Capacitor web bundle and write a SHA-256 asset manifest."""
+"""Audit every HTML/CSS asset reference in a generated Capacitor web bundle."""
 from __future__ import annotations
+
 import argparse
 import hashlib
 import json
 import re
+from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
-LOCAL_REF = re.compile(r'''(?:src|href)\s*=\s*["']([^"']+)["']''', re.I)
+CSS_URL = re.compile(r"""url\(\s*(['"]?)(.*?)\1\s*\)""", re.I)
+CSS_IMPORT = re.compile(r"""@import\s+(?:url\(\s*)?(['"])(.*?)\1\s*\)?""", re.I)
 SECRET_PATTERNS = (
-    # Only flag hard-coded quoted values; dynamic form fields such as new_password: newPassword are not secrets embedded in the bundle.
     re.compile(r'''(?i)(?:api[_-]?key|client[_-]?secret|access[_-]?token|password)\s*[=:]\s*["\']([^"\']{8,})["\']'''),
     re.compile(r'(?i)bearer\s+[a-z0-9._~+/-]{16,}'),
     re.compile(r'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----'),
 )
+
+
+class _AssetParser(HTMLParser):
+    """Collect URL-bearing HTML attributes, including lazy-loaded iframe URLs."""
+    URL_ATTRIBUTES = {"src", "href", "data-src", "poster", "action"}
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.references: list[str] = []
+
+    def handle_starttag(self, _tag: str, attrs) -> None:
+        for key, value in attrs:
+            if value is None:
+                continue
+            key = key.lower()
+            if key in self.URL_ATTRIBUTES:
+                self.references.append(value.strip())
+            elif key == "srcset":
+                for candidate in value.split(","):
+                    item = candidate.strip().split()
+                    if item:
+                        self.references.append(item[0])
+            elif key == "style":
+                self.references.extend(_css_references(value))
+
+
+def _css_references(source: str) -> list[str]:
+    refs = [match.group(2).strip() for match in CSS_URL.finditer(source)]
+    refs.extend(match.group(2).strip() for match in CSS_IMPORT.finditer(source))
+    return [ref for ref in refs if ref]
+
+
+def _local_path(ref: str) -> bool:
+    parsed = urlsplit(ref)
+    return not (
+        not ref or ref.startswith("#") or parsed.scheme or ref.startswith("//")
+        or parsed.scheme.lower() in {"data", "blob", "mailto", "tel", "javascript"}
+    )
+
+
+def _resolve_reference(web_dir: Path, owner: Path, ref: str, errors: list[str]) -> None:
+    parsed = urlsplit(ref)
+    if parsed.scheme.lower() == "http":
+        errors.append(f"منبع HTTP ناامن در {owner.relative_to(web_dir)}: {ref}")
+        return
+    if not _local_path(ref):
+        return
+    raw_path = unquote(parsed.path)
+    if not raw_path:
+        return
+    candidate = (web_dir / raw_path.lstrip("/")) if raw_path.startswith("/") else (owner.parent / raw_path)
+    candidate = candidate.resolve()
+    try:
+        candidate.relative_to(web_dir)
+    except ValueError:
+        errors.append(f"ارجاع خارج از webDir در {owner.relative_to(web_dir)}: {ref}")
+        return
+    if candidate.is_dir():
+        candidate = candidate / "index.html"
+    if not candidate.is_file():
+        errors.append(f"فایل محلی ارجاع‌شده موجود نیست در {owner.relative_to(web_dir)}: {ref}")
+
+
+def _audit_html(web_dir: Path, path: Path, errors: list[str]) -> None:
+    parser = _AssetParser()
+    try:
+        source = path.read_text(encoding="utf-8")
+        parser.feed(source)
+        parser.close()
+    except (OSError, UnicodeError) as exc:
+        errors.append(f"خواندن HTML ناموفق بود: {path.relative_to(web_dir)} ({exc})")
+        return
+    for ref in parser.references:
+        _resolve_reference(web_dir, path, ref, errors)
+
+
+def _audit_css(web_dir: Path, path: Path, errors: list[str]) -> None:
+    try:
+        source = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        errors.append(f"خواندن CSS ناموفق بود: {path.relative_to(web_dir)} ({exc})")
+        return
+    for ref in _css_references(source):
+        _resolve_reference(web_dir, path, ref, errors)
 
 
 def audit_bundle(web_dir: Path, manifest_path: Path | None = None) -> dict:
@@ -24,8 +110,11 @@ def audit_bundle(web_dir: Path, manifest_path: Path | None = None) -> dict:
         return {"ok": False, "errors": ["webDir وجود ندارد."], "files": 0}
     index = web_dir / "index.html"
     runtime = web_dir / "static" / "runtime-config.js"
-    if not index.is_file(): errors.append("index.html موجود نیست.")
-    if not runtime.is_file(): errors.append("static/runtime-config.js موجود نیست.")
+    if not index.is_file():
+        errors.append("index.html موجود نیست.")
+    if not runtime.is_file():
+        errors.append("static/runtime-config.js موجود نیست.")
+
     files: list[dict[str, object]] = []
     for path in sorted(web_dir.rglob("*")):
         if path.is_symlink():
@@ -40,36 +129,18 @@ def audit_bundle(web_dir: Path, manifest_path: Path | None = None) -> dict:
         data = path.read_bytes()
         if len(data) > 20 * 1024 * 1024:
             errors.append(f"فایل بیش از ۲۰ مگابایت است: {rel}")
-        digest = hashlib.sha256(data).hexdigest()
-        files.append({"path": rel, "size": len(data), "sha256": digest})
+        files.append({"path": rel, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()})
         if path.suffix.lower() in {".js", ".json", ".html", ".txt", ".xml", ".properties"}:
-            text = data.decode("utf-8", errors="replace")
+            content = data.decode("utf-8", errors="replace")
             for pattern in SECRET_PATTERNS:
-                if pattern.search(text):
+                if pattern.search(content):
                     errors.append(f"الگوی credential/secret در {rel} شناسایی شد.")
                     break
-    if index.is_file():
-        html = index.read_text(encoding="utf-8", errors="replace")
-        for ref in LOCAL_REF.findall(html):
-            parsed = urlsplit(ref)
-            if parsed.scheme or ref.startswith("//") or ref.startswith("#"):
-                if parsed.scheme.lower() == "http":
-                    errors.append(f"منبع HTTP ناامن در index.html: {ref}")
-                continue
-            clean = parsed.path.lstrip("/")
-            if not clean:
-                continue
-            candidate = (web_dir / clean).resolve()
-            try:
-                candidate.relative_to(web_dir)
-            except ValueError:
-                errors.append(f"ارجاع خارج از webDir: {ref}")
-                continue
-            # Capacitor directory routes resolve through their index.html entrypoint.
-            if candidate.is_dir():
-                candidate = candidate / "index.html"
-            if not candidate.is_file():
-                errors.append(f"فایل محلی ارجاع‌شده موجود نیست: {ref}")
+        if path.suffix.lower() == ".html":
+            _audit_html(web_dir, path, errors)
+        elif path.suffix.lower() == ".css":
+            _audit_css(web_dir, path, errors)
+
     if runtime.is_file():
         config_text = runtime.read_text(encoding="utf-8", errors="replace")
         match = re.search(r'"apiBaseUrl"\s*:\s*"([^"]*)"', config_text)
@@ -81,6 +152,7 @@ def audit_bundle(web_dir: Path, manifest_path: Path | None = None) -> dict:
             errors.append("apiBaseUrl در runtime config باید HTTPS معتبر باشد.")
         elif urlsplit(match.group(1)).path not in ("", "/") or urlsplit(match.group(1)).query or urlsplit(match.group(1)).fragment:
             errors.append("apiBaseUrl باید bare origin باشد.")
+
     result = {"ok": not errors, "errors": errors, "files": len(files), "assets": files}
     if manifest_path is not None and not errors:
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
