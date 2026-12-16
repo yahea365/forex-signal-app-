@@ -12,7 +12,7 @@ on:
       - ".github/workflows/yas-signal-lab-ci.yml"
       - "requirements-app.txt"
   pull_request:
-    branches: [feature/yk65-yas-signal-lab-20261216]
+    branches: [feature/yk65-yas-signal-lab-20261216, integration/yk65-yas-dashboard-20261216]
     paths:
       - "app/quant_lab/yas/**"
       - "app/quant_lab/api.py"
