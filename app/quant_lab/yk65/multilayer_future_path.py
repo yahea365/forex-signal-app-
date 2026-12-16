@@ -13,10 +13,10 @@ import random
 from typing import Any
 
 FRAMES = {
-    "D1": {"layer": "MAJOR_WAVE", "label": "موج بزرگ روزانه", "frame_ms": 86_400_000, "steps": 5},
-    "H4": {"layer": "MEDIUM_WAVE", "label": "موج متوسط چهار‌ساعته", "frame_ms": 14_400_000, "steps": 18},
-    "M15": {"layer": "WAVELET", "label": "موجک ۱۵ دقیقه‌ای", "frame_ms": 900_000, "steps": 16},
-    "M5": {"layer": "WAVELET", "label": "موجک ۵ دقیقه‌ای", "frame_ms": 300_000, "steps": 24},
+    "D1": {"layer": "MAJOR_WAVE", "label": "موج بزرگ روزانه", "frame_ms": 86_400_000, "steps": 5, "min_swing_atr": 0.75},
+    "H4": {"layer": "MEDIUM_WAVE", "label": "موج متوسط چهار‌ساعته", "frame_ms": 14_400_000, "steps": 18, "min_swing_atr": 0.65},
+    "M15": {"layer": "WAVELET", "label": "موجک ۱۵ دقیقه‌ای", "frame_ms": 900_000, "steps": 16, "min_swing_atr": 0.50},
+    "M5": {"layer": "WAVELET", "label": "موجک ۵ دقیقه‌ای", "frame_ms": 300_000, "steps": 24, "min_swing_atr": 0.50},
 }
 SIMULATIONS = 512
 
@@ -124,26 +124,65 @@ def _path_layer(rows: list[dict[str, float | int]], frame: str,
             "q95": _quantile(values, 0.95),
         })
 
-    # Candidate bends are extracted from the forecast median curve only.
-    # They are path-shape candidates, not confirmed future reversals.
+    # Only volatility-scaled swings are promoted to visible wave pivots.
+    # Tiny bar-to-bar wiggles remain in the quantile path but are not labeled
+    # as independent waves. Thresholds differ by timeframe, not fixed pips.
     median = [last] + [float(p["q50"]) for p in points]
     atr = _atr(bars)
+    min_swing_atr = float(spec["min_swing_atr"])
+    min_swing_price = max(atr * min_swing_atr, last * 1e-7)
+    min_swing_pips = min_swing_price / 0.0001  # EURUSD and GBPUSD pip size
     turns = []
+    accepted_pivot = {"index": 0, "price": last, "kind": "ORIGIN"}
+    candidates = []
     for i in range(1, len(median) - 1):
         left, mid, right = median[i - 1], median[i], median[i + 1]
-        delta = min(abs(mid - left), abs(right - mid))
-        if delta < max(atr * 0.08, last * 1e-7):
-            continue
-        kind = "PROJECTED_HIGH_CANDIDATE" if mid >= left and mid > right else (
-            "PROJECTED_LOW_CANDIDATE" if mid <= left and mid < right else None)
+        kind = ("PROJECTED_HIGH_CANDIDATE" if mid >= left and mid > right else
+                "PROJECTED_LOW_CANDIDATE" if mid <= left and mid < right else None)
         if kind:
+            candidates.append({"index": i, "price": mid, "kind": kind})
+    for candidate in candidates:
+        delta = candidate["price"] - accepted_pivot["price"]
+        same_direction = (
+            accepted_pivot["kind"] == candidate["kind"]
+            or accepted_pivot["kind"] == "ORIGIN"
+        )
+        if same_direction:
+            if abs(delta) > min_swing_price and (
+                not turns or abs(delta) > abs(turns[-1]["price_q50"] - accepted_pivot["price"])
+            ):
+                turns.append({
+                    "step": candidate["index"],
+                    "price_q50": candidate["price"],
+                    "event_time_ms": origin_ms + (candidate["index"] - 1) * spec["frame_ms"],
+                    "candidate_type": candidate["kind"],
+                    "swing_from_price": accepted_pivot["price"],
+                    "swing_size_price": abs(delta),
+                    "swing_size_pips": abs(delta) / 0.0001,
+                    "swing_size_atr": abs(delta) / atr if atr > 0 else None,
+                    "minimum_swing_atr": min_swing_atr,
+                    "status": "UNCONFIRMED_FORECAST_PATH_BEND",
+                })
+                accepted_pivot = candidate
+        elif abs(delta) >= min_swing_price:
             turns.append({
-                "step": i,
-                "price_q50": mid,
-                "event_time_ms": origin_ms + (i - 1) * spec["frame_ms"],
-                "candidate_type": kind,
+                "step": candidate["index"],
+                "price_q50": candidate["price"],
+                "event_time_ms": origin_ms + (candidate["index"] - 1) * spec["frame_ms"],
+                "candidate_type": candidate["kind"],
+                "swing_from_price": accepted_pivot["price"],
+                "swing_size_price": abs(delta),
+                "swing_size_pips": abs(delta) / 0.0001,
+                "swing_size_atr": abs(delta) / atr if atr > 0 else None,
+                "minimum_swing_atr": min_swing_atr,
                 "status": "UNCONFIRMED_FORECAST_PATH_BEND",
             })
+            accepted_pivot = candidate
+
+    max_excursion = max(abs(value - last) for value in median[1:])
+    wave_status = ("SIGNIFICANT_MOVE_ABOVE_TIMEFRAME_THRESHOLD"
+                   if max_excursion >= min_swing_price
+                   else "BELOW_MINIMUM_WAVE_THRESHOLD")
 
     # Historical reference zones are built only from completed past bars.
     # Cluster highs/lows using a volatility-scaled tolerance.
@@ -184,11 +223,11 @@ def _path_layer(rows: list[dict[str, float | int]], frame: str,
         "frame": frame, "layer": spec["layer"], "label": spec["label"],
         "state": "RESEARCH_BASELINE_READY", "last_observed_close": last,
         "last_observed_bar_ts_ms": int(bars[-1]["ts"]),
-        "forecast_origin_ms": origin_ms, "frame_duration_ms": spec["frame_ms"],
+        "forecast_origin_ms": origin_ms, "frame_duration_ms": spec["frame_ms"],\n        "atr_price": atr, "min_swing_atr": min_swing_atr,\n        "min_swing_price": min_swing_price, "min_swing_pips": min_swing_pips,\n        "wave_status": wave_status,
         "horizon_bars": spec["steps"], "horizon_duration_ms": spec["steps"] * spec["frame_ms"],
         "simulation_count": SIMULATIONS, "seed_sha256": seed_hash,
         "model": "EMPIRICAL_BLOCK_BOOTSTRAP_OHLC_RETURN_PATH_V1",
-        "points": points, "turning_candidates": turns,
+        "points": points, "turning_candidates": turns,\n        "wave_filter": "ATR_SCALED_TIMEFRAME_MINIMUM_SWING",
         "support_resistance": refs, "forecast_interactions": interactions,
         "assumptions": [
             "past completed OHLC return increments are resampled in short contiguous blocks",
