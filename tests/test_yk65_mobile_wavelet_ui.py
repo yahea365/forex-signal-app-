@@ -17,7 +17,7 @@ def test_wavelet_chart_exposes_only_sub_30_minute_scales():
 
 def test_yk65_page_uses_cache_busted_wavelet_bundle():
     source = HTML.read_text(encoding="utf-8")
-    assert "/static/yk65.js?v=0.4.1" in source
+    assert "/static/yk65.js?v=0.4.2" in source
 
 
 def test_multilayer_forecast_charts_are_large_and_zoomable():
