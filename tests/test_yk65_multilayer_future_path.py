@@ -98,7 +98,7 @@ def test_yk65_multilayer_rejects_latest_candle_not_yet_closed():
     snapshot = {
         "snapshot_id": "unclosed",
         "received_at_ms": 1_700_000_000_000 + 79 * 300_000 + 300_000 - 1,
-        "bars": {"EURUSD": {}
+        "bars": {"EURUSD": {
             "D1": _bars(86_400_000),
             "H4": _bars(14_400_000),
             "M15": _bars(900_000),
