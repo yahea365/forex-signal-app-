@@ -14,19 +14,6 @@ function renderSignalCard(item){
  const detail=[item.engine_id,item.engine_name,item.horizon,item.timeframe].filter(Boolean).join(' · ');
  return '<article class="elia98-signal-card"><div class="elia98-signal-top"><div><div class="elia98-signal-symbol">'+esc(symbol)+'</div><small>'+esc(detail)+'</small></div><strong class="elia98-signal-side '+sideClass+'">'+esc(side)+'</strong></div><div class="elia98-signal-prices"><div class="elia98-price-entry"><small>ورود</small><b>'+esc(fmt(item.entry))+'</b></div><div class="elia98-price-stop"><small>حد ضرر</small><b>'+esc(fmt(item.stop_loss??item.sl))+'</b></div><div class="elia98-price-targets">'+targetHtml+'</div></div><div class="elia98-signal-foot"><span>'+esc(item.state||item.status||'RESEARCH_ONLY')+'</span><span>'+esc(item.reason||'')+'</span><span>'+esc(item.signal_time||item.time||'')+'</span></div><div class="elia98-signal-disclaimer">پژوهشی · اعتبارسنجی‌نشده · بدون اجرای سفارش</div></article>';
 }
-async function refreshResearchEngines(){
- const target=$('engineGrid');if(!target)return;
- try{
-  const response=await fetch(apiBase()+'/api/elia98/research-engines',{method:'GET',cache:'no-store',headers:{'Accept':'application/json'}});
-  if(!response.ok)throw new Error('HTTP '+response.status);
-  const data=await response.json();
-  const labels={E1:'دینامیک قیمت',E2:'ساختار موج',E3:'موجک',E4:'نقاط چرخش',E5:'رژیم و چرخه',E6:'تحلیل آماری',E7:'زمینه بین‌بازاری',E8:'عدم‌قطعیت'};
-  target.innerHTML=(data.outputs||[]).map(item=>{
-   const detail=item.metrics||item.wave_state||item.wavelet||(item.turning_risk?{risk:item.turning_risk,candidates:item.turning_point_candidates}:null)||item.regime||item.cross_market||item.uncertainty_diagnostics||{};
-   return '<div class="elia98-engine"><div class="elia98-engine-head"><span>'+esc(item.engine_id)+' · '+esc(labels[item.engine_id]||item.engine_name||'')+'</span><span class="elia98-wait">'+esc(item.state||'RESEARCH')+'</span></div><p>'+esc(item.symbol)+' · '+esc(item.horizon)+' · '+esc(item.timeframe)+'</p><small>'+esc(JSON.stringify(detail))+'</small><p>RESEARCH ONLY · NOT VALIDATED</p></div>';
-  }).join('')||'<p class="elia98-muted">خروجی پژوهشی موجود نیست.</p>';
- }catch(error){target.innerHTML='<p class="elia98-muted">موتورهای پژوهشی بارگذاری نشدند: '+esc(error.message)+'</p>';}
-}
 async function refreshResearchLedger(){
  const target=$('researchLedger');if(!target)return;
  try{
