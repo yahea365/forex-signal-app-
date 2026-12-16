@@ -2,7 +2,7 @@ name: YK65 research regression checks
 
 on:
   push:
-    branches: [fix/yk65-e3-wavelet-sub30m-20261216, integration/yk65-yas-dashboard-20261216]
+    branches: [fix/yk65-e3-wavelet-sub30m-20261216, integration/yk65-yas-dashboard-20261216, fix/yk65-elliott-zoom-yas-nav-20261216]
     paths:
       - "app/quant_lab/yk65/**"
       - "app/quant_lab/shared_market_snapshot.py"
@@ -17,7 +17,7 @@ on:
       - "tests/test_yk65_module_separation.py"
       - ".github/workflows/yk65-research-ci.yml"
   pull_request:
-    branches: [feature/yk65-yas-signal-lab-20261216]
+    branches: [feature/yk65-yas-signal-lab-20261216, integration/yk65-yas-dashboard-20261216]
     paths:
       - "app/quant_lab/yk65/**"
       - "app/quant_lab/shared_market_snapshot.py"
