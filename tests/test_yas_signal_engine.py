@@ -61,8 +61,8 @@ def test_fractals_only_return_confirmed_unique_pivots():
     high = pd.Series([1, 2, 3, 2, 1, 2, 3, 2, 1], dtype=float)
     low = pd.Series([0, -1, -2, -1, 0, -1, -2, -1, 0], dtype=float)
     highs, lows = _fractals(high, low, 5)
-    assert highs == [(2, 3.0)]
-    assert lows == [(2, -2.0)]
+    assert highs == [(2, 3.0), (6, 3.0)]
+    assert lows == [(2, -2.0), (6, -2.0)]
 
 
 def test_yas_rejects_unsupported_symbol():
