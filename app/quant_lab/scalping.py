@@ -158,7 +158,20 @@ class ScalpCandidate:
 def _datetime(value: Any) -> datetime:
     if isinstance(value, datetime):
         return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
-    parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    # Calendar feeds commonly expose event_at_ms as Unix milliseconds;
+    # generic timestamp/ts fields may be Unix seconds or milliseconds.
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        numeric = float(value)
+        if not math.isfinite(numeric):
+            raise ValueError("INVALID_UNIX_TIMESTAMP")
+        seconds = numeric / 1000.0 if abs(numeric) >= 100_000_000_000 else numeric
+        return datetime.fromtimestamp(seconds, tz=UTC)
+    raw = str(value).strip()
+    if raw and raw.replace(".", "", 1).lstrip("+-").isdigit():
+        numeric = float(raw)
+        seconds = numeric / 1000.0 if abs(numeric) >= 100_000_000_000 else numeric
+        return datetime.fromtimestamp(seconds, tz=UTC)
+    parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
     return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
 
 
@@ -253,6 +266,12 @@ def gate_data(cfg: ScalpConfig, m15: pd.DataFrame, h1: pd.DataFrame) -> tuple[bo
     for label, frame in (("M15", m15), ("H1", h1)):
         if not required.issubset(frame.columns):
             return False, f"{label}_OHLC_COLUMNS_MISSING"
+        # Gap checks below require real timestamps; string/object indexes can
+        # otherwise raise at runtime or silently bypass timeframe validation.
+        if not isinstance(frame.index, pd.DatetimeIndex):
+            return False, f"{label}_DATETIME_INDEX_REQUIRED"
+        if frame.index.hasnans:
+            return False, f"{label}_INVALID_CANDLE_TIMESTAMP"
         if not frame.index.is_monotonic_increasing:
             return False, f"{label}_DATA_NOT_SORTED"
         if frame.index.has_duplicates:
@@ -260,6 +279,10 @@ def gate_data(cfg: ScalpConfig, m15: pd.DataFrame, h1: pd.DataFrame) -> tuple[bo
         numeric = frame[list(required)].apply(pd.to_numeric, errors="coerce")
         if numeric.isna().to_numpy().mean() > cfg.max_nan_ratio:
             return False, f"{label}_NAN_RATIO_HIGH"
+        # Indicators and ATR use the trailing bars; even a small historical
+        # NaN ratio must not permit missing values in the active calculation window.
+        if numeric.tail(14).isna().to_numpy().any():
+            return False, f"{label}_RECENT_OHLC_MISSING"
         if (numeric <= 0).to_numpy().any():
             return False, f"{label}_NON_POSITIVE_OHLC"
         invalid = ((numeric["high"] < numeric[["open", "low", "close"]].max(axis=1)) |
@@ -320,6 +343,11 @@ class ScalpDecisionEngine:
         pair = ctx.pair.upper()
         if pair not in cfg.enabled_pairs:
             return no_trade("PAIR_DISABLED")
+        # USDJPY remains visible for shadow diagnostics, but must not produce
+        # directional scalp candidates until broker pip-value/contract sizing
+        # and quote-decimal conventions have been independently verified.
+        if pair == "USDJPY":
+            return no_trade("PAIR_PENDING_PIP_VALUE_VERIFICATION")
         if not (math.isfinite(ctx.bid) and math.isfinite(ctx.ask) and 0 < ctx.bid <= ctx.ask):
             return no_trade("INVALID_QUOTE")
         ok, why = gate_data(cfg, ctx.m15, ctx.h1)
@@ -671,6 +699,8 @@ def frame_from_snapshot(rows: list[dict]) -> pd.DataFrame:
     for row in rows or []:
         if not isinstance(row, dict): continue
         try:
+            if row.get("complete") is False:
+                continue
             ts = int(row["ts"]); o,h,l,c = (float(row[k]) for k in ("open","high","low","close"))
             if ts > 0 and all(math.isfinite(x) and x > 0 for x in (o,h,l,c)) and 0 < l <= min(o,c) <= max(o,c) <= h:
                 clean.append((pd.to_datetime(ts, unit="ms", utc=True), o,h,l,c,

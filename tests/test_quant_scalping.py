@@ -313,3 +313,73 @@ def test_probationary_release_only_publishes_gated_directional_decisions():
     assert _scalp_release_status("SELL") == "PROBATIONARY_ACTIVE"
     assert _scalp_release_status("NO_TRADE") == "WAIT"
     assert _scalp_release_status("WAIT") == "WAIT"
+
+
+
+def test_usdjpy_remains_visible_but_scalp_direction_is_blocked_pending_pip_value_audit():
+    ctx = _balanced_scalp_context(probability=0.80)
+    ctx.pair = "USDJPY"
+    ctx.bid = 150.000
+    ctx.ask = 150.005
+    decision = ScalpDecisionEngine(ScalpConfig()).decide(ctx)
+    assert decision.action == "NO_TRADE"
+    assert decision.reason_codes == ["PAIR_PENDING_PIP_VALUE_VERIFICATION"]
+
+
+def test_frame_from_snapshot_excludes_explicitly_incomplete_candles():
+    rows = [
+        {"ts": 1_000, "open": 1.0, "high": 1.1, "low": .9, "close": 1.05, "complete": True},
+        {"ts": 2_000, "open": 1.0, "high": 1.1, "low": .9, "close": 1.04, "complete": False},
+    ]
+    frame = frame_from_snapshot(rows)
+    assert len(frame) == 1
+    assert frame.index[-1].value // 1_000_000 == 1_000
+
+
+def test_scalp_data_gate_rejects_missing_values_in_active_atr_window():
+    idx = pd.date_range("2026-01-05 08:00", periods=240, freq="15min", tz="UTC")
+    close = np.linspace(1.05, 1.08, len(idx))
+    m15 = pd.DataFrame({"open": close, "high": close + .0003,
+                        "low": close - .0003, "close": close}, index=idx)
+    hidx = pd.date_range("2026-01-01", periods=120, freq="1h", tz="UTC")
+    hclose = np.linspace(1.04, 1.08, len(hidx))
+    h1 = pd.DataFrame({"open": hclose, "high": hclose + .0004,
+                       "low": hclose - .0004, "close": hclose}, index=hidx)
+    m15.iloc[-1, m15.columns.get_loc("close")] = np.nan
+    ok, reason = gate_data(ScalpConfig(), m15, h1)
+    assert not ok
+    assert reason == "M15_RECENT_OHLC_MISSING"
+
+
+
+def test_news_gate_parses_event_at_unix_milliseconds():
+    cfg = ScalpConfig(news_blackout_minutes=30)
+    now = datetime(2026, 1, 1, 10, 0, tzinfo=timezone.utc)
+    event_ms = int(datetime(2026, 1, 1, 10, 10, tzinfo=timezone.utc).timestamp() * 1000)
+    assert gate_news(cfg, now, [{"impact": "high", "event_at_ms": event_ms}]) == (False, "NEWS_BLACKOUT")
+
+
+def test_news_gate_parses_numeric_timestamp_seconds_and_milliseconds():
+    cfg = ScalpConfig(news_blackout_minutes=30)
+    now = datetime(2026, 1, 1, 10, 0, tzinfo=timezone.utc)
+    event_seconds = int(datetime(2026, 1, 1, 10, 10, tzinfo=timezone.utc).timestamp())
+    event_milliseconds = event_seconds * 1000
+    assert gate_news(cfg, now, [{"impact": "high", "timestamp": event_seconds}])[0] is False
+    assert gate_news(cfg, now, [{"impact": "high", "ts": event_milliseconds}])[0] is False
+
+
+def test_scalp_data_gate_rejects_non_datetime_candle_index():
+    cfg = ScalpConfig()
+    m15 = pd.DataFrame(
+        {"open": [1.1] * 220, "high": [1.101] * 220,
+         "low": [1.099] * 220, "close": [1.1] * 220},
+        index=[f"bar-{i}" for i in range(220)],
+    )
+    h1_index = pd.date_range("2026-01-01", periods=120, freq="1h", tz="UTC")
+    h1_close = np.linspace(1.04, 1.08, len(h1_index))
+    h1 = pd.DataFrame({"open": h1_close, "high": h1_close + .0004,
+                       "low": h1_close - .0004, "close": h1_close},
+                      index=h1_index)
+    ok, reason = gate_data(cfg, m15, h1)
+    assert not ok
+    assert reason == "M15_DATETIME_INDEX_REQUIRED"
