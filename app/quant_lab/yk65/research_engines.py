@@ -102,10 +102,14 @@ def _base(engine_id: str, symbol: str, horizon: str, frame: str,
     }
 
 
-def _wavelet_energies(rs: list[float]) -> dict[str, float]:
-    # Causal trailing-window Haar detail-energy estimates; no centered transform.
+def _wavelet_energies(rs: list[float], frame_ms: int = 300_000) -> dict[str, float]:
+    # Only M5 input is admitted. Two-bar and four-bar Haar windows span
+    # 10 and 20 minutes respectively; larger scales breach the strict
+    # sub-30-minute wavelet definition and are intentionally excluded.
+    if frame_ms != 300_000:
+        raise ValueError("WAVELET_INPUT_MUST_BE_M5")
     result = {}
-    for scale in (1, 2, 4, 8):
+    for scale in (1, 2):
         block = 2 * scale
         details = []
         usable = rs[-(len(rs) // block * block):]
@@ -151,6 +155,17 @@ def _evaluate(engine_id: str, symbol: str, horizon: str, frame: str,
     atr = _atr(bars)
     last = closes[-1]
     result = _base(engine_id, symbol, horizon, frame, snapshot.get("snapshot_id"))
+    if engine_id == "E3" and frame != "M5":
+        result.update(
+            state="WAIT",
+            reason="WAVELET_REQUIRES_M5_INPUT_STRICTLY_UNDER_30_MINUTES",
+            wavelet_policy={
+                "allowed_input_timeframe": "M5",
+                "allowed_detail_windows_minutes": [10, 20],
+                "excluded_timeframes": ["M15", "H1", "H4"],
+            },
+        )
+        return result
     if not _finite(atr) or atr <= 0 or len(rs) < 40:
         result.update(state="WAIT", reason="INSUFFICIENT_VALID_HISTORY")
         return result
@@ -180,7 +195,11 @@ def _evaluate(engine_id: str, symbol: str, horizon: str, frame: str,
     elif engine_id == "E3":
         result["wavelet"] = {
             "transform": "CAUSAL_TRAILING_HAAR_DETAIL_ENERGY",
-            "detail_energy": _wavelet_energies(rs[-128:]),
+            "input_timeframe": "M5",
+            "detail_energy": _wavelet_energies(rs[-128:], frame_ms=300_000),
+            "detail_window_minutes": {"scale_1": 10, "scale_2": 20},
+            "maximum_detail_window_minutes": 20,
+            "strictly_under_30_minutes": True,
             "predictive_validity": "NOT_ESTABLISHED",
         }
     elif engine_id == "E4":
@@ -317,7 +336,7 @@ def run_research_engines(snapshot: dict[str, Any] | None) -> list[dict[str, Any]
                         item = _base(engine_id, symbol, horizon, frame, snapshot.get("snapshot_id"),
                                      state="WAIT", reason="ENGINE_INPUT_VALIDATION_FAILED")
                 item["engine_name"] = next(name for eid, _key, name in ENGINE_SPECS if eid == engine_id)
-                if bars is not None and engine_id in {"E2", "E3", "E6"}:
+                if bars is not None and engine_id in {"E2", "E3", "E6"} and (engine_id != "E3" or frame == "M5"):
                     item["chart_series"] = [{"ts": bar["ts"], "close": bar["close"]} for bar in bars[-120:]]
                 if bars is not None and engine_id == "E6":
                     path = (item.get("probabilistic_price_path") or {}).get("path_quantiles") or []
