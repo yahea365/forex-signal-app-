@@ -24,8 +24,9 @@ def test_yas_rejects_bar_not_yet_closed():
         {"close": [1.1]},
         index=pd.to_datetime([start_ms], unit="ms", utc=True),
     )
-    with pytest.raises(HTTPException, match="LATEST_M5_BAR_NOT_CONFIRMED_CLOSED"):
+    with pytest.raises(HTTPException) as exc:
         _ensure_fresh_closed_frame(frame, "M5", start_ms + 299_999)
+    assert exc.value.detail == "LATEST_M5_BAR_NOT_CONFIRMED_CLOSED"
 
 
 def test_yas_rejects_stale_bar():
@@ -34,5 +35,6 @@ def test_yas_rejects_stale_bar():
         {"close": [1.1]},
         index=pd.to_datetime([start_ms], unit="ms", utc=True),
     )
-    with pytest.raises(HTTPException, match="LATEST_H1_BAR_STALE"):
+    with pytest.raises(HTTPException) as exc:
         _ensure_fresh_closed_frame(frame, "H1", start_ms + 4 * 3_600_000)
+    assert exc.value.detail == "LATEST_H1_BAR_STALE"
