@@ -366,3 +366,20 @@ def test_news_gate_parses_numeric_timestamp_seconds_and_milliseconds():
     event_milliseconds = event_seconds * 1000
     assert gate_news(cfg, now, [{"impact": "high", "timestamp": event_seconds}])[0] is False
     assert gate_news(cfg, now, [{"impact": "high", "ts": event_milliseconds}])[0] is False
+
+
+def test_scalp_data_gate_rejects_non_datetime_candle_index():
+    cfg = ScalpConfig()
+    m15 = pd.DataFrame(
+        {"open": [1.1] * 220, "high": [1.101] * 220,
+         "low": [1.099] * 220, "close": [1.1] * 220},
+        index=[f"bar-{i}" for i in range(220)],
+    )
+    h1_index = pd.date_range("2026-01-01", periods=120, freq="1h", tz="UTC")
+    h1_close = np.linspace(1.04, 1.08, len(h1_index))
+    h1 = pd.DataFrame({"open": h1_close, "high": h1_close + .0004,
+                       "low": h1_close - .0004, "close": h1_close},
+                      index=h1_index)
+    ok, reason = gate_data(cfg, m15, h1)
+    assert not ok
+    assert reason == "M15_DATETIME_INDEX_REQUIRED"
