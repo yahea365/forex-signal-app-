@@ -65,3 +65,26 @@ def test_yk65_missing_sub_30_minute_data_is_partial_not_fabricated():
     assert by_frame["M15"]["state"] == "WAIT"
     assert by_frame["M5"]["state"] == "WAIT"
     assert by_frame["M15"]["points"] == []
+
+
+
+def test_yk65_rejects_unexplained_intraday_gap_in_wavelet_series():
+    m5 = _bars(300_000)
+    del m5[30:32]  # 15-minute timestamp jump: three expected M5 intervals.
+    snapshot = {
+        "snapshot_id": "m5-gap",
+        "bars": {
+            "EURUSD": {
+                "D1": _bars(86_400_000),
+                "H4": _bars(14_400_000),
+                "M15": _bars(900_000),
+                "M5": m5,
+            }
+        },
+    }
+    result = build_multilayer_future_path(snapshot, "EURUSD")
+    layers = {item["frame"]: item for item in result["layers"]}
+    assert result["state"] == "PARTIAL_DATA"
+    assert layers["M5"]["state"] == "WAIT"
+    assert layers["M5"]["reason"] == "INSUFFICIENT_VALID_CLOSED_BARS"
+    assert layers["M5"]["points"] == []
