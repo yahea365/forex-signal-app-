@@ -240,9 +240,9 @@ async function loadSignalHistory(){
  historyFetchInFlight=true;
  try{
   const result=await api('/api/quant/signals/history?limit=100');
-  const items=result.items||[],events=result.events||[];
-  $('signalHistorySummary').textContent='کل ثبت‌شده: '+result.total+' · باز: '+result.open+' · هشدارهای برگشت: '+events.length;
-  const labels={OPEN:'باز',TP1:'هدف اول',TP2:'هدف دوم',TP3:'هدف سوم',TP1_DONE:'هدف اول کامل شد',TP2_DONE:'هدف دوم کامل شد',TP3_DONE:'هدف سوم کامل شد',TP_DONE:'همه اهداف',SL:'حد ضرر',EXPIRED:'منقضی',INVALIDATED:'باطل‌شده',EXIT_BY_COMMITTEE:'خروج توسط کمیته'};
+  const items=result.items||[],events=result.events||[],invalidStops=items.filter(x=>x.status==='INVALID_STOP_GEOMETRY').length;
+  $('signalHistorySummary').textContent='کل ثبت‌شده: '+result.total+' · باز: '+result.open+' · حدضرر نامعتبر قرنطینه‌شده: '+invalidStops+' · هشدارهای برگشت: '+events.length;
+  const labels={INVALID_STOP_GEOMETRY:'حد ضرر اولیه نامعتبر · نتیجه غیرقابل اتکا',OPEN:'باز',TP1:'هدف اول',TP2:'هدف دوم',TP3:'هدف سوم',TP1_DONE:'هدف اول کامل شد',TP2_DONE:'هدف دوم کامل شد',TP3_DONE:'هدف سوم کامل شد',TP_DONE:'همه اهداف',SL:'حد ضرر',EXPIRED:'منقضی',INVALIDATED:'باطل‌شده',EXIT_BY_COMMITTEE:'خروج توسط کمیته'};
   const signalCards=items.map(x=>{
    const time=new Date(x.created_ms).toLocaleString('fa-IR');
    const evaluated=x.updated_ms?new Date(x.updated_ms).toLocaleString('fa-IR'):'—';
