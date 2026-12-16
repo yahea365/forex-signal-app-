@@ -61,7 +61,27 @@ def record_candidates(analysis: dict[str,Any], scan_signature: str, path: str|No
             except (TypeError,ValueError,OverflowError): continue
             engine=str(d.get("motor_id") or d.get("engine") or "UNKNOWN")
             cycle=str(d.get("cycle") or "UNKNOWN").upper()
-            ident=hashlib.sha256(f"{scan_signature}|{symbol}|{i}|{engine}|{direction}|{entry:.8f}".encode()).hexdigest()[:32]
+            created_ms = int(d.get("created_ms") or now)
+            pip_size = 0.01 if symbol == "USDJPY" else 0.0001
+            origin_value = d.get("origin_candle_ts_ms")
+            try:
+                origin_ts = int(origin_value) if origin_value is not None else None
+                if origin_ts is not None and origin_ts <= 0:
+                    origin_ts = None
+            except (TypeError, ValueError, OverflowError):
+                origin_ts = None
+            frame_ms = {"SCALP": 300_000, "SWING": 14_400_000,
+                        "MULTI_DAY": 14_400_000, "REVERSAL": 900_000}.get(cycle, 300_000)
+            identity_time = origin_ts if origin_ts is not None else (created_ms // frame_ms) * frame_ms
+            identity_mode = "SOURCE_CANDLE" if origin_ts is not None else "TIME_BUCKET_FALLBACK"
+            stop_distance = round(abs(entry - stop) / pip_size, 1) if stop is not None else None
+            target_distances = [round(abs(target - entry) / pip_size, 1) for target in targets]
+            setup_id = str(d.get("setup_id") or "").strip()
+            identity_material = json.dumps([
+                "observer-opportunity-v2", symbol, cycle, engine, direction,
+                identity_time, setup_id, stop_distance, target_distances,
+            ], ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            ident=hashlib.sha256(identity_material.encode("utf-8")).hexdigest()[:32]
             requested_ttl = d.get("expires_minutes")
             try:
                 requested_ttl = int(requested_ttl) if requested_ttl is not None else CYCLE_TIMEOUT_MINUTES.get(cycle, 1440)
@@ -75,18 +95,20 @@ def record_candidates(analysis: dict[str,Any], scan_signature: str, path: str|No
                     x=float(v); return x if math.isfinite(x) else None
                 except (TypeError,ValueError,OverflowError): return None
             raw={"candidate_index":d.get("candidate_index",i),"thesis_id":d.get("thesis_id"),
-                 "risk_budget_multiplier":d.get("risk_budget_multiplier"),"vetoed":d.get("vetoed",False)}
+                 "risk_budget_multiplier":d.get("risk_budget_multiplier"),"vetoed":d.get("vetoed",False),
+                 "identity_mode":identity_mode,"origin_candle_ts_ms":origin_ts,
+                 "origin_timeframe":d.get("origin_timeframe"),"setup_id":setup_id or None}
             cur=con.execute("""INSERT OR IGNORE INTO observer_candidates
               (candidate_id,scan_signature,created_ms,symbol,cycle,engine,direction,entry,stop_loss,
                take_profits_json,decision,reason_codes_json,uncertainty,regime,beta,score,
                engines_available_json,mfe_pips,mae_pips,expiry_ms,raw_json)
               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-              (ident,str(scan_signature),int(d.get("created_ms") or now),symbol,cycle,engine,direction,
+              (ident,str(scan_signature),created_ms,symbol,cycle,engine,direction,
                entry,stop,json.dumps(targets),str(d.get("decision") or "REVIEW").upper(),
                json.dumps(d.get("reason_codes") or []),finite(d.get("uncertainty")),
                d.get("regime"),finite(d.get("beta")),finite(d.get("score")),
                json.dumps(d.get("engines_available") or {}),0.,0.,
-               int(d.get("created_ms") or now)+ttl*60000,json.dumps(raw)))
+               created_ms+ttl*60000,json.dumps(raw)))
             inserted+=max(0,cur.rowcount)
         con.commit()
     finally: con.close()
@@ -294,11 +316,12 @@ def observer_report(path:str|None=None)->dict[str,Any]:
         except (TypeError,ValueError): reasons=[]
         for reason in reasons:
             item=veto_map.setdefault(str(reason),{"reason":str(reason),"candidates":0,"tp_first":0,"sl_first":0,
-                "timeouts":0,"avg_mfe":0.0,"avg_mae":0.0,"resolved_mfe":0.0,"resolved_mae":0.0})
+                "timeouts":0,"expired":0,"avg_mfe":0.0,"avg_mae":0.0,"resolved_mfe":0.0,"resolved_mae":0.0})
             item["candidates"]+=1
             if row["outcome"] in ("TP1","TP2","TP3"): item["tp_first"]+=1
             elif row["outcome"]=="SL": item["sl_first"]+=1
             elif row["outcome"]=="TIMEOUT": item["timeouts"]+=1
+            elif row["outcome"]=="EXPIRED": item["expired"]+=1
             item["avg_mfe"]+=float(row["mfe_pips"] or 0)
             item["avg_mae"]+=float(row["mae_pips"] or 0)
     veto_effectiveness=[]
@@ -306,6 +329,7 @@ def observer_report(path:str|None=None)->dict[str,Any]:
         n=max(1,item["candidates"])
         veto_effectiveness.append({"reason":item["reason"],"candidates":item["candidates"],
           "tp_first":item["tp_first"],"sl_first":item["sl_first"],"timeouts":item["timeouts"],
+          "expired":item["expired"],
           "tp_first_rate_pct":round(100*item["tp_first"]/max(1,item["tp_first"]+item["sl_first"]),1) if item["tp_first"]+item["sl_first"] else None,
           "avg_mfe_pips":round(item["avg_mfe"]/n,2),"avg_mae_pips":round(item["avg_mae"]/n,2)})
     veto_effectiveness.sort(key=lambda x:x["candidates"],reverse=True)
@@ -314,7 +338,7 @@ def observer_report(path:str|None=None)->dict[str,Any]:
     for r in rows:
         item = meta_summary.setdefault(str(r["decision"]), {
             "decision": str(r["decision"]), "candidates": 0, "resolved": 0,
-            "tp_first": 0, "sl_first": 0, "timeouts": 0,
+            "tp_first": 0, "sl_first": 0, "timeouts": 0, "expired": 0,
         })
         item["candidates"] += int(r["n"])
         if r["outcome"] is not None:
@@ -325,6 +349,8 @@ def observer_report(path:str|None=None)->dict[str,Any]:
             item["sl_first"] += int(r["n"])
         elif r["outcome"] == "TIMEOUT":
             item["timeouts"] += int(r["n"])
+        elif r["outcome"] == "EXPIRED":
+            item["expired"] += int(r["n"])
     recent_items=[]
     for r in recent:
         params=calibrators.get(r["engine"]); probability=None
@@ -358,23 +384,24 @@ def feedback_for_engine(engine:str, score:Any=None, path:str|None=None)->dict[st
         cal=con.execute("SELECT intercept,slope,sample_count,brier FROM observer_calibrator WHERE engine=?",(str(engine),)).fetchone()
         rows=con.execute("""SELECT decision,COUNT(*) n,
           SUM(outcome IN ('TP1','TP2','TP3')) wins,SUM(outcome='SL') losses,
-          SUM(outcome='TIMEOUT') timeouts FROM observer_candidates
+          SUM(outcome='TIMEOUT') timeouts,SUM(outcome='EXPIRED') expired FROM observer_candidates
           WHERE engine=? GROUP BY decision""",(str(engine),)).fetchall()
         veto_rows=con.execute("""SELECT reason_codes_json,outcome FROM observer_candidates
           WHERE engine=? AND decision IN ('REJECTED','BLOCKED','WATCHLIST')""",(str(engine),)).fetchall()
     finally: con.close()
     by_decision=[{"decision":r["decision"],"resolved_tp_first":r["wins"] or 0,
       "resolved_sl_first":r["losses"] or 0,"timeouts":r["timeouts"] or 0,
-      "total":r["n"]} for r in rows]
+      "expired":r["expired"] or 0,"total":r["n"]} for r in rows]
     veto_feedback={}
     for row in veto_rows:
         try: reasons=json.loads(row["reason_codes_json"])
         except (TypeError,ValueError): reasons=[]
         for reason in reasons:
-            item=veto_feedback.setdefault(str(reason),{"reason":str(reason),"candidates":0,"tp_first":0,"sl_first":0})
+            item=veto_feedback.setdefault(str(reason),{"reason":str(reason),"candidates":0,"tp_first":0,"sl_first":0,"expired":0})
             item["candidates"]+=1
             if row["outcome"] in ("TP1","TP2","TP3"): item["tp_first"]+=1
             elif row["outcome"]=="SL": item["sl_first"]+=1
+            elif row["outcome"]=="EXPIRED": item["expired"]+=1
     probability=None
     try:
         value=float(score)
