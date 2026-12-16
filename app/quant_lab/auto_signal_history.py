@@ -76,7 +76,7 @@ def _valid_initial_geometry(direction: str, entry: Any, stop_loss: Any,
 
 
 def _quarantine_invalid_history_rows(con: sqlite3.Connection, now: int) -> list[dict[str, Any]]:
-    rows = con.execute("SELECT * FROM signals WHERE status IN ('OPEN','TP1','TP2','SL')").fetchall()
+    rows = con.execute("SELECT * FROM signals WHERE status != 'INVALID_STOP_GEOMETRY'").fetchall()
     transitions: list[dict[str, Any]] = []
     for row in rows:
         try:
