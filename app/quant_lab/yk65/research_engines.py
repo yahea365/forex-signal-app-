@@ -46,6 +46,9 @@ def _validated_bars(snapshot: dict, symbol: str, frame: str) -> list[dict] | Non
     rows = symbol_root.get(frame)
     if not isinstance(rows, list) or len(rows) < 60:
         return None
+    frame_ms = {"M5": 300_000, "H1": 3_600_000, "H4": 14_400_000}.get(frame)
+    if frame_ms is None:
+        return None
     out = []
     previous_ts = -1
     for row in rows:
@@ -60,6 +63,12 @@ def _validated_bars(snapshot: dict, symbol: str, frame: str) -> list[dict] | Non
         op, hi, lo, cl = map(float, values)
         if lo > min(op, cl) or hi < max(op, cl) or lo > hi:
             return None
+        if previous_ts > 0:
+            gap_ms = ts - previous_ts
+            # A weekend/long market closure is not a missing intraday candle.
+            # Smaller unexplained gaps must not be compressed into one bar step.
+            if frame_ms < gap_ms <= 12 * 60 * 60 * 1000 and gap_ms > 2 * frame_ms:
+                return None
         previous_ts = ts
         out.append({"ts": ts, "open": op, "high": hi, "low": lo, "close": cl})
     return out
