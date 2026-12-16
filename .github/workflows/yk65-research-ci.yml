@@ -1,0 +1,37 @@
+name: YK65 research regression checks
+
+on:
+  push:
+    branches: [fix/yk65-e3-wavelet-sub30m-20261216]
+    paths:
+      - "app/quant_lab/yk65/**"
+      - "tests/test_yk65_research_engines.py"
+      - ".github/workflows/yk65-research-ci.yml"
+  pull_request:
+    branches: [feature/yk65-yas-signal-lab-20261216]
+    paths:
+      - "app/quant_lab/yk65/**"
+      - "tests/test_yk65_research_engines.py"
+      - ".github/workflows/yk65-research-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  yk65:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-app.txt
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && python -m pip install -r requirements-app.txt
+      - name: Compile YK65 modules
+        run: python -m compileall -q app/quant_lab/yk65
+      - name: Run YK65 wavelet and forecast regressions
+        run: python -m pytest -q tests/test_yk65_research_engines.py tests/test_yk65_multilayer_future_path.py tests/test_yk65_multi_symbol_horizon_ledger.py tests/test_yk65_module_separation.py
