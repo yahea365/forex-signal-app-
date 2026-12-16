@@ -61,13 +61,17 @@ frames.forEach(frame=>{
  if(!rows.length){chart.innerHTML='<text x="350" y="115" fill="#a8bbd2" text-anchor="middle">داده معتبر '+frame+' موجود نیست</text>';textBox.innerHTML='<div class="yk-row">WAIT · کندل بسته‌شده کافی نیست؛ مسیر ساخته نشد.</div>';return;}
  const vals=rows.flatMap(r=>[Number(r.q05),Number(r.q95)]).filter(Number.isFinite);
  const lo=Math.min(...vals),hi=Math.max(...vals),span=hi-lo||1;
- const x=i=>30+i*640/Math.max(1,rows.length-1), y=v=>205-((v-lo)/span)*170;
+ const times=rows.map(r=>Number(r.event_time_ms)),validTimes=times.filter(Number.isFinite),tMin=Math.min(...validTimes),tMax=Math.max(...validTimes),tSpan=tMax-tMin;
+ const x=i=>30+(tSpan>0?(times[i]-tMin)/tSpan:i/Math.max(1,rows.length-1))*640, y=v=>205-((v-lo)/span)*170;
  const upper=rows.map((r,i)=>x(i)+','+y(Number(r.q95))).join(' ');
  const lower=rows.slice().reverse().map((r,j)=>{const i=rows.length-1-j;return x(i)+','+y(Number(rows[i].q05));}).join(' ');
  const median=rows.map((r,i)=>x(i)+','+y(Number(r.q50))).join(' ');
  const refsForChart=Array.isArray(layer.support_resistance)?layer.support_resistance:[];
  const zones=refsForChart.filter(z=>Number(z.upper)>=lo&&Number(z.lower)<=hi).slice(0,8).map(z=>{const top=y(Math.min(hi,Number(z.upper))),bottom=y(Math.max(lo,Number(z.lower)));const color=z.kind==='RESISTANCE_REFERENCE'?'#f59e0b':'#34d399';return '<rect x="25" y="'+Math.min(top,bottom)+'" width="650" height="'+Math.max(2,Math.abs(bottom-top))+'" fill="'+color+'" opacity=".10"/><line x1="25" x2="675" y1="'+y((Number(z.lower)+Number(z.upper))/2)+'" y2="'+y((Number(z.lower)+Number(z.upper))/2)+'" stroke="'+color+'" stroke-dasharray="7 5" opacity=".7"/>';}).join('');
- chart.innerHTML='<path d="M25 35H675M25 120H675M25 205H675" stroke="#29415d"/>'+zones+'<polygon points="'+upper+' '+lower+'" fill="#5ca9ff" opacity=".18"/><polyline points="'+median+'" fill="none" stroke="#49d6a0" stroke-width="3"/><text x="30" y="18" fill="#a8bbd2">q05–q95 · میانه q50 · سطوح مرجع</text>';
+ const timeLabel=ms=>{try{return new Date(ms).toLocaleString('fa-IR',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});}catch(_){return '—';}};
+ const tickIndices=[0,Math.floor((rows.length-1)/2),rows.length-1],timeTicks=tickIndices.map((i,j)=>'<text x="'+x(i)+'" y="225" fill="#8fa9c4" font-size="9" text-anchor="'+(j===0?'start':j===2?'end':'middle')+'">'+esc(timeLabel(times[i]))+'</text>').join('');
+ const priceTicks='<text x="24" y="38" fill="#8fa9c4" font-size="9" text-anchor="end">'+fmt(hi)+'</text><text x="24" y="205" fill="#8fa9c4" font-size="9" text-anchor="end">'+fmt(lo)+'</text>';
+ chart.innerHTML='<path d="M25 35H675M25 120H675M25 205H675" stroke="#29415d"/>'+zones+'<polygon points="'+upper+' '+lower+'" fill="#5ca9ff" opacity=".18"/><polyline points="'+median+'" fill="none" stroke="#49d6a0" stroke-width="3"/>'+priceTicks+timeTicks+'<text x="30" y="18" fill="#a8bbd2">قیمت q05–q95 · میانه q50 · محور زمان پیش‌بینی</text>';
  const turns=Array.isArray(layer.turning_candidates)?layer.turning_candidates:[];
  const refs=Array.isArray(layer.support_resistance)?layer.support_resistance:[];
  const interactions=Array.isArray(layer.forecast_interactions)?layer.forecast_interactions:[];
