@@ -58,6 +58,7 @@ from .yk65.turning_point_labels import (
     LABEL_POLICY_VERSION as YK65_LABEL_POLICY_VERSION,
 )
 
+from .project_research_ledger import record_project_signal, list_project_signals
 
 _RELEASE_CONFIG = ReleaseConfig()
 _ARTIFACT_REGISTRY = ArtifactRegistry(_RELEASE_CONFIG)
@@ -1059,3 +1060,16 @@ def yk65_validate_numeric_forecast(forecast_id: str) -> dict[str, Any]:
         detail = str(exc)
         code = 409 if detail in {"FUTURE_WINDOW_INCOMPLETE", "FUTURE_WINDOW_NOT_CLOSED"} else 422
         raise HTTPException(status_code=code, detail=detail)
+
+
+@app.get("/api/yk65/signals/history")
+def yk65_signal_history(limit: int = 50) -> dict[str, Any]:
+    return list_project_signals("yk65", limit)
+
+
+@app.post("/api/yk65/signals/record")
+def yk65_signal_record(payload: dict[str, Any]) -> dict[str, Any]:
+    try:
+        return record_project_signal("yk65", payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
