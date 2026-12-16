@@ -21,7 +21,8 @@ FRAMES = {
 SIMULATIONS = 512
 
 
-def _clean_bars(rows: Any, minimum: int = 60) -> list[dict[str, float | int]]:
+def _clean_bars(rows: Any, minimum: int = 60,
+                frame_ms: int | None = None) -> list[dict[str, float | int]]:
     if not isinstance(rows, list) or len(rows) < minimum:
         return []
     clean = []
@@ -41,6 +42,12 @@ def _clean_bars(rows: Any, minimum: int = 60) -> list[dict[str, float | int]]:
         op, hi, lo, cl = map(float, values)
         if lo > min(op, cl) or hi < max(op, cl) or lo > hi:
             return []
+        if previous_ts > 0 and frame_ms is not None:
+            gap_ms = ts - previous_ts
+            # Ordinary intraday gaps must not silently become one forecast step.
+            # Long closures (weekends/market holidays) are retained as closures.
+            if frame_ms < gap_ms <= 12 * 60 * 60 * 1000 and gap_ms > 2 * frame_ms:
+                return []
         clean.append({"ts": ts, "open": op, "high": hi, "low": lo, "close": cl})
         previous_ts = ts
     return clean
@@ -69,7 +76,7 @@ def _atr(bars: list[dict[str, float | int]], period: int = 14) -> float:
 def _path_layer(rows: list[dict[str, float | int]], frame: str,
                 snapshot_id: str | None) -> dict[str, Any]:
     spec = FRAMES[frame]
-    bars = _clean_bars(rows)
+    bars = _clean_bars(rows, frame_ms=spec["frame_ms"])
     if not bars:
         return {"frame": frame, "layer": spec["layer"], "label": spec["label"],
                 "state": "WAIT", "reason": "INSUFFICIENT_VALID_CLOSED_BARS",
