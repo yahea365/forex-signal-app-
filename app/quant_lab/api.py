@@ -649,6 +649,13 @@ def quant_dashboard():
     return FileResponse(MOBILE_DIR / "index.html")
 
 
+@app.get("/yas.html", include_in_schema=False)
+@app.get("/yas/index.html", include_in_schema=False)
+def yas_dashboard():
+    """Serve the isolated YAS page from the same origin as the dashboard."""
+    return FileResponse(MOBILE_DIR / "yas.html")
+
+
 class SnapshotRequest(BaseModel):
     snapshot: dict[str, Any] = Field(default_factory=dict)
 
