@@ -32,6 +32,7 @@ function renderWave(rows,wave){
  svg.innerHTML=parts.join('');
  const last=data[data.length-1];label.textContent='نمودار کندلی OHLC واقعی با محور قیمت و زمان · '+data.length+' کندل · قیمت آخر '+fmt(last.close)+' · '+pivots.length+' پیوت موجی فیلترشده · حداقل دامنه '+fmt(swingFloor)+(wave?' · جهت '+wave.direction+' · حرکت ۵ کندلی '+Number(wave.five_bar_log_move).toFixed(6)+' · حرکت ۲۰ کندلی '+Number(wave.twenty_bar_log_move).toFixed(6):'')+'؛ پیوت‌ها فقط از تاریخچه بسته‌شده استخراج شده‌اند.';
 }
+function medianWaveletInterval(returns){const xs=(returns||[]).map(r=>Number(r.dt)).filter(x=>Number.isFinite(x)&&x>0).sort((a,b)=>a-b);return xs.length?xs[Math.floor(xs.length/2)]:0;}
 function renderWavelet(w,chartRows){
  const energy=(w||{}).detail_energy||{},keys=[1,2,4,8],valid=(chartRows||[]).filter(r=>Number.isFinite(Number(r.close))&&Number(r.close)>0&&Number.isFinite(Number(r.ts))).sort((a,b)=>Number(a.ts)-Number(b.ts)).slice(-128);
  const svg=$('ykWaveletChart'),label=$('ykWaveletText'),W=900,H=650,left=92,right=24,top=14,priceLane=150,detailLane=112;
@@ -56,19 +57,25 @@ function renderWavelet(w,chartRows){
  const tickIndices=[0,Math.floor((valid.length-1)/2),valid.length-1];
  const timeLabel=ts=>new Date(Number(ts)).toLocaleString('fa-IR',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
  tickIndices.forEach((i,j)=>{const x=xTime(valid[i].ts),anchor=j===0?'start':j===2?'end':'middle',t=esc(timeLabel(valid[i].ts));parts.push('<text x="'+x+'" y="'+(pTop+priceLane-10)+'" fill="#9ab0c8" font-size="9" text-anchor="'+anchor+'">'+t+'</text>');});
- const returns=[];for(let i=1;i<valid.length;i++){const a=Number(valid[i-1].close),b=Number(valid[i].close);if(a>0&&b>0)returns.push({value:Math.log(b/a),ts:Number(valid[i].ts)});}
- keys.forEach((scale,idx)=>{
+ const returns=[];for(let i=1;i<valid.length;i++){const a=Number(valid[i-1].close),b=Number(valid[i].close),dt=Number(valid[i].ts)-Number(valid[i-1].ts);if(a>0&&b>0&&dt>0)returns.push({value:Math.log(b/a),ts:Number(valid[i].ts),dt});}
+ const barMs=medianWaveletInterval(returns);
+ const eligible=keys.filter(scale=>barMs>0&&(2*scale*barMs)<30*60*1000);
+ const shown=eligible.length?eligible:keys.filter(scale=>barMs>0&&(2*scale*barMs)<=30*60*1000);
+ shown.forEach((scale,idx)=>{
   const block=2*scale,start=returns.length-(Math.floor(returns.length/block)*block),coeff=[];
   for(let offset=start;offset+block<=returns.length;offset+=block){
-   const leftBlock=returns.slice(offset,offset+scale),rightBlock=returns.slice(offset+scale,offset+block);
+   const window=returns.slice(offset,offset+block),leftBlock=window.slice(0,scale),rightBlock=window.slice(scale);
    if(leftBlock.length!==scale||rightBlock.length!==scale)continue;
+   const duration=window.reduce((sum,p)=>sum+p.dt,0);
+   if(!(duration<30*60*1000))continue;
    const mean=a=>a.reduce((sum,p)=>sum+p.value,0)/a.length;
-   coeff.push({value:(mean(leftBlock)-mean(rightBlock))/Math.sqrt(2),ts:rightBlock[rightBlock.length-1].ts});
+   coeff.push({value:(mean(leftBlock)-mean(rightBlock))/Math.sqrt(2),ts:rightBlock[rightBlock.length-1].ts,duration});
   }
   const y0=top+priceLane+idx*detailLane,mid=y0+53;
   parts.push('<rect x="8" y="'+y0+'" width="884" height="104" rx="8" fill="'+(idx%2?'#0c1d30':'#0a192a')+'" stroke="#29415d"/>');
-  parts.push('<text x="18" y="'+(y0+16)+'" fill="#eaf4ff" font-size="11" font-weight="700">Haar · مقیاس '+scale+' · '+block+' بازده</text>');
-  if(coeff.length<2){parts.push('<text x="450" y="'+(mid+4)+'" fill="#e9bc48" text-anchor="middle">تاریخچه کافی نیست</text>');return;}
+  const approxMinutes=2*scale*barMs/60000;
+  parts.push('<text x="18" y="'+(y0+16)+'" fill="#eaf4ff" font-size="11" font-weight="700">Haar · مقیاس '+scale+' · پنجره تقریبی '+approxMinutes.toFixed(1)+' دقیقه</text>');
+  if(coeff.length<2){parts.push('<text x="450" y="'+(mid+4)+'" fill="#e9bc48" text-anchor="middle">تاریخچه کافی با پنجره زیر ۳۰ دقیقه نیست</text>');return;}
   const maxAbs=Math.max(...coeff.map(p=>Math.abs(p.value)),1e-12),x0=left,x1=W-right,Y=v=>mid-(v/maxAbs)*29;
   parts.push('<path d="M'+x0+' '+mid+'H'+x1+'" stroke="#7890aa" stroke-dasharray="3 4"/>');
   const pts=coeff.map(p=>xTime(p.ts)+','+Y(p.value)).join(' ');
@@ -76,8 +83,9 @@ function renderWavelet(w,chartRows){
   coeff.forEach(p=>{const x=xTime(p.ts),y=Y(p.value);parts.push('<circle cx="'+x+'" cy="'+y+'" r="2" fill="#8de8d0"/>');});
   parts.push('<text x="'+(W-right-2)+'" y="'+(y0+31)+'" fill="#8fa9c4" font-size="9" text-anchor="end">ضریب جزئیات (بازده لگاریتمی، بدون واحد قیمت)</text>');
  });
+ if(!shown.length)parts.push('<text x="450" y="'+(top+priceLane+30)+'" fill="#e9bc48" text-anchor="middle">تایم‌فریم داده برای موجک زیر ۳۰ دقیقه مناسب نیست؛ فقط نمودار قیمت نمایش داده شد.</text>');
  svg.innerHTML=parts.join('');
- label.textContent='بالا: مسیر قیمت Close واقعی با محور عمودی قیمت و محور افقی زمان. پایین: ضرایب جزئیات Haar در مقیاس‌های 1، 2، 4 و 8، هم‌تراز با همان زمان. انرژی موتور: '+keys.map(k=>'S'+k+' '+(Number.isFinite(Number(energy['scale_'+k]))?Number(energy['scale_'+k]).toExponential(2):'—')).join(' · ')+'. ضرایب موجک بدون واحد قیمت‌اند و با نمودار قیمت اشتباه گرفته نمی‌شوند؛ خروجی پژوهشی و اعتبارسنجی‌نشده است.';
+ label.textContent='بالا: مسیر قیمت Close واقعی با محور عمودی قیمت و محور افقی زمان. پایین: فقط ضرایب Haar با پنجره زمانی واقعی کمتر از ۳۰ دقیقه نمایش داده می‌شوند؛ مقیاس‌های بزرگ‌تر حذف می‌شوند. انرژی موتور: '+keys.map(k=>'S'+k+' '+(Number.isFinite(Number(energy['scale_'+k]))?Number(energy['scale_'+k]).toExponential(2):'—')).join(' · ')+'. ضرایب موجک بدون واحد قیمت‌اند و با نمودار قیمت اشتباه گرفته نمی‌شوند؛ خروجی پژوهشی و اعتبارسنجی‌نشده است.';
 }
 function renderFuture(path){const rows=(path||[]).filter(x=>Number.isFinite(Number(x.q50)));if(!rows.length){$('ykFutureChart').innerHTML='';$('ykFutureText').innerHTML='<div class="yk-row">مسیر آینده در دسترس نیست.</div>';return;}const lo=Math.min(...rows.map(x=>Number(x.q05))),hi=Math.max(...rows.map(x=>Number(x.q95))),span=hi-lo||1;const y=v=>220-((v-lo)/span)*185;const x=i=>30+i*640/Math.max(1,rows.length-1);const upper=rows.map((r,i)=>x(i)+','+y(Number(r.q95))).join(' '),lower=rows.slice().reverse().map((r,j)=>{const i=rows.length-1-j;return x(i)+','+y(Number(r.q05));}).join(' '),median=rows.map((r,i)=>x(i)+','+y(Number(r.q50))).join(' ');$('ykFutureChart').innerHTML='<polygon points="'+upper+' '+lower+'" fill="#5ca9ff" opacity=".18"/><polyline points="'+median+'" fill="none" stroke="#49d6a0" stroke-width="3"/><text x="30" y="18" fill="#a8bbd2">q05–q95 · مسیر میانه q50</text>';$('ykFutureText').innerHTML='<div class="yk-row">قیمت میانه افق: '+fmt(rows[rows.length-1].q50)+' · بازه q05–q95: '+fmt(rows[rows.length-1].q05)+' تا '+fmt(rows[rows.length-1].q95)+'</div><div class="yk-row">این بازه از بازنمونه‌گیری بلوکی بازده‌های OHLC گذشته ساخته شده؛ کالیبره نشده و احتمال واقعی یا توزیع نقاط برگشت نیست.</div>';}
 function renderMultiLayer(map,historyRows){
