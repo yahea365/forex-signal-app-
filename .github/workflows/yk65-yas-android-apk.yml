@@ -3,6 +3,8 @@ name: Build ELIA QUANT YK65-YAS Android APK
 on:
   push:
     branches: [integration/yk65-yas-dashboard-20261216, fix/yk65-elliott-zoom-yas-nav-20261216, fix/integrated-safety-yas-yk65-20261216]
+  pull_request:
+    branches: [feature/yk65-yas-signal-lab-20261216]
     paths:
       - "app/quant_lab/mobile/**"
       - "app/quant_lab/yas/**"
