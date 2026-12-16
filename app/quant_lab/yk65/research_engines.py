@@ -49,6 +49,8 @@ def _validated_bars(snapshot: dict, symbol: str, frame: str) -> list[dict] | Non
     frame_ms = {"M5": 300_000, "H1": 3_600_000, "H4": 14_400_000}.get(frame)
     if frame_ms is None:
         return None
+    received_at_ms = snapshot.get("received_at_ms")
+    has_receive_clock = _finite(received_at_ms) and received_at_ms > 0
     out = []
     previous_ts = -1
     for row in rows:
@@ -57,6 +59,8 @@ def _validated_bars(snapshot: dict, symbol: str, frame: str) -> list[dict] | Non
         ts = row.get("ts")
         values = [row.get(k) for k in ("open", "high", "low", "close")]
         if not isinstance(ts, int) or isinstance(ts, bool) or ts <= previous_ts:
+            return None
+        if has_receive_clock and ts > int(received_at_ms):
             return None
         if row.get("complete") is False or not all(_finite(v) and v > 0 for v in values):
             return None
