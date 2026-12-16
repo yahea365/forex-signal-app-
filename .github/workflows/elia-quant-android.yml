@@ -97,7 +97,7 @@ jobs:
           if staging.exists(): shutil.rmtree(staging)
           staging.mkdir(parents=True)
           shutil.copy2(source/"index.html",staging/"index.html")
-          # Keep the YK65 and ELIA98 local routes inside both APK web bundles.
+          # Keep the independent ELIA98, YK65 and YAS local routes inside both APK web bundles.
           for route, page in (("elia98", "elia98.html"), ("yk65", "yk65.html"), ("yas", "yas.html")):
               route_dir=staging/route
               route_dir.mkdir(parents=True,exist_ok=True)
@@ -174,7 +174,7 @@ jobs:
           staging.mkdir(parents=True)
           shutil.copy2(source/"index.html",staging/"index.html")
           # Keep the YK65 and ELIA98 local routes inside both APK web bundles.
-          for route, page in (("elia98", "elia98.html"), ("yk65", "yk65.html")):
+          for route, page in (("elia98", "elia98.html"), ("yk65", "yk65.html"), ("yas", "yas.html")):
               route_dir=staging/route
               route_dir.mkdir(parents=True,exist_ok=True)
               shutil.copy2(source/page,route_dir/"index.html")
