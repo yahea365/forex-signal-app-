@@ -93,3 +93,26 @@ def test_latest_bearish_impulse_uses_nearest_preceding_high():
     highs = [(2, 1.5), (8, 1.4), (14, 1.3)]
     lows = [(5, 1.2), (11, 1.1), (17, 1.0)]
     assert _latest_bearish_impulse(highs, lows) == ((14, 1.3), (17, 1.0))
+
+
+def test_yas_swing_reclaim_requires_directional_close_beyond_previous_extreme():
+    from app.quant_lab.yas.signal_engine import _reversal_reclaim_confirmed
+
+    bullish = pd.DataFrame({
+        "open": [1.1000, 1.1010],
+        "high": [1.1020, 1.1040],
+        "low": [1.0990, 1.1005],
+        "close": [1.1010, 1.1030],
+    })
+    bearish = pd.DataFrame({
+        "open": [1.1030, 1.1020],
+        "high": [1.1040, 1.1030],
+        "low": [1.1010, 1.0990],
+        "close": [1.1020, 1.1000],
+    })
+    no_reclaim = bullish.copy()
+    no_reclaim.loc[1, ["open", "high", "low", "close"]] = [1.1010, 1.1025, 1.1005, 1.1020]
+
+    assert _reversal_reclaim_confirmed(bullish, Direction.BUY)
+    assert _reversal_reclaim_confirmed(bearish, Direction.SELL)
+    assert not _reversal_reclaim_confirmed(no_reclaim, Direction.BUY)
