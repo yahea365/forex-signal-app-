@@ -6,6 +6,7 @@ on:
     paths:
       - "app/quant_lab/yk65/**"
       - "app/quant_lab/mobile/static/yk65.js"
+      - "app/quant_lab/mobile/yk65.html"
       - "tests/test_yk65_research_engines.py"
       - "tests/test_yk65_multilayer_future_path.py"
       - ".github/workflows/yk65-research-ci.yml"
