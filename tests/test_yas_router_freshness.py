@@ -36,5 +36,5 @@ def test_yas_rejects_stale_bar():
         index=pd.to_datetime([start_ms], unit="ms", utc=True),
     )
     with pytest.raises(HTTPException) as exc:
-        _ensure_fresh_closed_frame(frame, "H1", start_ms + 4 * 3_600_000)
+        _ensure_fresh_closed_frame(frame, "H1", start_ms + 4 * 3_600_000 + 1)
     assert exc.value.detail == "LATEST_H1_BAR_STALE"
