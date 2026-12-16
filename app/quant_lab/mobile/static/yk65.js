@@ -56,38 +56,47 @@ if(!map||!Array.isArray(map.layers)){ $('ykPathStatus').textContent='نقشه چ
 const layerByFrame=Object.fromEntries(map.layers.map(x=>[x.frame,x]));
 frames.forEach(frame=>{
  const layer=layerByFrame[frame]||{}, raw=Array.isArray(layer.points)?layer.points:[];
+ const hist=Array.isArray(layer.historical_bars)?layer.historical_bars:[];
  const chart=$('ykPath'+frame), textBox=$('ykPath'+frame+'Text');
  if(!chart||!textBox)return;
+ const history=hist.filter(r=>Number.isFinite(Number(r.close))&&Number(r.close)>0&&Number.isFinite(Number(r.ts))).sort((a,b)=>Number(a.ts)-Number(b.ts));
  const rows=raw.filter(r=>Number.isFinite(Number(r.q05))&&Number.isFinite(Number(r.q50))&&Number.isFinite(Number(r.q95))&&Number.isFinite(Number(r.event_time_ms))).sort((a,b)=>Number(a.event_time_ms)-Number(b.event_time_ms));
  const originPrice=Number(layer.last_observed_close),originTime=Number(layer.last_observed_bar_ts_ms);
- if(!rows.length||!Number.isFinite(originPrice)||originPrice<=0||!Number.isFinite(originTime)||originTime<=0){
+ if(!rows.length||!history.length||!Number.isFinite(originPrice)||originPrice<=0||!Number.isFinite(originTime)||originTime<=0){
   chart.innerHTML='<text x="350" y="115" fill="#e9bc48" text-anchor="middle">داده بسته‌شده و پیش‌بینی معتبر '+frame+' موجود نیست</text>';
-  textBox.innerHTML='<div class="yk-row">WAIT · مسیر بدون قیمت و زمان آخرین کندل واقعی رسم نمی‌شود.</div>';return;
+  textBox.innerHTML='<div class="yk-row">WAIT · مسیر بدون تاریخچه واقعی، قیمت و زمان آخرین کندل بسته‌شده رسم نمی‌شود.</div>';return;
  }
- const prices=[originPrice,...rows.flatMap(r=>[Number(r.q05),Number(r.q50),Number(r.q95)])];
+ const times=[...history.map(r=>Number(r.ts)),originTime,...rows.map(r=>Number(r.event_time_ms))];
+ const prices=[...history.map(r=>Number(r.close)),originPrice,...rows.flatMap(r=>[Number(r.q05),Number(r.q50),Number(r.q95)])];
  const lo=Math.min(...prices),hi=Math.max(...prices),pad=(hi-lo||Math.max(Math.abs(hi)*0.00015,0.00001))*0.10,min=lo-pad,max=hi+pad,span=max-min;
- const times=[originTime,...rows.map(r=>Number(r.event_time_ms))],tMin=Math.min(...times),tMax=Math.max(...times),tSpan=tMax-tMin;
- const W=700,H=250,left=86,right=18,top=28,bottom=194;
+ const tMin=Math.min(...times),tMax=Math.max(...times),tSpan=tMax-tMin;
+ const W=700,H=278,left=88,right=18,top=30,bottom=218;
  const X=t=>left+(tSpan>0?(Number(t)-tMin)/tSpan:0.5)*(W-left-right);
  const Y=p=>bottom-((Number(p)-min)/span)*(bottom-top);
+ const fmtTime=t=>{try{return new Date(Number(t)).toLocaleString('fa-IR',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});}catch(_){return '—';}};
  const parts=['<defs><marker id="ykForecastArrow'+frame+'" markerWidth="12" markerHeight="12" refX="10" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L0 10 L11 5 z" fill="#49d6a0"/></marker></defs><rect x="0" y="0" width="'+W+'" height="'+H+'" rx="10" fill="#091726"/>'];
  for(let g=0;g<=4;g++){const p=max-(max-min)*g/4,y=top+(bottom-top)*g/4;parts.push('<path d="M'+left+' '+y+'H'+(W-right)+'" stroke="#29415d" stroke-dasharray="3 5"/><text x="'+(left-9)+'" y="'+(y+3)+'" fill="#a9bdd3" font-size="10" text-anchor="end">'+fmt(p)+'</text>');}
  parts.push('<text x="10" y="15" fill="#dbe8f6" font-size="10">قیمت</text>');
- if(rows.length>1){const upper=rows.map(r=>X(r.event_time_ms)+','+Y(r.q95)).join(' '),lower=rows.slice().reverse().map(r=>X(r.event_time_ms)+','+Y(r.q05)).join(' ');parts.push('<polygon points="'+upper+' '+lower+'" fill="#5ca9ff" opacity=".16"/>');}
- const path=[{t:originTime,p:originPrice},...rows.map(r=>({t:Number(r.event_time_ms),p:Number(r.q50)}))];
- for(let i=0;i<path.length-1;i++){const a=path[i],b=path[i+1];parts.push('<line x1="'+X(a.t)+'" y1="'+Y(a.p)+'" x2="'+X(b.t)+'" y2="'+Y(b.p)+'" stroke="#49d6a0" stroke-width="3.5" stroke-linecap="round" marker-end="url(#ykForecastArrow'+frame+')"/>');}
- parts.push('<circle cx="'+X(originTime)+'" cy="'+Y(originPrice)+'" r="5" fill="#f3c66b" stroke="#091726" stroke-width="2"/><text x="'+(X(originTime)+8)+'" y="'+(Y(originPrice)-10)+'" fill="#f3c66b" font-size="10">آخرین Close واقعی</text>');
- rows.forEach((r,i)=>{const x=X(r.event_time_ms),y=Y(r.q50);parts.push('<circle cx="'+x+'" cy="'+y+'" r="'+(i===rows.length-1?4.5:2.5)+'" fill="#d5f7e9"/>');});
- const fmtTime=t=>{try{return new Date(Number(t)).toLocaleString('fa-IR',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});}catch(_){return '—';}};
- [tMin,(tMin+tMax)/2,tMax].forEach((t,j)=>{const anchor=j===0?'start':j===2?'end':'middle';parts.push('<text x="'+X(t)+'" y="216" fill="#a9bdd3" font-size="9" text-anchor="'+anchor+'">'+esc(fmtTime(t))+'</text>');});
- parts.push('<text x="'+left+'" y="239" fill="#8fa9c4" font-size="9">مسیر آینده از آخرین قیمت بسته‌شده · پیکان‌ها جهت حرکت میانه q50 را نشان می‌دهند</text>');
- chart.setAttribute('viewBox','0 0 '+W+' '+H);chart.innerHTML=parts.join('');
- const last=rows[rows.length-1],points=rows.map((r,i)=>'<div class="yk-row">گام '+(r.step??i+1)+' · قیمت میانه '+fmt(r.q50)+' · زمان '+esc(fmtTime(r.event_time_ms))+' · بازه '+fmt(r.q05)+' تا '+fmt(r.q95)+'</div>').join('');
+ if(rows.length>1){const upper=rows.map(r=>X(r.event_time_ms)+','+Y(r.q95)).join(' '),lower=rows.slice().reverse().map(r=>X(r.event_time_ms)+','+Y(r.q05)).join(' ');parts.push('<polygon points="'+upper+' '+lower+'" fill="#5ca9ff" opacity=".17"/>');}
+ const histPts=history.map(r=>X(r.ts)+','+Y(r.close)).join(' ');
+ parts.push('<polyline points="'+histPts+'" fill="none" stroke="#62b8ff" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>');
+ const lastBar=history[history.length-1];
+ parts.push('<circle cx="'+X(lastBar.ts)+'" cy="'+Y(lastBar.close)+'" r="4.5" fill="#f3c66b" stroke="#091726" stroke-width="2"/><text x="'+(X(lastBar.ts)+7)+'" y="'+(Y(lastBar.close)-10)+'" fill="#f3c66b" font-size="10">آخرین قیمت واقعی</text>');
+ const path=[{t:Number(lastBar.ts),p:Number(lastBar.close)},...rows.map(r=>({t:Number(r.event_time_ms),p:Number(r.q50)}))];
+ for(let i=0;i<path.length-1;i++){const a=path[i],b=path[i+1];parts.push('<line x1="'+X(a.t)+'" y1="'+Y(a.p)+'" x2="'+X(b.t)+'" y2="'+Y(b.p)+'" stroke="#49d6a0" stroke-width="3.2" stroke-linecap="round" marker-end="url(#ykForecastArrow'+frame+')"/>');}
+ const waypointLabels=rows.length>=6?['A','B','C','D','E','F'].map((v,i)=>({label:v,index:Math.round(i*(rows.length-1)/5)})):rows.map((r,i)=>({label:i===rows.length-1?'F':String.fromCharCode(65+i),index:i}));
+ const used=new Set();
+ waypointLabels.forEach(w=>{if(used.has(w.index))return;used.add(w.index);const r=rows[w.index],x=X(r.event_time_ms),y=Y(r.q50);parts.push('<circle cx="'+x+'" cy="'+y+'" r="4" fill="#d5f7e9" stroke="#49d6a0" stroke-width="1.5"/><text x="'+(x+5)+'" y="'+(y-9)+'" fill="#d5f7e9" font-size="11" font-weight="700">'+w.label+'</text>');});
  const turns=Array.isArray(layer.turning_candidates)?layer.turning_candidates:[];
- const turnHtml=turns.length?turns.map(t=>'<div class="yk-row">چرخش احتمالی مسیر · '+esc(t.candidate_type==='PROJECTED_HIGH_CANDIDATE'?'قله احتمالی':'دره احتمالی')+' · '+fmt(t.price_q50)+' · '+esc(fmtTime(t.event_time_ms))+' · تأییدنشده</div>').join(''):'<div class="yk-row">چرخش معناداری در مسیر میانه تشخیص داده نشد.</div>';
- textBox.innerHTML='<div class="yk-row"><b>'+esc(layer.label||frame)+'</b> · مبدأ واقعی '+fmt(originPrice)+' ('+esc(fmtTime(originTime))+') · مقصد میانه '+fmt(last.q50)+' ('+esc(fmtTime(last.event_time_ms))+')</div>'+turnHtml+points;
+ turns.forEach((t,i)=>{const x=X(t.event_time_ms),y=Y(t.price_q50),isHigh=t.candidate_type==='PROJECTED_HIGH_CANDIDATE',label=isHigh?'قله؟':'کف؟';parts.push('<path d="M'+x+' '+(y-7)+' l7 7 -7 7 -7 -7 z" fill="'+(isHigh?'#ffbf69':'#70c9ff')+'" stroke="#091726" stroke-width="1"/><text x="'+(x+8)+'" y="'+(y+(isHigh?-12:18))+'" fill="'+(isHigh?'#ffcf91':'#91d8ff')+'" font-size="9">'+label+'</text>');});
+ [tMin,(tMin+tMax)/2,tMax].forEach((t,j)=>{const anchor=j===0?'start':j===2?'end':'middle';parts.push('<text x="'+X(t)+'" y="240" fill="#a9bdd3" font-size="9" text-anchor="'+anchor+'">'+esc(fmtTime(t))+'</text>');});
+ parts.push('<text x="'+left+'" y="263" fill="#8fa9c4" font-size="9">آبی: قیمت تاریخی واقعی · سبز و پیکان‌دار: مسیر آینده q50 · سایه: بازه q05–q95 · نقاط چرخش: نامزد و تأییدنشده</text>');
+ chart.setAttribute('viewBox','0 0 '+W+' '+H);chart.innerHTML=parts.join('');
+ const last=rows[rows.length-1],points=rows.map((r,i)=>'<div class="yk-row">گام '+(r.step??i+1)+' · قیمت میانه '+fmt(r.q50)+' · زمان '+esc(fmtTime(r.event_time_ms))+' · فاصله از مبدأ '+esc(r.bars_ahead??r.step??i+1)+' کندل · بازه q05–q95: '+fmt(r.q05)+' تا '+fmt(r.q95)+'</div>').join('');
+ const turnHtml=turns.length?turns.map(t=>'<div class="yk-row">چرخش احتمالی مسیر · '+(t.candidate_type==='PROJECTED_HIGH_CANDIDATE'?'قله احتمالی':'دره احتمالی')+' · '+fmt(t.price_q50)+' · '+esc(fmtTime(t.event_time_ms))+' · تأییدنشده</div>').join(''):'<div class="yk-row">چرخش معناداری در مسیر میانه تشخیص داده نشد.</div>';
+ textBox.innerHTML='<div class="yk-row"><b>'+esc(layer.label||frame)+'</b> · تاریخچه واقعی '+history.length+' کندل · مبدأ '+fmt(originPrice)+' ('+esc(fmtTime(originTime))+') · مقصد میانه '+fmt(last.q50)+' ('+esc(fmtTime(last.event_time_ms))+')</div>'+turnHtml+points;
 });
-$('ykPathStatus').textContent='نمودار پیش‌بینی پیکان‌دار برای '+esc(map.symbol||'جفت‌ارز انتخاب‌شده')+'؛ مسیر از آخرین Close واقعی آغاز می‌شود. بازه‌ها پژوهشی و کالیبره‌نشده‌اند.';
+$('ykPathStatus').textContent='نمودار موج‌مانند چندلایه برای '+esc(map.symbol||'جفت‌ارز انتخاب‌شده')+'؛ تاریخچه واقعی و مسیر آینده از هم تفکیک شده‌اند. برچسب‌های A–F نقاط مسیرند، نه شمارش قطعی امواج الیوت؛ بازه‌ها کالیبره‌نشده‌اند.';
 }
 async function refreshYkForecastLedger(){
  const target=$('ykForecastLedger');if(!target)return;
