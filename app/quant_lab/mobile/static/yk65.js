@@ -1,6 +1,6 @@
 (function(){'use strict';
 const $=id=>document.getElementById(id);
-async function apiFetch(path,options){const base=String((window.FX_RUNTIME_CONFIG||{}).apiBaseUrl||'').replace(/\\/$/,'');if(!base)throw new Error('ONLINE_API_BASE_URL_NOT_CONFIGURED');return fetch(base+path,options);}
+async function apiFetch(path,options){const base=String((window.FX_RUNTIME_CONFIG||{}).apiBaseUrl||'').replace(/\/$/,'');if(!base)throw new Error('ONLINE_API_BASE_URL_NOT_CONFIGURED');return fetch(base+path,options);}
 const fmt=x=>Number.isFinite(Number(x))?Number(x).toFixed(5):'—';
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function setChartZoom(id,action){const svg=$(id);if(!svg)return;let z=Number(svg.dataset.zoom||1);z=action==='reset'?1:action==='in'?Math.min(4,z*1.25):Math.max(1,z/1.25);svg.dataset.zoom=String(z);const W=1000,H=420,w=W/z,h=H/z;svg.setAttribute('viewBox',((W-w)/2)+' '+((H-h)/2)+' '+w+' '+h);}
