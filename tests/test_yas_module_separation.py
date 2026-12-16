@@ -22,7 +22,7 @@ def test_main_dashboard_exposes_yas_navigation_and_home_tile():
     assert 'data-tab="yas"' in page
     assert 'data-home-tab="yas"' in page
     assert 'id="panel-yas"' in page
-    assert 'data-src="/yas.html"' in page
+    assert 'data-src="./yas.html"' in page
 
 
 def test_yas_page_is_separate_and_declares_no_trade_execution():
@@ -43,5 +43,5 @@ def test_android_bundle_workflow_copies_yas_route_into_both_apks():
     workflow = Path(".github/workflows/elia-quant-android.yml").read_text(encoding="utf-8")
     assert workflow.count('("yas", "yas.html")') == 2
     assert workflow.count('for route in ("elia98", "yk65", "yas")') == 2
-    assert workflow.count('shutil.copy2(staging/"yas.html",root/"build/native/www"/"yas.html")') == 2
+    assert workflow.count('root_yas_html=(staging/"yas.html").read_text(encoding="utf-8").replace("../static/","static/")') == 2
     assert 'shutil.copytree(route_source,root/"build/native/www"/route,dirs_exist_ok=True)' in workflow
