@@ -2,6 +2,21 @@
 const $=id=>document.getElementById(id);
 const fmt=x=>Number.isFinite(Number(x))?Number(x).toFixed(5):'—';
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function elliottLabel(i){return i<5?String(i+1):['A','B','C'][i-5]||String(i+1);}
+function swingPivots(highs,lows,minSwing,radius=3){
+ const raw=[];for(let i=radius;i<highs.length-radius;i++){
+  const h=Number(highs[i]),l=Number(lows[i]);
+  const isHigh=highs.slice(i-radius,i).every(v=>h>=Number(v))&&highs.slice(i+1,i+radius+1).every(v=>h>=Number(v));
+  const isLow=lows.slice(i-radius,i).every(v=>l<=Number(v))&&lows.slice(i+1,i+radius+1).every(v=>l<=Number(v));
+  if(isHigh!==isLow)raw.push({i,v:isHigh?h:l,k:isHigh?'H':'L'});
+ }
+ const out=[];for(const p of raw){const prev=out[out.length-1];if(!prev){out.push(p);continue;}
+  if(prev.k===p.k){if((p.k==='H'&&p.v>prev.v)||(p.k==='L'&&p.v<prev.v))out[out.length-1]=p;continue;}
+  if(Math.abs(p.v-prev.v)>=minSwing)out.push(p);
+ }return out;
+}
+function arrowSegment(a,b,x,y,color='#f3c66b',width=2.8){return '<line x1="'+x(a.i)+'" y1="'+y(a.v)+'" x2="'+x(b.i)+'" y2="'+y(b.v)+'" stroke="'+color+'" stroke-width="'+width+'" stroke-linecap="round" marker-end="url(#ykElliottArrow)"/>';}
 function lineSvg(values,w=700,h=230,pad=24){const xs=values.map(Number).filter(Number.isFinite);if(xs.length<2)return '<text x="350" y="115" fill="#a8bbd2" text-anchor="middle">داده کافی نیست</text>';const lo=Math.min(...xs),hi=Math.max(...xs),span=hi-lo||1;const pts=xs.map((v,i)=>(pad+i*(w-2*pad)/(xs.length-1))+','+(h-pad-(v-lo)*(h-2*pad)/span)).join(' ');return '<path d="M'+pts.replace(/ /g,' L')+'" fill="none" stroke="#55c8ff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>';}
 function renderWave(rows,wave){
  const data=(rows||[]).filter(r=>Number.isFinite(Number(r.close))&&Number(r.close)>0&&Number.isFinite(Number(r.ts))).sort((a,b)=>Number(a.ts)-Number(b.ts)).slice(-90);
@@ -14,11 +29,15 @@ function renderWave(rows,wave){
  for(let g=0;g<=4;g++){const p=max-(max-min)*g/4,y=top+(bottom-top)*g/4;parts.push('<path d="M'+left+' '+y+'H'+(W-right)+'" stroke="#29415d" stroke-dasharray="3 5"/><text x="'+(left-8)+'" y="'+(y+3)+'" fill="#9ab0c8" font-size="10" text-anchor="end">'+fmt(p)+'</text>');}
  parts.push('<text x="12" y="13" fill="#b5c6d9" font-size="10">قیمت</text>');
  data.forEach((r,i)=>{const o=Number.isFinite(Number(r.open))?Number(r.open):Number(r.close),c=Number(r.close),h=Number.isFinite(Number(r.high))?Number(r.high):Math.max(o,c),l=Number.isFinite(Number(r.low))?Number(r.low):Math.min(o,c),up=c>=o,color=up?'#49d6a0':'#ff7887',x=X(i);parts.push('<line x1="'+x+'" x2="'+x+'" y1="'+Y(h)+'" y2="'+Y(l)+'" stroke="'+color+'" stroke-width="1.2"/><rect x="'+(x-body/2)+'" y="'+Math.min(Y(o),Y(c))+'" width="'+body+'" height="'+Math.max(1.5,Math.abs(Y(o)-Y(c)))+'" rx=".7" fill="'+color+'"/>');});
- // Historical swing pivots: local extrema from completed candles only.
- const pivots=[];for(let i=3;i<data.length-3;i++){const h=highs[i],l=lows[i],isHigh=highs.slice(i-3,i).every(v=>h>=v)&&highs.slice(i+1,i+4).every(v=>h>=v),isLow=lows.slice(i-3,i).every(v=>l<=v)&&lows.slice(i+1,i+4).every(v=>l<=v);if(isHigh||isLow)pivots.push({i,v:isHigh?h:l,k:isHigh?'H':'L'});}
- pivots.forEach(p=>{const x=X(p.i),y=Y(p.v),dy=p.k==='H'?-9:13;parts.push('<circle cx="'+x+'" cy="'+y+'" r="3" fill="#f3c66b" stroke="#091726" stroke-width="1"/><text x="'+x+'" y="'+(y+dy)+'" fill="#f3c66b" font-size="9" text-anchor="middle">'+p.k+'</text>');});
+ // Elliott-style swing structure: completed OHLC pivots, alternating direction, volatility-scaled minimum size.
+ const tr=data.map((r,i)=>{const prev=i?Number(data[i-1].close):Number(r.close);return Math.max(highs[i]-lows[i],Math.abs(highs[i]-prev),Math.abs(lows[i]-prev));});
+ const atr=tr.slice(-14).reduce((a,b)=>a+b,0)/Math.max(1,tr.slice(-14).length),minSwing=Math.max(atr*.8,Number(data[data.length-1].close)*0.0001*5);
+ const pivots=swingPivots(highs,lows,minSwing,3);
+ parts.unshift('<defs><marker id="ykElliottArrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0 0 L0 6 L9 3 z" fill="#f3c66b"/></marker></defs>');
+ for(let i=0;i<pivots.length-1;i++)parts.push(arrowSegment(pivots[i],pivots[i+1],X,Y));
+ pivots.forEach((p,i)=>{const x=X(p.i),y=Y(p.v),dy=p.k==='H'?-12:17;parts.push('<circle cx="'+x+'" cy="'+y+'" r="4" fill="#f3c66b" stroke="#091726" stroke-width="1.5"/><text x="'+x+'" y="'+(y+dy)+'" fill="#f3c66b" font-size="11" font-weight="700" text-anchor="middle">'+elliottLabel(i)+'</text>');});
  const ticks=[0,Math.floor((data.length-1)/2),data.length-1];ticks.forEach((i,j)=>{const d=new Date(Number(data[i].ts)),t=d.toLocaleString('fa-IR',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});parts.push('<text x="'+X(i)+'" y="208" fill="#9ab0c8" font-size="9" text-anchor="'+(j===0?'start':j===2?'end':'middle')+'">'+esc(t)+'</text>');});
- parts.push('<text x="'+(W-right)+'" y="225" fill="#b5c6d9" font-size="9" text-anchor="end">کندل‌های تاریخی بسته‌شده · H سقف محلی · L کف محلی</text>');
+ parts.push('<text x="'+(W-right)+'" y="225" fill="#b5c6d9" font-size="9" text-anchor="end">کندل‌های تاریخی بسته‌شده · برچسب‌های ۱ تا ۵ و A تا C ساختار موجی پیشنهادی</text>');
  svg.innerHTML=parts.join('');
  const last=data[data.length-1];label.textContent='نمودار کندلی OHLC واقعی با محور قیمت و زمان · '+data.length+' کندل · قیمت آخر '+fmt(last.close)+' · '+pivots.length+' پیوت تاریخی محلی'+(wave?' · جهت '+wave.direction+' · حرکت ۵ کندلی '+Number(wave.five_bar_log_move).toFixed(6)+' · حرکت ۲۰ کندلی '+Number(wave.twenty_bar_log_move).toFixed(6):'')+'؛ پیوت‌ها فقط از تاریخچه بسته‌شده استخراج شده‌اند.';
 }
@@ -39,6 +58,13 @@ function renderWavelet(w,chartRows){
  for(let g=0;g<=4;g++){const value=pHi-(pHi-pLo)*g/4,y=yPrice(value);parts.push('<path d="M'+left+' '+y+'H'+(W-right)+'" stroke="#29415d" stroke-dasharray="3 5"/><text x="'+(left-8)+'" y="'+(y+3)+'" fill="#9ab0c8" font-size="10" text-anchor="end">'+fmt(value)+'</text>');}
  const pricePts=valid.map(r=>xTime(r.ts)+','+yPrice(Number(r.close))).join(' ');
  parts.push('<polyline points="'+pricePts+'" fill="none" stroke="#49d6a0" stroke-width="2.2" stroke-linejoin="round"/>');
+ const wh=valid.map(r=>Number.isFinite(Number(r.high))?Number(r.high):Number(r.close)),wl=valid.map(r=>Number.isFinite(Number(r.low))?Number(r.low):Number(r.close));
+ const waveAtr=valid.slice(-14).reduce((sum,r,i)=>{const idx=valid.length-14+i,prev=idx>0?Number(valid[idx-1].close):Number(r.close);return sum+Math.max(wh[idx]-wl[idx],Math.abs(wh[idx]-prev),Math.abs(wl[idx]-prev));},0)/Math.min(14,valid.length);
+ const wavePivots=swingPivots(wh,wl,Math.max(waveAtr*.8,Number(valid[valid.length-1].close)*0.0001*2),3);
+ const px=i=>xTime(valid[i].ts),py=v=>yPrice(v);
+ parts.push('<defs><marker id="ykWaveletArrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0 0 L0 6 L9 3 z" fill="#f3c66b"/></marker></defs>');
+ for(let i=0;i<wavePivots.length-1;i++){const a=wavePivots[i],b=wavePivots[i+1];parts.push('<line x1="'+px(a.i)+'" y1="'+py(a.v)+'" x2="'+px(b.i)+'" y2="'+py(b.v)+'" stroke="#f3c66b" stroke-width="2.5" marker-end="url(#ykWaveletArrow)"/>');}
+ wavePivots.forEach((p,i)=>{const xx=px(p.i),yy=py(p.v);parts.push('<circle cx="'+xx+'" cy="'+yy+'" r="3.5" fill="#f3c66b"/><text x="'+xx+'" y="'+(yy+(p.k==='H'?-9:13))+'" fill="#f3c66b" font-size="9" font-weight="700" text-anchor="middle">'+elliottLabel(i)+'</text>');});
  valid.forEach(r=>{const x=xTime(r.ts),c=Number(r.close);parts.push('<circle cx="'+x+'" cy="'+yPrice(c)+'" r="1.8" fill="#d9f7e9"/>');});
  const last=valid[valid.length-1],lastX=xTime(last.ts),lastY=yPrice(Number(last.close));
  parts.push('<circle cx="'+lastX+'" cy="'+lastY+'" r="4" fill="#f3c66b"/><text x="18" y="'+(pTop+18)+'" fill="#eaf4ff" font-size="12" font-weight="700">قیمت واقعی · Close</text><text x="'+(W-right-2)+'" y="'+(lastY-8)+'" fill="#f3c66b" font-size="10" text-anchor="end">'+fmt(last.close)+'</text>');
@@ -103,7 +129,7 @@ frames.forEach(frame=>{
  const rawMedian=points.map(r=>xTime(r.event_time_ms)+','+yPrice(Number(r.q50))).join(' ');
  if(rawMedian)parts.push('<polyline points="'+rawMedian+'" fill="none" stroke="#7d94ad" stroke-width="1.5" stroke-dasharray="4 4" opacity=".75"/>');
  if(significant){for(let i=0;i<xy.length-1;i++){const a=xy[i],b=xy[i+1];parts.push('<line x1="'+xTime(a.t)+'" y1="'+yPrice(a.p)+'" x2="'+xTime(b.t)+'" y2="'+yPrice(b.p)+'" stroke="#49d6a0" stroke-width="3.8" stroke-linecap="round" marker-end="url(#ykArrow'+frame+')"/>');}}
- xy.forEach((p,i)=>{const xx=xTime(p.t),yy=yPrice(p.p);if(p.origin){parts.push('<circle cx="'+xx+'" cy="'+yy+'" r="5" fill="#f3c66b" stroke="#091726" stroke-width="2"/><text x="'+(xx+7)+'" y="'+(yy-10)+'" fill="#f3c66b" font-size="10">مبدأ</text>');}else if(p.turn){const isHigh=String(p.turn.candidate_type).includes('HIGH');parts.push('<circle cx="'+xx+'" cy="'+yy+'" r="5" fill="#f3c66b" stroke="#091726" stroke-width="2"/><text x="'+xx+'" y="'+(yy+(isHigh?-12:18))+'" fill="#f3c66b" font-size="10" text-anchor="middle">'+(isHigh?'قله':'دره')+'</text>');}else{parts.push('<circle cx="'+xx+'" cy="'+yy+'" r="5" fill="#49d6a0" stroke="#091726" stroke-width="2"/><text x="'+(xx-7)+'" y="'+(yy-11)+'" fill="#8de8d0" font-size="10" text-anchor="end">مقصد</text>');}});
+ xy.forEach((p,i)=>{const xx=xTime(p.t),yy=yPrice(p.p);if(p.origin){parts.push('<circle cx="'+xx+'" cy="'+yy+'" r="5" fill="#f3c66b" stroke="#091726" stroke-width="2"/><text x="'+(xx+7)+'" y="'+(yy-10)+'" fill="#f3c66b" font-size="10">مبدأ</text>');}else if(p.turn){const isHigh=String(p.turn.candidate_type).includes('HIGH');parts.push('<circle cx="'+xx+'" cy="'+yy+'" r="5" fill="#f3c66b" stroke="#091726" stroke-width="2"/><text x="'+xx+'" y="'+(yy+(isHigh?-12:18))+'" fill="#f3c66b" font-size="11" font-weight="700" text-anchor="middle">'+elliottLabel(Math.max(0,turns.indexOf(p.turn)))+'</text>');}else{parts.push('<circle cx="'+xx+'" cy="'+yy+'" r="5" fill="#49d6a0" stroke="#091726" stroke-width="2"/><text x="'+(xx-7)+'" y="'+(yy-11)+'" fill="#8de8d0" font-size="10" text-anchor="end">مقصد</text>');}});
 
  const timeLabel=ms=>{try{return new Date(Number(ms)).toLocaleString('fa-IR',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});}catch(_){return '—';}};
  const tickTimes=[tMin,(tMin+tMax)/2,tMax];tickTimes.forEach((t,j)=>{const anchor=j===0?'start':j===2?'end':'middle';parts.push('<text x="'+xTime(t)+'" y="216" fill="#a9bdd3" font-size="9" text-anchor="'+anchor+'">'+esc(timeLabel(t))+'</text>');});
@@ -118,7 +144,7 @@ frames.forEach(frame=>{
  const waveStatus='<div class="yk-row">'+(significant?'حرکت از حداقل دامنه موج عبور کرده است.':'حرکت زیر آستانه موج مستقل است؛ پیکان موجی رسم نشده است.')+' · '+thresholdText+'</div>';
  textBox.innerHTML='<div class="yk-row"><b>'+esc(layer.label||frame)+'</b> · مبدأ '+fmt(originPrice)+' ('+esc(fmtTime(originTime))+') · مقصد '+fmt(last.q50)+' ('+esc(fmtTime(last.event_time_ms))+')</div>'+waveStatus+turnHtml+pointsHtml;
 });
-$('ykPathStatus').textContent='نقشه موجی YK65: مسیرهای قیمت میانه با پیکان جهت‌دار، مبدأ/مقصد، زمان و قیمت هر گام. برچسب قله/دره فقط خم‌های واقعی خط پیش‌بینی را نشان می‌دهد؛ این برچسب‌گذاری به‌معنای تأیید شمارش کلاسیک الیوت نیست. خروجی پژوهشی و کالیبره‌نشده است.';
+$('ykPathStatus').textContent='نقشه موجی YK65: مسیرهای قیمت میانه با پیکان جهت‌دار، مبدأ/مقصد، زمان و قیمت هر گام. برچسب‌های ۱ تا ۵ و A تا C شمارش پیشنهادی روی خم‌های مسیر پیش‌بینی‌اند، نه تأیید قطعی الیوت. خروجی پژوهشی و کالیبره‌نشده است.';
 }
 async function refreshYkForecastLedger(){
  const target=$('ykForecastLedger');if(!target)return;
