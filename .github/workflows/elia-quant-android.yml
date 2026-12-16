@@ -48,7 +48,7 @@ on:
       - "scripts/audit_android_offline_shell.py"
       - ".github/workflows/elia-quant-android.yml"
   pull_request:
-    branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.7-audit-repairs, repair/elia-quant-auditor-usdjpy-timeouts-20261211, feature/elia-quant-mt4-auto-execution, fix/elia-quant-thesis-risk-allocation-20261214, yk65-staging-integration-20261215, integration/yk65-yas-dashboard-20261216]
+    branches: [elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.7-audit-repairs, repair/elia-quant-auditor-usdjpy-timeouts-20261211, feature/elia-quant-mt4-auto-execution, fix/elia-quant-thesis-risk-allocation-20261214, yk65-staging-integration-20261215, feature/yk65-yas-signal-lab-20261216, integration/yk65-yas-dashboard-20261216]
   workflow_dispatch:
 
 permissions:
