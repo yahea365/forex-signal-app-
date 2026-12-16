@@ -12,6 +12,7 @@ def _paths(router):
 def test_yas_routes_are_independent_from_yk65_and_elia98():
     yas_paths = _paths(yas_router)
     assert "/yas" in yas_paths
+    assert "/yas/index.html" in yas_paths
     assert "/api/yas/signals" in yas_paths
     assert "/api/yas/signals" not in _paths(yk65_router)
     assert "/api/yas/signals" not in _paths(elia98_router)
@@ -22,7 +23,7 @@ def test_main_dashboard_exposes_yas_navigation_and_home_tile():
     assert 'data-tab="yas"' in page
     assert 'data-home-tab="yas"' in page
     assert 'id="panel-yas"' in page
-    assert 'src="./yas/index.html"' in page
+    assert 'src="/yas/index.html"' in page
 
 
 def test_yas_page_is_separate_and_declares_no_trade_execution():
