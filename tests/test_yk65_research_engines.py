@@ -56,7 +56,8 @@ def test_yk65_e3_wavelets_only_run_on_m5_and_sub_30_minute_scales():
 def test_yk65_research_bars_reject_unexplained_intraday_gap():
     rows = _bars(300_000)
     del rows[30:32]
-    snapshot = {"bars": {"EURUSD": {"M5": rows}}}
+    snapshot = {"received_at_ms": rows[-1]["ts"] + 300_000,
+                "bars": {"EURUSD": {"M5": rows}}}
     assert _validated_bars(snapshot, "EURUSD", "M5") is None
 
 
@@ -64,13 +65,14 @@ def test_yk65_research_bars_retain_long_weekend_closure():
     rows = _bars(300_000)
     for row in rows[40:]:
         row["ts"] += 48 * 60 * 60 * 1000
-    snapshot = {"bars": {"EURUSD": {"M5": rows}}}
+    snapshot = {"received_at_ms": rows[-1]["ts"] + 300_000,
+                "bars": {"EURUSD": {"M5": rows}}}
     assert len(_validated_bars(snapshot, "EURUSD", "M5")) == 80
 
 
-def test_yk65_research_bars_reject_future_dated_candle():
+def test_yk65_research_bars_reject_future_or_unclosed_candle():
     rows = _bars(300_000)
-    received_at_ms = rows[-1]["ts"] - 1
+    received_at_ms = rows[-1]["ts"] + 300_000 - 1
     snapshot = {
         "received_at_ms": received_at_ms,
         "bars": {"EURUSD": {"M5": rows}},
@@ -78,10 +80,16 @@ def test_yk65_research_bars_reject_future_dated_candle():
     assert _validated_bars(snapshot, "EURUSD", "M5") is None
 
 
-def test_yk65_research_bars_allow_latest_candle_at_receive_time():
+def test_yk65_research_bars_allow_latest_candle_only_after_full_close():
     rows = _bars(300_000)
     snapshot = {
-        "received_at_ms": rows[-1]["ts"],
+        "received_at_ms": rows[-1]["ts"] + 300_000,
         "bars": {"EURUSD": {"M5": rows}},
     }
     assert len(_validated_bars(snapshot, "EURUSD", "M5")) == len(rows)
+
+
+def test_yk65_research_bars_require_receive_clock():
+    rows = _bars(300_000)
+    assert _validated_bars({"bars": {"EURUSD": {"M5": rows}}},
+                           "EURUSD", "M5") is None
