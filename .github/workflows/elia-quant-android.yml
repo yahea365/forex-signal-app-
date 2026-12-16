@@ -113,6 +113,9 @@ jobs:
           result=generate(root/"build/native/runtime-config.js",env,source_dir=staging)
           print(json.dumps(result,ensure_ascii=False,indent=2))
           if not result.get("written"): raise SystemExit("Quant asset generation failed")
+          # The runtime generator copies flat web assets; explicitly add each local route directory.
+          for route in ("elia98", "yk65", "yas"):
+              shutil.copytree(staging/route, root/"build/native/www"/route, dirs_exist_ok=True)
           audit=audit_bundle(root/"build/native/www",root/"build/native/elia-quant-offline.sha256.json")
           print(json.dumps(audit,ensure_ascii=False,indent=2))
           if not audit.get("ok"): raise SystemExit("Quant offline bundle audit failed")
