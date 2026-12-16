@@ -79,3 +79,44 @@ def yas_signal_test(symbol: str = "EURUSD", mode: str = "ALL") -> dict:
         "execution_enabled": False,
         "can_modify_elia_quant_signals": False,
     }
+
+
+_FRAME_MS = {"M5": 300_000, "M15": 900_000, "H1": 3_600_000,
+             "H4": 14_400_000, "D1": 86_400_000}
+
+
+@router.get("/api/yas/bars", name="yas_chart_bars")
+def yas_chart_bars(symbol: str = "EURUSD", timeframe: str = "M5",
+                   limit: int = 240) -> dict:
+    """Return only validated, fully closed OHLC bars from the shared read-only snapshot."""
+    symbol, timeframe = symbol.upper(), timeframe.upper()
+    if symbol not in _ENGINES:
+        raise HTTPException(status_code=422, detail="YAS_SUPPORTS_EURUSD_AND_GBPUSD_ONLY")
+    if timeframe not in _FRAME_MS:
+        raise HTTPException(status_code=422, detail="YAS_TIMEFRAME_MUST_BE_M5_M15_H1_H4_OR_D1")
+    limit = max(60, min(int(limit), 500))
+
+    snapshot, _market = _shared_quant_snapshot()
+    if not snapshot or snapshot.get("provider") != "ELIA_QUANT_SHARED_READ_ONLY":
+        raise HTTPException(status_code=503, detail="SHARED_MARKET_DATA_NOT_READY")
+    rows = _validated_bars(snapshot, symbol, timeframe)
+    if not rows:
+        raise HTTPException(status_code=503, detail=f"{symbol}_{timeframe}_CLOSED_BARS_NOT_READY")
+
+    received_at = int(snapshot.get("received_at_ms") or 0)
+    frame_ms = _FRAME_MS[timeframe]
+    closed = [row for row in rows
+              if int(row["ts"]) + frame_ms <= received_at]
+    if len(closed) < 2:
+        raise HTTPException(status_code=503, detail=f"{symbol}_{timeframe}_TWO_CLOSED_BARS_REQUIRED")
+
+    return {
+        "module": "YAS", "symbol": symbol, "timeframe": timeframe,
+        "bars": closed[-limit:],
+        "count": min(len(closed), limit),
+        "snapshot_id": snapshot.get("snapshot_id"),
+        "provider": "ELIA_QUANT_SHARED_READ_ONLY",
+        "read_only": True,
+        "closed_bars_only": True,
+        "execution_enabled": False,
+    }
