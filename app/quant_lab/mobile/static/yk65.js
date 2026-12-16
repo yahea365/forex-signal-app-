@@ -14,13 +14,23 @@ function renderWave(rows,wave){
  for(let g=0;g<=4;g++){const p=max-(max-min)*g/4,y=top+(bottom-top)*g/4;parts.push('<path d="M'+left+' '+y+'H'+(W-right)+'" stroke="#29415d" stroke-dasharray="3 5"/><text x="'+(left-8)+'" y="'+(y+3)+'" fill="#9ab0c8" font-size="10" text-anchor="end">'+fmt(p)+'</text>');}
  parts.push('<text x="12" y="13" fill="#b5c6d9" font-size="10">قیمت</text>');
  data.forEach((r,i)=>{const o=Number.isFinite(Number(r.open))?Number(r.open):Number(r.close),c=Number(r.close),h=Number.isFinite(Number(r.high))?Number(r.high):Math.max(o,c),l=Number.isFinite(Number(r.low))?Number(r.low):Math.min(o,c),up=c>=o,color=up?'#49d6a0':'#ff7887',x=X(i);parts.push('<line x1="'+x+'" x2="'+x+'" y1="'+Y(h)+'" y2="'+Y(l)+'" stroke="'+color+'" stroke-width="1.2"/><rect x="'+(x-body/2)+'" y="'+Math.min(Y(o),Y(c))+'" width="'+body+'" height="'+Math.max(1.5,Math.abs(Y(o)-Y(c)))+'" rx=".7" fill="'+color+'"/>');});
- // Historical swing pivots: local extrema from completed candles only.
- const pivots=[];for(let i=3;i<data.length-3;i++){const h=highs[i],l=lows[i],isHigh=highs.slice(i-3,i).every(v=>h>=v)&&highs.slice(i+1,i+4).every(v=>h>=v),isLow=lows.slice(i-3,i).every(v=>l<=v)&&lows.slice(i+1,i+4).every(v=>l<=v);if(isHigh||isLow)pivots.push({i,v:isHigh?h:l,k:isHigh?'H':'L'});}
- pivots.forEach(p=>{const x=X(p.i),y=Y(p.v),dy=p.k==='H'?-9:13;parts.push('<circle cx="'+x+'" cy="'+y+'" r="3" fill="#f3c66b" stroke="#091726" stroke-width="1"/><text x="'+x+'" y="'+(y+dy)+'" fill="#f3c66b" font-size="9" text-anchor="middle">'+p.k+'</text>');});
+ // Historical swing structure: confirmed local extrema from closed candles only.
+ const candidates=[];for(let i=3;i<data.length-3;i++){const h=highs[i],l=lows[i],isHigh=highs.slice(i-3,i).every(v=>h>=v)&&highs.slice(i+1,i+4).every(v=>h>=v),isLow=lows.slice(i-3,i).every(v=>l<=v)&&lows.slice(i+1,i+4).every(v=>l<=v);if(isHigh!==isLow)candidates.push({i,v:isHigh?h:l,k:isHigh?'H':'L'});}
+ // Collapse consecutive same-side extrema to the more extreme pivot.
+ const alternating=[];candidates.forEach(p=>{const last=alternating[alternating.length-1];if(!last||last.k!==p.k)alternating.push(p);else if((p.k==='H'&&p.v>last.v)||(p.k==='L'&&p.v<last.v))alternating[alternating.length-1]=p;});
+ // Adaptive swing floor: ignore small candle noise and require a minimum bar separation.
+ const ranges=data.map((r,i)=>Math.max(highs[i]-lows[i],Math.abs(Number(r.close)-Number(r.open||r.close)))).filter(v=>Number.isFinite(v)&&v>0).sort((a,b)=>a-b);
+ const medianRange=ranges.length?ranges[Math.floor(ranges.length/2)]:0;
+ const swingFloor=Math.max(medianRange*3,(hi-lo)*0.035,Math.abs(Number(data[data.length-1].close))*0.00004);
+ const pivots=[];alternating.forEach(p=>{const last=pivots[pivots.length-1];if(!last||(p.i-last.i>=3&&Math.abs(p.v-last.v)>=swingFloor))pivots.push(p);});
+ // Draw actual price swings as connected, directional legs; labels describe direction, not a validated Elliott count.
+ parts.push('<defs><marker id="ykHistArrow" markerWidth="10" markerHeight="10" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L0 8 L9 4 z" fill="#f3c66b"/></marker></defs>');
+ for(let n=0;n<pivots.length-1;n++){const a=pivots[n],b=pivots[n+1],up=b.v>a.v,x1=X(a.i),y1=Y(a.v),x2=X(b.i),y2=Y(b.v),mx=(x1+x2)/2,my=(y1+y2)/2+(up?-10:16);parts.push('<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="#f3c66b" stroke-width="2.8" stroke-linecap="round" marker-end="url(#ykHistArrow)"/><text x="'+mx+'" y="'+my+'" fill="#f3c66b" font-size="10" font-weight="700" text-anchor="middle">'+(up?'موج صعودی':'موج نزولی')+'</text>');}
+ pivots.forEach(p=>{const x=X(p.i),y=Y(p.v),dy=p.k==='H'?-10:14;parts.push('<circle cx="'+x+'" cy="'+y+'" r="4" fill="#f3c66b" stroke="#091726" stroke-width="1.5"/><text x="'+x+'" y="'+(y+dy)+'" fill="#f3c66b" font-size="10" font-weight="700" text-anchor="middle">'+(p.k==='H'?'قله':'دره')+'</text>');});
  const ticks=[0,Math.floor((data.length-1)/2),data.length-1];ticks.forEach((i,j)=>{const d=new Date(Number(data[i].ts)),t=d.toLocaleString('fa-IR',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});parts.push('<text x="'+X(i)+'" y="208" fill="#9ab0c8" font-size="9" text-anchor="'+(j===0?'start':j===2?'end':'middle')+'">'+esc(t)+'</text>');});
- parts.push('<text x="'+(W-right)+'" y="225" fill="#b5c6d9" font-size="9" text-anchor="end">کندل‌های تاریخی بسته‌شده · H سقف محلی · L کف محلی</text>');
+ parts.push('<text x="'+(W-right)+'" y="225" fill="#b5c6d9" font-size="9" text-anchor="end">کندل‌های بسته‌شده · خطوط و پیکان‌ها = موج‌های تاریخیِ فیلترشده</text>');
  svg.innerHTML=parts.join('');
- const last=data[data.length-1];label.textContent='نمودار کندلی OHLC واقعی با محور قیمت و زمان · '+data.length+' کندل · قیمت آخر '+fmt(last.close)+' · '+pivots.length+' پیوت تاریخی محلی'+(wave?' · جهت '+wave.direction+' · حرکت ۵ کندلی '+Number(wave.five_bar_log_move).toFixed(6)+' · حرکت ۲۰ کندلی '+Number(wave.twenty_bar_log_move).toFixed(6):'')+'؛ پیوت‌ها فقط از تاریخچه بسته‌شده استخراج شده‌اند.';
+ const last=data[data.length-1];label.textContent='نمودار کندلی OHLC واقعی با محور قیمت و زمان · '+data.length+' کندل · قیمت آخر '+fmt(last.close)+' · '+pivots.length+' پیوت موجی فیلترشده · حداقل دامنه '+fmt(swingFloor)+(wave?' · جهت '+wave.direction+' · حرکت ۵ کندلی '+Number(wave.five_bar_log_move).toFixed(6)+' · حرکت ۲۰ کندلی '+Number(wave.twenty_bar_log_move).toFixed(6):'')+'؛ پیوت‌ها فقط از تاریخچه بسته‌شده استخراج شده‌اند.';
 }
 function renderWavelet(w,chartRows){
  const energy=(w||{}).detail_energy||{},keys=[1,2,4,8],valid=(chartRows||[]).filter(r=>Number.isFinite(Number(r.close))&&Number(r.close)>0&&Number.isFinite(Number(r.ts))).sort((a,b)=>Number(a.ts)-Number(b.ts)).slice(-128);
