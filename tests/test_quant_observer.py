@@ -77,6 +77,21 @@ def test_observer_deduplicates_same_opportunity_across_scans(tmp_path):
     assert second["recorded"]==0
 
 
+def test_observer_keeps_distinct_entry_levels_in_same_source_candle(tmp_path):
+    db=str(tmp_path/"observer.sqlite3")
+    first=record_candidates(_analysis(),"scan-one",db)
+    changed=_analysis()
+    decision=changed["meta_governance"]["decisions"][0]
+    # A materially different entry level is a distinct setup even when
+    # stop and target distances are unchanged.
+    decision["entry"] += 0.0010
+    decision["stop_loss"] += 0.0010
+    decision["take_profits"] = [value + 0.0010 for value in decision["take_profits"]]
+    second=record_candidates(changed,"scan-two",db)
+    assert first["recorded"]==1
+    assert second["recorded"]==1
+
+
 def test_observer_records_a_new_opportunity_on_a_new_source_candle(tmp_path):
     db=str(tmp_path/"observer.sqlite3")
     first=record_candidates(_analysis(),"scan-one",db)
