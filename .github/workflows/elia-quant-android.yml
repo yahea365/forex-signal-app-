@@ -184,6 +184,11 @@ jobs:
           result=generate(root/"build/native/quant-online-runtime-config.js",env,source_dir=staging)
           print(json.dumps(result,ensure_ascii=False,indent=2))
           if not result.get("written"): raise SystemExit("Online Quant runtime config failed")
+          # The runtime-config generator copies root/static assets only; preserve local module route folders explicitly.
+          for route in ("elia98", "yk65"):
+              route_source=staging/route
+              if route_source.is_dir():
+                  shutil.copytree(route_source,root/"build/native/www"/route,dirs_exist_ok=True)
           runtime=(root/"build/native/www/static/runtime-config.js").read_text(encoding="utf-8")
           if '"apiBaseUrl": "https://' not in runtime or '"offlineMode": true' in runtime:
               raise SystemExit("Online Quant APK must contain a real HTTPS API origin")
