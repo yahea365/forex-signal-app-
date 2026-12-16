@@ -1,0 +1,49 @@
+name: YAS signal lab checks
+
+on:
+  push:
+    branches: [feature/yk65-yas-signal-lab-20261216, feature/yas-full-signals-chart-history-20261216]
+    paths:
+      - "app/quant_lab/yas/**"
+      - "app/quant_lab/api.py"
+      - "app/quant_lab/mobile/**"
+      - "tests/test_yas_signal_engine.py"
+      - "tests/test_yas_module_separation.py"
+      - "tests/test_yas_chart_api.py"
+      - "app/quant_lab/mobile/static/elia98.js"
+      - "app/quant_lab/mobile/elia98.html"
+      - "app/quant_lab/mobile/static/elia98.css"
+      - ".github/workflows/yas-signal-lab-ci.yml"
+      - "requirements-app.txt"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: yas-signal-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      PYTHONPATH: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-app.txt
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && python -m pip install -r requirements-app.txt
+      - name: Compile YAS modules
+        run: python -m py_compile app/quant_lab/yas/__init__.py app/quant_lab/yas/signal_engine.py app/quant_lab/yas/router.py
+      - name: Run YAS tests
+        run: python -m pytest -q tests/test_yas_signal_engine.py tests/test_yas_module_separation.py tests/test_yas_chart_api.py
+      - name: Check YAS JavaScript
+        run: node --check app/quant_lab/mobile/static/yas.js
+      - name: Check ELIA 98 JavaScript
+        run: node --check app/quant_lab/mobile/static/elia98.js

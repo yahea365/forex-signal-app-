@@ -3,3 +3,29 @@
 .elia98-forecast-panel{background:linear-gradient(145deg,#172b43,#101d31);border:1px solid #3b5878;border-radius:15px;padding:14px}.elia98-forecast-panel p{font-size:12px;line-height:2;color:var(--muted)}.elia98-forecast-panel button{appearance:none;border:1px solid #6389b3;border-radius:10px;background:#24466b;color:#fff;padding:12px 16px;font:inherit;font-size:13px;font-weight:700;width:100%;cursor:pointer}.elia98-forecast-panel button:disabled{opacity:.55;cursor:wait}.forecast-row{grid-template-columns:1fr;gap:6px;overflow-wrap:anywhere}.forecast-row b{font-size:12px;color:var(--blue)}.forecast-row small{line-height:1.8}
 
 .elia98-validate-result{appearance:none;border:1px solid #7189a7;border-radius:8px;background:#1a3049;color:#e5efff;padding:9px 12px;font:inherit;font-size:12px;cursor:pointer}.elia98-validate-result:disabled{opacity:.55;cursor:wait}.forecast-row small{overflow-wrap:anywhere}
+
+
+/* ELIA 98 signal cards: symbol-first hierarchy and user-controlled density */
+.elia98-card-toolbar{display:flex;align-items:end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:8px 0 12px;padding:11px;background:#0d1b2b;border:1px solid var(--line);border-radius:12px}
+.elia98-card-toolbar label{display:grid;gap:6px;min-width:150px;color:var(--muted);font-size:11px}
+.elia98-card-toolbar select{background:#071522;color:#fff;border:1px solid #547395;border-radius:8px;padding:9px;font:inherit}
+.elia98-card-toolbar span{font-size:10px;color:var(--muted)}
+.elia98-output-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.elia98-signal-card{--signal-pad:14px;min-width:0;padding:var(--signal-pad);background:linear-gradient(145deg,#122942,#0a1929);border:1px solid #35516e;border-radius:14px;box-shadow:0 9px 24px #0003}
+.elia98-signal-top{display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid #29415d;padding-bottom:10px}
+.elia98-signal-symbol{font-size:clamp(23px,3vw,30px);font-weight:900;letter-spacing:.4px;color:#fff;line-height:1.35}
+.elia98-signal-top small{display:block;color:var(--muted);font-size:10px;margin-top:3px}
+.elia98-signal-side{font-size:17px;font-weight:900}
+.elia98-buy{color:#49dfa0}.elia98-sell{color:#ff7187}.elia98-wait{color:#f2c56d}
+.elia98-signal-prices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:11px}
+.elia98-price-entry,.elia98-price-stop,.elia98-price-targets{background:#0b1b2b;border:1px solid #29415d;border-radius:9px;padding:9px;min-width:0}
+.elia98-price-entry small,.elia98-price-stop small,.elia98-price-target small{display:block;font-size:10px;color:var(--muted)}
+.elia98-price-entry b,.elia98-price-stop b,.elia98-price-target b{display:block;font-size:16px;margin-top:5px;overflow-wrap:anywhere}
+.elia98-price-entry b{color:#fff}.elia98-price-stop b{color:#ff7187}.elia98-price-target b{color:#49dfa0}
+.elia98-price-targets{display:flex;gap:8px;flex-wrap:wrap;grid-column:1/-1}
+.elia98-price-target{flex:1;min-width:70px;padding:2px 4px}
+.elia98-signal-foot{display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;margin-top:10px;color:var(--muted);font-size:10px;line-height:1.8}
+.elia98-signal-disclaimer{margin-top:8px;color:#d9bd7a;font-size:10px}
+.elia98-size-small .elia98-signal-card{--signal-pad:9px}.elia98-size-small .elia98-signal-symbol{font-size:21px}.elia98-size-small .elia98-price-entry b,.elia98-size-small .elia98-price-stop b,.elia98-size-small .elia98-price-target b{font-size:13px}
+.elia98-size-large .elia98-signal-card{--signal-pad:20px}.elia98-size-large .elia98-signal-symbol{font-size:34px}.elia98-size-large .elia98-price-entry b,.elia98-size-large .elia98-price-stop b,.elia98-size-large .elia98-price-target b{font-size:18px}
+@media(max-width:620px){.elia98-output-grid{grid-template-columns:1fr}.elia98-signal-card{padding:12px}.elia98-signal-symbol{font-size:25px}.elia98-signal-prices{grid-template-columns:repeat(2,minmax(0,1fr))}}

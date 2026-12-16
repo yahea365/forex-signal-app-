@@ -75,8 +75,10 @@ app.include_router(mt4_execution_router)
 # BEGIN OPTIONAL ISOLATED RESEARCH MODULES
 from .elia98.router import router as elia98_router
 from .yk65.router import router as yk65_router
+from .yas.router import router as yas_router
 app.include_router(elia98_router)
 app.include_router(yk65_router)
+app.include_router(yas_router)
 # END OPTIONAL ISOLATED RESEARCH MODULES
 
 # Server-side market polling: keeps the latest validated read-only snapshot fresh
