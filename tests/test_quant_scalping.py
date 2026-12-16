@@ -349,3 +349,20 @@ def test_scalp_data_gate_rejects_missing_values_in_active_atr_window():
     ok, reason = gate_data(ScalpConfig(), m15, h1)
     assert not ok
     assert reason == "M15_RECENT_OHLC_MISSING"
+
+
+
+def test_news_gate_parses_event_at_unix_milliseconds():
+    cfg = ScalpConfig(news_blackout_minutes=30)
+    now = datetime(2026, 1, 1, 10, 0, tzinfo=timezone.utc)
+    event_ms = int(datetime(2026, 1, 1, 10, 10, tzinfo=timezone.utc).timestamp() * 1000)
+    assert gate_news(cfg, now, [{"impact": "high", "event_at_ms": event_ms}]) == (False, "NEWS_BLACKOUT")
+
+
+def test_news_gate_parses_numeric_timestamp_seconds_and_milliseconds():
+    cfg = ScalpConfig(news_blackout_minutes=30)
+    now = datetime(2026, 1, 1, 10, 0, tzinfo=timezone.utc)
+    event_seconds = int(datetime(2026, 1, 1, 10, 10, tzinfo=timezone.utc).timestamp())
+    event_milliseconds = event_seconds * 1000
+    assert gate_news(cfg, now, [{"impact": "high", "timestamp": event_seconds}])[0] is False
+    assert gate_news(cfg, now, [{"impact": "high", "ts": event_milliseconds}])[0] is False
