@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#081523"><title>YAS · آزمایشگاه سیگنال</title>
+<link rel="stylesheet" href="/static/elia98.css?v=0.3.6">
+<style>
+.yas-wrap{max-width:980px;margin:auto;padding:16px;color:#eef5ff}
+.yas-head,.yas-panel{background:#13243a;border:1px solid #29415d;border-radius:15px;padding:15px;margin:12px 0}
+.yas-head h1{margin:0 0 7px;font-size:22px}.yas-muted{color:#a8bbd2;font-size:12px;line-height:2}
+.yas-tags{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px}.yas-tags span{font-size:10px;border:1px solid #365573;border-radius:20px;padding:5px 9px;color:#9ed7ff}
+.yas-controls{display:flex;gap:10px;flex-wrap:wrap;align-items:end}.yas-controls label{display:grid;gap:6px;flex:1;min-width:120px;color:#a8bbd2;font-size:12px}
+.yas-controls select,.yas-controls button{background:#203c5a;color:#fff;border:1px solid #547395;border-radius:9px;padding:11px;font:inherit}
+.yas-controls button{background:#17664d;border-color:#38bd91;font-weight:700;min-width:140px}
+.yas-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.yas-card{background:#0b1a2a;border:1px solid #29415d;border-radius:12px;padding:13px;min-width:0}
+.yas-card h3{margin:0 0 10px;font-size:15px}.yas-side{font-size:20px;font-weight:800}.yas-buy{color:#48dda7}.yas-sell{color:#ff8792}.yas-wait{color:#f2c56d}
+.yas-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:10px}
+.yas-metric{background:#102238;border:1px solid #29415d;border-radius:9px;padding:9px;min-width:0}
+.yas-metric small{display:block;color:#9fb4ca;font-size:10px}.yas-metric b{display:block;margin-top:5px;font-size:13px;overflow-wrap:anywhere}
+.yas-reason{font-size:11px;color:#a8bbd2;line-height:1.9;margin-top:10px;overflow-wrap:anywhere}
+.yas-warning{border:1px dashed #876b35;border-radius:10px;padding:11px;color:#f2d18a;font-size:11px;line-height:1.9;margin-top:12px}
+.yas-status{font-size:12px;color:#a8bbd2;margin-top:10px;min-height:20px}
+.yas-history{display:grid;gap:7px}.yas-history-row{background:#0b1a2a;border:1px solid #29415d;border-radius:9px;padding:9px;font-size:11px;line-height:1.8}
+@media(max-width:600px){.yas-grid{grid-template-columns:1fr}.yas-wrap{padding:10px}}
+</style>
+</head>
+<body><main class="yas-wrap">
+<header class="yas-head">
+ <div class="elia98-brand">YAS <span style="color:#49d6a0">LAB</span></div>
+ <h1>آزمایشگاه مستقل تست سیگنال</h1>
+ <p class="yas-muted">موتور دوحالته اسکالپ و سوئینگ برای EURUSD و GBPUSD. داده کندل بسته‌شده از حافظه بازار ELIA QUANT فقط‌خواندنی دریافت می‌شود. هیچ سفارش بروکری ارسال نمی‌شود و این صفحه بر سیگنال‌های اصلی اثری ندارد.</p>
+ <div class="yas-tags"><span>SCALP · M5 + H1</span><span>SWING · H4</span><span>EURUSD</span><span>GBPUSD</span><span>READ ONLY</span><span>NO AUTO-TRADE</span></div>
+</header>
+<section class="yas-panel">
+ <div class="yas-controls">
+  <label>جفت‌ارز<select id="yasSymbol"><option value="EURUSD">EUR/USD</option><option value="GBPUSD">GBP/USD</option></select></label>
+  <label>حالت آزمایش<select id="yasMode"><option value="ALL">هر دو موتور</option><option value="SCALP">فقط اسکالپ</option><option value="SWING">فقط سوئینگ</option></select></label>
+  <button id="yasRefresh" type="button">اجرای آزمایش</button>
+ </div>
+ <div id="yasStatus" class="yas-status" aria-live="polite">برای اجرای موتور، دکمه آزمایش را بزن.</div>
+</section>
+<section class="yas-panel">
+ <h2>خروجی موتورها</h2>
+ <div id="yasSignals" class="yas-grid">
+  <article class="yas-card"><h3>SCALP · M5/H1</h3><div class="yas-wait">در انتظار آزمایش</div></article>
+  <article class="yas-card"><h3>SWING · H4</h3><div class="yas-wait">در انتظار آزمایش</div></article>
+ </div>
+</section>
+<section class="yas-panel">
+ <h2>دفتر ثبت آزمایش‌های همین دستگاه</h2>
+ <p class="yas-muted">سیگنال‌های معتبر برای پیگیری در مرورگر ثبت می‌شوند؛ این فهرست به‌تنهایی نتیجه TP/SL یا نرخ موفقیت را تعیین نمی‌کند.</p>
+ <div id="yasHistory" class="yas-history"><div class="yas-history-row">هنوز سیگنال معتبری ثبت نشده است.</div></div>
+</section>
+<div class="yas-warning">وضعیت علمی: پژوهشی و اعتبارسنجی‌نشده. امتیاز موتور احتمال برد نیست. پیش از هر تصمیم معاملاتی باید بک‌تست بدون نگاه به آینده، اسپرد، کمیسیون، اسلیپیج و آزمون خارج از نمونه انجام شود. حد ضرر/حد سود فعلی صرفاً پارامترهای قابل تنظیم پژوهشی‌اند.</div>
+</main><script src="/static/yas.js?v=1.0.0"></script></body></html>
