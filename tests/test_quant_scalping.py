@@ -313,3 +313,39 @@ def test_probationary_release_only_publishes_gated_directional_decisions():
     assert _scalp_release_status("SELL") == "PROBATIONARY_ACTIVE"
     assert _scalp_release_status("NO_TRADE") == "WAIT"
     assert _scalp_release_status("WAIT") == "WAIT"
+
+
+
+def test_usdjpy_remains_visible_but_scalp_direction_is_blocked_pending_pip_value_audit():
+    ctx = _balanced_scalp_context(probability=0.80)
+    ctx.pair = "USDJPY"
+    ctx.bid = 150.000
+    ctx.ask = 150.005
+    decision = ScalpDecisionEngine(ScalpConfig()).decide(ctx)
+    assert decision.action == "NO_TRADE"
+    assert decision.reason_codes == ["PAIR_PENDING_PIP_VALUE_VERIFICATION"]
+
+
+def test_frame_from_snapshot_excludes_explicitly_incomplete_candles():
+    rows = [
+        {"ts": 1_000, "open": 1.0, "high": 1.1, "low": .9, "close": 1.05, "complete": True},
+        {"ts": 2_000, "open": 1.0, "high": 1.1, "low": .9, "close": 1.04, "complete": False},
+    ]
+    frame = frame_from_snapshot(rows)
+    assert len(frame) == 1
+    assert frame.index[-1].value // 1_000_000 == 1_000
+
+
+def test_scalp_data_gate_rejects_missing_values_in_active_atr_window():
+    idx = pd.date_range("2026-01-05 08:00", periods=240, freq="15min", tz="UTC")
+    close = np.linspace(1.05, 1.08, len(idx))
+    m15 = pd.DataFrame({"open": close, "high": close + .0003,
+                        "low": close - .0003, "close": close}, index=idx)
+    hidx = pd.date_range("2026-01-01", periods=120, freq="1h", tz="UTC")
+    hclose = np.linspace(1.04, 1.08, len(hidx))
+    h1 = pd.DataFrame({"open": hclose, "high": hclose + .0004,
+                       "low": hclose - .0004, "close": hclose}, index=hidx)
+    m15.iloc[-1, m15.columns.get_loc("close")] = np.nan
+    ok, reason = gate_data(ScalpConfig(), m15, h1)
+    assert not ok
+    assert reason == "M15_RECENT_OHLC_MISSING"
