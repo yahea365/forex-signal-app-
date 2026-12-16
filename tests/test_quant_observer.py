@@ -1,5 +1,5 @@
 from app.quant_lab.observer import (
-    record_candidates, update_counterfactuals, observer_report, recalibrate,
+    record_candidates, update_counterfactuals, observer_report, recalibrate, feedback_for_engine,
 )
 
 
@@ -12,6 +12,7 @@ def _analysis(decision="REJECTED"):
         "decision":decision,"reason_codes":["HIGH_MODEL_UNCERTAINTY"],
         "uncertainty":0.63,"regime":"TREND","beta":-1.0,"score":0.7,
         "created_ms":1_000_000,"expires_minutes":1440,
+        "origin_candle_ts_ms":900_000,"origin_timeframe":"H4",
     }]}}
 
 
@@ -45,6 +46,7 @@ def test_observer_calibrator_waits_for_100_resolved_candidates(tmp_path):
     for i in range(100):
         a=_analysis("ACCEPTED")
         a["meta_governance"]["decisions"][0]["candidate_index"]=i
+        a["meta_governance"]["decisions"][0]["origin_candle_ts_ms"]=900_000+i*14_400_000
         a["meta_governance"]["decisions"][0]["score"]=i/100
         record_candidates(a,f"scan-{i}",db)
     con_path=db
@@ -61,12 +63,28 @@ def test_observer_calibrator_waits_for_100_resolved_candidates(tmp_path):
     assert observer_report(db)["sizing_enabled"] is False
 
 
-def test_observer_deduplicates_same_scan(tmp_path):
+def test_observer_deduplicates_same_opportunity_across_scans(tmp_path):
     db=str(tmp_path/"observer.sqlite3")
-    first=record_candidates(_analysis(),"same-scan",db)
-    second=record_candidates(_analysis(),"same-scan",db)
+    first=record_candidates(_analysis(),"scan-one",db)
+    changed=_analysis()
+    decision=changed["meta_governance"]["decisions"][0]
+    # Quote/entry and scan signature can move while the source-candle setup is unchanged.
+    decision["entry"] += 0.00005
+    decision["stop_loss"] += 0.00005
+    decision["take_profits"] = [value + 0.00005 for value in decision["take_profits"]]
+    second=record_candidates(changed,"scan-two",db)
     assert first["recorded"]==1
     assert second["recorded"]==0
+
+
+def test_observer_records_a_new_opportunity_on_a_new_source_candle(tmp_path):
+    db=str(tmp_path/"observer.sqlite3")
+    first=record_candidates(_analysis(),"scan-one",db)
+    changed=_analysis()
+    changed["meta_governance"]["decisions"][0]["origin_candle_ts_ms"] += 14_400_000
+    second=record_candidates(changed,"scan-two",db)
+    assert first["recorded"]==1
+    assert second["recorded"]==1
 
 
 def test_observer_report_api_reads_the_signal_database(monkeypatch, tmp_path):
@@ -117,3 +135,30 @@ def test_observer_uses_cycle_timeout_for_counterfactuals_even_when_watchlisted(t
     con.close()
     assert {cycle: delta // 60000 for cycle, delta in rows} == expected
 
+
+
+def test_observer_report_and_engine_feedback_include_expired_veto_outcomes(tmp_path):
+    import sqlite3
+    db=str(tmp_path/"expired-report.sqlite3")
+    record_candidates(_analysis("REJECTED"),"expired-scan",db)
+    con=sqlite3.connect(db)
+    con.execute("UPDATE observer_candidates SET outcome='EXPIRED'")
+    con.commit()
+    con.close()
+    report=observer_report(db)
+    assert report["meta_controller_performance"][0]["expired"] == 1
+    assert report["veto_effectiveness"][0]["expired"] == 1
+    feedback=feedback_for_engine("CORE-SWING",path=db)
+    assert feedback["historical_outcomes_by_decision"][0]["expired"] == 1
+    assert feedback["historical_veto_effectiveness"][0]["expired"] == 1
+
+
+def test_origin_candle_reference_uses_last_fully_closed_horizon_bar():
+    from app.quant_lab.meta_controller import _origin_candle_reference
+    base=1_700_000_000_000
+    snapshot={"bars":{"EURUSD":{"H4":[
+        {"ts":base,"open":1.1,"high":1.101,"low":1.099,"close":1.1005,"complete":True},
+        {"ts":base+14_400_000,"open":1.1005,"high":1.102,"low":1.100,"close":1.101,"complete":True},
+    ]}}}
+    # The first H4 bar is closed; the second has not yet reached its close time.
+    assert _origin_candle_reference(snapshot,"EURUSD","MULTI_DAY",base+14_400_000+1000) == (base,"H4")
