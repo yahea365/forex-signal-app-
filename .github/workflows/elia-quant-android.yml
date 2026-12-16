@@ -118,6 +118,8 @@ jobs:
           # The runtime generator copies flat web assets; explicitly add each local route directory.
           for route in ("elia98", "yk65", "yas"):
               shutil.copytree(staging/route, root/"build/native/www"/route, dirs_exist_ok=True)
+          # The dashboard iframe loads /yas.html from the web bundle root.
+          shutil.copy2(staging/"yas.html",root/"build/native/www"/"yas.html")
           audit=audit_bundle(root/"build/native/www",root/"build/native/elia-quant-offline.sha256.json")
           print(json.dumps(audit,ensure_ascii=False,indent=2))
           if not audit.get("ok"): raise SystemExit("Quant offline bundle audit failed")
@@ -197,6 +199,8 @@ jobs:
               route_source=staging/route
               if route_source.is_dir():
                   shutil.copytree(route_source,root/"build/native/www"/route,dirs_exist_ok=True)
+          # The dashboard iframe loads /yas.html from the web bundle root.
+          shutil.copy2(staging/"yas.html",root/"build/native/www"/"yas.html")
           runtime=(root/"build/native/www/static/runtime-config.js").read_text(encoding="utf-8")
           if '"apiBaseUrl": "https://' not in runtime or '"offlineMode": true' in runtime:
               raise SystemExit("Online Quant APK must contain a real HTTPS API origin")
