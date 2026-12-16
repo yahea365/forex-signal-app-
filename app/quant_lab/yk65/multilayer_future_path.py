@@ -22,8 +22,12 @@ SIMULATIONS = 512
 
 
 def _clean_bars(rows: Any, minimum: int = 60,
-                frame_ms: int | None = None) -> list[dict[str, float | int]]:
-    if not isinstance(rows, list) or len(rows) < minimum:
+                frame_ms: int | None = None,
+                received_at_ms: int | None = None) -> list[dict[str, float | int]]:
+    if (not isinstance(rows, list) or len(rows) < minimum
+            or not isinstance(frame_ms, int) or frame_ms <= 0
+            or not isinstance(received_at_ms, int) or isinstance(received_at_ms, bool)
+            or received_at_ms <= 0):
         return []
     clean = []
     previous_ts = -1
@@ -34,7 +38,9 @@ def _clean_bars(rows: Any, minimum: int = 60,
         values = [row.get(k) for k in ("open", "high", "low", "close")]
         if not isinstance(ts, int) or isinstance(ts, bool) or ts <= previous_ts:
             return []
-        if row.get("complete") is False:
+        # Candle ts is the opening time; only admit bars whose full interval
+        # ended before the shared snapshot receive time.
+        if ts + frame_ms > received_at_ms or row.get("complete") is False:
             return []
         if any(not isinstance(v, (int, float)) or isinstance(v, bool)
                or not math.isfinite(v) or v <= 0 for v in values):
@@ -74,9 +80,11 @@ def _atr(bars: list[dict[str, float | int]], period: int = 14) -> float:
 
 
 def _path_layer(rows: list[dict[str, float | int]], frame: str,
-                snapshot_id: str | None) -> dict[str, Any]:
+                snapshot_id: str | None,
+                received_at_ms: int | None) -> dict[str, Any]:
     spec = FRAMES[frame]
-    bars = _clean_bars(rows, frame_ms=spec["frame_ms"])
+    bars = _clean_bars(rows, frame_ms=spec["frame_ms"],
+                       received_at_ms=received_at_ms)
     if not bars:
         return {"frame": frame, "layer": spec["layer"], "label": spec["label"],
                 "state": "WAIT", "reason": "INSUFFICIENT_VALID_CLOSED_BARS",
@@ -225,7 +233,9 @@ def build_multilayer_future_path(snapshot: dict[str, Any] | None,
                 "symbol": symbol, "layers": [], "execution_enabled": False}
     root = snapshot.get("bars") if isinstance(snapshot.get("bars"), dict) else {}
     symbol_bars = root.get(symbol) if isinstance(root.get(symbol), dict) else {}
-    layers = [_path_layer(symbol_bars.get(frame), frame, snapshot.get("snapshot_id"))
+    received_at_ms = snapshot.get("received_at_ms")
+    layers = [_path_layer(symbol_bars.get(frame), frame, snapshot.get("snapshot_id"),
+                          received_at_ms)
               for frame in ("D1", "H4", "M15", "M5")]
     ready = [x for x in layers if x["state"] == "RESEARCH_BASELINE_READY"]
     return {
