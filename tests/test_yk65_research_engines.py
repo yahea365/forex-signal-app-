@@ -1,4 +1,4 @@
-from app.quant_lab.yk65.research_engines import run_research_engines
+from app.quant_lab.yk65.research_engines import run_research_engines, _validated_bars
 
 
 def _bars(frame_ms: int, n: int = 80):
@@ -50,3 +50,19 @@ def test_yk65_e3_wavelets_only_run_on_m5_and_sub_30_minute_scales():
             assert item["reason"] == "WAVELET_REQUIRES_M5_INPUT_STRICTLY_UNDER_30_MINUTES"
             assert "wavelet" not in item
             assert "chart_series" not in item
+
+
+
+def test_yk65_research_bars_reject_unexplained_intraday_gap():
+    rows = _bars(300_000)
+    del rows[30:32]
+    snapshot = {"bars": {"EURUSD": {"M5": rows}}}
+    assert _validated_bars(snapshot, "EURUSD", "M5") is None
+
+
+def test_yk65_research_bars_retain_long_weekend_closure():
+    rows = _bars(300_000)
+    for row in rows[40:]:
+        row["ts"] += 48 * 60 * 60 * 1000
+    snapshot = {"bars": {"EURUSD": {"M5": rows}}}
+    assert len(_validated_bars(snapshot, "EURUSD", "M5")) == 80
