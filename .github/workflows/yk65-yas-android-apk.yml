@@ -107,7 +107,7 @@ jobs:
           gradle --no-daemon assembleOnlineRelease \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=31 -PfxVersionName=1.4.4 \
+            -PfxVersionCode=33 -PfxVersionName=1.4.6 \
             -PfxApiBaseUrl="$ELIA_QUANT_ANDROID_API_BASE_URL"
       - name: Audit APK and create checksum
         run: |
@@ -119,7 +119,7 @@ jobs:
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
-          name: elia-quant-1.4.4-yk65-yas-online-apk
+          name: elia-quant-1.4.6-yk65-yas-online-apk
           path: |
             android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk
             android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
