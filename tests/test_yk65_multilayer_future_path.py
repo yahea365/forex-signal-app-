@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from app.quant_lab.yk65.multilayer_future_path import build_multilayer_future_path
 
 
@@ -40,6 +42,16 @@ def test_yk65_hierarchy_keeps_h4_medium_and_wavelets_under_30_minutes():
     assert layers["H4"]["frame_duration_ms"] == 14_400_000
     assert layers["M15"]["frame_duration_ms"] < 1_800_000
     assert layers["M5"]["frame_duration_ms"] < 1_800_000
+    expected_minimums = {"D1": (0.85, 50), "H4": (1.00, 25), "M15": (0.85, 5), "M5": (1.00, 5)}
+    for frame, (minimum_atr, minimum_pips_floor) in expected_minimums.items():
+        layer = layers[frame]
+        assert layer["min_swing_atr"] == minimum_atr
+        assert layer["min_swing_pips_floor"] == minimum_pips_floor
+        assert layer["min_swing_price"] >= layer["atr_price"] * minimum_atr
+        assert layer["wave_filter"] == "ATR_SCALED_TIMEFRAME_MINIMUM_SWING"
+        for turn in layer["turning_candidates"]:
+            assert turn["swing_size_price"] >= layer["min_swing_price"]
+            assert turn["swing_size_atr"] >= minimum_atr
     for layer in layers.values():
         assert layer["state"] == "RESEARCH_BASELINE_READY"
         assert layer["points"]
@@ -62,3 +74,31 @@ def test_yk65_missing_sub_30_minute_data_is_partial_not_fabricated():
     assert by_frame["M15"]["state"] == "WAIT"
     assert by_frame["M5"]["state"] == "WAIT"
     assert by_frame["M15"]["points"] == []
+
+
+
+def test_yk65_suppresses_wave_pivots_below_timeframe_threshold():
+    snapshot = {
+        "snapshot_id": "low-excursion",
+        "bars": {
+            "EURUSD": {
+                "D1": _bars(86_400_000),
+                "H4": _bars(14_400_000),
+                "M15": _bars(900_000),
+                "M5": _bars(300_000),
+            }
+        },
+    }
+    # Force a high-volatility reference ATR while keeping the observed return
+    # path small: no projected bend may be promoted to an independent wave.
+    with patch(
+        "app.quant_lab.yk65.multilayer_future_path._atr",
+        return_value=0.02,
+    ):
+        result = build_multilayer_future_path(snapshot, "EURUSD")
+
+    assert result["state"] == "RESEARCH_BASELINE_READY"
+    for layer in result["layers"]:
+        assert layer["wave_status"] == "BELOW_MINIMUM_WAVE_THRESHOLD"
+        assert layer["turning_candidates"] == []
+        assert layer["min_swing_price"] >= 0.02 * layer["min_swing_atr"]

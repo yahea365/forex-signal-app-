@@ -13,10 +13,10 @@ import random
 from typing import Any
 
 FRAMES = {
-    "D1": {"layer": "MAJOR_WAVE", "label": "موج بزرگ روزانه", "frame_ms": 86_400_000, "steps": 5},
-    "H4": {"layer": "MEDIUM_WAVE", "label": "موج متوسط چهار‌ساعته", "frame_ms": 14_400_000, "steps": 18},
-    "M15": {"layer": "WAVELET", "label": "موجک ۱۵ دقیقه‌ای", "frame_ms": 900_000, "steps": 16},
-    "M5": {"layer": "WAVELET", "label": "موجک ۵ دقیقه‌ای", "frame_ms": 300_000, "steps": 24},
+    "D1": {"layer": "MAJOR_WAVE", "label": "موج بزرگ روزانه", "frame_ms": 86_400_000, "steps": 5, "min_swing_atr": 0.85, "min_swing_pips_floor": 50},
+    "H4": {"layer": "MEDIUM_WAVE", "label": "موج متوسط چهار‌ساعته", "frame_ms": 14_400_000, "steps": 18, "min_swing_atr": 1.00, "min_swing_pips_floor": 25},
+    "M15": {"layer": "WAVELET", "label": "موجک ۱۵ دقیقه‌ای", "frame_ms": 900_000, "steps": 16, "min_swing_atr": 0.85, "min_swing_pips_floor": 5},
+    "M5": {"layer": "WAVELET", "label": "موجک ۵ دقیقه‌ای", "frame_ms": 300_000, "steps": 24, "min_swing_atr": 1.00, "min_swing_pips_floor": 5},
 }
 SIMULATIONS = 512
 
@@ -124,26 +124,59 @@ def _path_layer(rows: list[dict[str, float | int]], frame: str,
             "q95": _quantile(values, 0.95),
         })
 
-    # Candidate bends are extracted from the forecast median curve only.
-    # They are path-shape candidates, not confirmed future reversals.
+    # Only volatility-scaled swings are promoted to visible wave pivots.
+    # Tiny bar-to-bar wiggles remain in the quantile path but are not labeled
+    # as independent waves. Thresholds differ by timeframe, not fixed pips.
     median = [last] + [float(p["q50"]) for p in points]
     atr = _atr(bars)
-    turns = []
+    min_swing_atr = float(spec["min_swing_atr"])
+    min_swing_pips_floor = float(spec["min_swing_pips_floor"])
+    min_swing_price = max(atr * min_swing_atr, min_swing_pips_floor * 0.0001, last * 1e-7)
+    min_swing_pips = min_swing_price / 0.0001  # EURUSD and GBPUSD pip size
+    candidates = []
     for i in range(1, len(median) - 1):
         left, mid, right = median[i - 1], median[i], median[i + 1]
-        delta = min(abs(mid - left), abs(right - mid))
-        if delta < max(atr * 0.08, last * 1e-7):
-            continue
-        kind = "PROJECTED_HIGH_CANDIDATE" if mid >= left and mid > right else (
-            "PROJECTED_LOW_CANDIDATE" if mid <= left and mid < right else None)
+        kind = ("PROJECTED_HIGH_CANDIDATE" if mid >= left and mid > right else
+                "PROJECTED_LOW_CANDIDATE" if mid <= left and mid < right else None)
         if kind:
-            turns.append({
-                "step": i,
-                "price_q50": mid,
-                "event_time_ms": origin_ms + (i - 1) * spec["frame_ms"],
-                "candidate_type": kind,
-                "status": "UNCONFIRMED_FORECAST_PATH_BEND",
-            })
+            candidates.append({"index": i, "price": mid, "kind": kind})
+
+    # A same-side candidate extends the current extreme; only an opposite-side
+    # reversal beyond the ATR threshold creates a new visible wave segment.
+    accepted = [{"index": 0, "price": last, "kind": "ORIGIN"}]
+    for candidate in candidates:
+        previous = accepted[-1]
+        if previous["kind"] == candidate["kind"]:
+            extends = (
+                candidate["price"] > previous["price"]
+                if candidate["kind"] == "PROJECTED_HIGH_CANDIDATE"
+                else candidate["price"] < previous["price"]
+            )
+            if extends:
+                accepted[-1] = candidate
+        elif abs(candidate["price"] - previous["price"]) >= min_swing_price:
+            accepted.append(candidate)
+
+    turns = []
+    for previous, candidate in zip(accepted[:-1], accepted[1:]):
+        swing_size = abs(candidate["price"] - previous["price"])
+        turns.append({
+            "step": candidate["index"],
+            "price_q50": candidate["price"],
+            "event_time_ms": origin_ms + (candidate["index"] - 1) * spec["frame_ms"],
+            "candidate_type": candidate["kind"],
+            "swing_from_price": previous["price"],
+            "swing_size_price": swing_size,
+            "swing_size_pips": swing_size / 0.0001,
+            "swing_size_atr": swing_size / atr if atr > 0 else None,
+            "minimum_swing_atr": min_swing_atr,
+            "status": "UNCONFIRMED_FORECAST_PATH_BEND",
+        })
+
+    max_excursion = max(abs(value - last) for value in median[1:])
+    wave_status = ("SIGNIFICANT_MOVE_ABOVE_TIMEFRAME_THRESHOLD"
+                   if max_excursion >= min_swing_price
+                   else "BELOW_MINIMUM_WAVE_THRESHOLD")
 
     # Historical reference zones are built only from completed past bars.
     # Cluster highs/lows using a volatility-scaled tolerance.
@@ -185,10 +218,15 @@ def _path_layer(rows: list[dict[str, float | int]], frame: str,
         "state": "RESEARCH_BASELINE_READY", "last_observed_close": last,
         "last_observed_bar_ts_ms": int(bars[-1]["ts"]),
         "forecast_origin_ms": origin_ms, "frame_duration_ms": spec["frame_ms"],
+        "atr_price": atr, "min_swing_atr": min_swing_atr,
+        "min_swing_price": min_swing_price, "min_swing_pips": min_swing_pips,
+        "min_swing_pips_floor": min_swing_pips_floor,
+        "wave_status": wave_status,
         "horizon_bars": spec["steps"], "horizon_duration_ms": spec["steps"] * spec["frame_ms"],
         "simulation_count": SIMULATIONS, "seed_sha256": seed_hash,
         "model": "EMPIRICAL_BLOCK_BOOTSTRAP_OHLC_RETURN_PATH_V1",
         "points": points, "turning_candidates": turns,
+        "wave_filter": "ATR_SCALED_TIMEFRAME_MINIMUM_SWING",
         "support_resistance": refs, "forecast_interactions": interactions,
         "assumptions": [
             "past completed OHLC return increments are resampled in short contiguous blocks",

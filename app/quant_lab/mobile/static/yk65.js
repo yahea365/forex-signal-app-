@@ -2,6 +2,21 @@
 const $=id=>document.getElementById(id);
 const fmt=x=>Number.isFinite(Number(x))?Number(x).toFixed(5):'—';
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function elliottLabel(i){return i<5?String(i+1):['A','B','C'][i-5]||String(i+1);}
+function swingPivots(highs,lows,minSwing,radius=3){
+ const raw=[];for(let i=radius;i<highs.length-radius;i++){
+  const h=Number(highs[i]),l=Number(lows[i]);
+  const isHigh=highs.slice(i-radius,i).every(v=>h>=Number(v))&&highs.slice(i+1,i+radius+1).every(v=>h>=Number(v));
+  const isLow=lows.slice(i-radius,i).every(v=>l<=Number(v))&&lows.slice(i+1,i+radius+1).every(v=>l<=Number(v));
+  if(isHigh!==isLow)raw.push({i,v:isHigh?h:l,k:isHigh?'H':'L'});
+ }
+ const out=[];for(const p of raw){const prev=out[out.length-1];if(!prev){out.push(p);continue;}
+  if(prev.k===p.k){if((p.k==='H'&&p.v>prev.v)||(p.k==='L'&&p.v<prev.v))out[out.length-1]=p;continue;}
+  if(Math.abs(p.v-prev.v)>=minSwing)out.push(p);
+ }return out;
+}
+function arrowSegment(a,b,x,y,color='#f3c66b',width=2.8){return '<line x1="'+x(a.i)+'" y1="'+y(a.v)+'" x2="'+x(b.i)+'" y2="'+y(b.v)+'" stroke="'+color+'" stroke-width="'+width+'" stroke-linecap="round" marker-end="url(#ykElliottArrow)"/>';}
 function lineSvg(values,w=700,h=230,pad=24){const xs=values.map(Number).filter(Number.isFinite);if(xs.length<2)return '<text x="350" y="115" fill="#a8bbd2" text-anchor="middle">داده کافی نیست</text>';const lo=Math.min(...xs),hi=Math.max(...xs),span=hi-lo||1;const pts=xs.map((v,i)=>(pad+i*(w-2*pad)/(xs.length-1))+','+(h-pad-(v-lo)*(h-2*pad)/span)).join(' ');return '<path d="M'+pts.replace(/ /g,' L')+'" fill="none" stroke="#55c8ff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>';}
 function renderWave(rows,wave){
  const data=(rows||[]).filter(r=>Number.isFinite(Number(r.close))&&Number(r.close)>0&&Number.isFinite(Number(r.ts))).sort((a,b)=>Number(a.ts)-Number(b.ts)).slice(-90);
@@ -14,11 +29,15 @@ function renderWave(rows,wave){
  for(let g=0;g<=4;g++){const p=max-(max-min)*g/4,y=top+(bottom-top)*g/4;parts.push('<path d="M'+left+' '+y+'H'+(W-right)+'" stroke="#29415d" stroke-dasharray="3 5"/><text x="'+(left-8)+'" y="'+(y+3)+'" fill="#9ab0c8" font-size="10" text-anchor="end">'+fmt(p)+'</text>');}
  parts.push('<text x="12" y="13" fill="#b5c6d9" font-size="10">قیمت</text>');
  data.forEach((r,i)=>{const o=Number.isFinite(Number(r.open))?Number(r.open):Number(r.close),c=Number(r.close),h=Number.isFinite(Number(r.high))?Number(r.high):Math.max(o,c),l=Number.isFinite(Number(r.low))?Number(r.low):Math.min(o,c),up=c>=o,color=up?'#49d6a0':'#ff7887',x=X(i);parts.push('<line x1="'+x+'" x2="'+x+'" y1="'+Y(h)+'" y2="'+Y(l)+'" stroke="'+color+'" stroke-width="1.2"/><rect x="'+(x-body/2)+'" y="'+Math.min(Y(o),Y(c))+'" width="'+body+'" height="'+Math.max(1.5,Math.abs(Y(o)-Y(c)))+'" rx=".7" fill="'+color+'"/>');});
- // Historical swing pivots: local extrema from completed candles only.
- const pivots=[];for(let i=3;i<data.length-3;i++){const h=highs[i],l=lows[i],isHigh=highs.slice(i-3,i).every(v=>h>=v)&&highs.slice(i+1,i+4).every(v=>h>=v),isLow=lows.slice(i-3,i).every(v=>l<=v)&&lows.slice(i+1,i+4).every(v=>l<=v);if(isHigh||isLow)pivots.push({i,v:isHigh?h:l,k:isHigh?'H':'L'});}
- pivots.forEach(p=>{const x=X(p.i),y=Y(p.v),dy=p.k==='H'?-9:13;parts.push('<circle cx="'+x+'" cy="'+y+'" r="3" fill="#f3c66b" stroke="#091726" stroke-width="1"/><text x="'+x+'" y="'+(y+dy)+'" fill="#f3c66b" font-size="9" text-anchor="middle">'+p.k+'</text>');});
+ // Elliott-style swing structure: completed OHLC pivots, alternating direction, volatility-scaled minimum size.
+ const tr=data.map((r,i)=>{const prev=i?Number(data[i-1].close):Number(r.close);return Math.max(highs[i]-lows[i],Math.abs(highs[i]-prev),Math.abs(lows[i]-prev));});
+ const atr=tr.slice(-14).reduce((a,b)=>a+b,0)/Math.max(1,tr.slice(-14).length),minSwing=Math.max(atr*.8,Number(data[data.length-1].close)*0.0001*5);
+ const pivots=swingPivots(highs,lows,minSwing,3);
+ parts.unshift('<defs><marker id="ykElliottArrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0 0 L0 6 L9 3 z" fill="#f3c66b"/></marker></defs>');
+ for(let i=0;i<pivots.length-1;i++)parts.push(arrowSegment(pivots[i],pivots[i+1],X,Y));
+ pivots.forEach((p,i)=>{const x=X(p.i),y=Y(p.v),dy=p.k==='H'?-12:17;parts.push('<circle cx="'+x+'" cy="'+y+'" r="4" fill="#f3c66b" stroke="#091726" stroke-width="1.5"/><text x="'+x+'" y="'+(y+dy)+'" fill="#f3c66b" font-size="11" font-weight="700" text-anchor="middle">'+elliottLabel(i)+'</text>');});
  const ticks=[0,Math.floor((data.length-1)/2),data.length-1];ticks.forEach((i,j)=>{const d=new Date(Number(data[i].ts)),t=d.toLocaleString('fa-IR',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});parts.push('<text x="'+X(i)+'" y="208" fill="#9ab0c8" font-size="9" text-anchor="'+(j===0?'start':j===2?'end':'middle')+'">'+esc(t)+'</text>');});
- parts.push('<text x="'+(W-right)+'" y="225" fill="#b5c6d9" font-size="9" text-anchor="end">کندل‌های تاریخی بسته‌شده · H سقف محلی · L کف محلی</text>');
+ parts.push('<text x="'+(W-right)+'" y="225" fill="#b5c6d9" font-size="9" text-anchor="end">کندل‌های تاریخی بسته‌شده · برچسب‌های ۱ تا ۵ و A تا C ساختار موجی پیشنهادی</text>');
  svg.innerHTML=parts.join('');
  const last=data[data.length-1];label.textContent='نمودار کندلی OHLC واقعی با محور قیمت و زمان · '+data.length+' کندل · قیمت آخر '+fmt(last.close)+' · '+pivots.length+' پیوت تاریخی محلی'+(wave?' · جهت '+wave.direction+' · حرکت ۵ کندلی '+Number(wave.five_bar_log_move).toFixed(6)+' · حرکت ۲۰ کندلی '+Number(wave.twenty_bar_log_move).toFixed(6):'')+'؛ پیوت‌ها فقط از تاریخچه بسته‌شده استخراج شده‌اند.';
 }
@@ -39,6 +58,13 @@ function renderWavelet(w,chartRows){
  for(let g=0;g<=4;g++){const value=pHi-(pHi-pLo)*g/4,y=yPrice(value);parts.push('<path d="M'+left+' '+y+'H'+(W-right)+'" stroke="#29415d" stroke-dasharray="3 5"/><text x="'+(left-8)+'" y="'+(y+3)+'" fill="#9ab0c8" font-size="10" text-anchor="end">'+fmt(value)+'</text>');}
  const pricePts=valid.map(r=>xTime(r.ts)+','+yPrice(Number(r.close))).join(' ');
  parts.push('<polyline points="'+pricePts+'" fill="none" stroke="#49d6a0" stroke-width="2.2" stroke-linejoin="round"/>');
+ const wh=valid.map(r=>Number.isFinite(Number(r.high))?Number(r.high):Number(r.close)),wl=valid.map(r=>Number.isFinite(Number(r.low))?Number(r.low):Number(r.close));
+ const waveStart=Math.max(0,valid.length-14),waveAtr=valid.slice(waveStart).reduce((sum,r,j)=>{const idx=waveStart+j,prev=idx>0?Number(valid[idx-1].close):Number(r.close);return sum+Math.max(wh[idx]-wl[idx],Math.abs(wh[idx]-prev),Math.abs(wl[idx]-prev));},0)/Math.max(1,valid.length-waveStart);
+ const wavePivots=swingPivots(wh,wl,Math.max(waveAtr*.8,Number(valid[valid.length-1].close)*0.0001*2),3);
+ const px=i=>xTime(valid[i].ts),py=v=>yPrice(v);
+ parts.push('<defs><marker id="ykWaveletArrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0 0 L0 6 L9 3 z" fill="#f3c66b"/></marker></defs>');
+ for(let i=0;i<wavePivots.length-1;i++){const a=wavePivots[i],b=wavePivots[i+1];parts.push('<line x1="'+px(a.i)+'" y1="'+py(a.v)+'" x2="'+px(b.i)+'" y2="'+py(b.v)+'" stroke="#f3c66b" stroke-width="2.5" marker-end="url(#ykWaveletArrow)"/>');}
+ wavePivots.forEach((p,i)=>{const xx=px(p.i),yy=py(p.v);parts.push('<circle cx="'+xx+'" cy="'+yy+'" r="3.5" fill="#f3c66b"/><text x="'+xx+'" y="'+(yy+(p.k==='H'?-9:13))+'" fill="#f3c66b" font-size="9" font-weight="700" text-anchor="middle">'+elliottLabel(i)+'</text>');});
  valid.forEach(r=>{const x=xTime(r.ts),c=Number(r.close);parts.push('<circle cx="'+x+'" cy="'+yPrice(c)+'" r="1.8" fill="#d9f7e9"/>');});
  const last=valid[valid.length-1],lastX=xTime(last.ts),lastY=yPrice(Number(last.close));
  parts.push('<circle cx="'+lastX+'" cy="'+lastY+'" r="4" fill="#f3c66b"/><text x="18" y="'+(pTop+18)+'" fill="#eaf4ff" font-size="12" font-weight="700">قیمت واقعی · Close</text><text x="'+(W-right-2)+'" y="'+(lastY-8)+'" fill="#f3c66b" font-size="10" text-anchor="end">'+fmt(last.close)+'</text>');
@@ -69,7 +95,30 @@ function renderWavelet(w,chartRows){
  svg.innerHTML=parts.join('');
  label.textContent='بالا: مسیر قیمت Close واقعی با محور عمودی قیمت و محور افقی زمان. پایین: ضرایب جزئیات Haar در مقیاس‌های 1، 2، 4 و 8، هم‌تراز با همان زمان. انرژی موتور: '+keys.map(k=>'S'+k+' '+(Number.isFinite(Number(energy['scale_'+k]))?Number(energy['scale_'+k]).toExponential(2):'—')).join(' · ')+'. ضرایب موجک بدون واحد قیمت‌اند و با نمودار قیمت اشتباه گرفته نمی‌شوند؛ خروجی پژوهشی و اعتبارسنجی‌نشده است.';
 }
-function renderFuture(path){const rows=(path||[]).filter(x=>Number.isFinite(Number(x.q50)));if(!rows.length){$('ykFutureChart').innerHTML='';$('ykFutureText').innerHTML='<div class="yk-row">مسیر آینده در دسترس نیست.</div>';return;}const lo=Math.min(...rows.map(x=>Number(x.q05))),hi=Math.max(...rows.map(x=>Number(x.q95))),span=hi-lo||1;const y=v=>220-((v-lo)/span)*185;const x=i=>30+i*640/Math.max(1,rows.length-1);const upper=rows.map((r,i)=>x(i)+','+y(Number(r.q95))).join(' '),lower=rows.slice().reverse().map((r,j)=>{const i=rows.length-1-j;return x(i)+','+y(Number(r.q05));}).join(' '),median=rows.map((r,i)=>x(i)+','+y(Number(r.q50))).join(' ');$('ykFutureChart').innerHTML='<polygon points="'+upper+' '+lower+'" fill="#5ca9ff" opacity=".18"/><polyline points="'+median+'" fill="none" stroke="#49d6a0" stroke-width="3"/><text x="30" y="18" fill="#a8bbd2">q05–q95 · مسیر میانه q50</text>';$('ykFutureText').innerHTML='<div class="yk-row">قیمت میانه افق: '+fmt(rows[rows.length-1].q50)+' · بازه q05–q95: '+fmt(rows[rows.length-1].q05)+' تا '+fmt(rows[rows.length-1].q95)+'</div><div class="yk-row">این بازه از بازنمونه‌گیری بلوکی بازده‌های OHLC گذشته ساخته شده؛ کالیبره نشده و احتمال واقعی یا توزیع نقاط برگشت نیست.</div>';}
+function renderFuture(path){
+ const rows=(path||[]).filter(x=>Number.isFinite(Number(x.q50))&&Number.isFinite(Number(x.q05))&&Number.isFinite(Number(x.q95)));
+ const svg=$('ykFutureChart'),label=$('ykFutureText'),W=900,H=320,left=84,right=24,top=24,bottom=258;
+ svg.setAttribute('viewBox','0 0 '+W+' '+H);
+ if(!rows.length){svg.innerHTML='';label.innerHTML='<div class="yk-row">مسیر آینده در دسترس نیست.</div>';return;}
+ const lo=Math.min(...rows.map(x=>Number(x.q05))),hi=Math.max(...rows.map(x=>Number(x.q95))),pad=(hi-lo||Math.max(Math.abs(hi)*.0001,1e-8))*.08,min=lo-pad,max=hi+pad,span=max-min;
+ const X=i=>left+i*(W-left-right)/Math.max(1,rows.length-1),Y=v=>bottom-(Number(v)-min)/span*(bottom-top);
+ const parts=['<defs><marker id="ykFutureArrow" markerWidth="12" markerHeight="12" refX="10" refY="4" orient="auto"><path d="M0 0 L0 8 L11 4 z" fill="#49d6a0"/></marker><marker id="ykFutureWaveArrow" markerWidth="12" markerHeight="12" refX="10" refY="4" orient="auto"><path d="M0 0 L0 8 L11 4 z" fill="#f3c66b"/></marker></defs><rect x="0" y="0" width="'+W+'" height="'+H+'" rx="10" fill="#091726"/>'];
+ for(let g=0;g<=4;g++){const v=max-(max-min)*g/4,y=top+(bottom-top)*g/4;parts.push('<path d="M'+left+' '+y+'H'+(W-right)+'" stroke="#29415d" stroke-dasharray="3 5"/><text x="'+(left-10)+'" y="'+(y+3)+'" fill="#a9bdd3" font-size="10" text-anchor="end">'+fmt(v)+'</text>');}
+ const upper=rows.map((r,i)=>X(i)+','+Y(r.q95)).join(' '),lower=rows.slice().reverse().map((r,j)=>X(rows.length-1-j)+','+Y(r.q05)).join(' ');
+ parts.push('<polygon points="'+upper+' '+lower+'" fill="#5ca9ff" opacity=".16"/>');
+ const med=rows.map((r,i)=>X(i)+','+Y(r.q50)).join(' ');
+ parts.push('<polyline points="'+med+'" fill="none" stroke="#49d6a0" stroke-width="2.2" stroke-dasharray="5 3"/>');
+ for(let i=0;i<rows.length-1;i++)parts.push('<line x1="'+X(i)+'" y1="'+Y(rows[i].q50)+'" x2="'+X(i+1)+'" y2="'+Y(rows[i+1].q50)+'" stroke="#49d6a0" stroke-width="2.8" marker-end="url(#ykFutureArrow)"/>');
+ const vals=rows.map(r=>Number(r.q50)),spread=rows.map(r=>Math.abs(Number(r.q95)-Number(r.q05))).sort((a,b)=>a-b),minSwing=(spread[Math.floor(spread.length/2)]||0)*.35;
+ const piv=swingPivots(vals,vals,minSwing,1);
+ for(let i=0;i<piv.length-1;i++)parts.push('<line x1="'+X(piv[i].i)+'" y1="'+Y(piv[i].v)+'" x2="'+X(piv[i+1].i)+'" y2="'+Y(piv[i+1].v)+'" stroke="#f3c66b" stroke-width="3.5" marker-end="url(#ykFutureWaveArrow)"/>');
+ piv.forEach((p,i)=>{const xx=X(p.i),yy=Y(p.v);parts.push('<circle cx="'+xx+'" cy="'+yy+'" r="4.5" fill="#f3c66b"/><text x="'+xx+'" y="'+(yy+(p.k==="H"?-12:18))+'" fill="#f3c66b" font-size="12" font-weight="700" text-anchor="middle">'+elliottLabel(i)+'</text>');});
+ const timeOf=r=>Number(r.event_time_ms??r.ts??r.timestamp);
+ const labels=[0,Math.floor((rows.length-1)/2),rows.length-1];labels.forEach((i,j)=>{const t=timeOf(rows[i]),txt=Number.isFinite(t)?esc(new Date(t).toLocaleString('fa-IR',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})):'گام '+(i+1);parts.push('<text x="'+X(i)+'" y="282" fill="#a9bdd3" font-size="10" text-anchor="'+(j===0?'start':j===2?'end':'middle')+'">'+txt+'</text>');});
+ parts.push('<text x="12" y="16" fill="#dbe8f6" font-size="10">قیمت</text><text x="'+(W-right)+'" y="307" fill="#8fa9c4" font-size="10" text-anchor="end">مسیر پیش‌بینی q50 · پیکان جهت حرکت · شمارش موج پیشنهادی</text>');
+ svg.innerHTML=parts.join('');
+ label.innerHTML='<div class="yk-row">قیمت میانه افق: '+fmt(rows[rows.length-1].q50)+' · بازه q05–q95: '+fmt(rows[rows.length-1].q05)+' تا '+fmt(rows[rows.length-1].q95)+'</div><div class="yk-row">مسیر میانه با پیکان جهت‌دار و نقاط چرخش پیشنهادی الیوت نمایش داده شده است؛ این شمارش تا آزمون تاریخی مستقل، تأییدشده نیست.</div>';
+}
 function renderMultiLayer(map){
 const frames=['D1','H4','M15','M5'];
 if(!map||!Array.isArray(map.layers)){ $('ykPathStatus').textContent='نقشه چندلایه در دسترس نیست.'; return; }
@@ -91,29 +140,34 @@ frames.forEach(frame=>{
  const W=700,H=250,left=86,right=18,top=28,bottom=194;
  const xTime=t=>left+(tSpan>0?(Number(t)-tMin)/tSpan:0.5)*(W-left-right);
  const yPrice=p=>bottom-((Number(p)-min)/span)*(bottom-top);
- const xy=[...(Number.isFinite(originPrice)&&originPrice>0&&Number.isFinite(originTime)?[{t:originTime,p:originPrice,origin:true}]:[]),...points.map(r=>({t:Number(r.event_time_ms),p:Number(r.q50),row:r}))];
+ const turns=(Array.isArray(layer.turning_candidates)?layer.turning_candidates:[]).filter(t=>Number.isFinite(Number(t.event_time_ms))&&Number.isFinite(Number(t.price_q50))).slice().sort((a,b)=>Number(a.event_time_ms)-Number(b.event_time_ms));
+ const significant=layer.wave_status!=='BELOW_MINIMUM_WAVE_THRESHOLD';
+ const xy=[...(Number.isFinite(originPrice)&&originPrice>0&&Number.isFinite(originTime)?[{t:originTime,p:originPrice,origin:true}]:[]),...turns.map(t=>({t:Number(t.event_time_ms),p:Number(t.price_q50),turn:t})),{t:Number(points[points.length-1].event_time_ms),p:Number(points[points.length-1].q50),row:points[points.length-1],endpoint:true}];
  const upper=points.map(r=>xTime(r.event_time_ms)+','+yPrice(Number(r.q95))).join(' ');
  const lower=points.slice().reverse().map(r=>xTime(r.event_time_ms)+','+yPrice(Number(r.q05))).join(' ');
  const parts=['<defs><marker id="ykArrow'+frame+'" markerWidth="14" markerHeight="14" refX="12" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L0 10 L13 5 z" fill="#49d6a0"/></marker></defs><rect x="0" y="0" width="'+W+'" height="'+H+'" rx="10" fill="#091726"/>'];
  for(let g=0;g<=4;g++){const value=max-(max-min)*g/4,y=top+(bottom-top)*g/4;parts.push('<path d="M'+left+' '+y+'H'+(W-right)+'" stroke="#29415d" stroke-dasharray="3 5"/><text x="'+(left-9)+'" y="'+(y+3)+'" fill="#a9bdd3" font-size="10" text-anchor="end">'+fmt(value)+'</text>');}
  parts.push('<text x="10" y="15" fill="#dbe8f6" font-size="10">قیمت</text>');
  if(points.length>1)parts.push('<polygon points="'+upper+' '+lower+'" fill="#5ca9ff" opacity=".13"/>');
- for(let i=0;i<xy.length-1;i++){const a=xy[i],b=xy[i+1];parts.push('<line x1="'+xTime(a.t)+'" y1="'+yPrice(a.p)+'" x2="'+xTime(b.t)+'" y2="'+yPrice(b.p)+'" stroke="#49d6a0" stroke-width="3.6" stroke-linecap="round" marker-end="url(#ykArrow'+frame+')"/>');}
- xy.forEach((p,i)=>{const xx=xTime(p.t),yy=yPrice(p.p);if(p.origin){parts.push('<circle cx="'+xx+'" cy="'+yy+'" r="5" fill="#f3c66b" stroke="#091726" stroke-width="2"/><text x="'+(xx+7)+'" y="'+(yy-10)+'" fill="#f3c66b" font-size="10">مبدأ</text>');}else if(i===xy.length-1){parts.push('<circle cx="'+xx+'" cy="'+yy+'" r="5" fill="#49d6a0" stroke="#091726" stroke-width="2"/><text x="'+(xx-7)+'" y="'+(yy-11)+'" fill="#8de8d0" font-size="10" text-anchor="end">مقصد</text>');}else{parts.push('<circle cx="'+xx+'" cy="'+yy+'" r="2.5" fill="#d5f7e9"/>');}});
- const turns=Array.isArray(layer.turning_candidates)?layer.turning_candidates:[];
- turns.forEach((turn,index)=>{const xx=xTime(turn.event_time_ms),yy=yPrice(turn.price_q50),isHigh=String(turn.candidate_type).includes('HIGH'),label=(isHigh?'قله':'دره')+' '+(index+1);parts.push('<circle cx="'+xx+'" cy="'+yy+'" r="5" fill="#f3c66b" stroke="#091726" stroke-width="1.5"/><text x="'+xx+'" y="'+(yy+(isHigh?-12:18))+'" fill="#f3c66b" font-size="10" text-anchor="middle">'+label+'</text>');});
+ const rawMedian=points.map(r=>xTime(r.event_time_ms)+','+yPrice(Number(r.q50))).join(' ');
+ if(rawMedian)parts.push('<polyline points="'+rawMedian+'" fill="none" stroke="#7d94ad" stroke-width="1.5" stroke-dasharray="4 4" opacity=".75"/>');
+ if(significant){for(let i=0;i<xy.length-1;i++){const a=xy[i],b=xy[i+1];parts.push('<line x1="'+xTime(a.t)+'" y1="'+yPrice(a.p)+'" x2="'+xTime(b.t)+'" y2="'+yPrice(b.p)+'" stroke="#49d6a0" stroke-width="3.8" stroke-linecap="round" marker-end="url(#ykArrow'+frame+')"/>');}}
+ xy.forEach((p,i)=>{const xx=xTime(p.t),yy=yPrice(p.p);if(p.origin){parts.push('<circle cx="'+xx+'" cy="'+yy+'" r="5" fill="#f3c66b" stroke="#091726" stroke-width="2"/><text x="'+(xx+7)+'" y="'+(yy-10)+'" fill="#f3c66b" font-size="10">مبدأ</text>');}else if(p.turn){const isHigh=String(p.turn.candidate_type).includes('HIGH');parts.push('<circle cx="'+xx+'" cy="'+yy+'" r="5" fill="#f3c66b" stroke="#091726" stroke-width="2"/><text x="'+xx+'" y="'+(yy+(isHigh?-12:18))+'" fill="#f3c66b" font-size="11" font-weight="700" text-anchor="middle">'+elliottLabel(Math.max(0,turns.indexOf(p.turn)))+'</text>');}else{parts.push('<circle cx="'+xx+'" cy="'+yy+'" r="5" fill="#49d6a0" stroke="#091726" stroke-width="2"/><text x="'+(xx-7)+'" y="'+(yy-11)+'" fill="#8de8d0" font-size="10" text-anchor="end">مقصد</text>');}});
+
  const timeLabel=ms=>{try{return new Date(Number(ms)).toLocaleString('fa-IR',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});}catch(_){return '—';}};
  const tickTimes=[tMin,(tMin+tMax)/2,tMax];tickTimes.forEach((t,j)=>{const anchor=j===0?'start':j===2?'end':'middle';parts.push('<text x="'+xTime(t)+'" y="216" fill="#a9bdd3" font-size="9" text-anchor="'+anchor+'">'+esc(timeLabel(t))+'</text>');});
- const first=points[0],last=points[points.length-1];
- parts.push('<text x="'+left+'" y="239" fill="#8fa9c4" font-size="9">مسیر پیش‌بینی قیمت · پیکان‌های درشت جهت حرکت تا نقطه بعدی را نشان می‌دهند</text>');
+ const last=points[points.length-1];
+ const thresholdText='حداقل دامنه موج: '+fmt(layer.min_swing_price)+' ('+Number(layer.min_swing_pips||0).toFixed(1)+' پیپ؛ '+Number(layer.min_swing_atr||0).toFixed(2)+' ATR)';
+ parts.push('<text x="'+left+'" y="239" fill="#8fa9c4" font-size="9">'+(significant?'پیکان‌ها فقط موج‌های عبورکرده از آستانه نوسان را نشان می‌دهند':'حرکت پیش‌بینی‌شده به آستانه موج مستقل نرسیده است')+'</text>');
  chart.setAttribute('viewBox','0 0 '+W+' '+H);
  chart.innerHTML=parts.join('');
  const fmtTime=t=>{try{return new Date(Number(t)).toLocaleString('fa-IR',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});}catch(_){return '—';}};
- const pointsHtml=points.map((r,i)=>'<div class="yk-row">نقطه '+(i+1)+' · قیمت میانه '+fmt(r.q50)+' · زمان '+esc(fmtTime(r.event_time_ms))+' · بازه عدم‌قطعیت '+fmt(r.q05)+' تا '+fmt(r.q95)+'</div>').join('');
- const turnHtml=turns.length?turns.map(t=>'<div class="yk-row">چرخش احتمالی مسیر · '+esc(t.candidate_type==='PROJECTED_HIGH_CANDIDATE'?'قله پیش‌بینی‌شده':'دره پیش‌بینی‌شده')+' · '+fmt(t.price_q50)+' · '+esc(fmtTime(t.event_time_ms))+' · تأییدنشده</div>').join(''):'<div class="yk-row">در خط میانهٔ فعلی، چرخش قابل‌تشخیص وجود ندارد؛ موج برگشتی ساختگی اضافه نشد.</div>';
- textBox.innerHTML='<div class="yk-row"><b>'+esc(layer.label||frame)+'</b> · مبدأ '+fmt(originPrice)+' ('+esc(fmtTime(originTime))+') · مقصد '+fmt(last.q50)+' ('+esc(fmtTime(last.event_time_ms))+')</div>'+turnHtml+pointsHtml;
+ const pointsHtml=xy.filter(p=>p.turn||p.endpoint).map((p,i)=>'<div class="yk-row">نقطه موج '+(i+1)+' · قیمت '+fmt(p.p)+' · زمان '+esc(fmtTime(p.t))+(p.turn?' · دامنه موج '+Number(p.turn.swing_size_pips||0).toFixed(1)+' پیپ ('+Number(p.turn.swing_size_atr||0).toFixed(2)+' ATR)':' · مقصد مسیر')+'</div>').join('');
+ const turnHtml=turns.length?'<div class="yk-row">قله/دره‌های نمایش‌داده‌شده فقط پس از عبور دامنه از آستانه '+Number(layer.min_swing_atr||0).toFixed(2)+' ATR ثبت می‌شوند؛ هیچ موج سه‌پیپی به‌عنوان موج مستقل رسم نمی‌شود.</div>':'<div class="yk-row">موج برگشتی معناداری بالاتر از آستانه نوسان این تایم‌فریم شناسایی نشد.</div>';
+ const waveStatus='<div class="yk-row">'+(significant?'حرکت از حداقل دامنه موج عبور کرده است.':'حرکت زیر آستانه موج مستقل است؛ پیکان موجی رسم نشده است.')+' · '+thresholdText+'</div>';
+ textBox.innerHTML='<div class="yk-row"><b>'+esc(layer.label||frame)+'</b> · مبدأ '+fmt(originPrice)+' ('+esc(fmtTime(originTime))+') · مقصد '+fmt(last.q50)+' ('+esc(fmtTime(last.event_time_ms))+')</div>'+waveStatus+turnHtml+pointsHtml;
 });
-$('ykPathStatus').textContent='نقشه موجی YK65: مسیرهای قیمت میانه با پیکان جهت‌دار، مبدأ/مقصد، زمان و قیمت هر گام. برچسب قله/دره فقط خم‌های واقعی خط پیش‌بینی را نشان می‌دهد؛ این برچسب‌گذاری به‌معنای تأیید شمارش کلاسیک الیوت نیست. خروجی پژوهشی و کالیبره‌نشده است.';
+$('ykPathStatus').textContent='نقشه موجی YK65: مسیرهای قیمت میانه با پیکان جهت‌دار، مبدأ/مقصد، زمان و قیمت هر گام. برچسب‌های ۱ تا ۵ و A تا C شمارش پیشنهادی روی خم‌های مسیر پیش‌بینی‌اند، نه تأیید قطعی الیوت. خروجی پژوهشی و کالیبره‌نشده است.';
 }
 async function refreshYkForecastLedger(){
  const target=$('ykForecastLedger');if(!target)return;
