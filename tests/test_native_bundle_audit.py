@@ -53,6 +53,31 @@ class NativeBundleAuditTests(unittest.TestCase):
             self.assertTrue(any("missing.js" in error for error in report["errors"]))
             self.assertTrue(any("missing.png" in error for error in report["errors"]))
 
+    def test_missing_asset_inside_inline_style_block_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.make_bundle(Path(tmp) / "www")
+            (root / "index.html").write_text(
+                '<style>.hero{background:url("./static/missing-inline.png")}</style>',
+                encoding="utf-8",
+            )
+            report = audit_bundle(root)
+            self.assertFalse(report["ok"])
+            self.assertTrue(any("missing-inline.png" in error for error in report["errors"]))
+
+    def test_css_comments_are_ignored_but_live_missing_assets_are_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.make_bundle(Path(tmp) / "www")
+            (root / "static" / "comments.css").write_text(
+                '/* url("./removed-comment.png") */ '
+                '/* @import "./removed-comment.css"; */ '
+                'body{background:url("./live-missing.png")}',
+                encoding="utf-8",
+            )
+            report = audit_bundle(root)
+            self.assertFalse(report["ok"])
+            self.assertFalse(any("removed-comment" in error for error in report["errors"]))
+            self.assertTrue(any("live-missing.png" in error for error in report["errors"]))
+
     def test_manifest_is_written_only_for_a_clean_bundle(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = self.make_bundle(Path(tmp) / "www")
