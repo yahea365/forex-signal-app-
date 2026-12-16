@@ -22,6 +22,7 @@ class NativeBundleAuditTests(unittest.TestCase):
         (root / "index.html").write_text(
             '<link href="./static/app.css"><iframe data-src="./yas.html"></iframe>', encoding="utf-8"
         )
+        (root / "yas.html").write_text('<link href="./static/app.css">', encoding="utf-8")
         return root
 
     def test_root_and_nested_yas_pages_resolve_their_own_assets(self):
