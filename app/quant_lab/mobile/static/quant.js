@@ -387,9 +387,28 @@ function observerBadges(x){const rows=Array.isArray(x?.motor_observers)?x.motor_
 function renderSignalPage(r,generatedAtMs){
  const out=[];
  for(const [sym,item] of Object.entries(r.symbols||{})){
-  const signals=item.signals||[];
+  const rawSignals=Array.isArray(item.signals)?item.signals:[];
+  const validPrice=v=>Number.isFinite(Number(v))&&Number(v)>0;
+  const validGeometry=x=>{
+   const side=String(x.direction||'').toUpperCase(),entry=Number(x.entry),stop=Number(x.stop_loss);
+   const targets=Array.isArray(x.take_profits)?x.take_profits.map(Number):[];
+   if(!validPrice(entry)||!validPrice(stop)||!targets.length||targets.some(v=>!validPrice(v)))return false;
+   return side==='BUY'?(stop<entry&&targets.every(v=>v>entry)):
+          side==='SELL'?(stop>entry&&targets.every(v=>v<entry)):false;
+  };
+  const invalidSignals=rawSignals.filter(x=>!validGeometry(x));
+  const signals=rawSignals.filter(validGeometry);
+  for(const x of invalidSignals){
+   const side=String(x.direction||'UNKNOWN').toUpperCase(),entry=validPrice(x.entry)?fmtPrice(sym,x.entry):'—',stop=validPrice(x.stop_loss)?fmtPrice(sym,x.stop_loss):'—';
+   const issue=side==='SELL'&&validPrice(x.entry)&&validPrice(x.stop_loss)&&Number(x.stop_loss)<=Number(x.entry)
+    ?'حد ضرر SELL باید بالاتر از ورود باشد'
+    :side==='BUY'&&validPrice(x.entry)&&validPrice(x.stop_loss)&&Number(x.stop_loss)>=Number(x.entry)
+     ?'حد ضرر BUY باید پایین‌تر از ورود باشد'
+     :'ورود، حد ضرر یا اهداف ناقص/نامعتبرند';
+   out.push('<article class="signal-card signal-invalid-stop"><div class="signal-head"><strong>'+escapeHtml(sym)+' · '+escapeHtml(side)+' · '+escapeHtml(x.engine||x.cycle||'')+'</strong><b class="badText">مسدود · هندسه قیمت نامعتبر</b></div><div class="signal-grid"><span>ورود: '+entry+'</span><span>حد ضرر ثبت‌شده: '+stop+'</span></div><div class="small badText">'+issue+' · این خروجی سیگنال قابل استفاده نیست و نباید معامله شود.</div></article>');
+  }
   if(!signals.length){
-   out.push('<article class="signal-card"><div class="signal-head"><strong>'+escapeHtml(sym)+' · WAIT</strong><b class="wait">در انتظار</b></div><div class="small">'+escapeHtml((item.blocked_reasons||[]).join('؛ ')||item.market_status||'هنوز الگوی معتبر تأیید نشده است')+'</div></article>');
+   if(!invalidSignals.length)out.push('<article class="signal-card"><div class="signal-head"><strong>'+escapeHtml(sym)+' · WAIT</strong><b class="wait">در انتظار</b></div><div class="small">'+escapeHtml((item.blocked_reasons||[]).join('؛ ')||item.market_status||'هنوز الگوی معتبر تأیید نشده است')+'</div></article>');
    continue;
   }
   const independence=item.signal_independence||{}; const thesisSummary=r.meta_governance?.theses||[];
@@ -398,9 +417,9 @@ function renderSignalPage(r,generatedAtMs){
    const tps=(x.take_profits||[]).map((v,i)=>'TP'+(i+1)+': '+fmtPrice(x.symbol,v)).join(' · ');
    const issuedAt=x.created_ms||x.created_at_ms||x.timestamp_ms||x.ts||generatedAtMs;
    const governance=x.governance||{},warnings=governance.warnings||[],meta=x.meta_decision||{};
-   const stateClass=meta.state==='REJECTED'?'badText':(meta.state==='REVIEW'||meta.state==='WATCHLIST'?'wait':'goodText'); const stateLabel=meta.state==='WATCHLIST'?'واچ‌لیست · بدون ورود':meta.state==='REJECTED'?'رد خودکار':meta.state==='ACTIVE'?'فعال':meta.state||'UNKNOWN'; const thesis=x.thesis||{},risk=x.risk_governance||{}; const metaBadge='<div class="small"><b class="'+stateClass+'">متا: '+escapeHtml(stateLabel)+'</b>'+(meta.reason_codes?.length?' · '+escapeHtml(meta.reason_codes.join(' · ')):'')+'</div>'; const scoreLabel=x.score_kind==='ENGINE_STRENGTH_UNCALIBRATED'?'قدرت موتور: ':'امتیاز: '; const scoreBadge=x.score_display?.display?'<div class="small">'+scoreLabel+escapeHtml(x.score_display.display)+'</div>':''; const thesisBadge='<div class="small">تز: '+escapeHtml(thesis.id||'نامشخص')+' · بودجه ریسک تز: ۱ واحد · ضریب ریسک: '+Number(risk.risk_budget_multiplier??1).toFixed(2)+'</div>';
+   const stateClass=meta.state==='REJECTED'||meta.state==='BLOCKED'?'badText':(meta.state==='REVIEW'||meta.state==='WATCHLIST'?'wait':'goodText'); const stateLabels={ACTIVE:'فعال',WATCHLIST:'واچ‌لیست · بدون ورود',REVIEW:'نیازمند بازبینی',REJECTED:'رد خودکار',BLOCKED:'مسدود',RESEARCH_ONLY:'فقط پژوهشی'}; const stateLabel=stateLabels[meta.state]||meta.state||'نامشخص'; const thesis=x.thesis||{},risk=x.risk_governance||{}; const metaBadge='<div class="small"><b class="'+stateClass+'">متا: '+escapeHtml(stateLabel)+'</b>'+(meta.reason_codes?.length?' · '+escapeHtml(meta.reason_codes.join(' · ')):'')+'</div>'; const scoreLabel=x.score_kind==='ENGINE_STRENGTH_UNCALIBRATED'?'قدرت موتور: ':'امتیاز: '; const scoreBadge=x.score_display?.display?'<div class="small">'+scoreLabel+escapeHtml(x.score_display.display)+'</div>':''; const thesisBadge='<div class="small">تز: '+escapeHtml(thesis.id||'نامشخص')+' · بودجه ریسک تز: ۱ واحد · ضریب ریسک: '+Number(risk.risk_budget_multiplier??1).toFixed(2)+'</div>';
    const governanceBadge='<div class="small">'+(warnings.length?'<b class="wait">بازبینی ریسک: '+escapeHtml(warnings.join(' · '))+'</b>':'حاکمیت ریسک: بدون هشدار ثبت‌شده')+' · سشن '+escapeHtml(governance.session?.name||'—')+' ('+Number(governance.session?.weight??0).toFixed(2)+') · همگرایی MTF '+escapeHtml(governance.mtf_confluence?.state||'—')+'</div>';
-   out.push('<article class="signal-card signal-'+(String(x.direction).toUpperCase()==='BUY'?'buy':'sell')+'"><div class="signal-head"><strong>'+escapeHtml(sym)+' · '+escapeHtml(x.direction)+' · '+escapeHtml(x.engine||x.cycle||'')+'</strong><b class="'+(meta.state==='WATCHLIST'?'wait':meta.state==='REVIEW'?'wait':'goodText')+'">'+(meta.state==='WATCHLIST'?'در انتظار تأیید':meta.state==='REVIEW'?'نیازمند بازبینی':'فعال · پژوهشی')+'</b></div>'+metaBadge+scoreBadge+thesisBadge+independenceNote+governanceBadge+'<div class="signal-issued">تاریخ و ساعت ارائه: '+escapeHtml(formatSignalDateTime(issuedAt))+'</div><div class="motor-line">'+motorBadge(x)+'<span class="small">'+escapeHtml(x.source||'BASE_ENGINE')+'</span></div>'+observerBadges(x)+'<div class="signal-grid"><span class="signal-price entry">ورود: '+fmtPrice(x.symbol,x.entry)+'</span><span class="signal-price stop-loss">حد ضرر: '+(x.stop_loss==null?'—':fmtPrice(x.symbol,x.stop_loss))+'</span><span class="signal-price targets">'+escapeHtml(tps||'هدف ثبت نشده')+'</span><span>اعتبار زمانی: ندارد · پیگیری تا TP/SL یا ابطال ساختاری</span></div><div class="small">'+escapeHtml((x.rationale||[]).join('؛ ')||x.confidence_label||'')+'</div></article>');
+   out.push('<article class="signal-card signal-'+(String(x.direction).toUpperCase()==='BUY'?'buy':'sell')+'"><div class="signal-head"><strong>'+escapeHtml(sym)+' · '+escapeHtml(x.direction)+' · '+escapeHtml(x.engine||x.cycle||'')+'</strong><b class="'+(meta.state==='WATCHLIST'?'wait':meta.state==='REVIEW'?'wait':'goodText')+'">'+(stateLabels[meta.state]||'وضعیت نامشخص')+'</b></div>'+metaBadge+scoreBadge+thesisBadge+independenceNote+governanceBadge+'<div class="signal-issued">تاریخ و ساعت ارائه: '+escapeHtml(formatSignalDateTime(issuedAt))+'</div><div class="motor-line">'+motorBadge(x)+'<span class="small">'+escapeHtml(x.source||'BASE_ENGINE')+'</span></div>'+observerBadges(x)+'<div class="signal-grid"><span class="signal-price entry">ورود: '+fmtPrice(x.symbol,x.entry)+'</span><span class="signal-price stop-loss">حد ضرر: '+(x.stop_loss==null?'—':fmtPrice(x.symbol,x.stop_loss))+'</span><span class="signal-price targets">'+escapeHtml(tps||'هدف ثبت نشده')+'</span><span>اعتبار زمانی: ندارد · پیگیری تا TP/SL یا ابطال ساختاری</span></div><div class="small">'+escapeHtml((x.rationale||[]).join('؛ ')||x.confidence_label||'')+'</div></article>');
   }
  }
  $('signalsPageOutput').innerHTML=(out.join('')||'<div class="empty">فعلاً سیگنال فعالی وجود ندارد.</div>')+'<section class="core"><strong>SMART TRAILING STOP · پیشنهاد تطبیقی</strong><div id="smartTrailingOutput" class="small">در حال بررسی خودکار سیگنال‌ها…</div></section>';
