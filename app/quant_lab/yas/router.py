@@ -54,7 +54,7 @@ def yas_signal_test(symbol: str = "EURUSD", mode: str = "ALL") -> dict:
         m5 = _frame(snapshot, symbol, "M5")
         h1 = _frame(snapshot, symbol, "H1")
         for tf, frame in (("M5", 300_000), ("H1", 3_600_000)):
-            last_close_ms = int(pd.Timestamp(m5 if tf == "M5" else h1).index[-1].timestamp() * 1000) + frame
+            last_close_ms = int((m5 if tf == "M5" else h1).index[-1].timestamp() * 1000) + frame
             if last_close_ms > int(snapshot["received_at_ms"]):
                 raise HTTPException(status_code=409, detail=f"LATEST_{tf}_BAR_NOT_CONFIRMED_CLOSED")
         results["scalp"] = engine.scalp_signal(m5, h1).to_dict()
