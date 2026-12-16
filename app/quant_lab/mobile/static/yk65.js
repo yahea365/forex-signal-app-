@@ -34,7 +34,20 @@ function renderHierarchy(lab){
  svg.innerHTML=parts.join('');
  box.innerHTML=summaries.join('')+'<div class="yk-row">راهنما: بدنه و سایه‌ها = OHLC واقعی؛ خطوط رنگی = حرکت از مبدأ تا اکسترمم موج؛ خط‌چین = موج جاریِ هنوز تأییدنشده. محور قیمت در هر ردیف مستقل است. موجک فقط M15 و M5 است؛ H4 موج متوسط و D1 موج اصلی است. این ساختار توصیفی و هنوز اعتبارسنجی‌نشده است.</div>';
 }
-function renderWave(rows,wave){const vals=(rows||[]).map(x=>x.close);$('ykWaveChart').innerHTML='<path d="M24 35H676M24 115H676M24 195H676" stroke="#29415d"/>'+lineSvg(vals);$('ykWaveText').textContent=wave?'جهت موج: '+wave.direction+' · حرکت ۵ کندلی: '+Number(wave.five_bar_log_move).toFixed(6)+' · حرکت ۲۰ کندلی: '+Number(wave.twenty_bar_log_move).toFixed(6)+' · تأیید پیوت: '+wave.pivot_confirmation:'داده موج موجود نیست';}
+function renderWave(rows,wave){
+ const data=(rows||[]).filter(r=>Number.isFinite(Number(r.close))&&Number.isFinite(Number(r.ts)));
+ const svg=$('ykWaveChart'),label=$('ykWaveText'),W=700,H=230,left=70,right=20,top=24,bottom=192;
+ if(data.length<2){svg.innerHTML='<text x="350" y="115" fill="#e9bc48" text-anchor="middle">داده معتبر موج کافی نیست</text>';label.textContent='برای ترسیم موج، دست‌کم دو کندل معتبر لازم است.';return;}
+ const vals=data.map(r=>Number(r.close)),lo=Math.min(...vals),hi=Math.max(...vals),span=hi-lo||1;
+ const X=i=>left+i*(W-left-right)/(data.length-1),Y=v=>bottom-(v-lo)*(bottom-top)/span,parts=['<rect x="0" y="0" width="700" height="230" rx="10" fill="#091726"/>'];
+ for(let g=0;g<=4;g++){const y=top+(bottom-top)*g/4,p=hi-(hi-lo)*g/4;parts.push('<path d="M'+left+' '+y+'H'+(W-right)+'" stroke="#29415d" stroke-dasharray="3 5"/><text x="'+(left-8)+'" y="'+(y+3)+'" fill="#8fa9c4" font-size="10" text-anchor="end">'+fmt(p)+'</text>');}
+ const points=vals.map((v,i)=>X(i)+','+Y(v)).join(' ');
+ parts.push('<polyline points="'+points+'" fill="none" stroke="#55c8ff" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>');
+ const last=data[data.length-1];parts.push('<circle cx="'+X(data.length-1)+'" cy="'+Y(Number(last.close))+'" r="4" fill="#50e0c2"/>');
+ [0,Math.floor((data.length-1)/2),data.length-1].forEach((i,j)=>{const d=new Date(Number(data[i].ts));const t=d.toLocaleString('fa-IR',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});parts.push('<text x="'+X(i)+'" y="215" fill="#8fa9c4" font-size="9" text-anchor="'+(j===0?'start':j===2?'end':'middle')+'">'+esc(t)+'</text>');});
+ svg.innerHTML=parts.join('');
+ label.textContent=wave?'قیمت بسته‌شدن واقعی · از '+fmt(vals[0])+' تا '+fmt(vals[vals.length-1])+' · '+data.length+' کندل · جهت موج: '+wave.direction+' · حرکت ۵ کندلی: '+Number(wave.five_bar_log_move).toFixed(6)+' · حرکت ۲۰ کندلی: '+Number(wave.twenty_bar_log_move).toFixed(6)+' · تأیید پیوت: '+wave.pivot_confirmation:'نمودار قیمت واقعی؛ وضعیت موج در خروجی موتور موجود نیست.';
+}
 function renderWavelet(w){
  const e=(w||{}).detail_energy||{},series=(w||{}).detail_series||{},keys=['scale_1','scale_2','scale_4','scale_8'];
  const hasSeries=keys.some(k=>Array.isArray(series[k])&&series[k].length>1);
