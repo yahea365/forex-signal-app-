@@ -130,7 +130,8 @@ def _path_layer(rows: list[dict[str, float | int]], frame: str,
     median = [last] + [float(p["q50"]) for p in points]
     atr = _atr(bars)
     min_swing_atr = float(spec["min_swing_atr"])
-    min_swing_pips_floor = float(spec["min_swing_pips_floor"])\n    min_swing_price = max(atr * min_swing_atr, min_swing_pips_floor * 0.0001, last * 1e-7)
+    min_swing_pips_floor = float(spec["min_swing_pips_floor"])
+    min_swing_price = max(atr * min_swing_atr, min_swing_pips_floor * 0.0001, last * 1e-7)
     min_swing_pips = min_swing_price / 0.0001  # EURUSD and GBPUSD pip size
     candidates = []
     for i in range(1, len(median) - 1):
@@ -216,11 +217,16 @@ def _path_layer(rows: list[dict[str, float | int]], frame: str,
         "frame": frame, "layer": spec["layer"], "label": spec["label"],
         "state": "RESEARCH_BASELINE_READY", "last_observed_close": last,
         "last_observed_bar_ts_ms": int(bars[-1]["ts"]),
-        "forecast_origin_ms": origin_ms, "frame_duration_ms": spec["frame_ms"],\n        "atr_price": atr, "min_swing_atr": min_swing_atr,\n        "min_swing_price": min_swing_price, "min_swing_pips": min_swing_pips,\n        "min_swing_pips_floor": min_swing_pips_floor,\n        "wave_status": wave_status,
+        "forecast_origin_ms": origin_ms, "frame_duration_ms": spec["frame_ms"],
+        "atr_price": atr, "min_swing_atr": min_swing_atr,
+        "min_swing_price": min_swing_price, "min_swing_pips": min_swing_pips,
+        "min_swing_pips_floor": min_swing_pips_floor,
+        "wave_status": wave_status,
         "horizon_bars": spec["steps"], "horizon_duration_ms": spec["steps"] * spec["frame_ms"],
         "simulation_count": SIMULATIONS, "seed_sha256": seed_hash,
         "model": "EMPIRICAL_BLOCK_BOOTSTRAP_OHLC_RETURN_PATH_V1",
-        "points": points, "turning_candidates": turns,\n        "wave_filter": "ATR_SCALED_TIMEFRAME_MINIMUM_SWING",
+        "points": points, "turning_candidates": turns,
+        "wave_filter": "ATR_SCALED_TIMEFRAME_MINIMUM_SWING",
         "support_resistance": refs, "forecast_interactions": interactions,
         "assumptions": [
             "past completed OHLC return increments are resampled in short contiguous blocks",
