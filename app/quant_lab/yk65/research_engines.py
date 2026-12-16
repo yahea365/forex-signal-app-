@@ -116,6 +116,26 @@ def _wavelet_energies(rs: list[float]) -> dict[str, float]:
         result[f"scale_{scale}"] = _mean([x * x for x in details]) if details else 0.0
     return result
 
+def _wavelet_detail_series(rs: list[float], *, max_points: int = 128) -> dict[str, list[dict[str, float | int]]]:
+    """Return trailing-window Haar detail coefficients for charting, not signals."""
+    values = rs[-max_points:]
+    result: dict[str, list[dict[str, float | int]]] = {}
+    for scale in (1, 2, 4, 8):
+        block = 2 * scale
+        usable_count = len(values) // block * block
+        usable = values[-usable_count:] if usable_count else []
+        coefficients = []
+        for offset in range(0, len(usable), block):
+            left = usable[offset:offset + scale]
+            right = usable[offset + scale:offset + block]
+            if len(left) == scale and len(right) == scale:
+                coefficients.append({
+                    "index": len(values) - usable_count + offset + block,
+                    "value": (_mean(left) - _mean(right)) / math.sqrt(2.0),
+                })
+        result[f"scale_{scale}"] = coefficients
+    return result
+
 
 def _correlation(a: list[float], b: list[float]) -> float | None:
     n = min(len(a), len(b))
@@ -206,6 +226,7 @@ def _evaluate(engine_id: str, symbol: str, horizon: str, frame: str,
         result["wavelet"] = {
             "transform": "CAUSAL_TRAILING_HAAR_DETAIL_ENERGY",
             "detail_energy": _wavelet_energies(rs[-128:]),
+            "detail_series": _wavelet_detail_series(rs[-128:]),
             "predictive_validity": "NOT_ESTABLISHED",
         }
     elif engine_id == "E4":
@@ -359,6 +380,10 @@ def _build_wave_lab(snapshot: dict[str, Any], symbol: str) -> dict[str, Any]:
             ],
             "wavelet_detail_energy": (
                 _wavelet_energies(_returns([b["close"] for b in bars][-129:]))
+                if timeframe in ("M15", "M5") else None
+            ),
+            "wavelet_detail_series": (
+                _wavelet_detail_series(_returns([b["close"] for b in bars][-129:]))
                 if timeframe in ("M15", "M5") else None
             ),
         }
