@@ -13,10 +13,10 @@ import random
 from typing import Any
 
 FRAMES = {
-    "D1": {"layer": "MAJOR_WAVE", "label": "موج بزرگ روزانه", "frame_ms": 86_400_000, "steps": 5, "min_swing_atr": 0.75},
-    "H4": {"layer": "MEDIUM_WAVE", "label": "موج متوسط چهار‌ساعته", "frame_ms": 14_400_000, "steps": 18, "min_swing_atr": 0.65},
-    "M15": {"layer": "WAVELET", "label": "موجک ۱۵ دقیقه‌ای", "frame_ms": 900_000, "steps": 16, "min_swing_atr": 0.50},
-    "M5": {"layer": "WAVELET", "label": "موجک ۵ دقیقه‌ای", "frame_ms": 300_000, "steps": 24, "min_swing_atr": 0.50},
+    "D1": {"layer": "MAJOR_WAVE", "label": "موج بزرگ روزانه", "frame_ms": 86_400_000, "steps": 5, "min_swing_atr": 0.85, "min_swing_pips_floor": 50},
+    "H4": {"layer": "MEDIUM_WAVE", "label": "موج متوسط چهار‌ساعته", "frame_ms": 14_400_000, "steps": 18, "min_swing_atr": 1.00, "min_swing_pips_floor": 25},
+    "M15": {"layer": "WAVELET", "label": "موجک ۱۵ دقیقه‌ای", "frame_ms": 900_000, "steps": 16, "min_swing_atr": 0.85, "min_swing_pips_floor": 5},
+    "M5": {"layer": "WAVELET", "label": "موجک ۵ دقیقه‌ای", "frame_ms": 300_000, "steps": 24, "min_swing_atr": 1.00, "min_swing_pips_floor": 5},
 }
 SIMULATIONS = 512
 
@@ -130,7 +130,7 @@ def _path_layer(rows: list[dict[str, float | int]], frame: str,
     median = [last] + [float(p["q50"]) for p in points]
     atr = _atr(bars)
     min_swing_atr = float(spec["min_swing_atr"])
-    min_swing_price = max(atr * min_swing_atr, last * 1e-7)
+    min_swing_pips_floor = float(spec["min_swing_pips_floor"])\n    min_swing_price = max(atr * min_swing_atr, min_swing_pips_floor * 0.0001, last * 1e-7)
     min_swing_pips = min_swing_price / 0.0001  # EURUSD and GBPUSD pip size
     candidates = []
     for i in range(1, len(median) - 1):
@@ -216,7 +216,7 @@ def _path_layer(rows: list[dict[str, float | int]], frame: str,
         "frame": frame, "layer": spec["layer"], "label": spec["label"],
         "state": "RESEARCH_BASELINE_READY", "last_observed_close": last,
         "last_observed_bar_ts_ms": int(bars[-1]["ts"]),
-        "forecast_origin_ms": origin_ms, "frame_duration_ms": spec["frame_ms"],\n        "atr_price": atr, "min_swing_atr": min_swing_atr,\n        "min_swing_price": min_swing_price, "min_swing_pips": min_swing_pips,\n        "wave_status": wave_status,
+        "forecast_origin_ms": origin_ms, "frame_duration_ms": spec["frame_ms"],\n        "atr_price": atr, "min_swing_atr": min_swing_atr,\n        "min_swing_price": min_swing_price, "min_swing_pips": min_swing_pips,\n        "min_swing_pips_floor": min_swing_pips_floor,\n        "wave_status": wave_status,
         "horizon_bars": spec["steps"], "horizon_duration_ms": spec["steps"] * spec["frame_ms"],
         "simulation_count": SIMULATIONS, "seed_sha256": seed_hash,
         "model": "EMPIRICAL_BLOCK_BOOTSTRAP_OHLC_RETURN_PATH_V1",
