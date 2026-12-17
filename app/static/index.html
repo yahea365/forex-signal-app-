@@ -467,11 +467,14 @@ function renderWorkspaceAgentHistory(history){
   const stamp=item.last_seen_ms?new Date(item.last_seen_ms).toLocaleString('fa-IR'):'—';
   const frames=(Array.isArray(d.timeframes)?d.timeframes:[]).map(x=>x.timeframe).filter(Boolean).join('، ');
   const reasons=(Array.isArray(d.reason_codes)?d.reason_codes:[]).join(' · ');
+  const macro=d.macro_context&&typeof d.macro_context==='object'?d.macro_context:{};
+  const macroEvents=Array.isArray(macro.nearby_high_impact_events)?macro.nearby_high_impact_events:[];
+  const macroSummary='DXY: '+(macro.dxy_value??'—')+' · خبر HIGH: '+(macroEvents.map(x=>x.currency+' '+x.name).join('، ')||'—');
   const isCandidate=d.alert_type==='TYPE4_RESEARCH_CANDIDATE';
   const targets=Array.isArray(d.take_profits)?d.take_profits.slice(0,3):[];
   const candidateLevels=isCandidate?'<div class="detail">ورود فرضی: '+esc(workspaceAgentPrice(d.entry,item.symbol))+' · حد ضرر: '+esc(workspaceAgentPrice(d.stop_loss,item.symbol))+'</div><div class="risk-levels">'+targets.map((v,i)=>'<span class="risk-item"><b>TP'+(i+1)+'</b><strong>'+esc(workspaceAgentPrice(v,item.symbol))+'</strong></span>').join('')+'</div>':'';
   const priceDetails=isCandidate?'':('<div class="detail">قیمت بررسی: '+esc(workspaceAgentPrice(d.current_price,item.symbol))+' · سود شناور تقریبی: '+esc(d.profit_pips??'—')+' pip</div>');
-  return '<article class="history-item" style="border-color:'+(item.severity==='HIGH'?'#d66b65':'#c69a43')+'"><div class="history-head"><b>'+(isCandidate?'🔎 نامزد نوع چهارم · ':'⚠️ ')+esc(item.symbol)+' · '+esc(d.direction||'—')+' · '+esc(d.horizon||'—')+'</b><span class="'+(item.severity==='HIGH'?'wait':'tag')+'">'+esc(item.severity||'WARNING')+'</span></div><div class="signal">'+esc(d.recommendation||item.action||'بازبینی ریسک')+'</div>'+candidateLevels+priceDetails+'<div class="reason">شواهد: '+esc(reasons||'—')+' · بازه‌ها: '+esc(frames||'—')+'</div><div class="history-meta">'+esc(stamp)+' · هشدار تحلیلی/پژوهشی؛ هیچ معامله‌ای خودکار بسته نشده است.</div></article>';
+  return '<article class="history-item" style="border-color:'+(item.severity==='HIGH'?'#d66b65':'#c69a43')+'"><div class="history-head"><b>'+(isCandidate?'🔎 نامزد نوع چهارم · ':'⚠️ ')+esc(item.symbol)+' · '+esc(d.direction||'—')+' · '+esc(d.horizon||'—')+'</b><span class="'+(item.severity==='HIGH'?'wait':'tag')+'">'+esc(item.severity||'WARNING')+'</span></div><div class="signal">'+esc(d.recommendation||item.action||'بازبینی ریسک')+'</div>'+candidateLevels+priceDetails+'<div class="reason">شواهد: '+esc(reasons||'—')+' · بازه‌ها: '+esc(frames||'—')+'</div><div class="reason">'+esc(macroSummary)+'</div><div class="history-meta">'+esc(stamp)+' · هشدار تحلیلی/پژوهشی؛ هیچ معامله‌ای خودکار بسته نشده است.</div></article>';
  }).join('');
  $('workspaceAgentReviewStatus').textContent='تاریخچه سیگنال‌ها: '+signals.length+' · هشدارهای برگشت/حفاظت سود: '+alerts.length+' · فقط داده‌های معتبر و ثبت‌شده عامل نمایش داده می‌شود.';
  if(!signalCards&&!alertCards){host.innerHTML='<div class="empty">هنوز سیگنال یا هشدار ثبت‌شده‌ای برای Workspace Agent وجود ندارد.</div>';return;}
