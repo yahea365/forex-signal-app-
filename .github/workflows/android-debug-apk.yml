@@ -161,6 +161,6 @@ jobs:
           name: elia-quant-1.4.2-online-apk
           path: |
             android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk
-            android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk.sha256
+            android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
           if-no-files-found: error
           retention-days: 14
