@@ -1,0 +1,54 @@
+"""Guarded Telegram delivery for research reports; never handles trading orders."""
+from __future__ import annotations
+
+import json
+import os
+from typing import Callable, Mapping
+from urllib.error import URLError
+from urllib.request import Request, urlopen
+
+
+class TelegramDeliveryError(RuntimeError):
+    """Sanitized Telegram delivery failure; never includes credentials."""
+
+
+def send_research_report(
+    message: str,
+    *,
+    environ: Mapping[str, str] | None = None,
+    opener: Callable = urlopen,
+) -> dict[str, str]:
+    """Send a research-only report when explicitly enabled.
+
+    Delivery is disabled by default. Credentials are read only from the process
+    environment and are never returned, logged, or embedded in exceptions.
+    """
+    env = os.environ if environ is None else environ
+    if env.get("TELEGRAM_ENABLED", "").strip().lower() != "true":
+        return {"status": "disabled"}
+
+    token = env.get("TELEGRAM_BOT_TOKEN", "").strip()
+    chat_id = env.get("TELEGRAM_CHAT_ID", "").strip()
+    if not token or not chat_id:
+        raise TelegramDeliveryError("Telegram delivery is enabled but credentials are missing.")
+    if not isinstance(message, str) or not message.strip():
+        raise ValueError("Research report message must be a non-empty string.")
+    if len(message) > 4096:
+        raise ValueError("Telegram report exceeds the 4096-character message limit.")
+
+    payload = json.dumps({"chat_id": chat_id, "text": message}).encode("utf-8")
+    request = Request(
+        f"https://api.telegram.org/bot{token}/sendMessage",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with opener(request, timeout=10) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except (URLError, TimeoutError, OSError, ValueError) as exc:
+        raise TelegramDeliveryError("Telegram delivery request failed.") from None
+
+    if not isinstance(result, dict) or result.get("ok") is not True:
+        raise TelegramDeliveryError("Telegram rejected the research report.")
+    return {"status": "sent"}
