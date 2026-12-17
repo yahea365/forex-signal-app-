@@ -92,6 +92,11 @@ def test_backtest_net_metrics_are_unavailable_when_broker_costs_are_missing():
     assert missing["expectancy_pips"] is None
     assert missing["net_metrics_state"] == "UNAVAILABLE_MISSING_COMMISSION_SLIPPAGE_OR_SWAP"
     assert missing["trade_ledger"][0]["entry_price"] == 1.10054
+    assert missing["trade_ledger"][0]["symbol"] == "EURUSD"
+    assert missing["trade_ledger"][0]["direction"] == "BUY"
+    assert missing["trade_ledger"][0]["stop_price"] < missing["trade_ledger"][0]["entry_price"]
+    assert missing["trade_ledger"][0]["entry_spread_pips"] == 0.8
+    assert missing["trade_ledger"][0]["exit_time"]
 
     backtest.engine = AlwaysBuy()
     complete = backtest.run("EURUSD", m15, h1, probs,
