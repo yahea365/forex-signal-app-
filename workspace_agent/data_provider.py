@@ -10,13 +10,20 @@ from typing import Callable, Any
 class DataProviderError(RuntimeError):
     pass
 
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+def _safe_open(request, timeout):
+    return build_opener(_NoRedirect()).open(request, timeout=timeout)
+
 class EliaQuantReadOnlyClient:
     def __init__(self, base_url: str, token: str, timeout: float = 10.0,
                  opener: Callable | None = None, now_ms: Callable[[], int] | None = None):
         self.base_url = base_url.rstrip("/")
         self.token = token
         self.timeout = timeout
-        self.opener = opener
+        self.opener = opener or _safe_open
         self.now_ms = now_ms or (lambda: int(time.time() * 1000))
         parsed = urlsplit(self.base_url)
         if parsed.scheme != "https" and parsed.hostname not in {"localhost", "127.0.0.1"}:
