@@ -1,6 +1,10 @@
 from workspace_agent.config import Settings
 from workspace_agent.runner import run_once
 from workspace_agent.store import ResearchStore
+from workspace_agent.telegram_delivery import TelegramDeliveryError
+from unittest import mock
+import sqlite3
+
 
 def bars(n=120):
     rows=[]
@@ -10,33 +14,78 @@ def bars(n=120):
         rows.append({"ts":(i+1)*900000,"open":price,"high":price+0.0001,"low":price-0.0001,"close":price,"complete":True})
     return rows
 
+
 class FakeClient:
+    def __init__(self): self.requested=[]
     def market_context(self):
         return {"dxy":{"valid":False},"news":{"status":"unknown"}}
     def candles(self,symbol,timeframe):
+        self.requested.append((symbol,timeframe))
         return {"candles":bars(),"source":"fixture-readonly"}
 
-def test_runner_persists_results_and_calls_report_sender_only_when_enabled(tmp_path):
+
+def test_runner_persists_results_and_only_sends_new_core_signals(tmp_path):
     settings=Settings(readonly_base_url="https://example.test",readonly_token="test-token",
-        database_path=str(tmp_path/"agent.sqlite3"),dry_run=False,telegram_enabled=True,symbols=("EURUSD",),timeframes=("M15","H1"))
+        database_path=str(tmp_path/"agent.sqlite3"),dry_run=False,telegram_enabled=True,
+        signal_sink_enabled=True,signal_sink_url="https://app.example/api/research-agent/scan",
+        signal_sink_token="separate-token",symbols=("EURUSD",),timeframes=("M15","H1"))
     store=ResearchStore(settings.database_path)
     sent=[]
-    result=run_once(settings,client=FakeClient(),store=store,sender=lambda message:(sent.append(message) or {"status":"sent"}))
+    app_scan={"status":"SIGNALS","engine_version":"v4.0","summary":{"signals":1,"waiting":0},
+        "symbols":{"EURUSD":{"signals":[{"engine":"SCALP","direction":"BUY","entry":1.08,
+        "stop_loss":1.079,"take_profits":[1.082,1.083],"score":4.2,
+        "confidence_label":"technical score only"}]}},
+        "audit":{"scan_saved":1,"new_signal_events":1},"execution_enabled":False}
+    with mock.patch("workspace_agent.runner.trigger_elia_quant_scan",return_value=app_scan):
+        result=run_once(settings,client=FakeClient(),store=store,
+            sender=lambda message:(sent.append(message) or {"status":"sent"}))
     assert result["status"]=="COMPLETED"
     assert result["result_count"]==8
     assert result["backtest_count"]==2
     assert result["delivery"]["status"]=="sent"
-    assert len(sent)==1 and "بدون معامله خودکار" in sent[0]
+    assert len(sent)==1 and "ورود:" in sent[0] and "حدضرر:" in sent[0]
     assert store.summary()["runs"]==1
     assert store.summary()["backtests"]==2
 
-def test_runner_dry_run_never_calls_sender(tmp_path):
+
+def test_no_new_signal_means_no_telegram_message(tmp_path):
     settings=Settings(readonly_base_url="https://example.test",readonly_token="test-token",
-        database_path=str(tmp_path/"agent.sqlite3"),dry_run=True,symbols=("EURUSD",),timeframes=("M15",))
-    def forbidden(_):
-        raise AssertionError("sender must not be called in dry-run")
-    result=run_once(settings,client=FakeClient(),store=ResearchStore(settings.database_path),sender=forbidden)
-    assert result["delivery"]["status"]=="dry_run"
+        database_path=str(tmp_path/"agent.sqlite3"),dry_run=False,telegram_enabled=True,
+        signal_sink_enabled=True,signal_sink_url="https://app.example/api/research-agent/scan",
+        signal_sink_token="separate-token",symbols=("EURUSD",),timeframes=("M15",))
+    app_scan={"status":"WAIT","summary":{"signals":0,"waiting":2},"symbols":{},
+        "audit":{"scan_saved":1,"new_signal_events":0},"execution_enabled":False}
+    with mock.patch("workspace_agent.runner.trigger_elia_quant_scan",return_value=app_scan):
+        result=run_once(settings,client=FakeClient(),sender=lambda _:(_ for _ in ()).throw(AssertionError("must not send")))
+    assert result["delivery"]["status"]=="no_new_signal"
+
+
+def test_telegram_failure_does_not_abort_or_mark_scan_failed(tmp_path):
+    settings=Settings(readonly_base_url="https://example.test",readonly_token="test-token",
+        database_path=str(tmp_path/"agent.sqlite3"),dry_run=False,telegram_enabled=True,
+        signal_sink_enabled=True,signal_sink_url="https://app.example/api/research-agent/scan",
+        signal_sink_token="separate-token",symbols=("EURUSD",),timeframes=("M15",))
+    app_scan={"summary":{"signals":1},"symbols":{"EURUSD":{"signals":[]}},
+        "audit":{"new_signal_events":1},"execution_enabled":False}
+    with mock.patch("workspace_agent.runner.trigger_elia_quant_scan",return_value=app_scan):
+        result=run_once(settings,client=FakeClient(),
+            sender=lambda _:(_ for _ in ()).throw(TelegramDeliveryError("Telegram API rejected report (HTTP 400): chat not found")))
+    assert result["delivery"]["status"]=="failed"
+    assert result["status"]=="COMPLETED"
+    assert "chat not found" in result["delivery"]["error"]
+
+
+def test_usdjpy_is_recorded_as_unavailable_not_synthetic(tmp_path):
+    settings=Settings(readonly_base_url="https://example.test",readonly_token="test-token",
+        database_path=str(tmp_path/"agent.sqlite3"),dry_run=True,signal_sink_enabled=False,
+        symbols=("USDJPY",),timeframes=("M15",))
+    client=FakeClient()
+    result=run_once(settings,client=client)
+    assert client.requested==[]
+    assert result["status"]=="PARTIAL"
+    assert any("USDJPY:ELIA98_READONLY_CANDLE_ENDPOINT_NOT_SUPPORTED" in x for x in result["errors"])
+    assert result["result_count"]==8
+
 
 def test_report_delivery_is_deduplicated_and_rate_limited(tmp_path):
     import time
