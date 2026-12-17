@@ -48,7 +48,7 @@ class EliaQuantReadOnlyClient:
         url = self.base_url + path + (("?" + query) if query else "")
         req = Request(
             url,
-            headers={"Accept": "application/json", "X-Elia-Research-Agent": self.token},
+            headers={"Accept": "application/json", "X-Elia-Quant-Readonly": self.token},
             method="GET",
         )
         try:
