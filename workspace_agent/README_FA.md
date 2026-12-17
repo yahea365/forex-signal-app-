@@ -10,10 +10,10 @@
 - Worker به‌صورت پیوسته اجرا می‌شود؛ فاصله پیش‌فرض چرخه‌ها ۶۰ ثانیه است؛ API اصلی ELIA QUANT نیز snapshot و تحلیل را به‌صورت خودکار و مستقل به‌روزرسانی می‌کند.
 - خطای یک چرخه (از جمله اختلال تلگرام یا منبع داده) نباید حلقه را متوقف کند؛ خطا ثبت و چرخه بعدی تکرار می‌شود.
 - SQLite روی Volume پایدار `/data` ذخیره می‌شود.
-- پایش مستقل پژوهشی از API فقط با GET و فقط برای `/api/quant/research-agent/snapshot` و `/api/quant/research-agent/signals` انجام می‌شود.
+- پایش مستقل پژوهشی از API فقط با GET و فقط برای `/api/quant/research-agent/snapshot` و `/api/research-agent/scan` انجام می‌شود.
 
 ## اتصال به موتور و دفتر سیگنال ELIA QUANT
-- Worker مسیرهای GET محدود و read-only را می‌خواند: `/api/market-candles` و `/api/market-context` با توکن `X-Elia-Quant-Readonly`؛ و `/api/quant/research-agent/signals` با توکن مستقل `X-Elia-Research-Agent`. دریافت سیگنال فقط خواندن دفتر رویداد است و اسکن تازه یا POST اجرا نمی‌کند.
+- Worker مسیرهای GET محدود و read-only را می‌خواند: `/api/market-candles` و `/api/market-context` با توکن `X-Elia-Quant-Readonly`؛ و `/api/research-agent/scan` با توکن مستقل `X-Elia-Research-Agent`. این POST فقط تحلیل V4 موجود را اجرا و رویدادهای سیگنال را ثبت می‌کند؛ هیچ سفارش یا معامله‌ای اجرا نمی‌کند.
 - موتور خودکار هشت‌هسته‌ای خود ELIA QUANT با تغییر snapshot اجرا می‌شود؛ Worker اسکن یا سفارش جدیدی اجرا نمی‌کند.
 - مجوز Worker فقط به همین دو GET محدود است؛ هیچ POST، حساب، تنظیمات، MT4 یا endpoint سفارش در دسترس Worker نیست.
 - شناسه هر رویداد در دفتر سیگنال با SQLite Outbox ذخیره می‌شود؛ ارسال ناموفق برای چرخه بعدی باقی می‌ماند و رویداد تکراری دوباره ارسال نمی‌شود.
@@ -48,7 +48,7 @@ Worker:
 - `ELIA_AGENT_INTERVAL_SECONDS=60`
 - `ELIA_AGENT_REPORT_MIN_INTERVAL_SECONDS=900`
 - `ELIA_AGENT_SIGNAL_SINK_ENABLED=true`
-- `ELIA_QUANT_SIGNAL_SINK_URL=https://elia-98-api-production.up.railway.app/api/quant/research-agent/signals`
+- `ELIA_QUANT_SIGNAL_SINK_URL=https://elia-98-api-production.up.railway.app/api/research-agent/scan`
 - `ELIA_AGENT_CARDS_SINK_ENABLED=true`
 - `ELIA_QUANT_CARDS_SINK_URL=https://elia-98-api-production.up.railway.app/api/quant/research-agent/ingest`
 - `ELIA_QUANT_CARDS_SINK_TOKEN`: secret مستقل برای ارسال کارت‌های پژوهشی؛ در سرویس API با نام `ELIA_RESEARCH_INGEST_TOKEN` تنظیم شود.
@@ -59,7 +59,7 @@ Worker:
 سرویس ELIA QUANT staging:
 - `ELIA_RESEARCH_AGENT_AUTO_SCAN=true`: فقط در محیط staging، اسکن زمان‌بندی‌شده موجود موتور اصلی را هنگام startup فعال می‌کند؛ الگوریتم، قواعد سیگنال و اجرای سفارش تغییر نمی‌کنند.
 - `ELIA_RESEARCH_AGENT_TOKEN`: همان secret مستقل که در Worker با نام `ELIA_QUANT_SIGNAL_SINK_TOKEN` تنظیم می‌شود.
-- توکن فقط برای دو GET مسیر `/api/quant/research-agent/snapshot` و `/api/quant/research-agent/signals` معتبر است؛ هیچ دسترسی نوشتن یا سفارش ایجاد نمی‌کند.
+- توکن فقط برای دو GET مسیر `/api/quant/research-agent/snapshot` و `/api/research-agent/scan` معتبر است؛ هیچ دسترسی نوشتن یا سفارش ایجاد نمی‌کند.
 
 توکن ingest کارت و توکن read-only/agent باید مستقل و محرمانه بمانند؛ آن‌ها را در Git، APK، فایل نمونه یا چت قرار ندهید. در این گردش‌کار، فقط محیط staging هدف است و هسته/سرویس production اصلی ELIA QUANT نباید تغییر کند.
 
