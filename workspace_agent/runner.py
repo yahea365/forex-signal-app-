@@ -193,7 +193,7 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                     targets=" / ".join(str(x) for x in item.get("take_profits", []))
                     alert_lines.extend([
                         "",
-                        f"🔎 Workspace Agent | نوع ۴ برگشت احتمالی | {item.get('symbol')} | {item.get('direction')}",
+                        f"🔎 نامزد پژوهشی نوع چهارم | {item.get('symbol')} | {item.get('direction')} | رده {item.get('tier_index', 3)}",
                         f"رده {item.get('tier_index', 3)}: {item.get('tier', 'FORMING')} | امتیاز شواهد: {item.get('score', '—')}/100",
                         f"ورود فرضی: {item.get('entry')} | حدضرر: {item.get('stop_loss')} | اهداف: {targets}",
                         "وضعیت: سیگنال آزمایشی/RESEARCH_ONLY؛ امتیاز احتمال برد نیست و هیچ سفارشی اجرا نمی‌شود.",
