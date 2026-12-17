@@ -313,6 +313,7 @@ _state: dict[str, Any] = {
     "active": False,
     "snapshot": None,
     "last_scan": None,
+    "last_v3_scan": None,
     "history": [],
     "updated_at": None,
     "last_scan_error": None,
@@ -1787,7 +1788,8 @@ def scan_now():
 @app.get("/api/results/latest")
 def latest():
     with _lock:
-        return _state["last_scan"] or {"status": "NO_SCAN", "message": "هنوز تحلیلی انجام نشده است."}
+        return (_state.get("last_v3_scan") or _state["last_scan"]
+                or {"status": "NO_SCAN", "message": "هنوز تحلیلی انجام نشده است."})
 
 @app.get("/api/history")
 def history(limit: int = 200):
@@ -1804,6 +1806,129 @@ def daily_signal_audit():
     return get_daily_signal_audit()
 
 
+def _build_v3_signal_views(result: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any]]:
+    """Create app cards and durable events only from Meta-Controller ACTIVE decisions."""
+    decisions = ((result.get("meta_governance") or {}).get("decisions") or [])
+    decision_map = {}
+    for item in decisions:
+        if isinstance(item, dict):
+            try:
+                decision_map[(str(item.get("symbol")), int(item.get("candidate_index")))] = item
+            except (TypeError, ValueError):
+                continue
+
+    cards: list[dict[str, Any]] = []
+    display_symbols: dict[str, dict[str, Any]] = {}
+    audit_symbols: dict[str, dict[str, Any]] = {}
+    for symbol, analysis in (result.get("symbols") or {}).items():
+        signals = analysis.get("signals") if isinstance(analysis, dict) else []
+        signals = signals if isinstance(signals, list) else []
+        display_modes: dict[str, Any] = {}
+        audit_modes: dict[str, Any] = {}
+        for horizon in ("SCALP", "SWING", "MULTI_DAY", "REVERSAL"):
+            candidates = []
+            for index, signal in enumerate(signals):
+                if not isinstance(signal, dict):
+                    continue
+                engine = str(signal.get("engine") or signal.get("cycle") or "").upper()
+                if engine != horizon:
+                    continue
+                decision = decision_map.get((str(symbol), index), {})
+                candidates.append((index, signal, decision))
+            active = next((item for item in candidates
+                           if str(item[2].get("decision") or "").upper() == "ACTIVE"), None)
+            selected = active or (candidates[0] if candidates else None)
+            if selected is None:
+                display_modes[horizon] = {
+                    "status": "WAIT", "side": "WAIT", "reason": "موتور برای این افق سیگنال قابل ارزیابی تولید نکرد.",
+                    "score": None, "entry": None, "stop_loss": None, "take_profits": [],
+                    "meta_state": "NO_CANDIDATE", "execution_enabled": False,
+                }
+                audit_modes[horizon] = {"status": "WAIT", "side": "WAIT"}
+                continue
+            index, signal, decision = selected
+            meta_state = str(decision.get("decision") or "REVIEW").upper()
+            is_active = meta_state == "ACTIVE"
+            precision = 3 if str(symbol).endswith("JPY") else 5
+            def normalized_price(value):
+                try:
+                    number = float(value)
+                    return round(number, precision) if __import__("math").isfinite(number) and number > 0 else None
+                except (TypeError, ValueError, OverflowError):
+                    return None
+            entry = normalized_price(signal.get("entry"))
+            stop = normalized_price(signal.get("stop_loss"))
+            targets = [normalized_price(value) for value in (signal.get("take_profits") or [])]
+            targets = [value for value in targets if value is not None]
+            side = str(signal.get("direction") or "WAIT").upper()
+            identity = {
+                "symbol": symbol, "horizon": horizon, "side": side,
+                "entry": entry, "stop_loss": stop, "take_profits": targets,
+                "source_bar": signal.get("signal_candle_ts") or signal.get("trigger_candle_ts"),
+            }
+            signal_id = "v4:" + hashlib.sha256(
+                json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            ).hexdigest()
+            reasons = list(decision.get("reason_codes") or [])
+            warnings = list((signal.get("governance") or {}).get("warnings") or [])
+            reason = ("تأیید ACTIVE توسط Meta-Controller؛ سیگنال آماده بررسی است."
+                      if is_active else
+                      "وضعیت Meta-Controller: " + meta_state + (" · " + "، ".join(reasons[:5]) if reasons else ""))
+            card = {
+                "status": "SIGNAL" if is_active else "WAIT",
+                "side": side if is_active else "WAIT",
+                "score": signal.get("score"),
+                "entry": entry if is_active else None,
+                "stop_loss": stop if is_active else None,
+                "take_profits": targets if is_active else [],
+                "signal_id": signal_id,
+                "meta_state": meta_state,
+                "reason": reason,
+                "reasons": reasons,
+                "warnings": warnings,
+                "spread_pips": (signal.get("governance") or {}).get("market_quality", {}).get("spread_pips"),
+                "indicators": signal.get("indicators") or {},
+                "data_sources": {"price": (signal.get("fundamental_context") or {}).get("price_source") or "ELIA QUANT"},
+                "disclaimer": "امتیاز فنی، احتمال آماری برد نیست؛ هیچ سفارش خودکاری اجرا نمی‌شود.",
+                "v3_signal": signal,
+                "execution_enabled": False,
+            }
+            display_modes[horizon] = card
+            audit_modes[horizon] = {
+                "status": "SIGNAL" if is_active else "WAIT",
+                "side": side if is_active else "WAIT",
+                "score": signal.get("score"),
+                "entry": entry if is_active else None,
+                "stop_loss": stop if is_active else None,
+                "take_profits": targets if is_active else [],
+                "signal_id": signal_id,
+                "v3_signal": signal,
+            }
+            if is_active:
+                cards.append({
+                    "symbol": symbol, "horizon": horizon, "direction": side,
+                    "entry": entry, "stop_loss": stop, "take_profits": targets,
+                    "score": signal.get("score"), "signal_id": signal_id,
+                    "meta_state": meta_state, "reason_codes": reasons,
+                    "warnings": warnings, "execution_enabled": False,
+                })
+        display_symbols[symbol] = display_modes
+        audit_symbols[symbol] = audit_modes
+
+    now_ms = int(result.get("generated_at_ms") or time.time() * 1000)
+    active_count = len(cards)
+    display = {
+        "generated_at_ms": now_ms,
+        "status": "SIGNALS" if active_count else "WAIT",
+        "symbols": display_symbols,
+        "summary": {"signals": active_count, "waiting": max(0, len(display_symbols) * 4 - active_count)},
+        "execution_enabled": False,
+        "strategy_version": "signal-engine-v4.0",
+        "source": "ELIA QUANT V4 + Meta-Controller",
+    }
+    return display, cards, audit_symbols
+
+
 @app.post("/api/ai-engine/v4/scan")
 @app.post("/api/ai-engine/v3/scan")
 def scan_v3_now():
@@ -1811,34 +1936,30 @@ def scan_v3_now():
     with _lock:
         snapshot = _state.get("snapshot")
     result = run_v3(snapshot)
-    audit_symbols = {}
-    for symbol, analysis in (result.get("symbols") or {}).items():
-        modes = {}
-        for horizon in ("SCALP", "SWING", "MULTI_DAY", "REVERSAL"):
-            signal = next((x for x in analysis.get("signals", []) if x.get("engine") == horizon), None)
-            modes[horizon] = {
-                "status": "SIGNAL" if signal else "WAIT",
-                "side": (signal or {}).get("direction", "WAIT"),
-                "score": (signal or {}).get("score"),
-                "entry": (signal or {}).get("entry"),
-                "stop_loss": (signal or {}).get("stop_loss"),
-                "take_profits": (signal or {}).get("take_profits", []),
-                "signal_id": f"v3:{symbol}:{horizon}:{result.get('generated_at','')}",
-                "v3_signal": signal,
-            }
-        audit_symbols[symbol] = modes
+    generated_at_ms = int(time.time() * 1000)
+    result["generated_at_ms"] = generated_at_ms
+    display, signal_cards, audit_symbols = _build_v3_signal_views(result)
+    raw_signal_count = sum(len((analysis or {}).get("signals") or [])
+                           for analysis in (result.get("symbols") or {}).values())
     audit_payload = {
-        "generated_at_ms": int(time.time() * 1000),
+        "generated_at_ms": generated_at_ms,
         "strategy_version": "signal-engine-v4.0",
-        "summary": result.get("summary", {"signals": 0, "waiting": 6}),
+        "summary": display["summary"],
+        "raw_candidate_count": raw_signal_count,
         "symbols": audit_symbols,
         "execution_enabled": False,
-        "v3_result": result,
     }
     recorded_at = datetime.now(timezone.utc).isoformat()
     saved = record_scan(audit_payload, recorded_at)
     result["audit"] = {**saved, "strategy_version": "signal-engine-v4.0"}
+    result["signal_cards"] = signal_cards
+    result["summary"] = display["summary"]
+    result["ui_result"] = display
+    result["execution_enabled"] = False
+    with _lock:
+        _state["last_v3_scan"] = display
     return result
+
 
 @app.post("/api/research-agent/scan")
 def research_agent_scan(request: Request):
