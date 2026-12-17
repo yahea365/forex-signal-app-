@@ -187,12 +187,16 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                         "این فقط نامزد RESEARCH است، نه سیگنال ACTIVE؛ قبل از هر استفاده نیازمند اعتبارسنجی مستقل است.",
                     ])
                 else:
+                    macro=item.get("macro_context") if isinstance(item.get("macro_context"),dict) else {}
+                    nearby=macro.get("nearby_high_impact_events") if isinstance(macro.get("nearby_high_impact_events"),list) else []
+                    macro_line=f"DXY: {macro.get('dxy_value','—')} (context only) | خبر HIGH نزدیک: {', '.join(str(x.get('currency'))+' '+str(x.get('name')) for x in nearby[:3]) or 'ندارد/داده موجود نیست'}"
                     alert_lines.extend([
                         "",
                         f"⚠️ حفاظت سود | {item.get('severity')} | {item.get('symbol')} {item.get('direction')} ({item.get('horizon')})",
                         f"اقدام پیشنهادی: {item.get('recommendation')}",
                         f"قیمت: {item.get('current_price')} | سود شناور تقریبی: {item.get('profit_pips')} pip",
                         f"امتیاز شواهد: {item.get('score')}/{item.get('max_score')} | بازه‌ها: {', '.join(x.get('timeframe', '') for x in item.get('timeframes', []))}",
+                        macro_line,
                         "این هشدار دستور بستن معامله نیست؛ تصمیم نهایی با کاربر است.",
                     ])
             message=report + ("\n".join(alert_lines) if alert_lines else "")
