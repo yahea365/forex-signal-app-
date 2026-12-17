@@ -93,6 +93,7 @@ def _frame_evidence(rows: list[dict], side: str, timeframe: str,
 
 def evaluate_protection_alerts(active_signals: list[dict],
                                bars_by_symbol: dict[str, dict[str, list[dict]]],
+                               context: dict | None = None,
                                *, now_ms: int | None = None) -> list[dict]:
     """Evaluate only ACTIVE SWING/MULTI_DAY cards; return deduplicable alert events."""
     import time
@@ -162,6 +163,24 @@ def evaluate_protection_alerts(active_signals: list[dict],
         alert_id = "protect:" + hashlib.sha256(
             json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()
         ).hexdigest()[:32]
+        pair_currencies={"EURUSD":{"EUR","USD"},"GBPUSD":{"GBP","USD"},"USDJPY":{"USD","JPY"}}[symbol]
+        macro_events=[]
+        context=context if isinstance(context,dict) else {}
+        for source_name in ("news","economic_indicators"):
+            source=context.get(source_name) if isinstance(context.get(source_name),dict) else {}
+            events=source.get("events") if isinstance(source.get("events"),list) else []
+            for event in events:
+                if not isinstance(event,dict) or str(event.get("impact") or event.get("importance") or "").upper()!="HIGH":
+                    continue
+                currency=str(event.get("currency") or "").upper()
+                try:event_at=int(event.get("event_at_ms") or event.get("eventAtMs") or 0)
+                except (TypeError,ValueError,OverflowError):continue
+                if currency not in pair_currencies or event_at<=0:
+                    continue
+                if -30*60_000 <= now-event_at <= 60*60_000:
+                    macro_events.append({"name":event.get("name") or event.get("eventName"),
+                        "currency":currency,"event_at_ms":event_at,"source":source_name})
+        dxy=context.get("dxy") if isinstance(context.get("dxy"),dict) else {}
         alerts.append({
             "event_id": alert_id, "signal_id": signal_id, "symbol": symbol,
             "horizon": horizon, "direction": side, "severity": severity,
@@ -169,6 +188,9 @@ def evaluate_protection_alerts(active_signals: list[dict],
             "current_price": price, "entry": entry, "profit_pips": round(profit, 1),
             "targets_touched": touched, "score": score, "max_score": len(evidence) * 7,
             "reason_codes": reason_codes, "timeframes": evidence,
+            "macro_context":{"dxy_valid":bool(dxy.get("valid")),"dxy_value":dxy.get("value") or dxy.get("price") or dxy.get("close"),
+                "dxy_source":dxy.get("source"),"nearby_high_impact_events":macro_events[:5],
+                "role":"CONTEXT_ONLY_NO_HARD_VETO"},
             "generated_at_ms": now, "evidence_state": "LIVE_CANDLE_REVIEW",
             "execution_enabled": False,
             "disclaimer": "هشدار تحلیلی است؛ بستن یا تغییر معامله فقط با تصمیم کاربر انجام می‌شود.",
