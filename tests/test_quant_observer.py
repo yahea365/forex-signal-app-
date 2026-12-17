@@ -117,3 +117,33 @@ def test_observer_uses_cycle_timeout_for_counterfactuals_even_when_watchlisted(t
     con.close()
     assert {cycle: delta // 60000 for cycle, delta in rows} == expected
 
+
+
+def test_observer_reports_pair_and_horizon_quality_drift_as_watchlist(tmp_path):
+    import sqlite3
+    db = str(tmp_path / "engine-drift.sqlite3")
+    for i in range(100):
+        analysis = _analysis("ACCEPTED")
+        decision = analysis["meta_governance"]["decisions"][0]
+        decision.update({
+            "created_ms": 1_700_000_000_000 + i * 60_000,
+            "engine": "CORE-SWING", "motor_id": "CORE-SWING",
+            "cycle": "SWING", "symbol": "EURUSD",
+        })
+        assert record_candidates(analysis, f"drift-scan-{i}", db)["recorded"] == 1
+    con = sqlite3.connect(db)
+    con.execute("UPDATE observer_candidates SET outcome='TP1' WHERE created_ms < ?",
+                (1_700_000_000_000 + 50 * 60_000,))
+    con.execute("UPDATE observer_candidates SET outcome='SL' WHERE created_ms >= ?",
+                (1_700_000_000_000 + 50 * 60_000,))
+    con.commit()
+    con.close()
+    report = observer_report(db)
+    drift = report["engine_drift"]
+    assert len(drift) == 1
+    assert drift[0]["engine"] == "CORE-SWING"
+    assert drift[0]["symbol"] == "EURUSD"
+    assert drift[0]["cycle"] == "SWING"
+    assert drift[0]["recommended_state"] == "WATCHLIST"
+    assert drift[0]["delta_tp_rate"] == -1.0
+    assert drift[0]["policy"] == "ANNOTATION_ONLY_NO_AUTOMATIC_ENGINE_SWITCH_OR_ORDER"
