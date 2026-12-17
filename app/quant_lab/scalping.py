@@ -224,23 +224,47 @@ def events_for_pair(events: list, pair: str) -> list[dict]:
     return selected
 
 
+def _event_datetime(event: dict) -> Optional[datetime]:
+    """Parse economic-calendar timestamps without confusing epoch ms and seconds."""
+    if event.get("event_at_ms") is not None:
+        raw = event.get("event_at_ms")
+        try:
+            return datetime.fromtimestamp(float(raw) / 1000.0, tz=UTC)
+        except (TypeError, ValueError, OverflowError, OSError):
+            # Some providers misuse the field name and send ISO-8601 text.
+            try:
+                return _datetime(raw)
+            except (TypeError, ValueError, OverflowError):
+                return None
+    for key in ("time_utc", "timestamp", "ts", "time"):
+        raw = event.get(key)
+        if raw is None:
+            continue
+        try:
+            if isinstance(raw, (int, float)) or str(raw).strip().replace(".", "", 1).isdigit():
+                value = float(raw)
+                # Contemporary epoch milliseconds are 13 digits; seconds are 10.
+                return datetime.fromtimestamp(value / (1000.0 if abs(value) >= 100_000_000_000 else 1.0),
+                                              tz=UTC)
+            return _datetime(raw)
+        except (TypeError, ValueError, OverflowError, OSError):
+            continue
+    return None
+
+
 def gate_news(cfg: ScalpConfig, now: datetime, events: list) -> tuple[bool, str]:
     now = _datetime(now)
     for event in events or []:
         if not isinstance(event, dict) or str(event.get("impact", "")).lower() != "high":
             continue
-        raw = event.get("event_at_ms") or event.get("time_utc") or event.get("timestamp") or event.get("ts") or event.get("time")
-        if raw is None:
+        event_time = _event_datetime(event)
+        if event_time is None:
             continue
-        try:
-            event_time = _datetime(raw)
-            # A pre-release blackout is intentional; after release, do not
-            # continue blocking merely because the absolute delta is small.
-            minutes = (event_time - now).total_seconds() / 60.0
-            if 0 <= minutes < cfg.news_blackout_minutes:
-                return False, "NEWS_BLACKOUT"
-        except (TypeError, ValueError, OverflowError):
-            continue
+        # A pre-release blackout is intentional; after release, do not
+        # continue blocking merely because the absolute delta is small.
+        minutes = (event_time - now).total_seconds() / 60.0
+        if 0 <= minutes < cfg.news_blackout_minutes:
+            return False, "NEWS_BLACKOUT"
     return True, ""
 
 
@@ -584,6 +608,7 @@ class ScalpBacktest:
         Scalar UP-only probabilities are intentionally rejected because they
         cannot distinguish DOWN from FLAT.
         """
+        costs_complete = commission_pips is not None and slippage_pips is not None
         commission_cost = 0.0 if commission_pips is None else float(commission_pips)
         slippage_cost = 0.0 if slippage_pips is None else float(slippage_pips)
         costs = (commission_cost, slippage_cost, float(spread_pips))
@@ -642,23 +667,25 @@ class ScalpBacktest:
                 exit_price = float(m15["close"].iloc[exit_index]) - (half if buy else -half)
             gross_pnl = ((exit_price-target.entry) if buy else (target.entry-exit_price))/pip_size(pair)
             total_cost = commission_cost + slippage_cost
-            net_pnl = gross_pnl - total_cost
+            net_pnl = gross_pnl - total_cost if costs_complete else None
             trades.append({"outcome": outcome, "gross_pnl_pips": round(gross_pnl, 3),
-                           "cost_pips": round(total_cost, 3), "pnl_pips": round(net_pnl, 3),
+                           "cost_pips": round(total_cost, 3) if costs_complete else None,
+                           "pnl_pips": round(net_pnl, 3) if net_pnl is not None else None,
                            "entry_index": i, "exit_index": exit_index})
             next_free = exit_index + 1
         if not trades:
             return {"n": 0, "reason": "NO_QUALIFIED_TRADES", "execution_enabled": False,
                     "cost_model": "bid_ask_spread_plus_round_trip_commission_and_slippage"}
         frame = pd.DataFrame(trades)
-        costs_complete = commission_pips is not None and slippage_pips is not None
+        net_mean = round(float(frame.pnl_pips.mean()), 3) if costs_complete else None
+        net_sum = round(float(frame.pnl_pips.sum()), 2) if costs_complete else None
         return {"n": len(frame), "tp_rate": round(float((frame.outcome=="TP").mean()),4),
                 "sl_rate": round(float((frame.outcome=="SL").mean()),4),
                 "timeout_rate": round(float((frame.outcome=="TIMEOUT").mean()),4),
                 "mean_gross_pnl_pips": round(float(frame.gross_pnl_pips.mean()),3),
-                "mean_pnl_pips": round(float(frame.pnl_pips.mean()),3),
-                "sum_pnl_pips": round(float(frame.pnl_pips.sum()),2),
-                "expectancy_pips": round(float(frame.pnl_pips.mean()),3),
+                "mean_pnl_pips": net_mean, "sum_pnl_pips": net_sum,
+                "expectancy_pips": net_mean,
+                "net_metrics_state": "AVAILABLE" if costs_complete else "UNAVAILABLE_MISSING_COMMISSION_OR_SLIPPAGE",
                 "cost_inputs": {"spread_pips": spread_pips, "commission_pips_round_trip": commission_pips,
                                 "slippage_pips_round_trip": slippage_pips},
                 "cost_model": "bid_ask_spread_plus_round_trip_commission_and_slippage",
