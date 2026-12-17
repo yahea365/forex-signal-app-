@@ -181,3 +181,20 @@ def test_statistical_engine_runs_time_ordered_oos_evaluation():
     assert result["facts"]["oos_samples"] >= 30
     assert result["facts"]["approval"] == "NOT_APPROVED_RESEARCH_ONLY"
     assert result["facts"]["probabilities_calibrated"] is False
+
+
+def test_client_retries_transient_gateway_failure_without_changing_or_fabricating_data(monkeypatch):
+    from urllib.error import HTTPError
+    import workspace_agent.data_provider as provider
+    calls=[]
+    def opener(req,timeout):
+        calls.append(req.full_url)
+        if len(calls)==1:
+            raise HTTPError(req.full_url,502,"Bad Gateway",{},None)
+        return Response(snapshot_payload())
+    monkeypatch.setattr(provider.time,"sleep",lambda _:None)
+    client=EliaQuantReadOnlyClient("https://example.test","secret",opener=opener)
+    got=client.candles("EURUSD","M15")
+    assert len(calls)==2
+    assert len(got["candles"])==80
+    assert got["source"]=="ELIA QUANT validated snapshot"
