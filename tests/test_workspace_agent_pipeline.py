@@ -1,0 +1,60 @@
+import json, sqlite3
+from workspace_agent.data_provider import EliaQuantReadOnlyClient, DataProviderError
+from workspace_agent.engines import run_engines
+from workspace_agent.report import build_report
+from workspace_agent.store import ResearchStore
+
+class Response:
+    status=200
+    def __init__(self, payload): self.payload=payload
+    def __enter__(self): return self
+    def __exit__(self,*args): return False
+    def read(self,n=-1): return json.dumps(self.payload).encode()
+
+def bars(n=80):
+    return [{"ts":i*900000+900000,"open":1+i*.0001,"high":1.001+i*.0001,"low":.999+i*.0001,"close":1+i*.0001,"complete":True} for i in range(n)]
+
+def test_client_only_calls_allowlisted_get_endpoints():
+    seen=[]
+    def opener(req,timeout):
+        seen.append((req.full_url,req.get_method(),req.get_header("X-elia-quant-readonly")))
+        return Response({"symbol":"EURUSD","timeframe":"M15","valid":True,"source":"test","candles":bars()})
+    c=EliaQuantReadOnlyClient("https://example.test","secret",opener=opener)
+    got=c.candles("EURUSD","M15")
+    assert len(got["candles"])==80
+    assert seen[0][1]=="GET" and seen[0][2]=="secret"
+    assert "/api/candles?" in seen[0][0]
+
+def test_client_rejects_unverified_symbol():
+    c=EliaQuantReadOnlyClient("https://example.test","secret")
+    try: c.candles("USDJPY","M15")
+    except DataProviderError: pass
+    else: raise AssertionError("USDJPY must remain blocked")
+
+def test_client_rejects_bad_ohlc():
+    payload={"symbol":"EURUSD","timeframe":"M15","valid":True,"candles":bars()}
+    payload["candles"][5]["high"]=0.5
+    c=EliaQuantReadOnlyClient("https://example.test","secret",opener=lambda *a,**k:Response(payload))
+    try: c.candles("EURUSD","M15")
+    except DataProviderError: pass
+    else: raise AssertionError("bad OHLC must be rejected")
+
+def test_eight_engine_slots_are_always_returned():
+    data={tf:bars() for tf in ("M5","M15","H1","H4","D1")}
+    result=run_engines("EURUSD",data,{"dxy":{"valid":False},"news":{"status":"unknown"}})
+    assert len(result)==8
+    assert all(x["evidence_state"]=="RESEARCH_ONLY" and x["decision"]=="OBSERVE_ONLY" for x in result)
+    assert next(x for x in result if x["engine_id"]=="FORECAST_AI")["status"]=="NOT_CONFIGURED"
+
+def test_sqlite_journal_roundtrip(tmp_path):
+    store=ResearchStore(str(tmp_path/"agent.sqlite3"))
+    run=store.start_run({"test":True})
+    store.save_candles("EURUSD","M15","test",bars())
+    outputs=run_engines("EURUSD",{"M15":bars()})
+    store.save_engine_results(run,outputs)
+    report=build_report(run,outputs)
+    store.save_report(run,"dry_run",report)
+    store.finish_run(run,"COMPLETED",{})
+    summary=store.summary()
+    assert summary["runs"]==1 and summary["candles"]==80 and summary["engine_results"]==8
+    assert "بدون معامله خودکار" in report
