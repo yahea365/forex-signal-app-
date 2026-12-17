@@ -293,6 +293,8 @@ def gate_data(cfg: ScalpConfig, m15: pd.DataFrame, h1: pd.DataFrame) -> tuple[bo
     for label, frame in (("M15", m15), ("H1", h1)):
         if not required.issubset(frame.columns):
             return False, f"{label}_OHLC_COLUMNS_MISSING"
+        if not isinstance(frame.index, pd.DatetimeIndex) or frame.index.tz is None:
+            return False, f"{label}_TIMESTAMP_INDEX_INVALID"
         if not frame.index.is_monotonic_increasing:
             return False, f"{label}_DATA_NOT_SORTED"
         if frame.index.has_duplicates:
@@ -300,6 +302,10 @@ def gate_data(cfg: ScalpConfig, m15: pd.DataFrame, h1: pd.DataFrame) -> tuple[bo
         numeric = frame[list(required)].apply(pd.to_numeric, errors="coerce")
         if numeric.isna().to_numpy().mean() > cfg.max_nan_ratio:
             return False, f"{label}_NAN_RATIO_HIGH"
+        # A small historical missing-data allowance must never permit a broken
+        # indicator window or target calculation on the most recent bars.
+        if numeric.tail(max(cfg.atr_period + 1, 20)).isna().to_numpy().any():
+            return False, f"{label}_LATEST_INDICATOR_WINDOW_INCOMPLETE"
         if (numeric <= 0).to_numpy().any():
             return False, f"{label}_NON_POSITIVE_OHLC"
         invalid = ((numeric["high"] < numeric[["open", "low", "close"]].max(axis=1)) |
@@ -336,6 +342,15 @@ def gate_trend_alignment(direction: str, h1: pd.DataFrame) -> tuple[bool, str]:
 def compute_targets(cfg: ScalpConfig, pair: str, entry: float, direction: str,
                     atr_m15: float, spread_pips: float) -> Optional[ScalpTarget]:
     ps = pip_size(pair)
+    try:
+        entry, atr_m15, spread_pips = float(entry), float(atr_m15), float(spread_pips)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if (str(direction).upper() not in ("BUY", "SELL") or not all(math.isfinite(x) for x in
+            (entry, atr_m15, spread_pips)) or entry <= 0 or atr_m15 <= 0 or spread_pips < 0
+            or cfg.tp_min_pips <= 0 or cfg.sl_min_pips <= 0
+            or cfg.tp_max_pips < cfg.tp_min_pips or cfg.sl_max_pips < cfg.sl_min_pips):
+        return None
     tp = min(cfg.tp_max_pips, max(cfg.tp_min_pips, cfg.tp_atr_mult * atr_m15 / ps))
     sl = min(cfg.sl_max_pips, max(cfg.sl_min_pips, cfg.sl_atr_mult * atr_m15 / ps))
     # Reward/risk and spread economics are diagnostics, not candidate-deletion rules.
@@ -360,23 +375,31 @@ class ScalpDecisionEngine:
         pair = ctx.pair.upper()
         if pair not in cfg.enabled_pairs:
             return no_trade("PAIR_DISABLED")
-        if not (math.isfinite(ctx.bid) and math.isfinite(ctx.ask) and 0 < ctx.bid <= ctx.ask):
+        try:
+            bid, ask = float(ctx.bid), float(ctx.ask)
+        except (TypeError, ValueError, OverflowError):
             return no_trade("INVALID_QUOTE")
+        if not (math.isfinite(bid) and math.isfinite(ask) and 0 < bid <= ask):
+            return no_trade("INVALID_QUOTE")
+        try:
+            decision_time = _datetime(ctx.now_utc)
+        except (TypeError, ValueError, OverflowError):
+            return no_trade("INVALID_DECISION_TIMESTAMP")
         ok, why = gate_data(cfg, ctx.m15, ctx.h1)
         if not ok: return no_trade(why)
         # Session, news, spread and volatility are visible advisories. They must
         # not erase a directionally valid candidate from the research signal ledger.
         advisory_codes: list[str] = []
         advisory_notes: list[str] = []
-        session_ok, session_reason = gate_session(cfg, ctx.now_utc)
+        session_ok, session_reason = gate_session(cfg, decision_time)
         if not session_ok:
             advisory_codes.append("SESSION_CONTEXT_REVIEW")
             advisory_notes.append(session_reason or "OUT_OF_SESSION")
-        news_ok, news_reason = gate_news(cfg, ctx.now_utc, ctx.upcoming_events)
+        news_ok, news_reason = gate_news(cfg, decision_time, ctx.upcoming_events)
         if not news_ok:
             advisory_codes.append("HIGH_IMPACT_NEWS_CONTEXT_REVIEW")
             advisory_notes.append(news_reason or "NEWS_BLACKOUT")
-        spread = ctx.spread_pips
+        spread = (ask - bid) / pip_size(pair)
         if spread > cfg.max_spread_pips:
             advisory_codes.append("SPREAD_COST_REVIEW")
             advisory_notes.append(f"SPREAD_TOO_HIGH({spread:.2f})")
@@ -423,8 +446,12 @@ class ScalpDecisionEngine:
             confirmations += 1; notes.append("M15_TREND_UP")
         if direction == "SELL" and last["close"] < e20 < e50:
             confirmations += 1; notes.append("M15_TREND_DOWN")
-        if ctx.scalp_score is not None and math.isfinite(float(ctx.scalp_score)):
-            if (direction == "BUY" and ctx.scalp_score > 0) or (direction == "SELL" and ctx.scalp_score < 0):
+        try:
+            base_score = float(ctx.scalp_score) if ctx.scalp_score is not None else None
+        except (TypeError, ValueError, OverflowError):
+            base_score = None
+        if base_score is not None and math.isfinite(base_score):
+            if (direction == "BUY" and base_score > 0) or (direction == "SELL" and base_score < 0):
                 confirmations += 1; notes.append("BASE_ENGINE_AGREES")
         if "volume" in ctx.m15.columns:
             vol_ma = ctx.m15["volume"].tail(20).mean()
@@ -437,7 +464,7 @@ class ScalpDecisionEngine:
                                       "required_confirmations": cfg.min_confirmations,
                                       "confirmation_notes": notes})
         atr_value = float(atr(ctx.m15, cfg.atr_period).iloc[-1])
-        entry = float(ctx.ask if direction == "BUY" else ctx.bid)
+        entry = ask if direction == "BUY" else bid
         target = compute_targets(cfg, pair, entry, direction, atr_value, spread)
         if target is None:
             return no_trade("TARGETS_INVALID", confidence=confidence, snapshot=diagnostic)
