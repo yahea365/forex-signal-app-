@@ -35,7 +35,7 @@ def test_news_context_does_not_create_blanket_veto(tmp_path):
     assert any(event["event"] == "META_REVIEW" for event in events)
 
 
-def test_hidden_self_hedge_keeps_both_candidates_for_review_not_rejection():
+def test_hidden_self_hedge_is_visible_advisory_and_does_not_veto_promotion():
     buy = _sig("BUY", 1.07929, 1.0780, [1.0810, 1.0820, 1.0830])
     sell = _sig("SELL", 1.07924, 1.0800, [1.0780, 1.0770, 1.0760])
     for signal, motor in ((buy, "CORE-SWING"), (sell, "CORE-MULTI_DAY")):
@@ -54,6 +54,8 @@ def test_hidden_self_hedge_keeps_both_candidates_for_review_not_rejection():
                for x in symbols["EURUSD"]["signals"])
     assert all(x["promotion"]["status"] == "ACTIVE" for x in symbols["EURUSD"]["signals"])
     assert all(x["risk_governance"]["risk_budget_multiplier"] == 0.5
+               for x in symbols["EURUSD"]["signals"])
+    assert all("HIDDEN_SELF_HEDGE_WITHIN_SPREAD_REVIEW" in x["risk_governance"]["soft_vetoes"]
                for x in symbols["EURUSD"]["signals"])
     assert result["summary"].get("active", 0) == 2
 
