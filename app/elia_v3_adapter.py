@@ -369,7 +369,9 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         q = quotes.get(symbol) if isinstance(quotes.get(symbol), dict) else {}
         try:
             bid, ask, qts = float(q["bid"]), float(q["ask"]), int(q["ts"])
-            age = max(0.0, (now_ms - qts) / 1000.0)
+            age = (now_ms - qts) / 1000.0
+            if age < 0:
+                bid, ask, age = 0.0, 0.0, 1e9
         except (KeyError, TypeError, ValueError, OverflowError):
             bid, ask, age = 0.0, 0.0, 1e9
 
