@@ -108,7 +108,8 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                     reasons.append(str(warning) + ("_DISABLED" if advisory_status == "DISABLED"
                                                    else "_SOFT_MODE" if advisory_status == "SOFT_MODE"
                                                    else ""))
-                    effective_warnings.append(str(warning))
+                    if advisory_status not in ("DISABLED", "SOFT_MODE"):
+                        effective_warnings.append(str(warning))
                     continue
                 health = veto_health.get(str(warning), {})
                 veto_status = str(health.get("status") or "OK").upper()
