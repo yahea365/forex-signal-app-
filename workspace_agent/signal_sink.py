@@ -112,26 +112,42 @@ def fetch_elia_quant_signals(
                 horizon = "SCALP"
             if side not in {"BUY", "SELL"}:
                 continue
-            try:
-                entry = float(item.get("entry"))
-                stop = float(item.get("stop_loss"))
-                targets = [float(value) for value in (item.get("take_profits") or [])]
-            except (TypeError, ValueError, OverflowError):
+            entry = stop = None
+            targets: list[float] = []
+            raw_targets = item.get("take_profits") if isinstance(item.get("take_profits"), list) else []
+            levels_complete = item.get("entry") is not None and item.get("stop_loss") is not None and bool(raw_targets)
+            if levels_complete:
+                try:
+                    entry = float(item.get("entry"))
+                    stop = float(item.get("stop_loss"))
+                    targets = [float(value) for value in raw_targets]
+                except (TypeError, ValueError, OverflowError):
+                    levels_complete = False
+                if levels_complete:
+                    levels_complete = (
+                        math.isfinite(entry) and math.isfinite(stop) and 1 <= len(targets) <= 3
+                        and all(math.isfinite(value) for value in targets)
+                    )
+                if levels_complete:
+                    bounds = {"EURUSD": (0.5, 2.0), "GBPUSD": (0.5, 3.0), "USDJPY": (50.0, 300.0)}[symbol]
+                    levels_complete = not any(
+                        value < bounds[0] or value > bounds[1] for value in [entry, stop, *targets]
+                    )
+                if levels_complete:
+                    levels_complete = (
+                        stop < entry and all(value > entry for value in targets)
+                        if side == "BUY" else stop > entry and all(value < entry for value in targets)
+                    )
+            if meta_state == "ACTIVE" and not levels_complete:
                 continue
-            if not math.isfinite(entry) or not math.isfinite(stop) or not 1 <= len(targets) <= 3:
-                continue
-            if any(not math.isfinite(value) for value in targets):
-                continue
-            bounds = {"EURUSD": (0.5, 2.0), "GBPUSD": (0.5, 3.0), "USDJPY": (50.0, 300.0)}[symbol]
-            if any(value < bounds[0] or value > bounds[1] for value in [entry, stop, *targets]):
-                continue
-            if side == "BUY" and not (stop < entry and all(value > entry for value in targets)):
-                continue
-            if side == "SELL" and not (stop > entry and all(value < entry for value in targets)):
-                continue
+            if not levels_complete:
+                # WATCHLIST / RESEARCH_ONLY candidates remain visible without invented levels.
+                entry = stop = None
+                targets = []
             identity = {
                 "symbol": symbol, "horizon": horizon, "direction": side,
                 "source_bar": item.get("signal_candle_ts") or item.get("trigger_candle_ts"),
+                "meta_state": meta_state,
                 "entry": entry, "stop_loss": stop, "take_profits": targets,
             }
             signal_id = str(item.get("signal_id") or ("v4:" + hashlib.sha256(
