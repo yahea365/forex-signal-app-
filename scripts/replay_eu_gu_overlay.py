@@ -217,7 +217,7 @@ def replay(symbol: str, bid_path: Path, ask_path: Path) -> dict:
         # 5-day embargo after each fold boundary; require full maximum holding window inside fold.
         if i < fold_start + WARMUP_BARS or i >= fold_end - (MAX_HOLD_MS // M15_MS):
             continue
-        history_start = max(0, i - 1000)
+        history_start = max(0, i - 160)
         m15 = bid_rows[history_start:i + 1]
         if bid_rows[i].time - bid_rows[i - 1].time != M15_MS:
             continue
