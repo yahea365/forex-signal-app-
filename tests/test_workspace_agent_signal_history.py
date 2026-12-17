@@ -52,3 +52,30 @@ def test_workspace_agent_history_rejects_unsupported_symbol(tmp_path, monkeypatc
     history.record_workspace_agent_signals({"generated_at_ms": 1766000000000,
         "active_signals": [{"signal_id": "x", "symbol": "XAUUSD", "direction": "BUY"}]})
     assert history.get_workspace_agent_signal_history()["count"] == 0
+
+
+def test_historical_review_updates_existing_card_after_candidate_disappears(tmp_path, monkeypatch):
+    monkeypatch.setenv("FX_APP_DB_PATH", str(tmp_path / "history.sqlite3"))
+    import app.workspace_agent_signal_history as history
+    importlib.reload(history)
+    generated = 1766000000000
+    history.record_workspace_agent_signals({
+        "generated_at_ms": generated,
+        "cards": [{"symbol":"EURUSD","card_type":"SCALP","facts":{"candidate":{
+            "candidate_id":"demo:history-1","direction":"BUY","horizon":"SCALP",
+            "entry":1.1,"stop_loss":1.099,"take_profits":[1.101,1.102,1.103]
+        }}}],
+        "signal_reviews":[{"signal_id":"demo:history-1","symbol":"EURUSD","direction":"BUY",
+            "horizon":"SCALP","entry":1.1,"stop_loss":1.099,"take_profits":[1.101,1.102,1.103],
+            "signal_created_ms":generated,"status":"OPEN","method":"CLOSED_OHLC_PROXY"}]
+    })
+    history.record_workspace_agent_signals({
+        "generated_at_ms": generated + 60000,
+        "signal_reviews":[{"signal_id":"demo:history-1","symbol":"EURUSD","direction":"BUY",
+            "horizon":"SCALP","entry":1.1,"stop_loss":1.099,"take_profits":[1.101,1.102,1.103],
+            "signal_created_ms":generated,"status":"TP1_REACHED","method":"CLOSED_OHLC_PROXY"}]
+    })
+    item = history.get_workspace_agent_signal_history()["items"][0]
+    assert item["generated_at_ms"] == generated
+    assert item["card_type"] == "SCALP"
+    assert item["review"]["status"] == "TP1_REACHED"
