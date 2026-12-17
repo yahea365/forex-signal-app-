@@ -931,7 +931,16 @@ class ScalpBacktest:
             gross_pnl = ((exit_price-entry_price) if buy else (entry_price-exit_price))/ps
             total_cost = commission_cost + slippage_cost + swap_cost
             net_pnl = gross_pnl-total_cost if costs_complete else None
+            exit_spread_pips = ((ask_close-bid_close)/ps)
+            entry_spread_pips = ((ask_open-bid_open)/ps)
             trades.append({
+                "symbol": pair, "direction": decision.action,
+                "score": round(float(decision.score), 4),
+                "model_probabilities": {"DOWN": down, "FLAT": flat, "UP": up},
+                "stop_price": round(float(target.sl_price), 8),
+                "target_price": round(float(target.tp_price), 8),
+                "entry_spread_pips": round(entry_spread_pips, 3),
+                "exit_bar_spread_pips": round(exit_spread_pips, 3),
                 "outcome": outcome, "entry_price": round(entry_price, 8),
                 "exit_price": round(float(exit_price), 8),
                 "gross_pnl_pips": round(gross_pnl, 3),
@@ -943,6 +952,7 @@ class ScalpBacktest:
                 "signal_bar_index": i, "entry_index": entry_i, "exit_index": exit_index,
                 "signal_close_time": signal_close_time.isoformat(),
                 "entry_time": m15.index[entry_i].isoformat(),
+                "exit_time": m15.index[exit_index].isoformat(),
                 "fill_model": "HISTORICAL_BID_ASK_OHLC" if bid_ask_bars is not None else "FIXED_SPREAD_ASSUMPTION",
             })
             next_free = exit_index + 1
