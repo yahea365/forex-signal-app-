@@ -38,15 +38,15 @@ class ResearchAgentBridgeTests(unittest.TestCase):
                 "USDJPY": {"signals": [
                     {"engine": "SCALP", "direction": "BUY", "entry": 150.12349,
                      "stop_loss": 150.01249, "take_profits": [150.23449, 150.34549],
-                     "score": 4.2, "governance": {"warnings": []}},
+                     "score": 4.2, "governance": {"warnings": []}, "meta_decision": {"state": "ACTIVE", "reason_codes": []}},
                     {"engine": "SWING", "direction": "SELL", "entry": 151.1234,
                      "stop_loss": 151.2345, "take_profits": [151.012, 150.901, 150.8],
-                     "score": 3.8, "governance": {"warnings": []}},
+                     "score": 3.8, "governance": {"warnings": []}, "meta_decision": {"state": "WATCHLIST", "reason_codes": ["LOW_LIQUIDITY_SESSION"]}},
                 ]}
             },
             "meta_governance": {"decisions": [
-                {"symbol": "USDJPY", "candidate_index": 0, "decision": "ACTIVE"},
-                {"symbol": "USDJPY", "candidate_index": 1, "decision": "WATCHLIST",
+                {"symbol": "USDJPY", "candidate_index": 0, "decision": "REVIEW"},
+                {"symbol": "USDJPY", "candidate_index": 1, "decision": "ACTIVE",
                  "reason_codes": ["LOW_LIQUIDITY_SESSION"]},
             ]},
         }
