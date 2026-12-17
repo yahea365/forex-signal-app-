@@ -321,7 +321,15 @@ def main() -> None:
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
-    print(json.dumps({s: p["aggregate_gross"] for s, p in report["pairs"].items()}, indent=2))
+    console_summary = {
+        symbol: {
+            "aggregate_gross": pair["aggregate_gross"],
+            "by_motor": pair["by_motor"],
+            "folds": {name: data["metrics"] for name, data in pair["folds"].items()},
+        }
+        for symbol, pair in report["pairs"].items()
+    }
+    print(json.dumps(console_summary, indent=2))
 
 
 if __name__ == "__main__":
