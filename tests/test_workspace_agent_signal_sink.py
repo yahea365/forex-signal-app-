@@ -7,84 +7,115 @@ from workspace_agent.signal_sink import SignalSinkError, fetch_elia_quant_signal
 
 class Response:
     status = 200
-    def __init__(self, payload): self.payload = payload
-    def __enter__(self): return self
-    def __exit__(self, *args): return False
-    def read(self, n=-1): return json.dumps(self.payload).encode("utf-8")
+
+    def __init__(self, payload):
+        self.payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self, n=-1):
+        return json.dumps(self.payload).encode("utf-8")
 
 
 def payload():
-    now=int(time.time()*1000)
-    return {"updated_at_ms":now,"state":"READY","source":"ELIA QUANT automatic eight-core analysis",
-        "summary":{"signals":1,"waiting":11},"execution_enabled":False,
-        "symbols":{"USDJPY":{"signals":[
-            {"signal_id":"v4:usdjpy-scalp-001","engine":"SCALP","direction":"BUY",
-             "entry":155.0,"stop_loss":154.8,"take_profits":[155.2,155.4],"score":4.3,
-             "meta_decision":{"state":"ACTIVE","reason_codes":["META_ACTIVE"]},
-             "execution_enabled":False},
-            {"signal_id":"watch-only","engine":"SWING","direction":"SELL","entry":155.0,
-             "stop_loss":155.2,"take_profits":[154.8],"meta_decision":{"state":"WATCHLIST"},
-             "execution_enabled":False},
-            {"signal_id":"bad-geometry","engine":"SCALP","direction":"BUY","entry":155.0,
-             "stop_loss":154.8,"take_profits":[154.9],"meta_decision":{"state":"ACTIVE"},
-             "execution_enabled":False},
-            {"signal_id":"missing-meta","engine":"SCALP","direction":"BUY","entry":155.0,
-             "stop_loss":154.8,"take_profits":[155.2],"execution_enabled":False},
-        ]}}}
+    now = int(time.time() * 1000)
+    return {
+        "generated_at_ms": now,
+        "execution_enabled": False,
+        "summary": {"signals": 1, "waiting": 11},
+        "signal_cards": [
+            {
+                "signal_id": "v4:usdjpy-scalp-001", "symbol": "USDJPY",
+                "horizon": "SCALP", "direction": "BUY", "entry": 155.0,
+                "stop_loss": 154.8, "take_profits": [155.2, 155.4],
+                "score": 82, "meta_state": "ACTIVE", "execution_enabled": False,
+            },
+            {
+                "signal_id": "watch-only", "symbol": "EURUSD",
+                "horizon": "SWING", "direction": "SELL", "entry": 1.08,
+                "stop_loss": 1.081, "take_profits": [1.079],
+                "meta_state": "WATCHLIST", "execution_enabled": False,
+            },
+            {
+                "signal_id": "bad-geometry", "symbol": "GBPUSD",
+                "horizon": "SCALP", "direction": "BUY", "entry": 1.27,
+                "stop_loss": 1.269, "take_profits": [1.268],
+                "meta_state": "ACTIVE", "execution_enabled": False,
+            },
+        ],
+        "audit": {"new_signal_events": 1, "strategy_version": "signal-engine-v4.0"},
+        "ui_result": {"status": "SIGNALS"},
+    }
 
 
-def test_signal_reader_uses_scoped_get_route_and_returns_only_explicit_active_card():
-    seen=[]
-    def opener(req,timeout):
-        seen.append((req.full_url,req.get_method(),req.get_header("X-elia-quant-readonly"),req.data))
+def test_signal_reader_calls_exact_scoped_post_route_and_returns_active_only():
+    seen = []
+
+    def opener(req, timeout):
+        seen.append((req.full_url, req.get_method(),
+                     req.get_header("X-elia-research-agent"), req.data))
         return Response(payload())
-    result=fetch_elia_quant_signals("https://elia-quant.example/api/quant/research-agent/signals",
-        "scoped-secret",opener=opener)
+
+    result = fetch_elia_quant_signals(
+        "https://elia-quant.example/api/research-agent/scan",
+        "scoped-secret", opener=opener,
+    )
     assert result["execution_enabled"] is False
-    assert result["summary"]["signals"]==1
-    assert result["audit"]["new_signal_events"]==1
-    assert result["signal_cards"][0]["signal_id"]=="v4:usdjpy-scalp-001"
-    assert result["signal_cards"][0]["horizon"]=="SCALP"
-    assert seen==[("https://elia-quant.example/api/quant/research-agent/signals","GET","scoped-secret",None)]
+    assert result["summary"]["signals"] == 1
+    assert result["audit"]["new_signal_events"] == 1
+    assert len(result["signal_cards"]) == 1
+    assert result["signal_cards"][0]["signal_id"] == "v4:usdjpy-scalp-001"
+    assert result["signal_cards"][0]["created_ms"] > 0
+    assert seen == [(
+        "https://elia-quant.example/api/research-agent/scan",
+        "POST", "scoped-secret", b"",
+    )]
 
 
-@pytest.mark.parametrize("url",[
-    "http://elia-quant.example/api/quant/research-agent/signals",
-    "https://elia-quant.example/api/research-agent/scan",
-    "https://elia-quant.example/api/quant/research-agent/signals?admin=true",
-    "https://user:pass@elia-quant.example/api/quant/research-agent/signals",
+@pytest.mark.parametrize("url", [
+    "http://elia-quant.example/api/research-agent/scan",
+    "https://elia-quant.example/api/quant/research-agent/signals",
+    "https://elia-quant.example/api/research-agent/scan?admin=true",
+    "https://user:pass@elia-quant.example/api/research-agent/scan",
 ])
 def test_signal_reader_rejects_non_exact_or_unsafe_urls(url):
     with pytest.raises(ValueError):
-        fetch_elia_quant_signals(url,"secret",opener=lambda *a,**k:Response(payload()))
+        fetch_elia_quant_signals(url, "secret", opener=lambda *a, **k: Response(payload()))
 
 
 def test_signal_reader_rejects_response_that_claims_execution_enabled():
-    data=payload(); data["execution_enabled"]=True
+    data = payload()
+    data["execution_enabled"] = True
     with pytest.raises(SignalSinkError):
-        fetch_elia_quant_signals("https://elia-quant.example/api/quant/research-agent/signals",
-            "secret",opener=lambda *a,**k:Response(data))
+        fetch_elia_quant_signals(
+            "https://elia-quant.example/api/research-agent/scan",
+            "secret", opener=lambda *a, **k: Response(data),
+        )
 
 
 def test_signal_reader_rejects_missing_signal_contract():
     with pytest.raises(SignalSinkError):
-        fetch_elia_quant_signals("https://elia-quant.example/api/quant/research-agent/signals",
-            "secret",opener=lambda *a,**k:Response({"execution_enabled":False,"summary":{}}))
-
-
-def test_signal_reader_drops_watchlist_bad_geometry_and_missing_meta():
-    result=fetch_elia_quant_signals("https://elia-quant.example/api/quant/research-agent/signals",
-        "secret",opener=lambda *a,**k:Response(payload()))
-    assert len(result["signal_cards"])==1
-    assert result["signal_cards"][0]["signal_id"]=="v4:usdjpy-scalp-001"
+        fetch_elia_quant_signals(
+            "https://elia-quant.example/api/research-agent/scan",
+            "secret", opener=lambda *a, **k: Response({"execution_enabled": False}),
+        )
 
 
 def test_signal_reader_rejects_stale_or_future_result():
-    data=payload(); data["updated_at_ms"]=int(time.time()*1000)-600_000
+    data = payload()
+    data["generated_at_ms"] = int(time.time() * 1000) - 600_000
     with pytest.raises(SignalSinkError):
-        fetch_elia_quant_signals("https://elia-quant.example/api/quant/research-agent/signals",
-            "secret",opener=lambda *a,**k:Response(data))
-    data["updated_at_ms"]=int(time.time()*1000)+600_000
+        fetch_elia_quant_signals(
+            "https://elia-quant.example/api/research-agent/scan",
+            "secret", opener=lambda *a, **k: Response(data),
+        )
+    data["generated_at_ms"] = int(time.time() * 1000) + 600_000
     with pytest.raises(SignalSinkError):
-        fetch_elia_quant_signals("https://elia-quant.example/api/quant/research-agent/signals",
-            "secret",opener=lambda *a,**k:Response(data))
+        fetch_elia_quant_signals(
+            "https://elia-quant.example/api/research-agent/scan",
+            "secret", opener=lambda *a, **k: Response(data),
+        )
