@@ -1,7 +1,7 @@
 """Compact human-readable research-only report."""
 from __future__ import annotations
 
-def build_report(run_id: int, results: list[dict], context: dict | None=None, backtests: list[dict] | None=None, app_scan_result: dict | None=None) -> str:
+def build_report(run_id: int, results: list[dict], context: dict | None=None, backtests: list[dict] | None=None, app_scan_result: dict | None=None, workspace_cards: list[dict] | None=None) -> str:
     lines=[f"ELIA FOREX RESEARCH AGENT | Run #{run_id}","حالت: پژوهش و مشاهده؛ بدون معامله خودکار"]
     by_symbol={}
     for item in results:
@@ -45,6 +45,22 @@ def build_report(run_id: int, results: list[dict], context: dict | None=None, ba
             )
         if app_scan_result.get("execution_enabled") is not False:
             lines.append("- هشدار: وضعیت اجرای خودکار در پاسخ اسکن به‌طور صریح غیرفعال تأیید نشد.")
+
+    if workspace_cards:
+        lines.append("\\nچهار خروجی مستقل ELIA WORKSPACE AGENT (پژوهشی؛ نه سیگنال ورود):")
+        for card in workspace_cards:
+            facts = card.get("facts") or {}
+            lines.append(
+                f"- {card.get('card_type')} · {card.get('symbol')} · {card.get('status')}"
+                f" · وضعیت شواهد: {card.get('evidence_state')} · تصمیم: {card.get('decision')}"
+            )
+            if facts.get("trend") or facts.get("momentum"):
+                lines.append(f"  روند: {facts.get('trend', facts.get('momentum'))}")
+            if facts.get("rsi14") is not None:
+                lines.append(f"  RSI14: {facts.get('rsi14')}")
+            if facts.get("last_close") is not None:
+                lines.append(f"  آخرین قیمت بسته‌شدن: {facts.get('last_close')}")
+        lines.append("این کارت‌ها هنوز مجوز ارسال سیگنال معاملاتی یا ورود تأییدشده ندارند.")
 
     if backtests:
         lines.append("\nارزیابی تاریخی baseline (فقط پژوهشی):")
