@@ -1696,7 +1696,7 @@ def research_agent_snapshot():
     dxy = snapshot.get("dxy") if isinstance(snapshot.get("dxy"), dict) else context.get("dxy")
     return {
         "contract_version": "elia-workspace-snapshot.v1",
-        "state": "AVAILABLE" if any(clean_bars.values()) else "WAIT",
+        "state": "AVAILABLE" if any(rows for per_symbol in clean_bars.values() for rows in per_symbol.values()) else "WAIT",
         "snapshot": {
             **snapshot, "bars": clean_bars, "dxy": dxy or {},
             "news": news, "source": snapshot.get("source") or "ELIA_QUANT_READ_ONLY_SNAPSHOT",
