@@ -98,6 +98,33 @@ def record_scan(result: dict[str, Any], recorded_at: str) -> dict[str, int]:
     return {"scan_saved": 1, "new_signal_events": inserted_signals}
 
 
+def get_recent_signal_events(limit: int = 50) -> dict[str, Any]:
+    """Return stable identities for current-core signal events; no scan is triggered."""
+    initialize()
+    limit = max(1, min(int(limit), 100))
+    with _connect() as con:
+        rows = con.execute(
+            "SELECT event_key,symbol,mode,side,score,entry,stop_loss,recorded_at,payload_json "
+            "FROM signal_events ORDER BY id DESC LIMIT ?", (limit,)
+        ).fetchall()
+    items = []
+    for row in rows:
+        try:
+            payload = json.loads(row["payload_json"] or "{}")
+        except (TypeError, ValueError):
+            payload = {}
+        if not isinstance(payload, dict):
+            payload = {}
+        items.append({
+            "id": row["event_key"], "symbol": row["symbol"], "mode": row["mode"],
+            "direction": row["side"], "score": row["score"], "entry": row["entry"],
+            "stop_loss": row["stop_loss"],
+            "take_profits": payload.get("take_profits") or payload.get("targets") or [],
+            "recorded_at": row["recorded_at"], "payload": payload,
+        })
+    return {"items": items, "count": len(items), "persistent": True}
+
+
 def get_signal_history(limit: int = 200) -> dict[str, Any]:
     initialize()
     limit = max(1, min(int(limit), 500))
