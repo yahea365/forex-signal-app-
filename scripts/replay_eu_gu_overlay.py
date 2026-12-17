@@ -23,7 +23,7 @@ from app.quant_lab.eu_gu_research_overlay import analyze_eu_gu_overlay
 M15_MS = 15 * 60_000
 H1_MS = 60 * 60_000
 MAX_HOLD_MS = 5 * 24 * 60 * 60_000
-WARMUP_BARS = 21 * 4 + 8
+WARMUP_BARS = 24 * 4
 FOLDS = 6
 
 
@@ -219,8 +219,17 @@ def replay(symbol: str, bid_path: Path, ask_path: Path) -> dict:
             continue
         history_start = max(0, i - 1000)
         m15 = bid_rows[history_start:i + 1]
-        h1_all = completed_h1(bid_rows[:i + 1])
-        h1 = h1_all[-500:]
+        if bid_rows[i].time - bid_rows[i - 1].time != M15_MS:
+            continue
+        recent_m15 = bid_rows[max(0, i - 8):i + 1]
+        if len(recent_m15) != 9 or any(b.time - a.time != M15_MS for a, b in zip(recent_m15, recent_m15[1:])):
+            continue
+        h1_all = completed_h1(bid_rows[max(0, i - 96):i + 1])
+        h1 = h1_all[-24:]
+        if len(h1) < 21 or any(b.time - a.time != H1_MS for a, b in zip(h1[-21:], h1[-21:][1:])):
+            continue
+        if i + 1 >= n or bid_rows[i + 1].time - bid_rows[i].time != M15_MS:
+            continue
         current = bid_rows[i]
         ask_current = ask_rows[i]
         market = SimpleNamespace(
@@ -257,7 +266,7 @@ def replay(symbol: str, bid_path: Path, ask_path: Path) -> dict:
     return {
         "symbol": symbol, "data_quality": quality, "usable_m15_rows": n,
         "fold_method": "SIX_CHRONOLOGICAL_FIXED_PARAMETER_EVALUATION_BLOCKS",
-        "fold_embargo": "21 M15 bars after each fold start; trades truncated before fold end",
+        "fold_embargo": "96 M15 bars (24h warm-up) after each fold start; trades truncated before fold end",
         "folds": folds, "by_motor": by_motor, "aggregate_gross": summarize(all_trades),
         "cost_policy": "Spread embedded in BID/ASK fills; commission/slippage/swap unavailable; net metrics withheld",
         "validation_status": "RESEARCH_ONLY_NOT_SCIENTIFICALLY_APPROVED",
