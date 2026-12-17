@@ -1,6 +1,7 @@
 # Audit repair candidate: online APK steps run on this branch for validation.
 name: Build ELIA QUANT Android APKs
 # ELIA QUANT 1.4.1 Android 14 staging candidate
+# Final signal-card/history UI bundle: include latest mobile CSS and JS assets.
 # Audit candidate: build and emulator-install the online Railway-backed APK for the memory-safe runtime repair.
 
 on:
