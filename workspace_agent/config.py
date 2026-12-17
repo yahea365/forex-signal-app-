@@ -10,10 +10,10 @@ class Settings:
     readonly_token: str = os.getenv("ELIA_QUANT_READONLY_TOKEN", "").strip()
     database_path: str = os.getenv("ELIA_AGENT_DB_PATH", "/data/elia_research.sqlite3")
     signal_sink_url: str = os.getenv("ELIA_QUANT_SIGNAL_SINK_URL", "").strip()
-    signal_sink_token: str = os.getenv("ELIA_QUANT_SIGNAL_SINK_TOKEN", "").strip()
+    signal_sink_token: str = os.getenv("ELIA_QUANT_SIGNAL_SINK_TOKEN", "").strip() or os.getenv("ELIA_QUANT_READONLY_TOKEN", "").strip()
     signal_sink_enabled: bool = os.getenv("ELIA_AGENT_SIGNAL_SINK_ENABLED", "false").strip().lower() == "true"
     card_sink_url: str = os.getenv("ELIA_QUANT_CARDS_SINK_URL", "").strip()
-    card_sink_token: str = os.getenv("ELIA_QUANT_CARDS_SINK_TOKEN", "").strip()
+    card_sink_token: str = os.getenv("ELIA_QUANT_CARDS_SINK_TOKEN", "").strip() or os.getenv("ELIA_QUANT_READONLY_TOKEN", "").strip()
     card_sink_enabled: bool = os.getenv("ELIA_AGENT_CARDS_SINK_ENABLED", "false").strip().lower() == "true"
     interval_seconds: int = max(60, int(os.getenv("ELIA_AGENT_INTERVAL_SECONDS", "300")))
     request_timeout_seconds: float = min(30.0, max(2.0, float(os.getenv("ELIA_AGENT_TIMEOUT_SECONDS", "10"))))
