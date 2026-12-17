@@ -24,24 +24,25 @@ def build_report(run_id: int, results: list[dict], context: dict | None=None, ba
         summary=app_scan_result.get("summary") if isinstance(app_scan_result.get("summary"),dict) else {}
         audit=app_scan_result.get("audit") if isinstance(app_scan_result.get("audit"),dict) else {}
         lines.append(f"- نسخه موتور: {app_scan_result.get('engine_version','UNKNOWN')} · سیگنال فعال: {summary.get('signals',0)} · رویداد جدید ثبت‌شده: {audit.get('new_signal_events',0)}")
-        for symbol,analysis in (app_scan_result.get("symbols") or {}).items():
-            for signal in (analysis.get("signals") or []):
-                if not isinstance(signal,dict):
-                    continue
-                side=str(signal.get("direction") or "WAIT")
-                if side not in {"BUY","SELL"}:
-                    continue
-                decimals=3 if symbol=="USDJPY" else 5
-                def price(value):
-                    try: return f"{float(value):.{decimals}f}"
-                    except (TypeError,ValueError,OverflowError): return "—"
-                targets=" / ".join(price(x) for x in (signal.get("take_profits") or []))
-                lines.append(
-                    f"\n{symbol} · {signal.get('engine',signal.get('cycle','—'))} · {side}"
-                    f"\nورود: {price(signal.get('entry'))} · حدضرر: {price(signal.get('stop_loss'))}"
-                    f"\nاهداف: {targets or '—'} · امتیاز فنی: {signal.get('score','—')}"
-                    f"\nاعتبار: {signal.get('confidence_label','امتیاز فنی؛ نه احتمال برد کالیبره‌شده')}"
-                )
+        cards=app_scan_result.get("signal_cards") if isinstance(app_scan_result.get("signal_cards"),list) else []
+        for signal in cards:
+            if not isinstance(signal,dict):
+                continue
+            symbol=str(signal.get("symbol") or "UNKNOWN")
+            side=str(signal.get("direction") or "WAIT")
+            if side not in {"BUY","SELL"}:
+                continue
+            decimals=3 if symbol=="USDJPY" else 5
+            def price(value):
+                try: return f"{float(value):.{decimals}f}"
+                except (TypeError,ValueError,OverflowError): return "—"
+            targets=" / ".join(price(x) for x in (signal.get("take_profits") or []))
+            lines.append(
+                f"\\n{symbol} · {signal.get('horizon','—')} · {side}"
+                f"\\nورود: {price(signal.get('entry'))} · حدضرر: {price(signal.get('stop_loss'))}"
+                f"\\nاهداف: {targets or '—'} · امتیاز فنی: {signal.get('score','—')}"
+                f"\\nوضعیت: {signal.get('meta_state','ACTIVE')} · هیچ سفارش خودکاری اجرا نمی‌شود."
+            )
         if app_scan_result.get("execution_enabled") is not False:
             lines.append("- هشدار: وضعیت اجرای خودکار در پاسخ اسکن به‌طور صریح غیرفعال تأیید نشد.")
 
