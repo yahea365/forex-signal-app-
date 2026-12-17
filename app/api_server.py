@@ -34,7 +34,8 @@ from forecast_recommendations import statistical_recommendation, ai_recommendati
 from forecast_calibration import record_and_resolve  # noqa: E402
 from signal_engine_v2 import swing_risk_monitor  # noqa: E402
 from signal_engine_v1 import validate_bars, DataError  # noqa: E402
-from audit_store import record_scan, get_signal_history, get_scan_history, get_daily_signal_audit  # noqa: E402
+from audit_store import record_scan, get_signal_history, get_scan_history, get_daily_signal_audit, get_recent_signal_events  # noqa: E402
+from workspace_agent_store import save_workspace_agent_snapshot, get_workspace_agent_snapshot  # noqa: E402
 from tiingo_fx_stream import TiingoFxStream  # noqa: E402
 from tiingo_fx_adapter import TiingoError  # noqa: E402
 from tiingo_candle_manager import TiingoCandleManager  # noqa: E402
@@ -145,10 +146,11 @@ def _csp_connect_sources(env: dict[str, str] | None = None) -> str:
 
 def _research_agent_token_valid(path: str, method: str, supplied: str,
                                 env: dict[str, str] | None = None) -> bool:
-    """A dedicated service credential is valid for one exact POST route only."""
+    """Dedicated service credential for core scan and isolated card ingestion only."""
     source = os.environ if env is None else env
     expected = str(source.get("ELIA_RESEARCH_AGENT_TOKEN", "")).strip()
-    return bool(path == "/api/research-agent/scan" and method.upper() == "POST"
+    allowed_posts = {"/api/research-agent/scan", "/api/quant/research-agent/ingest"}
+    return bool(path in allowed_posts and method.upper() == "POST"
                 and expected and supplied
                 and hmac.compare_digest(expected, str(supplied).strip()))
 
@@ -1978,6 +1980,65 @@ def research_agent_scan(request: Request):
     if getattr(request.state, "auth_role", None) != "service":
         raise HTTPException(status_code=401, detail="Research-agent service authentication required.")
     return scan_v3_now()
+
+@app.post("/api/quant/research-agent/ingest")
+def research_agent_ingest(payload: dict, request: Request):
+    """Persist only bounded research cards; never writes the core signal ledger."""
+    if getattr(request.state, "auth_role", None) != "service":
+        raise HTTPException(status_code=401, detail="Research-agent service authentication required.")
+    try:
+        result = save_workspace_agent_snapshot(payload)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)[:180])
+    return {"ok": True, **result, "source": "ELIA_WORKSPACE_AGENT", "execution_enabled": False}
+
+
+@app.get("/api/quant/research-agent/cards")
+def research_agent_cards(symbol: str | None = None):
+    """Read the latest isolated research cards for the authenticated app user."""
+    try:
+        return get_workspace_agent_snapshot(symbol)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/quant/research-agent/signals")
+def research_agent_signal_events(limit: int = 20):
+    """Expose durable core signal events; the request never triggers a scan."""
+    events = get_recent_signal_events(limit)
+    items = events.get("items") or []
+    created = [{
+        "id": item.get("id"), "symbol": item.get("symbol"),
+        "engine": item.get("mode"), "cycle": item.get("mode"),
+        "horizon": item.get("mode"), "direction": item.get("direction"),
+        "entry": item.get("entry"), "stop_loss": item.get("stop_loss"),
+        "take_profits": item.get("take_profits") or [], "score": item.get("score"),
+        "created_ms": item.get("recorded_at"), "meta_state": "ACTIVE",
+    } for item in items if isinstance(item, dict)]
+    return {
+        "contract_version": "elia-workspace-signals.v1",
+        "state": "AVAILABLE" if created else "NO_NEW_EVENTS",
+        "updated_at_ms": int(time.time() * 1000),
+        "summary": {"signals": len(created), "waiting": 0},
+        "signal_lifecycle": {"created": created},
+        "source": "ELIA_QUANT_DURABLE_SIGNAL_AUDIT",
+        "execution_enabled": False,
+    }
+
+
+@app.get("/api/quant/research-agent/status")
+def research_agent_status():
+    """Expose safe operational metadata for the independent Workspace Agent."""
+    snapshot = get_workspace_agent_snapshot()
+    return {
+        "state": snapshot.get("state", "WAIT"),
+        "run_id": snapshot.get("run_id"),
+        "generated_at_ms": snapshot.get("generated_at_ms"),
+        "age_ms": snapshot.get("age_ms"),
+        "card_count": len(snapshot.get("cards") or []),
+        "execution_enabled": False,
+    }
+
 
 if __name__ == "__main__":
     import uvicorn
