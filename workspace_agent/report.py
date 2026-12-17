@@ -27,7 +27,7 @@ def build_report(run_id: int, results: list[dict], context: dict | None=None, ba
         dxy=context.get("dxy") if isinstance(context.get("dxy"),dict) else {}
         news=context.get("news") if isinstance(context.get("news"),dict) else {}
         macro=context.get("economic_indicators") if isinstance(context.get("economic_indicators"),dict) else {}
-        lines.append("\\nزمینه کلان فقط با رویدادهای پراثر:")
+        lines.append("\nزمینه کلان فقط با رویدادهای پراثر:")
         lines.append(f"- DXY: {dxy.get('value',dxy.get('price','نامشخص'))} · منبع: {dxy.get('source','نامشخص')}")
         for title,source in (("اخبار HIGH",news),("شاخص‌های اقتصادی HIGH",macro)):
             events=source.get("events") if isinstance(source.get("events"),list) else []
