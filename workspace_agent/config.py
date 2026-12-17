@@ -39,7 +39,7 @@ class Settings:
             from urllib.parse import urlsplit
             sink = urlsplit(self.signal_sink_url)
             if (sink.scheme != "https" or not sink.hostname or sink.username or sink.password
-                    or sink.path != "/api/quant/research-agent/signals" or sink.query or sink.fragment):
+                    or sink.path != "/api/research-agent/scan" or sink.query or sink.fragment):
                 raise ValueError("Signal sink must be the exact HTTPS ELIA QUANT research-agent signals route.")
             if not self.signal_sink_token:
                 raise ValueError("ELIA_QUANT_SIGNAL_SINK_TOKEN is required when the signal sink is enabled.")
