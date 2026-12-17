@@ -49,10 +49,12 @@ android {
     signingConfigs {
         // Explicitly include both legacy JAR (v1) and APK Signature Scheme v2 signatures.
         // This improves installer compatibility across Android OEM package parsers.
-        // PR149 installer repair: retain v1 for OEM parsing while keeping v2 integrity.
+        // Installer compatibility pass: explicitly enable v1-v4 signature schemes for supported Android installers.
         debug {
             enableV1Signing true
             enableV2Signing true
+            enableV3Signing true
+            enableV4Signing true
         }
     }
 
