@@ -37,8 +37,8 @@ class FinanceCalendarAdapterTests(unittest.TestCase):
             result = self.adapt(payload([row]), pair)
             self.assertEqual(result["events"][0]["currency"], "USD")
             allowed, _reason, state = evaluate_news_context(result, pair, NOW)
-            self.assertTrue(allowed)
-            self.assertEqual(state["status"], "pre_release_watch")
+            self.assertFalse(allowed)
+            self.assertEqual(state["status"], "blocked")
 
     def test_eurozone_event_maps_to_eur_only(self):
         row = {"id":"ecb", "series_code":"ecb-rate", "name":"ECB", "country":"EU",
