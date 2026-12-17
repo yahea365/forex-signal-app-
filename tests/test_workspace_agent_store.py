@@ -1,0 +1,36 @@
+import time
+
+from workspace_agent.store import ResearchStore
+
+
+def test_signal_outbox_requires_fresh_source_timestamp_and_expires_before_send(tmp_path):
+    store = ResearchStore(str(tmp_path / "outbox.sqlite3"))
+    now = int(time.time() * 1000)
+    assert store.enqueue_signal_cards([
+        {"signal_id": "missing-time", "symbol": "EURUSD"},
+        {"signal_id": "stale", "created_ms": now - 600_000},
+        {"signal_id": "fresh", "created_ms": now, "symbol": "USDJPY",
+         "direction": "BUY", "entry": 155.0},
+    ]) == 1
+    pending = store.pending_signal_cards()
+    assert [card["signal_id"] for card in pending] == ["fresh"]
+
+
+def test_signal_outbox_expires_pending_event_after_five_minutes(tmp_path):
+    store = ResearchStore(str(tmp_path / "outbox-expiry.sqlite3"))
+    now = int(time.time() * 1000)
+    assert store.enqueue_signal_cards([
+        {"signal_id": "old-pending", "created_ms": now - 60_000}
+    ]) == 1
+    # Make the persisted source timestamp exceed the delivery window.
+    with store._connect() as db:
+        db.execute(
+            "UPDATE signal_delivery_outbox SET created_at_ms=? WHERE signal_id=?",
+            (now - 600_000, "old-pending"),
+        )
+    assert store.pending_signal_cards() == []
+    with store._connect() as db:
+        state = db.execute(
+            "SELECT status FROM signal_delivery_outbox WHERE signal_id='old-pending'"
+        ).fetchone()[0]
+    assert state == "EXPIRED"
