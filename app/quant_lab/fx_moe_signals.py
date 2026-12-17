@@ -416,7 +416,8 @@ def _swing_reversal_confirmation(market: Any, direction: str) -> dict[str, Any]:
         else:
             structure_break = last_close < min(_num(getattr(b, "low", 0)) for b in prior)
     d1_conflict = bool(td.get("available") and sd * sign <= -0.55)
-    confirmed = aligned and structure_break and not d1_conflict
+    # D1 is slower-horizon context, not a hard veto when H1/H4 and H1 structure confirm.
+    confirmed = aligned and structure_break
     return {
         "watch": bool(aligned or structure_break),
         "confirmed": confirmed,
@@ -426,8 +427,8 @@ def _swing_reversal_confirmation(market: Any, direction: str) -> dict[str, Any]:
             "h1_h4_aligned": aligned, "h1_structure_break": structure_break,
             "d1_strongly_opposed": d1_conflict,
         },
-        "required": ["H1/H4 trend alignment >= 0.25", "completed H1 12-bar structure break",
-                     "D1 must not strongly oppose (score <= -0.55)"],
+        "required": ["H1/H4 trend alignment >= 0.25", "completed H1 12-bar structure break"],
+        "advisory_warnings": ["D1_STRONGLY_OPPOSED"] if d1_conflict else [],
         "note": "این تأیید برای ابطال/تغییر جهت سویینگ است؛ به‌تنهایی تضمین برگشت قطعی بازار نیست.",
     }
 
