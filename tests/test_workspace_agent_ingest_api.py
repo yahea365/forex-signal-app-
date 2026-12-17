@@ -118,9 +118,15 @@ def test_ingest_persists_active_signal_history_and_profit_protection_alerts(tmp_
              "recommendation":"بررسی بستن کامل و تثبیت سود",
              "current_price":1.0870,"profit_pips":70,
              "generated_at_ms":now,"execution_enabled":False}
+    candidate_alert = {"event_id":"type4-candidate-01","signal_id":"type4-candidate-01",
+               "symbol":"GBPUSD","direction":"SELL","horizon":"REVERSAL",
+               "severity":"RESEARCH","action":"TYPE4_RESEARCH_CANDIDATE",
+               "alert_type":"TYPE4_RESEARCH_CANDIDATE","entry":1.2700,
+               "stop_loss":1.2750,"take_profits":[1.2650,1.2600,1.2550],
+               "generated_at_ms":now,"execution_enabled":False}
     payload = {"run_id":47,"generated_at_ms":now,"status":"COMPLETED",
                "cards":cards_for(),"active_signals":[signal],
-               "protection_alerts":[alert],"signal_feed_available":True,
+               "protection_alerts":[alert,candidate_alert],"signal_feed_available":True,
                "execution_enabled":False}
     response = client.post("/api/quant/research-agent/ingest",json=payload,
         headers={"X-Elia-Research-Ingest":"workspace-ingest-secret"})
@@ -129,6 +135,7 @@ def test_ingest_persists_active_signal_history_and_profit_protection_alerts(tmp_
     assert len(history["signals"]) == 1
     assert history["signals"][0]["signal_id"] == "signal-swing-01"
     assert history["signals"][0]["status"] == "ACTIVE"
-    assert len(history["protection_alerts"]) == 1
-    assert history["protection_alerts"][0]["data"]["action"] == "REVIEW_FULL_EXIT"
+    assert len(history["protection_alerts"]) == 2
+    assert any(x["data"]["action"] == "REVIEW_FULL_EXIT" for x in history["protection_alerts"])
+    assert any(x["data"]["action"] == "TYPE4_RESEARCH_CANDIDATE" for x in history["protection_alerts"])
     assert history["execution_enabled"] is False
