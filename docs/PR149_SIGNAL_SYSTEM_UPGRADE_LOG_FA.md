@@ -144,3 +144,11 @@
 - ScalpDecisionEngine کلاسیک از پنجره ثابت پیش‌فرض UTC به سشن‌های محلی لندن/نیویورک با DST تغییر کرد؛ blackout رول‌اور حفظ شد. override صریح FIXED_UTC و پنجره‌های سفارشی برای سازگاری موجودند.
 - Observer اکنون افت نرخ TP-first هر ترکیب engine/symbol/cycle را در دو پنجره زمانی متوالی 50تایی اندازه می‌گیرد. افت حداقل 15 واحد درصد، recommended_state=WATCHLIST می‌دهد؛ این توصیه صرفاً گزارش است و موتور را خودکار خاموش یا به سفارش متصل نمی‌کند.
 - موارد باز: بک‌تست کلاسیک با Bid/Ask تاریخی و هزینه‌های واقعی بروکر، اثبات closed-candle contract در caller، ارزش پولی pip/contract USDJPY، و تست‌های قدیمی UI که با baseline 1.4.1 هم‌نسخه نیستند. هیچ‌یک با داده ساختگی پر نشده‌اند.
+
+
+## تکمیل کیفیت بازار و بک‌تست — 2026-12-17
+
+- Governance اکنون یک market_quality snapshot قابل‌اندازه‌گیری می‌دهد: spread، M5 ATR، spread/ATR، spread/stop-risk، پوشش کندل‌های بسته‌شده، وزن سشن DST-aware و وضعیت tick-volume proxy. نبود حجم مرکزی FX صریحاً گزارش می‌شود؛ هیچ حجم یا نقدشوندگی مصنوعی ساخته نمی‌شود و این snapshot به‌تنهایی جهت معامله را veto نمی‌کند.
+- ScalpBacktest در gap-through stop، قیمت بدترِ stop و executable-side open را ثبت می‌کند؛ برای هدف قیمتی همچنان fill محافظه‌کارانه روی سطح TP لحاظ می‌شود.
+- positive class prevalence در ScalpModelGate صرفاً شاخص توصیفی است و از معیار قبولی حذف شد؛ حداقل نمونه هر دو کلاس، Brier، ROC-AUC و OOS همچنان معیار هستند.
+- CI متمرکز PR اکنون تست‌های market quality و quality governance را نیز اجرا می‌کند.
