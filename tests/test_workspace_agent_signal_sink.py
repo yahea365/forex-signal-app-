@@ -39,6 +39,7 @@ def test_signal_reader_uses_exact_authenticated_get_route():
     assert result["execution_enabled"] is False
     assert result["audit"]["new_signal_events"] == 1
     assert result["audit"]["created_signals"][0]["signal_id"] == "signal-001"
+    assert result["signal_cards"][0]["signal_id"] == "signal-001"
     assert seen == [(
         "https://elia-quant.example/api/quant/research-agent/signals",
         "GET", "scoped-secret", None,
