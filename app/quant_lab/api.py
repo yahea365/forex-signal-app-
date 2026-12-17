@@ -996,3 +996,99 @@ def quant_diagnostics() -> dict[str, Any]:
         "warning": "مدل‌های پژوهشی تا بررسی artifact، کالیبراسیون و آزمون زنده رأی معاملاتی نمی‌دهند."
     }
 
+
+
+# Workspace Agent cards are stored in an isolated file, separate from ELIA QUANT
+# operational signals, Meta-Controller history, and broker/execution queues.
+_WORKSPACE_AGENT_CARDS_PATH = Path(os.environ.get(
+    "ELIA_QUANT_WORKSPACE_CARDS_PATH", "/data/elia_workspace_agent_cards.json"
+))
+
+
+def _workspace_agent_ingest_auth(token: str | None) -> None:
+    expected = os.environ.get("ELIA_RESEARCH_INGEST_TOKEN", "").strip()
+    if not expected:
+        raise HTTPException(status_code=503, detail="Workspace Agent ingest credential is not configured.")
+    if not token or not secrets.compare_digest(expected, token.strip()):
+        raise HTTPException(status_code=401, detail="Workspace Agent ingest authentication required.")
+
+
+@app.post("/api/quant/research-agent/ingest")
+def quant_workspace_agent_ingest(
+    payload: dict[str, Any],
+    service_token: str | None = Header(default=None, alias="X-Elia-Research-Ingest"),
+) -> dict[str, Any]:
+    """Persist isolated research-only observations; this cannot create operational signals."""
+    _workspace_agent_ingest_auth(service_token)
+    try:
+        run_id = int(payload.get("run_id"))
+        generated_at_ms = int(payload.get("generated_at_ms"))
+        cards = payload.get("cards")
+    except (TypeError, ValueError, OverflowError):
+        raise HTTPException(status_code=422, detail="Workspace Agent batch metadata is invalid.")
+    if payload.get("contract_version") != "elia-workspace-cards.v1":
+        raise HTTPException(status_code=422, detail="Workspace Agent contract version is unsupported.")
+    if payload.get("execution_enabled") is not False:
+        raise HTTPException(status_code=422, detail="Workspace Agent execution must remain disabled.")
+    if run_id <= 0 or generated_at_ms <= 0 or generated_at_ms > int(time.time() * 1000) + 60_000:
+        raise HTTPException(status_code=422, detail="Workspace Agent run timestamp or ID is invalid.")
+    if not isinstance(cards, list) or len(cards) != 12:
+        raise HTTPException(status_code=422, detail="Workspace Agent must provide all 12 research card slots.")
+    expected_slots = {(symbol, kind) for symbol in ("EURUSD", "GBPUSD", "USDJPY")
+                      for kind in ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")}
+    seen_slots = set()
+    for card in cards:
+        if not isinstance(card, dict):
+            raise HTTPException(status_code=422, detail="Workspace Agent card is malformed.")
+        symbol = str(card.get("symbol") or "").upper()
+        kind = str(card.get("card_type") or "").upper()
+        if (symbol, kind) not in expected_slots or (symbol, kind) in seen_slots:
+            raise HTTPException(status_code=422, detail="Workspace Agent card slot is unknown or duplicated.")
+        seen_slots.add((symbol, kind))
+        if (card.get("evidence_state") != "RESEARCH_ONLY"
+                or card.get("decision") != "OBSERVE_ONLY"
+                or card.get("execution_enabled") is not False):
+            raise HTTPException(status_code=422, detail="Research cards cannot be promoted or execute orders.")
+    if seen_slots != expected_slots:
+        raise HTTPException(status_code=422, detail="Workspace Agent batch has missing card slots.")
+    stored = {
+        "contract_version": "elia-workspace-cards.v1",
+        "run_id": run_id,
+        "generated_at_ms": generated_at_ms,
+        "status": str(payload.get("status") or "PARTIAL")[:32],
+        "cards": cards,
+        "execution_enabled": False,
+        "state": "AVAILABLE",
+        "source": "ELIA_WORKSPACE_AGENT",
+    }
+    encoded = json.dumps(stored, ensure_ascii=False, separators=(",", ":"))
+    if len(encoded.encode("utf-8")) > 256_000:
+        raise HTTPException(status_code=413, detail="Workspace Agent batch exceeds 256 KB.")
+    _WORKSPACE_AGENT_CARDS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    temporary = _WORKSPACE_AGENT_CARDS_PATH.with_suffix(".json.tmp")
+    temporary.write_text(encoded, encoding="utf-8")
+    temporary.replace(_WORKSPACE_AGENT_CARDS_PATH)
+    return {"ok": True, "stored": len(cards), "run_id": run_id,
+            "source": "ELIA_WORKSPACE_AGENT", "execution_enabled": False}
+
+
+@app.get("/api/quant/research-agent/cards")
+def quant_workspace_agent_cards(symbol: str | None = None) -> dict[str, Any]:
+    """Expose latest isolated research observations to the ELIA QUANT UI as read-only data."""
+    if symbol and symbol.upper() not in {"EURUSD", "GBPUSD", "USDJPY"}:
+        raise HTTPException(status_code=400, detail="Unsupported Workspace Agent symbol.")
+    try:
+        payload = json.loads(_WORKSPACE_AGENT_CARDS_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"state": "WAIT", "cards": [], "execution_enabled": False,
+                "source": "ELIA_WORKSPACE_AGENT"}
+    if not isinstance(payload, dict) or not isinstance(payload.get("cards"), list):
+        return {"state": "WAIT", "cards": [], "execution_enabled": False,
+                "source": "ELIA_WORKSPACE_AGENT"}
+    cards = payload["cards"]
+    if symbol:
+        cards = [card for card in cards if str(card.get("symbol") or "").upper() == symbol.upper()]
+    age_ms = max(0, int(time.time() * 1000) - int(payload.get("generated_at_ms") or 0))
+    state = "STALE" if age_ms > 300_000 else "AVAILABLE"
+    return {**payload, "cards": cards, "state": state, "age_ms": age_ms,
+            "execution_enabled": False}
