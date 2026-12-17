@@ -200,13 +200,13 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
             for item in pending_protection_alerts:
                 if item.get("alert_type") in {"TYPE4_RESEARCH_CANDIDATE", "DEMO_SIGNAL_CANDIDATE"}:
                     targets=" / ".join(str(x) for x in item.get("take_profits", [])) or "هنوز تعیین نشده"
-                    label="برگشت احتمالی" if item.get("alert_type") == "TYPE4_RESEARCH_CANDIDATE" else "فرصت آزمایشی"
+                    label="نامزد پژوهشی نوع چهارم / برگشت احتمالی" if item.get("alert_type") == "TYPE4_RESEARCH_CANDIDATE" else "فرصت آزمایشی"
                     alert_lines.extend([
                         "",
                         f"🔎 {label} | {item.get('symbol')} | {item.get('horizon')} | {item.get('direction')}",
                         f"رده {item.get('tier_index', 3)}: {item.get('tier', 'FORMING')} | امتیاز شواهد: {item.get('score', '—')}/100",
                         f"ورود فرضی: {item.get('entry') or '—'} | حدضرر: {item.get('stop_loss') or '—'} | اهداف: {targets}",
-                        "وضعیت: آزمایشی/پژوهشی؛ امتیاز احتمال برد نیست و هیچ سفارشی اجرا نمی‌شود.",
+                        "وضعیت: RESEARCH_ONLY / آزمایشی؛ امتیاز احتمال برد نیست و هیچ سفارشی اجرا نمی‌شود.",
                     ])
                 else:
                     macro=item.get("macro_context") if isinstance(item.get("macro_context"),dict) else {}
