@@ -230,6 +230,8 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                 error=str(exc)[:180] if isinstance(exc,TelegramDeliveryError) else type(exc).__name__
                 store.record_signal_delivery_failure(signal_ids,error)
                 store.record_protection_alert_failure(protection_ids,error)
+                # The delivery exception is sanitized and never contains the bot token or chat credentials.
+                log.warning("Telegram delivery failed: %s", error)
                 errors.append(f"telegram_delivery:{type(exc).__name__}")
                 delivery={"status":"failed","error":error,"pending_signal_events":len(signal_ids),
                     "pending_protection_alerts":len(protection_ids)}
