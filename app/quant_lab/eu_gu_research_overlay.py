@@ -88,40 +88,54 @@ def _atr(rows: Sequence[Any], period: int = 14) -> float:
 
 
 def _session_range(rows: Sequence[Any], now_ms: int, zones: Sequence[str]) -> dict[str, Any]:
+    """Build a DST-aware London, New York, or true overlap range from closed M15 bars."""
     now = datetime.fromtimestamp(now_ms / 1000, timezone.utc)
-    active = None
+    active_windows = []
     for zone_name in zones:
         zone = ZoneInfo(zone_name)
         local_now = now.astimezone(zone)
-        if 8 <= local_now.hour < 17:
-            active = (zone_name, zone, local_now.date())
-            break
-    if active is None:
+        session_date = local_now.date()
+        start_local = datetime(session_date.year, session_date.month, session_date.day, 8, 0, tzinfo=zone)
+        end_local = datetime(session_date.year, session_date.month, session_date.day, 17, 0, tzinfo=zone)
+        start_ms = int(start_local.timestamp() * 1000)
+        end_ms = int(end_local.timestamp() * 1000)
+        if start_ms <= now_ms < end_ms:
+            active_windows.append((zone_name, start_ms, end_ms))
+    if not active_windows:
         return {"available": False, "reason": "OUTSIDE_DEFINED_LONDON_NY_SESSIONS"}
-    zone_name, zone, session_date = active
+    if len(active_windows) > 1:
+        start_ms = max(item[1] for item in active_windows)
+        end_ms = min(item[2] for item in active_windows)
+        session_name = "LONDON_NEW_YORK_OVERLAP"
+        timezone_name = "UTC"
+    else:
+        session_name, start_ms, end_ms = active_windows[0]
+        timezone_name = session_name
     selected = []
     for bar in rows:
         stamp = _timestamp_ms(getattr(bar, "time", None))
-        if stamp is None or stamp + 15 * 60_000 > now_ms:
+        if stamp is None or stamp < start_ms or stamp + 15 * 60_000 > min(now_ms, end_ms):
             continue
-        local = datetime.fromtimestamp(stamp / 1000, timezone.utc).astimezone(zone)
-        if local.date() == session_date and 8 <= local.hour < 17:
-            selected.append(bar)
+        selected.append(bar)
     if len(selected) < 9:
         return {"available": False, "reason": "INSUFFICIENT_CLOSED_SESSION_M15",
-                "session": zone_name, "bars": len(selected)}
-    # The latest closed M15 candle is the candidate trigger, not part of its own range.
+                "session": session_name, "bars": len(selected)}
+    # The latest fully closed M15 candle is the trigger; it is excluded from its own range.
     prior = selected[:-1]
     if len(prior) < 8:
-        return {"available": False, "reason": "INSUFFICIENT_PRIOR_SESSION_RANGE"}
+        return {"available": False, "reason": "INSUFFICIENT_PRIOR_SESSION_RANGE",
+                "session": session_name}
     stamps = [_timestamp_ms(getattr(bar, "time", None)) for bar in selected]
-    if any(left and right and right - left > 22.5 * 60_000 for left, right in zip(stamps, stamps[1:])):
+    if any(left and right and right - left > 22.5 * 60_000
+           for left, right in zip(stamps, stamps[1:])):
         return {"available": False, "reason": "SESSION_DATA_GAP_DETECTED",
-                "session": zone_name, "bars": len(selected)}
-    return {"available": True, "session": zone_name, "timezone": zone_name,
+                "session": session_name, "bars": len(selected)}
+    return {"available": True, "session": session_name, "timezone": timezone_name,
+            "active_sessions": [item[0] for item in active_windows],
+            "window_start_ms": start_ms, "window_end_ms": end_ms,
             "high": max(float(bar.high) for bar in prior),
             "low": min(float(bar.low) for bar in prior), "bars": len(prior),
-            "source": "CLOSED_M15_LOCAL_SESSION_RANGE",
+            "source": "CLOSED_M15_LOCAL_SESSION_OR_OVERLAP_RANGE",
             "trigger_timestamp_ms": _timestamp_ms(getattr(selected[-1], "time", None))}
 
 
@@ -186,7 +200,7 @@ def analyze_eu_gu_overlay(market: Any, snapshot: dict[str, Any] | None = None) -
                 "execution_enabled": False}
     bid, ask = _number(getattr(market, "bid", None)), _number(getattr(market, "ask", None))
     age = _number(getattr(market, "data_age_seconds", None))
-    if bid is None or ask is None or bid <= 0 or ask <= bid or age is None or age > 90:
+    if bid is None or ask is None or bid <= 0 or ask <= bid or age is None or age < 0 or age > 90:
         return {"state": "WAIT", "reason": "FRESH_VALID_BID_ASK_REQUIRED", "motors": {},
                 "signals": [], "execution_enabled": False}
 
@@ -245,10 +259,16 @@ def analyze_eu_gu_overlay(market: Any, snapshot: dict[str, Any] | None = None) -
 
     carry = _carry(snapshot, symbol, int(now_ms), config["rate_formula"]) if now_ms else {
         "available": False, "score": None, "reason": "UTC_REFERENCE_TIME_UNAVAILABLE"}
+    carry["directional_signal_eligible"] = False
+    carry["role"] = "NON_DIRECTIONAL_MACRO_CONTEXT_ONLY"
     motors["CARRY"] = carry
 
     signals = []
     for motor, item in motors.items():
+        # A rate differential is a financing/fundamental context, not a standalone
+        # directional spot-price forecast. Keep it out of BUY/SELL candidates.
+        if motor == "CARRY":
+            continue
         if not item.get("available") or item.get("score") is None:
             continue
         score = float(item["score"])
