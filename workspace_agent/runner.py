@@ -49,22 +49,22 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                     errors.append(f"{symbol}_{timeframe}:{type(exc).__name__}")
             if bars:
                 all_results.extend(run_engines(symbol,bars,context))
-                symbol_cards=build_workspace_cards(symbol,bars)
-                workspace_cards.extend(symbol_cards)
-                store.save_engine_results(run_id,[{
-                    "engine_id":"WORKSPACE_CARD_"+card["card_type"],
-                    "symbol":symbol,
-                    "horizon":card["card_type"],
-                    "status":card["status"],
-                    "evidence_state":card["evidence_state"],
-                    "decision":card["decision"],
-                    "facts":card["facts"],
-                    "card":card,
-                } for card in symbol_cards])
             else:
                 all_results.extend([{"engine_id":name,"symbol":symbol,"horizon":horizon,"status":"NO_VERIFIED_DATA",
                     "evidence_state":"RESEARCH_ONLY","decision":"OBSERVE_ONLY","facts":{"reason":"No valid read-only candles were received."}}
                     for name,horizon in (("TECH_SCALP","SCALP"),("TECH_SWING","SWING"),("TECH_MULTI_DAY","MULTI_DAY"),("TECH_REVERSAL","SCALP"),("FORECAST_STATISTICAL","SWING"),("FORECAST_AI","MULTI_DAY"),("CONTEXT_DXY","ALL"),("CONTEXT_NEWS_MACRO","ALL"))])
+            symbol_cards=build_workspace_cards(symbol,bars)
+            workspace_cards.extend(symbol_cards)
+            store.save_engine_results(run_id,[{
+                "engine_id":"WORKSPACE_CARD_"+card["card_type"],
+                "symbol":symbol,
+                "horizon":card["card_type"],
+                "status":card["status"],
+                "evidence_state":card["evidence_state"],
+                "decision":card["decision"],
+                "facts":card["facts"],
+                "card":card,
+            } for card in symbol_cards])
         store.save_engine_results(run_id,all_results)
         app_scan_result = None
         if settings.signal_sink_enabled:
