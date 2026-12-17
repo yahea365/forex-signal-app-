@@ -202,7 +202,7 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                         "",
                         f"⚠️ حفاظت سود | {item.get('severity')} | {item.get('symbol')} {item.get('direction')} ({item.get('horizon')})",
                         f"اقدام پیشنهادی: {item.get('recommendation')}",
-                        f"قیمت: {item.get('current_price')} | سود شناور تقریبی: {item.get('profit_pips')} pip",
+                        f"آخرین بسته‌شدن معتبر: {item.get('current_price')} | سود تقریبی نسبت به ورود: {item.get('profit_pips')} pip",
                         f"امتیاز شواهد: {item.get('score')}/{item.get('max_score')} | بازه‌ها: {', '.join(x.get('timeframe', '') for x in item.get('timeframes', []))}",
                         macro_line,
                         "این هشدار دستور بستن معامله نیست؛ تصمیم نهایی با کاربر است.",
