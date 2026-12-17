@@ -214,7 +214,8 @@ async def secure_api_boundary(request: Request, call_next):
                 # A dedicated service token may read only the two explicitly
                 # approved market-context endpoints. It cannot reach POST routes,
                 # user/account APIs, scans, or execution controls.
-                readonly_paths = {"/api/candles", "/api/market-context", "/api/quant/research-agent/snapshot", "/api/quant/research-agent/signals"}
+                readonly_paths = {"/api/candles", "/api/market-context"}
+                agent_paths = {"/api/quant/research-agent/snapshot", "/api/quant/research-agent/signals"}
                 expected_readonly = os.environ.get("ELIA_QUANT_READONLY_TOKEN", "")
                 supplied_readonly = request.headers.get("x-elia-quant-readonly", "")
                 readonly_ok = (
@@ -224,7 +225,19 @@ async def secure_api_boundary(request: Request, call_next):
                     and bool(supplied_readonly)
                     and __import__("hmac").compare_digest(expected_readonly, supplied_readonly)
                 )
-                if readonly_ok:
+                expected_agent = os.environ.get("ELIA_RESEARCH_AGENT_TOKEN", "")
+                supplied_agent = request.headers.get("x-elia-research-agent", "")
+                agent_ok = (
+                    request.method == "GET"
+                    and path in agent_paths
+                    and bool(expected_agent)
+                    and bool(supplied_agent)
+                    and __import__("hmac").compare_digest(expected_agent, supplied_agent)
+                )
+                if agent_ok:
+                    request.state.auth_user = "elia-forex-research-agent"
+                    request.state.auth_role = "read_only"
+                elif readonly_ok:
                     request.state.auth_user = "elia-quant-readonly"
                     request.state.auth_role = "read_only"
                 else:
