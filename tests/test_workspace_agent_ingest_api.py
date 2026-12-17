@@ -124,8 +124,11 @@ def test_ingest_persists_active_signal_history_and_profit_protection_alerts(tmp_
                "alert_type":"TYPE4_RESEARCH_CANDIDATE","entry":1.2700,
                "stop_loss":1.2750,"take_profits":[1.2650,1.2600,1.2550],
                "generated_at_ms":now,"execution_enabled":False}
+    review = {"signal_id":"signal-swing-01","status":"TP1_REACHED",
+              "highest_target_reached":1,"method":"CLOSED_OHLC_PROXY",
+              "execution_enabled":False}
     payload = {"run_id":47,"generated_at_ms":now,"status":"COMPLETED",
-               "cards":cards_for(),"active_signals":[signal],
+               "cards":cards_for(),"active_signals":[signal],"signal_reviews":[review],
                "protection_alerts":[alert,candidate_alert],"signal_feed_available":True,
                "execution_enabled":False}
     response = client.post("/api/quant/research-agent/ingest",json=payload,
@@ -135,6 +138,7 @@ def test_ingest_persists_active_signal_history_and_profit_protection_alerts(tmp_
     assert len(history["signals"]) == 1
     assert history["signals"][0]["signal_id"] == "signal-swing-01"
     assert history["signals"][0]["status"] == "ACTIVE"
+    assert history["signals"][0]["data"]["review"]["status"] == "TP1_REACHED"
     assert len(history["protection_alerts"]) == 2
     assert any(x["data"]["action"] == "REVIEW_FULL_EXIT" for x in history["protection_alerts"])
     assert any(x["data"]["action"] == "TYPE4_RESEARCH_CANDIDATE" for x in history["protection_alerts"])
