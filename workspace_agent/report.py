@@ -2,7 +2,7 @@
 from __future__ import annotations
 from datetime import datetime, timezone
 
-def build_report(run_id: int, results: list[dict], context: dict | None=None) -> str:
+def build_report(run_id: int, results: list[dict], context: dict | None=None, backtests: list[dict] | None=None) -> str:
     lines=[f"ELIA FOREX RESEARCH AGENT | Run #{run_id}","حالت: پژوهش و مشاهده؛ بدون معامله خودکار"]
     by_symbol={}
     for item in results: by_symbol.setdefault(item["symbol"],[]).append(item)
