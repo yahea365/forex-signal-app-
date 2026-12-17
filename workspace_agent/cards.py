@@ -93,6 +93,62 @@ def _context_facts(context: dict[str, Any] | None) -> dict[str, Any]:
     }
 
 
+def _turning_candidate(h1: list[dict], m15: list[dict]) -> dict | None:
+    """Strict, unvalidated research candidate; never an operational signal."""
+    if len(h1) < 60 or len(m15) < 40:
+        return None
+    h1_close=[float(x["close"]) for x in h1]
+    h1_rsi=_rsi(h1_close)
+    atr=_atr(h1)
+    if h1_rsi is None or atr is None or atr <= 0:
+        return None
+    last=h1[-1]
+    candle_range=float(last["high"])-float(last["low"])
+    if candle_range <= 0:
+        return None
+    prior_lows=[float(x["low"]) for x in h1[-31:-1]]
+    prior_highs=[float(x["high"]) for x in h1[-31:-1]]
+    if not prior_lows or not prior_highs:
+        return None
+    low_zone=min(prior_lows)+0.30*atr
+    high_zone=max(prior_highs)-0.30*atr
+    m15_close=[float(x["close"]) for x in m15]
+    fast,slow=_ema(m15_close,8),_ema(m15_close,21)
+    if fast is None or slow is None:
+        return None
+    price=float(last["close"])
+    bullish_rejection=(float(last["close"])>float(last["open"])
+        and price >= float(last["low"])+0.65*candle_range)
+    bearish_rejection=(float(last["close"])<float(last["open"])
+        and price <= float(last["low"])+0.35*candle_range)
+    direction=None
+    extreme=None
+    if price <= low_zone and h1_rsi <= 40 and bullish_rejection and fast>slow:
+        direction="BUY"; extreme=float(last["low"])
+    elif price >= high_zone and h1_rsi >= 60 and bearish_rejection and fast<slow:
+        direction="SELL"; extreme=float(last["high"])
+    if direction is None:
+        return None
+    entry=price
+    stop=extreme-(0.5*atr) if direction=="BUY" else extreme+(0.5*atr)
+    risk=abs(entry-stop)
+    if risk <= 0:
+        return None
+    sign=1 if direction=="BUY" else -1
+    return {
+        "label":"RESEARCH_ONLY_UNVALIDATED_CANDIDATE",
+        "signal_type":"TYPE_4_BOTTOM_BUY_OR_TOP_SELL",
+        "direction":direction,"entry":entry,"stop_loss":stop,
+        "take_profits":[entry+sign*risk*multiple for multiple in (1,2,3)],
+        "risk_distance":risk,"reward_risk":[1,2,3],
+        "evidence":{"h1_rsi14":h1_rsi,"h1_atr14":atr,
+            "h1_rejection_candle":True,"m15_ema8":fast,"m15_ema21":slow,
+            "confirmation":"H1_EXTREME_REJECTION_AND_M15_MOMENTUM_CONFIRMATION"},
+        "execution_enabled":False,
+        "warning":"نامزد پژوهشی است، نه سیگنال تأییدشده یا توصیه قطعی؛ پیش از استفاده نیازمند آزمون مستقل خارج‌ازنمونه و هزینه‌های واقعی است.",
+    }
+
+
 def build_workspace_cards(symbol: str, bars: dict[str, list[dict]], context: dict[str, Any] | None = None) -> list[dict]:
     """Build four distinct, auditable observations from validated closed candles.
 
@@ -152,12 +208,14 @@ def build_workspace_cards(symbol: str, bars: dict[str, list[dict]], context: dic
     # Extremes are zones for observation only; no reversal is asserted.
     low_watch = bool(rsi_turn is not None and rsi_turn <= 30 and last is not None and low is not None and last <= low + (last * 0.001))
     high_watch = bool(rsi_turn is not None and rsi_turn >= 70 and last is not None and high is not None and last >= high - (last * 0.001))
-    cards.append(_card(symbol, "FUTURE_TURNING_POINT", "OBSERVATION_AVAILABLE" if rsi_turn is not None else "INSUFFICIENT_DATA", {**context_facts, 
+    candidate = _turning_candidate(h1, m15)
+    cards.append(_card(symbol, "FUTURE_TURNING_POINT", "RESEARCH_CANDIDATE_AVAILABLE" if candidate else ("OBSERVATION_AVAILABLE" if rsi_turn is not None else "INSUFFICIENT_DATA"), {**context_facts, 
         "timeframe": "H1" if turning is h1 else "M15",
         "last_close": last, "rsi14": rsi_turn,
         "recent_support_zone_low": low, "recent_resistance_zone_high": high,
         "possible_bottom_watch": low_watch, "possible_top_watch": high_watch,
-        "confirmation": "NOT_CONFIRMED",
-        "warning": "Extrema are historical observation zones, not predictive or executable levels.",
+        "candidate": candidate,
+        "confirmation": "H1_REJECTION_M15_CONFIRMATION" if candidate else "NOT_CONFIRMED",
+        "warning": "A candidate is research-only and unvalidated; it is not an approved trade signal.",
     }))
     return cards
