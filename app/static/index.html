@@ -444,44 +444,44 @@ function renderWorkspaceAgentCards(payload,latest){
   }).join('');
  }
 }
-function renderWorkspaceAgentHistory(history,audit){
- const host=$('workspaceAgentHistory'),items=Array.isArray(history?.items)?history.items:[];
- const reviewed=Array.isArray(audit?.signals)?audit.signals:[];
- const findings=Array.isArray(audit?.findings)?audit.findings:[];
- $('workspaceAgentReviewStatus').textContent='تاریخچه ذخیره‌شده: '+items.length+' مورد · بررسی ساختاری امروز: '+(audit?.reviewed_signals??reviewed.length)+' سیگنال · موارد نیازمند اصلاح: '+(audit?.signals_with_findings??0)+' · این ممیزی ساختار سطوح را بررسی می‌کند، نه نتیجه واقعی برخورد قیمت با TP/SL.';
- if(!items.length){host.innerHTML='<div class="empty">هنوز سیگنال ثبت‌شده‌ای در تاریخچه وجود ندارد.</div>';return;}
- host.innerHTML=items.slice(0,100).map(item=>{
-  const result=item.result&&typeof item.result==='object'?item.result:{};
-  const symbol=String(item.symbol||result.symbol||'—'),side=String(item.side||result.direction||'').toUpperCase();
-  const entry=Number(item.entry??result.entry),stop=Number(item.stop_loss??result.stop_loss);
-  const targets=Array.isArray(result.take_profits)?result.take_profits:(Array.isArray(result.targets)?result.targets:[]);
-  const problems=[];
-  if(!['BUY','SELL'].includes(side))problems.push('جهت نامعتبر');
-  if(!Number.isFinite(entry)||!Number.isFinite(stop))problems.push('ورود/حدضرر ناقص');
-  else if((side==='BUY'&&stop>=entry)||(side==='SELL'&&stop<=entry))problems.push('جهت حدضرر ناسازگار');
-  if(targets.length<1||targets.length>3)problems.push('تعداد اهداف باید ۱ تا ۳ باشد');
-  targets.slice(0,3).forEach((value,index)=>{const target=Number(value);if(!Number.isFinite(target)||(side==='BUY'&&target<=entry)||(side==='SELL'&&target>=entry))problems.push('TP'+(index+1)+' نامعتبر');});
-  if(Number.isFinite(entry)&&Number.isFinite(stop)&&targets.length){const risk=Math.abs(entry-stop),reward=Math.abs(Number(targets[0])-entry);if(risk>0&&Number.isFinite(reward)&&reward/risk<1)problems.push('R/R هدف اول کمتر از ۱');}
-  const when=item.recorded_at?new Date(item.recorded_at).toLocaleString('fa-IR'):'زمان نامشخص';
+function renderWorkspaceAgentHistory(history){
+ const host=$('workspaceAgentHistory');
+ const signals=Array.isArray(history?.signals)?history.signals:[];
+ const alerts=Array.isArray(history?.protection_alerts)?history.protection_alerts:[];
+ const signalCards=signals.map(item=>{
+  const d=item.data&&typeof item.data==='object'?item.data:{};
+  const symbol=String(item.symbol||'—'),side=String(item.direction||'—');
+  const targets=Array.isArray(d.take_profits)?d.take_profits:[];
   const levels=targets.slice(0,3).map((v,i)=>'<span class="risk-item"><b>TP'+(i+1)+'</b><strong>'+esc(workspaceAgentPrice(v,symbol))+'</strong></span>').join('');
-  return '<article class="history-item"><div class="history-head"><b>'+esc(symbol)+' · '+esc(side||'—')+' · '+esc(item.mode||'—')+'</b><span class="'+(problems.length?'wait':'signal')+'">'+(problems.length?'نیازمند بررسی':'ساختار قابل قبول')+'</span></div><div class="detail">ورود: '+esc(workspaceAgentPrice(entry,symbol))+' · حد ضرر: '+esc(workspaceAgentPrice(stop,symbol))+'</div><div class="risk-levels">'+levels+'</div><div class="history-meta">'+esc(when)+' · '+(problems.length?esc(problems.join('، ')):'ورود/حدضرر/اهداف از نظر ساختاری بررسی شد')+'</div></article>';
+  const first=item.first_seen_ms?new Date(item.first_seen_ms).toLocaleString('fa-IR'):'—';
+  const last=item.last_seen_ms?new Date(item.last_seen_ms).toLocaleString('fa-IR'):'—';
+  const entry=Number(d.entry),stop=Number(d.stop_loss);
+  const valid=Number.isFinite(entry)&&Number.isFinite(stop)&&targets.length>=1&&targets.length<=3;
+  return '<article class="history-item"><div class="history-head"><b>'+esc(symbol)+' · '+esc(side)+' · '+esc(item.horizon||'—')+'</b><span class="'+(item.status==='ACTIVE'?'signal':'tag')+'">'+esc(item.status||'—')+'</span></div><div class="detail">ورود: '+esc(workspaceAgentPrice(entry,symbol))+' · حد ضرر: '+esc(workspaceAgentPrice(stop,symbol))+'</div><div class="risk-levels">'+levels+'</div><div class="history-meta">'+(valid?'سطوح ثبت‌شده معتبر از نظر تعداد و وجود داده':'سطوح ناقص یا نیازمند بررسی')+' · اولین مشاهده: '+esc(first)+' · آخرین مشاهده: '+esc(last)+'</div></article>';
  }).join('');
- const auditNote=findings.length?' · ممیزی روزانه نیز '+findings.length+' مورد ایراد ساختاری ثبت کرده است.':'';
- $('workspaceAgentReviewStatus').textContent+=' · نتیجه واقعی برد/باخت با داده قیمت پس از صدور هنوز تأیید نشده است.'+auditNote;
+ const alertCards=alerts.map(item=>{
+  const d=item.data&&typeof item.data==='object'?item.data:{};
+  const stamp=item.last_seen_ms?new Date(item.last_seen_ms).toLocaleString('fa-IR'):'—';
+  const frames=(Array.isArray(d.timeframes)?d.timeframes:[]).map(x=>x.timeframe).filter(Boolean).join('، ');
+  const reasons=(Array.isArray(d.reason_codes)?d.reason_codes:[]).join(' · ');
+  return '<article class="history-item" style="border-color:'+(item.severity==='HIGH'?'#d66b65':'#c69a43')+'"><div class="history-head"><b>⚠️ '+esc(item.symbol)+' · '+esc(d.direction||'—')+' · '+esc(d.horizon||'—')+'</b><span class="'+(item.severity==='HIGH'?'wait':'tag')+'">'+esc(item.severity||'WARNING')+'</span></div><div class="signal">'+esc(d.recommendation||item.action||'بازبینی ریسک')+'</div><div class="detail">قیمت بررسی: '+esc(workspaceAgentPrice(d.current_price,item.symbol))+' · سود شناور تقریبی: '+esc(d.profit_pips??'—')+' pip</div><div class="reason">شواهد: '+esc(reasons||'—')+' · بازه‌ها: '+esc(frames||'—')+'</div><div class="history-meta">'+esc(stamp)+' · هشدار تحلیلی؛ هیچ معامله‌ای خودکار بسته نشده است.</div></article>';
+ }).join('');
+ $('workspaceAgentReviewStatus').textContent='تاریخچه سیگنال‌ها: '+signals.length+' · هشدارهای برگشت/حفاظت سود: '+alerts.length+' · فقط داده‌های معتبر و ثبت‌شده عامل نمایش داده می‌شود.';
+ if(!signalCards&&!alertCards){host.innerHTML='<div class="empty">هنوز سیگنال یا هشدار ثبت‌شده‌ای برای Workspace Agent وجود ندارد.</div>';return;}
+ host.innerHTML='<h4>سوابق سیگنال‌ها</h4>'+(signalCards||'<div class="empty">سیگنال فعالی در تاریخچه ثبت نشده است.</div>')+'<h4>هشدارهای برگشت و حفاظت سود</h4>'+(alertCards||'<div class="empty">هنوز هشدار برگشت معتبر ثبت نشده است.</div>');
 }
 async function loadWorkspaceAgent(force=false){
  if(workspaceAgentBusy||!localStorage.getItem('fx_access_token'))return;
  if(!force&&Date.now()-workspaceAgentLoadedAt<20000)return;
  workspaceAgentBusy=true;
  try{
-  const [cards,latest,history,audit]=await Promise.all([
+  const [cards,latest,history]=await Promise.all([
    api('/api/quant/research-agent/cards'),
    api('/api/quant/signals/latest'),
-   api('/api/history?limit=100'),
-   api('/api/audit/daily')
+   api('/api/quant/research-agent/history?limit=100')
   ]);
   renderWorkspaceAgentCards(cards,latest);
-  renderWorkspaceAgentHistory(history,audit);
+  renderWorkspaceAgentHistory(history);
   workspaceAgentLoadedAt=Date.now();
  }catch(e){
   $('workspaceAgentStatus').textContent='دریافت اطلاعات Agent ناموفق بود: '+e.message;
