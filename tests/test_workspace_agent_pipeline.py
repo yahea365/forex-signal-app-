@@ -64,3 +64,16 @@ def test_readonly_http_redirects_are_not_followed():
     handler=_NoRedirect()
     req=__import__("urllib.request",fromlist=["Request"]).Request("https://safe.example/api/candles")
     assert handler.redirect_request(req,None,302,"Found",{},"https://attacker.example/collect") is None
+
+def test_statistical_engine_runs_time_ordered_oos_evaluation():
+    from workspace_agent.engines import run_engines
+    data=[]
+    price=1.1
+    for i in range(500):
+        price *= 1 + (0.00012 if i%3 else -0.00008)
+        data.append({"ts":(i+1)*3600000,"open":price,"high":price*1.0001,"low":price*.9999,"close":price})
+    result=next(x for x in run_engines("EURUSD",{"H1":data}) if x["engine_id"]=="FORECAST_STATISTICAL")
+    assert result["facts"]["model"]=="AR1_RESEARCH_BASELINE"
+    assert result["facts"]["oos_samples"] >= 30
+    assert result["facts"]["approval"]=="NOT_APPROVED_RESEARCH_ONLY"
+    assert result["facts"]["probabilities_calibrated"] is False
