@@ -1454,16 +1454,32 @@ def dxy_candles_data(timeframe: str = "H1"):
 
 @app.get("/api/market-context")
 def research_agent_market_context():
-    """Expose only the latest public DXY/news market context to the read-only worker."""
+    """Expose DXY, HIGH-only pair news and HIGH-only US macro releases to the read-only worker."""
     with _lock:
-        snapshot = _state.get("snapshot")
+        snapshot = copy.deepcopy(_state.get("snapshot"))
     snapshot = snapshot if isinstance(snapshot, dict) else {}
+    with _market_context_lock:
+        cached_context = copy.deepcopy(_market_context_cache)
+    calendar = cached_context.get("forex_calendar") if isinstance(cached_context.get("forex_calendar"), dict) else {}
+    calendar_events = calendar.get("events") if isinstance(calendar.get("events"), list) else []
+    high_macro = [
+        item for item in calendar_events
+        if isinstance(item, dict) and str(item.get("impact") or item.get("importance") or "").strip().lower() == "high"
+    ]
+    news_source = snapshot.get("news") if isinstance(snapshot.get("news"), dict) else {}
+    news_events = news_source.get("events") if isinstance(news_source.get("events"), list) else []
+    high_news = [
+        item for item in news_events
+        if isinstance(item, dict) and str(item.get("impact") or item.get("importance") or "").strip().lower() == "high"
+    ]
     return {
         "dxy": snapshot.get("dxy") if isinstance(snapshot.get("dxy"), dict) else {},
-        "news": snapshot.get("news") if isinstance(snapshot.get("news"), dict) else {},
+        "news": {**news_source, "events": high_news, "filter": "HIGH_ONLY"},
+        "economic_indicators": {**calendar, "events": high_macro, "filter": "HIGH_ONLY"},
         "source": (snapshot.get("provider_status") or {}).get("context_source", "ELIA QUANT market context"),
         "fetched_at": snapshot.get("received_at_ms") or snapshot.get("as_of_ms"),
         "read_only": True,
+        "execution_enabled": False,
     }
 
 
