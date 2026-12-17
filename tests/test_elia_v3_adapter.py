@@ -136,3 +136,21 @@ def test_eu_gu_overlay_is_exposed_as_research_only_without_operational_signal_in
         assert all(candidate["status"] == "RESEARCH_ONLY" for candidate in overlay["signals"])
         assert not any(candidate.get("source") == "FX_PAIR_RESEARCH_OVERLAY"
                        for candidate in analysis["signals"])
+
+
+def test_adapter_rejects_future_dated_pair_quotes():
+    import time
+    now = int(time.time() * 1000)
+    snapshot = {
+        "quotes": {
+            "EURUSD": {"bid": 1.08, "ask": 1.0801, "ts": now + 60_000, "source": "test-feed"},
+            "GBPUSD": {"bid": 1.26, "ask": 1.2601, "ts": now + 60_000, "source": "test-feed"},
+            "USDJPY": {"bid": 150.0, "ask": 150.01, "ts": now + 60_000, "source": "test-feed"},
+        },
+        "bars": {}, "dxy": {}, "news": {},
+    }
+    result = run_v3(snapshot)
+    for symbol in ("EURUSD", "GBPUSD"):
+        analysis = result["symbols"][symbol]
+        assert analysis["context"]["quote_age_seconds"] >= 1e9
+        assert analysis["eu_gu_research_overlay"]["state"] == "WAIT"
