@@ -575,7 +575,7 @@ function renderWorkspaceAgentHistory(history){
   const levels=targets.slice(0,3).map((v,i)=>'<span class="risk-item"><b>TP'+(i+1)+'</b><strong>'+esc(workspaceAgentPrice(v,symbol))+'</strong></span>').join('');
   const createdRaw=d.signal_created_ms||d.generated_at_ms||d.created_ms||item.first_seen_ms;
   const first=createdRaw?new Date(Number(createdRaw)<1e12?Number(createdRaw)*1000:Number(createdRaw)).toLocaleString('fa-IR',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'—';
-  const last=item.last_seen_ms?new Date(item.last_seen_ms).toLocaleString('fa-IR'):'—';
+  const last=review.updated_at_ms?new Date(review.updated_at_ms).toLocaleString('fa-IR',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}):(item.last_seen_ms?new Date(item.last_seen_ms).toLocaleString('fa-IR'):'—');
   const entry=Number(d.entry),stop=Number(d.stop_loss);
   const valid=Number.isFinite(entry)&&Number.isFinite(stop)&&targets.length>=1&&targets.length<=3;
   const review=d.review&&typeof d.review==='object'?d.review:{};
