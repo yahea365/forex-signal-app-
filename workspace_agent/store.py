@@ -94,7 +94,13 @@ class ResearchStore:
             signal_id=str(card.get("signal_id") or "").strip()
             if not signal_id:
                 continue
-            rows.append((signal_id,now,json.dumps(card,ensure_ascii=False,separators=(",",":"))))
+            try:
+                created_at=int(card.get("created_ms"))
+            except (TypeError,ValueError,OverflowError):
+                continue
+            if created_at <= 0 or created_at > now + 60_000 or now - created_at > 300_000:
+                continue
+            rows.append((signal_id,created_at,json.dumps(card,ensure_ascii=False,separators=(",",":"))))
         if not rows:
             return 0
         with self._connect() as db:
@@ -107,10 +113,17 @@ class ResearchStore:
 
     def pending_signal_cards(self, limit: int=3) -> list[dict]:
         """Return a bounded oldest-first batch; failed sends remain pending for retry."""
+        now=int(time.time()*1000)
         with self._connect() as db:
+            db.execute(
+                "UPDATE signal_delivery_outbox SET status='EXPIRED',last_error='signal expired before delivery' "
+                "WHERE status='PENDING' AND created_at_ms<?",
+                (now-300_000,),
+            )
             rows=db.execute(
-                "SELECT signal_id,payload_json FROM signal_delivery_outbox WHERE status='PENDING' ORDER BY created_at_ms,signal_id LIMIT ?",
-                (max(1,min(10,int(limit))),),
+                "SELECT signal_id,payload_json FROM signal_delivery_outbox "
+                "WHERE status='PENDING' AND created_at_ms>=? ORDER BY created_at_ms,signal_id LIMIT ?",
+                (now-300_000,max(1,min(10,int(limit)))),
             ).fetchall()
         cards=[]
         for signal_id,payload in rows:
