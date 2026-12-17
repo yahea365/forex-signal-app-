@@ -6,6 +6,7 @@ from pathlib import Path
 from threading import RLock, Thread, Event
 from typing import Any
 import copy
+import hashlib
 import json
 import sys
 import time
@@ -1780,7 +1781,13 @@ def scan_v3_now():
                 "entry": (signal or {}).get("entry"),
                 "stop_loss": (signal or {}).get("stop_loss"),
                 "take_profits": (signal or {}).get("take_profits", []),
-                "signal_id": f"v3:{symbol}:{horizon}:{result.get('generated_at','')}",
+                "signal_id": "v3:" + hashlib.sha256(json.dumps({
+                    "symbol": symbol, "horizon": horizon,
+                    "side": (signal or {}).get("direction"),
+                    "entry": (signal or {}).get("entry"),
+                    "stop_loss": (signal or {}).get("stop_loss"),
+                    "take_profits": (signal or {}).get("take_profits", []),
+                }, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest(),
                 "v3_signal": signal,
             }
         audit_symbols[symbol] = modes
