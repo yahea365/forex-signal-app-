@@ -1,8 +1,7 @@
 """Eight isolated research engines. Every output is RESEARCH_ONLY, never an order."""
 from __future__ import annotations
-from math import sqrt
 from statistics import mean, pstdev
-from typing import Any
+from math import sqrt
 
 def _ema(values: list[float], period: int) -> float | None:
     if len(values) < period: return None
@@ -23,6 +22,33 @@ def _rsi(values: list[float], period: int=14) -> float | None:
 def _result(engine_id: str, symbol: str, horizon: str, status: str, facts: dict) -> dict:
     return {"engine_id":engine_id,"symbol":symbol,"horizon":horizon,"status":status,
             "evidence_state":"RESEARCH_ONLY","decision":"OBSERVE_ONLY","facts":facts}
+
+def _ar1_walk_forward(closes: list[float]) -> dict:
+    returns=[closes[i]/closes[i-1]-1 for i in range(1,len(closes)) if closes[i-1]>0]
+    if len(returns)<60:
+        return {"status":"INSUFFICIENT_DATA","observations":len(returns),"model":"AR1_RESEARCH_BASELINE"}
+    split=max(40,int(len(returns)*0.70))
+    pairs=[(returns[i-1],returns[i]) for i in range(1,split)]
+    xs=[p[0] for p in pairs]; ys=[p[1] for p in pairs]
+    mx,my=mean(xs),mean(ys)
+    variance=sum((x-mx)**2 for x in xs)
+    beta=(sum((x-mx)*(y-my) for x,y in pairs)/variance) if variance>1e-18 else 0.0
+    alpha=my-beta*mx
+    actual=returns[split:]
+    predicted=[alpha+beta*returns[i-1] for i in range(split,len(returns))]
+    errors=[p-y for p,y in zip(predicted,actual)]
+    baseline_errors=[-y for y in actual]
+    mae=mean(abs(x) for x in errors)
+    rmse=sqrt(mean(x*x for x in errors))
+    baseline_mae=mean(abs(x) for x in baseline_errors)
+    directional=sum((p>0)==(y>0) for p,y in zip(predicted,actual))/len(actual) if actual else None
+    return {"status":"OOS_EVALUATED" if len(actual)>=30 else "INSUFFICIENT_OOS_SAMPLES",
+            "model":"AR1_RESEARCH_BASELINE","model_version":"0.1.0",
+            "training_samples":len(pairs),"oos_samples":len(actual),
+            "alpha":alpha,"beta":beta,"oos_mae":mae,"oos_rmse":rmse,
+            "zero_return_baseline_mae":baseline_mae,"directional_accuracy":directional,
+            "beats_zero_return_mae":mae<baseline_mae,
+            "probabilities_calibrated":False,"approval":"NOT_APPROVED_RESEARCH_ONLY"}
 
 def run_engines(symbol: str, bars: dict[str,list[dict]], context: dict | None=None) -> list[dict]:
     context=context or {}
@@ -48,13 +74,10 @@ def run_engines(symbol: str, bars: dict[str,list[dict]], context: dict | None=No
     r=_rsi(a)
     outputs.append(_result("TECH_REVERSAL",symbol,"SCALP","AVAILABLE" if r is not None else "INSUFFICIENT_DATA",
         {"rsi14":r,"observation":"OVERSOLD_WATCH" if r is not None and r<30 else "OVERBOUGHT_WATCH" if r is not None and r>70 else "NEUTRAL_OR_UNKNOWN"}))
-    # 5. Statistical baseline: descriptive one-step return distribution, not calibrated forecast.
+    # 5. Statistical model research: AR(1) with strict chronological 70/30 holdout.
     a=[x["close"] for x in (h1 or m15)]
-    returns=[(a[i]/a[i-1]-1) for i in range(1,len(a)) if a[i-1]>0]
-    mu=mean(returns) if returns else None
-    sigma=pstdev(returns) if len(returns)>1 else None
-    outputs.append(_result("FORECAST_STATISTICAL",symbol,"SWING","AVAILABLE" if len(returns)>=30 else "INSUFFICIENT_DATA",
-        {"observations":len(returns),"mean_return_per_bar":mu,"return_std_per_bar":sigma,"method":"historical descriptive moments; not calibrated; no directional probability"}))
+    ar1=_ar1_walk_forward(a)
+    outputs.append(_result("FORECAST_STATISTICAL",symbol,"SWING",ar1["status"],ar1))
     # 6. AI forecast deliberately remains unavailable until a versioned, OOS-validated model is supplied.
     outputs.append(_result("FORECAST_AI",symbol,"MULTI_DAY","NOT_CONFIGURED",
         {"model_id":None,"reason":"No signed model artifact with verified out-of-sample evidence is configured."}))
