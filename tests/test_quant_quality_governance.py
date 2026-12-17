@@ -42,9 +42,11 @@ def test_promotion_requires_all_gates_and_corroboration():
               "contributing_engines": ["MOTOR_A", "MOTOR_B"]}
     result = rule.evaluate(signal, {"session_ok": True, "gates_blocked": False})
     assert result["status"] == "ACTIVE"
-    blocked = rule.evaluate(signal, {"session_ok": False, "gates_blocked": False})
-    assert blocked["status"] == "WATCHLIST"
-    assert "session_ok" in blocked["failed"]
+    closed_session = rule.evaluate(signal, {"session_ok": False, "gates_blocked": False})
+    assert closed_session["status"] == "ACTIVE"
+    assert closed_session["checks"]["session_context_open"] is False
+    assert closed_session["advisory"] == ["SESSION_CONTEXT_CLOSED"]
+    assert "session_context_open" not in closed_session["failed"]
 
 
 def test_direction_diagnostic_flags_one_sided_generation(tmp_path):
