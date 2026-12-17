@@ -58,7 +58,8 @@ class EliaQuantReadOnlyClient:
     def candles(self, symbol: str, timeframe: str, limit: int = 300) -> dict:
         symbol = symbol.upper()
         timeframe = timeframe.upper()
-        if symbol not in {"EURUSD", "GBPUSD"}:
+        price_decimals = {"EURUSD": 5, "GBPUSD": 5, "USDJPY": 3}.get(symbol)
+        if price_decimals is None:
             raise DataProviderError(f"{symbol} is not available from the verified read-only API.")
         if timeframe not in {"M5", "M15", "H1", "H4", "D1"}:
             raise ValueError("Unsupported timeframe.")
@@ -78,8 +79,11 @@ class EliaQuantReadOnlyClient:
                 o,h,l,c=(float(row[k]) for k in ("open","high","low","close"))
             except (TypeError, ValueError, KeyError, OverflowError):
                 raise DataProviderError("Malformed OHLC candle.") from None
-            if ts <= previous or ts <= 0 or min(o,h,l,c) <= 0 or h < max(o,l,c) or l > min(o,h,c):
+            if (ts <= previous or ts <= 0 or min(o,h,l,c) <= 0
+                    or h < max(o,l,c) or l > min(o,h,c)):
                 raise DataProviderError("Candle chronology or OHLC integrity check failed.")
+            if any(abs(value - round(value, price_decimals)) > 1e-8 for value in (o,h,l,c)):
+                raise DataProviderError(f"{symbol} price precision does not match the verified quote convention.")
             if row.get("complete") is False:
                 continue
             clean.append({"ts":ts,"open":o,"high":h,"low":l,"close":c,"complete":True})
