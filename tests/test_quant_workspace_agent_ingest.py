@@ -12,6 +12,7 @@ client=TestClient(quant_api.app,base_url="https://elia-staging.example.test")
 def setup_ingest(tmp_path,monkeypatch):
     monkeypatch.setenv("ELIA_RESEARCH_INGEST_TOKEN","test-ingest-token")
     monkeypatch.setattr(quant_api,"_WORKSPACE_AGENT_CARDS_PATH",tmp_path/"agent-cards.json")
+    monkeypatch.setattr(quant_api,"_WORKSPACE_AGENT_HISTORY_PATH",tmp_path/"agent-history.json")
 
 
 def full_cards():
@@ -68,3 +69,40 @@ def test_workspace_agent_cards_endpoint_filters_symbol_and_returns_wait_when_emp
     filtered=client.get("/api/quant/research-agent/cards?symbol=GBPUSD")
     assert len(filtered.json()["cards"])==4
     assert {c["symbol"] for c in filtered.json()["cards"]}=={"GBPUSD"}
+
+
+
+def test_workspace_agent_ingest_persists_all_three_signal_tiers_and_history(tmp_path,monkeypatch):
+    setup_ingest(tmp_path,monkeypatch)
+    now=int(time.time()*1000)
+    demo_signals=[
+        {"signal_id":"strong-1","symbol":"EURUSD","horizon":"SCALP","direction":"BUY",
+         "entry":1.0800,"stop_loss":1.0790,"take_profits":[1.0810,1.0820],
+         "meta_state":"ACTIVE","execution_enabled":False},
+        {"signal_id":"valid-1","symbol":"GBPUSD","horizon":"SWING","direction":"SELL",
+         "entry":1.2700,"stop_loss":1.2750,"take_profits":[1.2650],
+         "meta_state":"WATCHLIST","execution_enabled":False},
+        {"signal_id":"forming-1","symbol":"USDJPY","horizon":"REVERSAL","direction":"BUY",
+         "entry":155.0,"stop_loss":154.8,"take_profits":[155.2],
+         "meta_state":"RESEARCH_ONLY","execution_enabled":False},
+    ]
+    body=payload()
+    body.update({"generated_at_ms":now,"active_signals":demo_signals,
+                 "signal_feed_available":True,"protection_alerts":[],"signal_reviews":[],
+                 "execution_enabled":False})
+    response=client.post("/api/quant/research-agent/ingest",json=body,
+        headers={"X-Elia-Research-Ingest":"test-ingest-token"})
+    assert response.status_code==200, response.text
+    assert response.json()["stored_signals"]==3
+    cards=client.get("/api/quant/research-agent/cards").json()
+    assert len(cards["active_signals"])==3
+    assert {x["tier"] for x in cards["active_signals"]}=={"STRONG","VALID","FORMING"}
+    history=client.get("/api/quant/research-agent/history?limit=100").json()
+    by_id={x["signal_id"]:x for x in history["signals"]}
+    assert by_id["strong-1"]["status"]=="ACTIVE"
+    assert by_id["strong-1"]["data"]["tier_index"]==1
+    assert by_id["valid-1"]["status"]=="WATCHLIST"
+    assert by_id["valid-1"]["data"]["tier_index"]==2
+    assert by_id["forming-1"]["status"]=="RESEARCH_ONLY"
+    assert by_id["forming-1"]["data"]["tier_index"]==3
+    assert history["execution_enabled"] is False
