@@ -58,16 +58,20 @@ def test_runner_persists_results_and_only_sends_new_core_signals(tmp_path):
     assert store.summary()["backtests"]==2
 
 
-def test_no_new_signal_means_no_telegram_message(tmp_path):
+def test_workspace_demo_candidates_are_delivered_when_core_feed_has_no_active_signals(tmp_path):
     settings=Settings(readonly_base_url="https://example.test",readonly_token="test-token",
         database_path=str(tmp_path/"agent.sqlite3"),dry_run=False,telegram_enabled=True,
         signal_sink_enabled=True,signal_sink_url="https://app.example/api/quant/research-agent/signals",
         signal_sink_token="separate-token",symbols=("EURUSD",),timeframes=("M15",))
     app_scan={"status":"WAIT","summary":{"signals":0,"waiting":2},"symbols":{},
         "audit":{"new_signal_events":0,"created_signals":[]},"execution_enabled":False}
+    sent=[]
     with mock.patch("workspace_agent.runner.fetch_elia_quant_signals",return_value=app_scan):
-        result=run_once(settings,client=FakeClient(),sender=lambda _:(_ for _ in ()).throw(AssertionError("must not send")))
-    assert result["delivery"]["status"]=="no_new_signal"
+        result=run_once(settings,client=FakeClient(),
+            sender=lambda message:(sent.append(message) or {"status":"sent"}))
+    assert result["delivery"]["status"]=="sent"
+    assert sent and "RESEARCH_ONLY" in sent[0]
+    assert "رده" in sent[0]
 
 
 def test_telegram_failure_does_not_abort_or_mark_scan_failed(tmp_path):
