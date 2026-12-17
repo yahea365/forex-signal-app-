@@ -24,8 +24,7 @@ android {
         versionName fxVersionName
         resValue 'string', 'app_name', fxAppName
         buildConfigField 'String', 'APP_LABEL', '"' + fxAppName.replace('\\', '\\\\').replace('"', '\\"') + '"'
-        // v0.3.2 keeps the latest valid statistical and AI forecasts visible during background refresh.
-        buildConfigField 'String', 'FX_API_BASE_URL', '"'+onlineApiBaseUrl.replace('\\', '\\\\').replace('"', '\\"')+'"'
+        buildConfigField 'String', 'FX_API_BASE_URL', '"' + onlineApiBaseUrl.replace('\\', '\\\\').replace('"', '\\"') + '"'
     }
 
     buildFeatures { buildConfig true }
@@ -47,14 +46,14 @@ android {
     }
 
     signingConfigs {
-        // Explicitly include both legacy JAR (v1) and APK Signature Scheme v2 signatures.
-        // This improves installer compatibility across Android OEM package parsers.
-        // Installer compatibility pass: explicitly enable v1-v4 signature schemes for supported Android installers.
+        // Direct-download APK: use broadly compatible v1/v2/v3 signatures.
+        // V4 requires a companion .idsig file for incremental installation;
+        // it is intentionally disabled for a single-file APK download.
         debug {
             enableV1Signing true
             enableV2Signing true
             enableV3Signing true
-            enableV4Signing true
+            enableV4Signing false
         }
     }
 
@@ -62,12 +61,10 @@ android {
         debug { applicationIdSuffix '.debug'; versionNameSuffix '-debug' }
         release {
             minifyEnabled false
-            // Signed with the standard local debug key for a directly installable test APK.
             signingConfig signingConfigs.debug
         }
     }
 }
-
 
 dependencies {
     implementation 'androidx.work:work-runtime:2.9.1'
