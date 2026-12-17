@@ -275,7 +275,7 @@ body[data-theme="light-premium"] .theme-picker select{background:#fff;color:#172
 <h2 class="section" data-screen="charts">نمودار زنده و کندل‌ها</h2>
 <section class="panel" id="chartPanel" data-screen="charts">
   <div class="chart-toolbar">
-    <label>جفت‌ارز <select id="chartSymbol"><option value="EURUSD">EUR/USD</option><option value="GBPUSD">GBP/USD</option></select></label>
+    <label>جفت‌ارز <select id="chartSymbol"><option value="EURUSD">EUR/USD</option><option value="GBPUSD">GBP/USD</option><option value="USDJPY">USD/JPY</option></select></label>
     <label>بازه <select id="chartTimeframe"><option>M5</option><option selected>M15</option><option>H1</option><option>H4</option><option>D1</option></select></label>
     <button class="btn secondary" id="refreshChart" type="button">به‌روزرسانی نمودار</button>
     <label class="chart-signal-toggle"><input id="chartSignalsToggle" type="checkbox"> <span>نمایش سیگنال‌ها روی نمودار</span></label>
@@ -296,7 +296,19 @@ body[data-theme="light-premium"] .theme-picker select{background:#fff;color:#172
   <div class="chart-zoom"><button type="button" data-chart-zoom="out" data-chart-id="gbpCandleChart" aria-label="کوچک‌نمایی">−</button><button type="button" data-chart-zoom="reset" data-chart-id="gbpCandleChart">بازنشانی زوم</button><button type="button" data-chart-zoom="in" data-chart-id="gbpCandleChart" aria-label="بزرگ‌نمایی">+</button><span>زوم لمسی و حرکتی فعال است.</span></div><div class="chart-scroll"><svg id="gbpCandleChart" viewBox="0 0 900 340" role="img" aria-label="نمودار کندل‌های GBP/USD" preserveAspectRatio="none"></svg></div>
   <div class="chart-legend"><span>■ صعودی</span><span>■ نزولی</span><span>کندل‌های بسته و تأییدشده</span></div>
 </section>
-<h2 class="section" data-screen="resistance">حمایت و مقاومت در تمام تایم‌فریم‌های پشتیبانی‌شده</h2><section class="panel" id="structurePanel" data-screen="resistance"><div class="info">سطوح فقط از کندل‌های بسته و معتبر محاسبه می‌شوند. اگر داده یک بازه ناقص یا قدیمی باشد، همان بازه «در انتظار داده معتبر» می‌ماند و سطح ساختگی نمایش داده نمی‌شود.</div><div class="sr-symbol"><h3>EUR/USD</h3><div class="chart-meta" id="structureMeta">در انتظار داده معتبر…</div><div id="eurSrAll"></div></div><div class="sr-symbol"><h3>GBP/USD</h3><div class="chart-meta" id="gbpStructureMeta">در انتظار داده معتبر…</div><div id="gbpSrAll"></div></div></section>
+<section class="panel" id="ujChartPanel" data-screen="charts">
+  <h3>نمودار زنده ین ژاپن · USD/JPY</h3>
+  <div class="chart-toolbar">
+    <label>بازه ین <select id="ujChartTimeframe"><option>M5</option><option selected>M15</option><option>H1</option><option>H4</option><option>D1</option></select></label>
+    <button class="btn secondary" id="refreshUjChart" type="button">به‌روزرسانی نمودار ین</button>
+    <label class="chart-signal-toggle"><input id="ujChartSignalsToggle" type="checkbox"> <span>نمایش سیگنال‌های ین</span></label>
+  </div>
+  <div class="market-structure-badge unknown" id="ujMarketStructure" role="status" aria-live="polite"><span class="ms-kicker">ساختار بازار · MARKET STRUCTURE</span><strong>نامعلوم · UNKNOWN</strong><small>در انتظار کندل بسته و معتبر</small></div>
+  <div class="chart-meta" id="ujChartMeta">در انتظار کندل معتبر از سرور…</div>
+  <div class="chart-zoom"><button type="button" data-chart-zoom="out" data-chart-id="ujCandleChart">−</button><button type="button" data-chart-zoom="reset" data-chart-id="ujCandleChart">بازنشانی زوم</button><button type="button" data-chart-zoom="in" data-chart-id="ujCandleChart">+</button><span>کندل‌های بسته و معتبر USD/JPY</span></div>
+  <div class="chart-scroll"><svg id="ujCandleChart" viewBox="0 0 900 340" role="img" aria-label="نمودار کندل‌های USD/JPY" preserveAspectRatio="none"></svg></div>
+</section>
+<h2 class="section" data-screen="resistance">حمایت و مقاومت در تمام تایم‌فریم‌های پشتیبانی‌شده</h2><section class="panel" id="structurePanel" data-screen="resistance"><div class="info">سطوح فقط از کندل‌های بسته و معتبر محاسبه می‌شوند. اگر داده یک بازه ناقص یا قدیمی باشد، همان بازه «در انتظار داده معتبر» می‌ماند و سطح ساختگی نمایش داده نمی‌شود.</div><div class="sr-symbol"><h3>EUR/USD</h3><div class="chart-meta" id="structureMeta">در انتظار داده معتبر…</div><div id="eurSrAll"></div></div><div class="sr-symbol"><h3>GBP/USD</h3><div class="chart-meta" id="gbpStructureMeta">در انتظار داده معتبر…</div><div id="gbpSrAll"></div></div><div class="sr-symbol"><h3>USD/JPY</h3><div class="chart-meta" id="ujStructureMeta">در انتظار داده معتبر…</div><div id="ujSrAll"></div></div></section>
 <h2 class="section" data-screen="news">تقویم اخبار اقتصادی</h2><section class="panel" id="macroNewsPanel" data-screen="news"><div class="chart-meta" id="dxyStatus">DXY در انتظار داده معتبر…</div><div class="chart-meta" id="macroNewsMeta">در انتظار تقویم اقتصادی…</div><div id="macroNewsList" class="history-meta"></div><div class="footer">منبع: XOOMAR و برنامه‌های رسمی نهادهای آمریکا؛ این تقویم جایگزین پوشش کامل اخبار EUR و GBP نیست.</div></section>
 <h2 class="section" data-screen="dxy">شاخص دلار آمریکا · DXY</h2>
 <section class="panel" id="dxyDashboard" data-screen="dxy">
@@ -608,7 +620,7 @@ async function loadChartMarketStructure(symbol,timeframe,badgeId){
 }
 async function loadOneChart(symbol, timeframe, svgId, metaId){
  const meta=$(metaId);meta.textContent='در حال دریافت کندل‌های '+symbol+' · '+timeframe+'…';
- const badgeId=symbol==='EURUSD'?'eurMarketStructure':'gbpMarketStructure';
+ const badgeId=symbol==='EURUSD'?'eurMarketStructure':symbol==='GBPUSD'?'gbpMarketStructure':'ujMarketStructure';
  try{
   const d=await api('/api/market-candles?symbol='+encodeURIComponent(symbol)+'&timeframe='+encodeURIComponent(timeframe));
   drawCandlestickChart(svgId,metaId,{...d,symbol,timeframe});
@@ -619,20 +631,22 @@ async function loadBothCharts(){
  if(!localStorage.getItem('fx_access_token'))return;
  await Promise.all([
   loadOneChart('EURUSD',$('chartTimeframe').value,'candleChart','chartMeta'),
-  loadOneChart('GBPUSD',$('gbpChartTimeframe').value,'gbpCandleChart','gbpChartMeta')
+  loadOneChart('GBPUSD',$('gbpChartTimeframe').value,'gbpCandleChart','gbpChartMeta'),
+  loadOneChart('USDJPY',$('ujChartTimeframe').value,'ujCandleChart','ujChartMeta')
  ]);
 }
 const chartSignalsToggle=$('chartSignalsToggle');chartSignalsToggle.checked=chartSignalsEnabled('EURUSD');chartSignalsToggle.addEventListener('change',()=>{localStorage.setItem(chartSignalPreferenceKeyFor('EURUSD'),chartSignalsToggle.checked?'on':'off');loadOneChart('EURUSD',$('chartTimeframe').value,'candleChart','chartMeta')});
+const ujChartSignalsToggle=$('ujChartSignalsToggle');ujChartSignalsToggle.checked=chartSignalsEnabled('USDJPY');ujChartSignalsToggle.addEventListener('change',()=>{localStorage.setItem(chartSignalPreferenceKeyFor('USDJPY'),ujChartSignalsToggle.checked?'on':'off');loadOneChart('USDJPY',$('ujChartTimeframe').value,'ujCandleChart','ujChartMeta')});
 const gbpChartSignalsToggle=$('gbpChartSignalsToggle');gbpChartSignalsToggle.checked=chartSignalsEnabled('GBPUSD');gbpChartSignalsToggle.addEventListener('change',()=>{localStorage.setItem(chartSignalPreferenceKeyFor('GBPUSD'),gbpChartSignalsToggle.checked?'on':'off');loadOneChart('GBPUSD',$('gbpChartTimeframe').value,'gbpCandleChart','gbpChartMeta')});
-$('chartTimeframe').addEventListener('change',()=>{loadOneChart('EURUSD',$('chartTimeframe').value,'candleChart','chartMeta');loadMarketStructure()});
+$('chartTimeframe').addEventListener('change',()=>{const symbol=$('chartSymbol').value;loadOneChart(symbol,$('chartTimeframe').value,'candleChart','chartMeta');loadMarketStructure()});$('chartSymbol').addEventListener('change',()=>{loadOneChart($('chartSymbol').value,$('chartTimeframe').value,'candleChart','chartMeta')});
 $('gbpChartTimeframe').addEventListener('change',()=>{loadOneChart('GBPUSD',$('gbpChartTimeframe').value,'gbpCandleChart','gbpChartMeta');loadMarketStructure()});
-$('refreshChart').addEventListener('click',()=>loadOneChart('EURUSD',$('chartTimeframe').value,'candleChart','chartMeta'));
-$('refreshGbpChart').addEventListener('click',()=>loadOneChart('GBPUSD',$('gbpChartTimeframe').value,'gbpCandleChart','gbpChartMeta'));
+$('refreshChart').addEventListener('click',()=>loadOneChart($('chartSymbol').value,$('chartTimeframe').value,'candleChart','chartMeta'));
+$('refreshGbpChart').addEventListener('click',()=>loadOneChart('GBPUSD',$('gbpChartTimeframe').value,'gbpCandleChart','gbpChartMeta'));$('ujChartTimeframe').addEventListener('change',()=>loadOneChart('USDJPY',$('ujChartTimeframe').value,'ujCandleChart','ujChartMeta'));$('refreshUjChart').addEventListener('click',()=>loadOneChart('USDJPY',$('ujChartTimeframe').value,'ujCandleChart','ujChartMeta'));
 
 async function loadMarketStructure(){
  const tfs=['M5','M15','H1','H4','D1'];
- const fmt=v=>v==null?'—':Number(v).toFixed(5);
- const zones=items=>Array.isArray(items)&&items.length?items.map(z=>'<div class="card"><strong>'+fmt(z.lower)+' – '+fmt(z.upper)+'</strong><div>قدرت: '+esc(z.strength)+' · برخورد: '+Number(z.touches||0)+' · فاصله: '+esc(z.distance_atr)+' ATR</div></div>').join(''):'<div class="empty">زون تأییدشده‌ای در داده فعلی یافت نشد</div>';
+ const fmt=(v,symbol='EURUSD')=>v==null?'—':Number(v).toFixed(symbol.endsWith('JPY')?3:5);
+ const zones=items=>Array.isArray(items)&&items.length?items.map(z=>'<div class="card"><strong>'+fmt(z.lower,symbol)+' – '+fmt(z.upper,symbol)+'</strong><div>قدرت: '+esc(z.strength)+' · برخورد: '+Number(z.touches||0)+' · فاصله: '+esc(z.distance_atr)+' ATR</div></div>').join(''):'<div class="empty">زون تأییدشده‌ای در داده فعلی یافت نشد</div>';
  async function symbolView(symbol,metaId,containerId){
   const host=$(containerId);host.innerHTML='';$(metaId).textContent='در حال بررسی '+symbol+' در '+tfs.length+' تایم‌فریم…';
   const results=await Promise.all(tfs.map(async tf=>{try{return {tf:tf,data:await api('/api/market-structure?symbol='+symbol+'&timeframe='+tf)}}catch(e){return {tf:tf,error:e.message}}}));
@@ -640,11 +654,11 @@ async function loadMarketStructure(){
   host.innerHTML=results.map(({tf,data,error})=>{
    if(error||!data||!data.valid)return '<section class="sr-timeframe"><h4>'+tf+'</h4><div class="info">'+esc((data&&data.message)||error||'داده معتبر موجود نیست')+'</div></section>';
    valid++;
-   return '<section class="sr-timeframe"><h4>'+tf+' · '+esc(data.source||'منبع زنده')+'</h4><div class="chart-meta">قیمت بسته‌شدن: '+fmt(data.last_close)+' · ATR: '+fmt(data.atr)+'</div><div class="grid"><div class="card"><strong>حمایت نزدیک</strong><div>'+fmt(data.support)+'</div>'+zones(data.support_zones)+'</div><div class="card"><strong>مقاومت نزدیک</strong><div>'+fmt(data.resistance)+'</div>'+zones(data.resistance_zones)+'</div></div></section>';
+   return '<section class="sr-timeframe"><h4>'+tf+' · '+esc(data.source||'منبع زنده')+'</h4><div class="chart-meta">قیمت بسته‌شدن: '+fmt(data.last_close,symbol)+' · ATR: '+fmt(data.atr,symbol)+'</div><div class="grid"><div class="card"><strong>حمایت نزدیک</strong><div>'+fmt(data.support,symbol)+'</div>'+zones(data.support_zones)+'</div><div class="card"><strong>مقاومت نزدیک</strong><div>'+fmt(data.resistance,symbol)+'</div>'+zones(data.resistance_zones)+'</div></div></section>';
   }).join('');
   $(metaId).textContent=symbol+' · '+valid+' از '+tfs.length+' تایم‌فریم دارای داده معتبر';
  }
- await Promise.all([symbolView('EURUSD','structureMeta','eurSrAll'),symbolView('GBPUSD','gbpStructureMeta','gbpSrAll')]);
+ await Promise.all([symbolView('EURUSD','structureMeta','eurSrAll'),symbolView('GBPUSD','gbpStructureMeta','gbpSrAll'),symbolView('USDJPY','ujStructureMeta','ujSrAll')]);
 }
 function numericNewsValue(value){if(value===null||value===undefined||value===''||String(value).trim()==='—')return null;const raw=String(value).replace(/,/g,'').replace(/[−–]/g,'-').trim(),n=parseFloat(raw);if(!Number.isFinite(n))return null;const suffix=raw.match(/\s*([KMB])\b/i)?.[1]?.toUpperCase();return n*(suffix==='K'?1e3:suffix==='M'?1e6:suffix==='B'?1e9:1)}
 function classifyNewsImpact(event){
