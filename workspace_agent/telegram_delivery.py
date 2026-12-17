@@ -18,6 +18,28 @@ class _NoRedirect(HTTPRedirectHandler):
 def _safe_open(request, timeout):
     return build_opener(_NoRedirect()).open(request, timeout=timeout)
 
+def _split_messages(message: str, max_chars: int = 3900) -> list[str]:
+    """Split long research reports at line boundaries under Telegram's message limit."""
+    chunks: list[str] = []
+    current = ""
+    for line in message.splitlines(keepends=True):
+        while len(line) > max_chars:
+            if current:
+                chunks.append(current)
+                current = ""
+            chunks.append(line[:max_chars])
+            line = line[max_chars:]
+        if len(current) + len(line) > max_chars:
+            if current:
+                chunks.append(current)
+            current = line
+        else:
+            current += line
+    if current:
+        chunks.append(current)
+    return chunks or [message[:max_chars]]
+
+
 def send_research_report(
     message: str,
     *,
@@ -40,19 +62,20 @@ def send_research_report(
         raise TelegramDeliveryError("Telegram delivery is enabled but credentials are missing.")
     if not isinstance(message, str) or not message.strip():
         raise ValueError("Research report message must be a non-empty string.")
-    if len(message) > 4096:
-        raise ValueError("Telegram report exceeds the 4096-character message limit.")
-
-    payload = json.dumps({"chat_id": chat_id, "text": message}).encode("utf-8")
-    request = Request(
-        f"https://api.telegram.org/bot{token}/sendMessage",
-        data=payload,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
+    messages = _split_messages(message)
     try:
-        with opener(request, timeout=10) as response:
-            result = json.loads(response.read().decode("utf-8"))
+        for part in messages:
+            payload = json.dumps({"chat_id": chat_id, "text": part}).encode("utf-8")
+            request = Request(
+                f"https://api.telegram.org/bot{token}/sendMessage",
+                data=payload,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with opener(request, timeout=10) as response:
+                result = json.loads(response.read().decode("utf-8"))
+            if not isinstance(result, dict) or result.get("ok") is not True:
+                raise TelegramDeliveryError("Telegram rejected the research report.")
     except HTTPError as exc:
         # Telegram's JSON description is useful for fixing chat/token issues;
         # never surface the request URL, which contains the bot token.
@@ -65,6 +88,4 @@ def send_research_report(
     except (URLError, TimeoutError, OSError, ValueError) as exc:
         raise TelegramDeliveryError(f"Telegram delivery request failed ({type(exc).__name__}).") from None
 
-    if not isinstance(result, dict) or result.get("ok") is not True:
-        raise TelegramDeliveryError("Telegram rejected the research report.")
     return {"status": "sent"}
