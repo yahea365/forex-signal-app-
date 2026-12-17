@@ -28,7 +28,7 @@ def test_dashboard_displays_both_scan_and_signal_history():
     assert 'id="signalHistory"' in html
     assert "'/api/scans?limit=20'" in html
     assert "'/api/history/review?limit=20'" in html
-    assert 'CLOSED_OHLC_PROXY' in html
+    assert 'eliaSignalOutcomeBadge' in html
 
 
 def test_service_worker_precaches_the_actual_manifest_route_and_avoids_api_cache():
