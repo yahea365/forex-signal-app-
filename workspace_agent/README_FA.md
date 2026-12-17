@@ -81,3 +81,12 @@ python -m workspace_agent.cli run
 
 ## وضعیت علمی و مرزهای ایمنی
 هیچ اتصال broker، MT4، VPS یا order placement وجود ندارد. اجرای خودکار معامله غیرفعال می‌ماند. عنوان METHOD-008 تا METHOD-012 حدس زده نمی‌شود و روش‌های نظری اثبات‌شده معرفی نمی‌شوند. پذیرش علمی هر روش به پنج gate ریاضی، آماری، OOS، زمانی و اقتصادی پس از spread/commission/slippage/swap و تأیید انسانی نیاز دارد.
+
+
+## اتصال واقعی به ELIA QUANT staging (تغییر مسیر API)
+
+- داده و زمینه بازار از `GET /api/quant/research-agent/snapshot` دریافت می‌شود؛ Worker فقط از snapshot معتبر و cacheشده ELIA QUANT استفاده می‌کند.
+- وضعیت سیگنال‌های موتور اصلی از `GET /api/quant/research-agent/signals` خوانده می‌شود؛ Worker اسکن عملیاتی را از راه API تحریک نمی‌کند و فقط `meta_decision.state=ACTIVE` را می‌پذیرد.
+- هر دو مسیر با هدر محدود `X-Elia-Research-Agent` احراز هویت می‌شوند.
+- کارت‌های مشاهده‌ای مستقل از مسیر `POST /api/quant/research-agent/ingest` با هدر جداگانه `X-Elia-Research-Ingest` ثبت می‌شوند و از `GET /api/quant/research-agent/cards` برای UI خوانده می‌شوند.
+- کارت‌های Worker همیشه `RESEARCH_ONLY` و `OBSERVE_ONLY` هستند؛ فقط سیگنال ACTIVE موتور اصلی می‌تواند به کانال اعلان برود. هیچ مسیر سفارش یا اجرای خودکار وجود ندارد.
