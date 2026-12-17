@@ -200,8 +200,8 @@ def save_workspace_agent_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
             except (TypeError, ValueError):
                 stored = {}
             stored["review"] = review
-            conn.execute("UPDATE workspace_agent_signals SET payload_json=?,last_seen_ms=? WHERE signal_id=?",
-                (json.dumps(stored,ensure_ascii=False,separators=(",",":")),generated_at_ms,signal_id))
+            conn.execute("UPDATE workspace_agent_signals SET payload_json=? WHERE signal_id=?",
+                (json.dumps(stored,ensure_ascii=False,separators=(",",":")),signal_id))
         for alert in protection_alerts:
             if not isinstance(alert, dict):
                 continue
