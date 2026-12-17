@@ -15,7 +15,7 @@ def build_report(run_id: int, results: list[dict], context: dict | None=None, ba
             elif item["engine_id"]=="TECH_REVERSAL":
                 summary=f"RSI14={facts.get('rsi14')}"
             elif item["engine_id"]=="FORECAST_STATISTICAL":
-                summary=f"n={facts.get('observations')} mean/bar={facts.get('mean_return_per_bar')}"
+                summary=f"OOS_n={facts.get('oos_samples')} MAE={facts.get('oos_mae')} beats_zero={facts.get('beats_zero_return_mae')}"
             else:
                 summary=f"status={item['status']}"
             lines.append(f"- {item['engine_id']}: {summary} [{item['evidence_state']}]")
