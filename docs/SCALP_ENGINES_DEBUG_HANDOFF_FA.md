@@ -170,7 +170,7 @@ Pair config:
 7. **Confirmation logic:** min_confirmations=1 باعث می‌شود فقط یک تأیید کافی باشد؛ volume در FX ممکن است tick-volume باشد، نه حجم متمرکز بازار.
 8. **Risk/target asymmetry:** TP/SL از ATR مستقل clamp می‌شوند؛ بررسی کنید پس از clamp، نسبت واقعی و spread-adjusted reward/risk کافی است یا خیر.
 9. **Tracker execution semantics:** trailing و break-even روی tick quote shadow شبیه‌سازی می‌شوند؛ رفتار در gap، جهش قیمت، persistence failure و چند worker همزمان بررسی شود.
-10. **ModelGate naming:** positive class ratio با win rate معاملاتی یکی نیست؛ معیار پذیرش مدل باید با تعریف label و payoff هماهنگ شود.
+10. **ModelGate prevalence:** positive class ratio فقط توصیفی است و در پذیرش مدل دخالت ندارد؛ معیارهای کیفیت Brier، ROC-AUC، OOS و حداقل نمونه هر دو کلاس‌اند.
 11. **Scalp pair coverage:** کد کلاسیک سه جفت را فعال می‌کند، اما این به‌تنهایی اثبات کیفیت/تأیید USDJPY یا EURUSD/GBPUSD نیست.
 12. **No operational promotion:** هیچ تغییر پژوهشی نباید candidate را به result.signals یا order routing وصل کند مگر بعد از gateهای مستقل و مجوز صریح.
 
@@ -209,7 +209,7 @@ Pair config:
 ### اصلاحات اعمال‌شده در head فعلی PR #149
 - parser خبرهای High Impact، `event_at_ms` را به‌عنوان epoch milliseconds و timestampهای عمومی را با تشخیص seconds/milliseconds می‌خواند.
 - ScalpBacktest در صورت نبود commission یا slippage، مقادیر net PnL/expectancy را `None` و وضعیت net را `UNAVAILABLE_MISSING_COMMISSION_OR_SLIPPAGE` گزارش می‌کند؛ بنابراین ایراد قدیمی «هزینه گمشده صفر فرض می‌شود و net PnL جعلی گزارش می‌شود» در کد فعلی رفع شده است.
-- ScalpModelGate نسبت کلاس مثبت را با نام صریح `positive_class_rate` گزارش می‌کند، نه `win_rate`. نام قدیمی config فقط alias سازگاری است.
+- ScalpModelGate نسبت کلاس مثبت را با نام صریح `positive_class_rate` گزارش می‌کند، نه `win_rate`. `model_min_win_rate` و `model_min_positive_class_rate` فقط برای سازگاری config باقی مانده‌اند و در پذیرش دخالت ندارند.
 - ScalpModelGate برچسب‌ها را قبل از تبدیل integer اعتبارسنجی می‌کند؛ تنها 0/1 متناهی و آرایه‌های یک‌بعدی هم‌اندازه پذیرفته می‌شوند.
 - ScalpTracker اکنون bid/ask غیرمتناهی (از جمله infinity) را رد می‌کند تا MFE/MAE و state ذخیره‌شده آلوده نشوند.
 
