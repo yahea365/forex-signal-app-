@@ -8,7 +8,7 @@ from typing import Any
 from .quality_governance import VetoBalancer, PromotionRule
 HARD_VETOES = {"INVALID_DIRECTION", "INVALID_ENTRY", "INVALID_STOP", "INVALID_TARGETS", "INVALID_PRICE_DATA", "USDJPY_CALCULATION_QUARANTINE"}
 COUNTERFACTUAL_ONLY_VETOES = {"REGIME_ENGINE_MISMATCH"}
-ADVISORY_WARNINGS = {"LOW_LIQUIDITY_SESSION", "STRONG_MTF_OPPOSITION", "UNRESOLVED_HIGH_IMPACT_RELEASE", "SPREAD_CONSUMES_RISK_BUDGET", "VOLATILITY_DEAD_SCALP_REVIEW"}
+ADVISORY_WARNINGS = {"LOW_LIQUIDITY_SESSION", "STRONG_MTF_OPPOSITION", "UNRESOLVED_HIGH_IMPACT_RELEASE", "SPREAD_CONSUMES_RISK_BUDGET", "VOLATILITY_DEAD_SCALP_REVIEW", "HIDDEN_SELF_HEDGE_WITHIN_SPREAD_REVIEW", "D1_STRONGLY_OPPOSED", "DXY_CONTEXT_CONFLICT"}
 def _number(value: Any) -> float | None:
     try:
         result = float(value)
@@ -175,8 +175,13 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                     # Opposing candidates at effectively the same executable price
                     # are a conflict to review, not proof that both theses are invalid.
                     # Keep both visible to the Observer; neither can be promoted from REVIEW.
-                    left["reasons"].append("HIDDEN_SELF_HEDGE_WITHIN_SPREAD_REVIEW")
-                    right["reasons"].append("HIDDEN_SELF_HEDGE_WITHIN_SPREAD_REVIEW")
+                    hedge_warning = "HIDDEN_SELF_HEDGE_WITHIN_SPREAD_REVIEW"
+                    left["reasons"].append(hedge_warning)
+                    right["reasons"].append(hedge_warning)
+                    left["effective_warnings"].append(hedge_warning)
+                    right["effective_warnings"].append(hedge_warning)
+                    veto_balancer.apply_soft_mode(hedge_warning, a, multiplier=0.5)
+                    veto_balancer.apply_soft_mode(hedge_warning, b, multiplier=0.5)
                     left["decision"] = right["decision"] = "REVIEW"
         active = []
         for candidate in prepared:
