@@ -221,11 +221,9 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                 if _resolved_n < 50:
                     state = "WATCHLIST"
                     reasons.append("REVERSAL_PENDING_50_RESOLVED_SAMPLES")
-            # CORE-SCALP is quarantined in WATCHLIST while its adverse OBSERVER results are investigated.
-            is_core_scalp_quarantined = engine_name == "CORE-SCALP"
-            if is_core_scalp_quarantined and state != "REJECTED":
-                state = "WATCHLIST"
-                reasons.append("CORE_SCALP_QUARANTINE")
+            # CORE-SCALP is not blanket-quarantined. It follows the same evidence
+            # gates as every technical engine; Observer continues tracking its outcomes.
+            is_core_scalp_quarantined = False
             # Evaluate both clean candidates and WATCHLIST candidates. Soft vetoes
             # remain visible and reduce the research risk budget; they do not prevent
             # promotion once the explicit quality checks pass.
@@ -243,13 +241,8 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                         same_side_engines = [str(x.get("motor_id")) for x in (signal.get("motor_observers") or [])
                                              if isinstance(x, dict) and str(x.get("status") or "").upper()
                                              in ("SIGNAL", "ACTIVE", "BUY", "SELL")]
-                    # A quarantined motor remains visible for audit but cannot count as
-                    # independent corroboration for another motor's promotion.
-                    same_side_engines = [
-                        x for x in same_side_engines
-                        if (str(x.get("motor_id") or x.get("engine") or "") if isinstance(x, dict)
-                            else str(x)).upper() != "CORE-SCALP"
-                    ]
+                    # Every independently emitting technical engine counts equally;
+                    # research forecasts, DXY and news context remain non-voting.
                     # PromotionRule reads this field directly; persist the filtered
                     # corroboration set so quarantined motors cannot be counted again.
                     signal["contributing_engines"] = list(same_side_engines)
@@ -266,9 +259,6 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                     signal["promotion"] = promotion
                     if promotion.get("status") == "ACTIVE" and not is_core_scalp_quarantined:
                         state = "ACTIVE"
-                    if is_core_scalp_quarantined:
-                        promotion["status"] = "QUARANTINED"
-                        promotion["failed"] = ["CORE_SCALP_QUARANTINE"]
                     # Keep an otherwise clean candidate visible as ACCEPTED when
                     # promotion evidence is incomplete; never relabel it ACTIVE.
                 except Exception:
