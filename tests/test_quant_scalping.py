@@ -94,6 +94,7 @@ def test_backtest_net_metrics_are_unavailable_when_broker_costs_are_missing():
     assert missing["trade_ledger"][0]["entry_price"] == 1.10054
     assert missing["trade_ledger"][0]["symbol"] == "EURUSD"
     assert missing["trade_ledger"][0]["direction"] == "BUY"
+    assert missing["trade_ledger"][0]["decision_confidence_heuristic"] == 0.7
     assert missing["trade_ledger"][0]["stop_price"] < missing["trade_ledger"][0]["entry_price"]
     assert missing["trade_ledger"][0]["entry_spread_pips"] == 0.8
     assert missing["trade_ledger"][0]["exit_time"]
