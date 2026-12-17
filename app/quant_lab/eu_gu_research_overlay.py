@@ -13,9 +13,9 @@ from zoneinfo import ZoneInfo
 
 PAIR_CONFIG = {
     "EURUSD": {"pip_size": 0.0001, "decimals": 5, "activation": 0.24,
-               "base_rate_key": "EURUSD", "session_zones": ("Europe/London", "America/New_York")},
+               "rate_formula": "ECB_MINUS_FED", "session_zones": ("Europe/London", "America/New_York")},
     "GBPUSD": {"pip_size": 0.0001, "decimals": 5, "activation": 0.26,
-               "base_rate_key": "GBPUSD", "session_zones": ("Europe/London", "America/New_York")},
+               "rate_formula": "BOE_MINUS_FED", "session_zones": ("Europe/London", "America/New_York")},
 }
 MODEL_VERSION = "elia-quant-eu-gu-overlay-v1.0"
 
@@ -233,7 +233,8 @@ def analyze_eu_gu_overlay(market: Any, snapshot: dict[str, Any] | None = None) -
         if abs(score) < config["activation"]:
             continue
         direction = "BUY" if score > 0 else "SELL"
-        source_bars = h1 if motor in ("BREAKOUT", "CARRY") else m15
+        source_bars = (getattr(market, "d1", ()) if motor == "CARRY"
+                       else h1 if motor == "BREAKOUT" else m15)
         cycle = "MULTI_DAY" if motor == "CARRY" else "SWING" if motor == "BREAKOUT" else "SCALP"
         quote = ask if direction == "BUY" else bid
         signal = _risk_signal(symbol, motor, score, source_bars, quote, direction,
@@ -251,6 +252,6 @@ def analyze_eu_gu_overlay(market: Any, snapshot: dict[str, Any] | None = None) -
         "motors": motors, "signals": signals,
         "history": {"H1": len(h1), "M15": len(m15)},
         "data_quality": {"H1": h1_quality, "M15": m15_quality},
-        "carry_policy": "BASE_RATE_MINUS_USD_RATE; unavailable unless source and freshness validated",
+        "carry_policy": "ECB_MINUS_FED_FOR_EURUSD; BOE_MINUS_FED_FOR_GBPUSD; unavailable unless source and freshness validated",
         "execution_enabled": False,
     }
