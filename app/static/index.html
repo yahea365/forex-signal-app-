@@ -398,9 +398,9 @@ function renderWorkspaceAgentCards(payload,latest){
    const trend=f.trend||f.momentum||f.setup||'نامشخص';
    const timeframe=f.timeframe||'—';
    const last=workspaceAgentPrice(f.last_close,symbol);
-   const rsi=Number.isFinite(Number(f.rsi14))?'RSI14 '+Number(f.rsi14).toFixed(1):'RSI14 —';
-   const ema=Number.isFinite(Number(f.ema21))?'EMA21 '+workspaceAgentPrice(f.ema21,symbol):'';
-   const atr=Number.isFinite(Number(f.atr14))?'ATR14 '+workspaceAgentPrice(f.atr14,symbol):'';
+   const rsi=f.rsi14!=null&&Number.isFinite(Number(f.rsi14))?'RSI14 '+Number(f.rsi14).toFixed(1):'RSI14 —';
+   const ema=f.ema21!=null&&Number.isFinite(Number(f.ema21))?'EMA21 '+workspaceAgentPrice(f.ema21,symbol):'';
+   const atr=f.atr14!=null&&Number.isFinite(Number(f.atr14))?'ATR14 '+workspaceAgentPrice(f.atr14,symbol):'';
    const zones=kind==='FUTURE_TURNING_POINT'
     ?'حمایت تاریخی: '+workspaceAgentPrice(f.recent_support_zone_low,symbol)+' · مقاومت تاریخی: '+workspaceAgentPrice(f.recent_resistance_zone_high,symbol)
     :'';
