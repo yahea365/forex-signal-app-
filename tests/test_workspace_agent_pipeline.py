@@ -23,7 +23,7 @@ def test_client_only_calls_allowlisted_get_endpoints():
     got=c.candles("EURUSD","M15")
     assert len(got["candles"])==80
     assert seen[0][1]=="GET" and seen[0][2]=="secret"
-    assert "/api/candles?" in seen[0][0]
+    assert "/api/market-candles?" in seen[0][0]
 
 def test_client_rejects_unverified_symbol():
     c=EliaQuantReadOnlyClient("https://example.test","secret")
