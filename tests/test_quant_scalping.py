@@ -642,3 +642,28 @@ def test_tracker_force_close_rejects_crossed_or_nonfinite_quotes(tmp_path):
                         datetime(2026, 1, 1, 10, 1, tzinfo=timezone.utc))
     assert candidate.status == "OPEN"
     assert tracker.open_count() == 1
+
+
+def test_scalp_engine_ignores_non_numeric_optional_base_score_without_crashing():
+    ctx = _balanced_scalp_context(probability=.60)
+    ctx.scalp_score = "not-a-number"
+    decision = ScalpDecisionEngine(ScalpConfig(
+        atr_percentile_min=0.0, atr_percentile_max=100.0)).decide(ctx)
+    assert decision.action == "BUY"
+    assert "BASE_ENGINE_AGREES" not in decision.reasons
+
+
+def test_scalp_data_gate_rejects_missing_values_in_latest_indicator_window():
+    ctx = _balanced_scalp_context(probability=.60)
+    ctx.m15.iloc[-1, ctx.m15.columns.get_loc("close")] = np.nan
+    ok, reason = gate_data(ScalpConfig(), ctx.m15, ctx.h1)
+    assert not ok
+    assert reason == "M15_LATEST_INDICATOR_WINDOW_INCOMPLETE"
+
+
+def test_scalp_data_gate_requires_timezone_aware_datetime_index():
+    ctx = _balanced_scalp_context(probability=.60)
+    ctx.m15.index = pd.RangeIndex(len(ctx.m15))
+    ok, reason = gate_data(ScalpConfig(), ctx.m15, ctx.h1)
+    assert not ok
+    assert reason == "M15_TIMESTAMP_INDEX_INVALID"
