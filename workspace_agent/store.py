@@ -111,6 +111,22 @@ class ResearchStore:
             )
             return db.total_changes-before
 
+    def reconcile_pending_signal_cards(self, active_signal_ids: list[str]) -> int:
+        """Cancel queued alerts that are no longer ACTIVE in the latest core scan."""
+        active = {str(value).strip() for value in (active_signal_ids or []) if str(value).strip()}
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT signal_id FROM signal_delivery_outbox WHERE status='PENDING'"
+            ).fetchall()
+            stale = [row[0] for row in rows if row[0] not in active]
+            if stale:
+                db.executemany(
+                    "UPDATE signal_delivery_outbox SET status='CANCELLED', "
+                    "last_error='signal is no longer ACTIVE in latest core scan' WHERE signal_id=?",
+                    [(value,) for value in stale],
+                )
+        return len(stale)
+
     def pending_signal_cards(self, limit: int=3) -> list[dict]:
         """Return a bounded oldest-first batch; failed sends remain pending for retry."""
         now=int(time.time()*1000)
