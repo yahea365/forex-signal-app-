@@ -61,8 +61,9 @@ def test_carry_requires_validated_fresh_pair_rate_differential():
     }})
     assert valid["motors"]["CARRY"]["available"] is True
     assert valid["motors"]["CARRY"]["score"] == 0.35
-    assert any(x["motor_id"] == "GBPUSD-CARRY" and x["cycle"] == "MULTI_DAY"
-               for x in valid["signals"])
+    assert valid["motors"]["CARRY"]["directional_signal_eligible"] is False
+    assert valid["motors"]["CARRY"]["role"] == "NON_DIRECTIONAL_MACRO_CONTEXT_ONLY"
+    assert not any(x["motor_id"] == "GBPUSD-CARRY" for x in valid["signals"])
 
 
 def test_stale_carry_is_unavailable():
@@ -163,3 +164,38 @@ def test_recent_h1_gap_disables_breakout_instead_of_bridging_missing_data():
     result = analyze_eu_gu_overlay(market, {"now_ms": 1_800_000_000_000})
     assert result["motors"]["BREAKOUT"]["available"] is False
     assert result["motors"]["BREAKOUT"]["reason"] == "RECENT_H1_GAP_OR_HISTORY_INSUFFICIENT"
+
+
+
+def test_future_quote_timestamp_fails_closed():
+    market = _market("EURUSD")
+    market.data_age_seconds = -1
+    result = analyze_eu_gu_overlay(market, {"now_ms": 1_800_000_000_000})
+    assert result["state"] == "WAIT"
+    assert result["signals"] == []
+
+
+def test_london_new_york_overlap_is_explicit_and_uses_intersection_window():
+    # 2026-07-01 13:30 UTC is inside both local 08:00-17:00 windows.
+    now = datetime(2026, 7, 1, 13, 30, tzinfo=ZoneInfo("UTC"))
+    market = _market("EURUSD")
+    rows = []
+    first = datetime(2026, 7, 1, 12, 0, tzinfo=ZoneInfo("UTC"))
+    price = 1.09
+    for i in range(7):
+        stamp = first + timedelta(minutes=15 * i)
+        close = price + 0.0001
+        rows.append(SimpleNamespace(
+            time=str(int(stamp.timestamp() * 1000)), open=price,
+            high=max(price, close) + 0.00005,
+            low=min(price, close) - 0.00005, close=close, volume=None,
+        ))
+        price = close
+    rows[-1].close = max(row.high for row in rows[:-1]) + 0.0002
+    rows[-1].high = rows[-1].close + 0.00005
+    market.m15 = rows
+    result = analyze_eu_gu_overlay(market, {"now_ms": int(now.timestamp() * 1000)})
+    session = result["motors"]["SESSION_BREAKOUT"]["session"]
+    assert session["session"] == "LONDON_NEW_YORK_OVERLAP"
+    assert session["active_sessions"] == ["Europe/London", "America/New_York"]
+    assert session["timezone"] == "UTC"
