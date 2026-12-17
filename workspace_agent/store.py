@@ -114,7 +114,7 @@ class ResearchStore:
                 (run_id,int(time.time()*1000),status,message,digest))
 
     def enqueue_signal_cards(self, cards: list[dict]) -> int:
-        """Persist each newly approved signal once until Telegram confirms delivery."""
+        """Persist each demo signal once; retry expired items if the same signal reappears."""
         now=int(time.time()*1000)
         rows=[]
         for card in cards or []:
@@ -135,12 +135,17 @@ class ResearchStore:
         with self._connection() as db:
             before=db.total_changes
             db.executemany(
-                "INSERT OR IGNORE INTO signal_delivery_outbox(signal_id,created_at_ms,payload_json,status) VALUES(?,?,?,'PENDING')",
+                """INSERT INTO signal_delivery_outbox(signal_id,created_at_ms,payload_json,status)
+                   VALUES(?,?,?,'PENDING')
+                   ON CONFLICT(signal_id) DO UPDATE SET
+                     created_at_ms=excluded.created_at_ms,
+                     payload_json=excluded.payload_json,
+                     status='PENDING', attempts=0, last_error=NULL, delivered_at_ms=NULL
+                   WHERE signal_delivery_outbox.status='EXPIRED'""",
                 rows,
             )
             inserted = db.total_changes-before
-            # Refresh only still-pending rows when the same signal remains ACTIVE.
-            # Delivered/cancelled/expired IDs remain deduplicated.
+            # New events and expired retries are queued; delivered/cancelled IDs stay deduplicated.
             db.executemany(
                 "UPDATE signal_delivery_outbox SET created_at_ms=?,payload_json=? "
                 "WHERE signal_id=? AND status='PENDING'",
@@ -150,7 +155,7 @@ class ResearchStore:
             return inserted
 
     def reconcile_pending_signal_cards(self, active_signal_ids: list[str]) -> int:
-        """Cancel queued alerts that are no longer ACTIVE in the latest core scan."""
+        """Cancel queued alerts that are no longer present in the latest demo signal feed."""
         active = {str(value).strip() for value in (active_signal_ids or []) if str(value).strip()}
         with self._connection() as db:
             rows = db.execute(
@@ -397,7 +402,16 @@ class ResearchStore:
             return 0
         with self._connection() as db:
             before=db.total_changes
-            db.executemany("INSERT OR IGNORE INTO protection_alert_outbox(event_id,created_at_ms,payload_json,status) VALUES(?,?,?,'PENDING')",rows)
+            db.executemany(
+                """INSERT INTO protection_alert_outbox(event_id,created_at_ms,payload_json,status)
+                   VALUES(?,?,?,'PENDING')
+                   ON CONFLICT(event_id) DO UPDATE SET
+                     created_at_ms=excluded.created_at_ms,
+                     payload_json=excluded.payload_json,
+                     status='PENDING', attempts=0, last_error=NULL, delivered_at_ms=NULL
+                   WHERE protection_alert_outbox.status='EXPIRED'""",
+                rows,
+            )
             return db.total_changes-before
 
     def pending_protection_alerts(self, limit: int=5) -> list[dict]:
