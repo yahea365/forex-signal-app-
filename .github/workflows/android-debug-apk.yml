@@ -77,7 +77,7 @@ jobs:
 
       - name: Build offline preview APK
         working-directory: android-offline-shell
-        run: gradle --no-daemon assembleOfflineDebug
+        run: gradle --no-daemon assembleOfflineDebug -PfxApplicationId=app.forex.signal.analyst -PfxVersionCode=29 -PfxVersionName=1.4.2
 
       - name: Audit offline APK and write checksum
         run: |
