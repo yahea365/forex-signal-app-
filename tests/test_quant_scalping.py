@@ -65,11 +65,12 @@ def test_backtest_net_metrics_are_unavailable_when_broker_costs_are_missing():
                                  entry + 0.0005, entry - 0.0005)
             return ScalpDecision("BUY", "EURUSD", 0.7, target=target)
 
-    idx = pd.date_range("2026-01-05 08:00", periods=202, freq="15min", tz="UTC")
+    idx = pd.date_range("2026-01-05 08:00", periods=210, freq="15min", tz="UTC")
     close = np.full(len(idx), 1.1000)
     m15 = pd.DataFrame({"open": close, "high": close + 0.0001,
                         "low": close - 0.0001, "close": close}, index=idx)
-    m15.iloc[201, m15.columns.get_loc("high")] = 1.1010
+    m15.iloc[201, m15.columns.get_loc("open")] = 1.1005
+    m15.iloc[201, m15.columns.get_loc("high")] = 1.1020
     hidx = pd.date_range("2026-01-01", periods=120, freq="1h", tz="UTC")
     hclose = np.full(len(hidx), 1.1000)
     h1 = pd.DataFrame({"open": hclose, "high": hclose + 0.0002,
@@ -83,12 +84,15 @@ def test_backtest_net_metrics_are_unavailable_when_broker_costs_are_missing():
     assert missing["mean_gross_pnl_pips"] is not None
     assert missing["mean_pnl_pips"] is None
     assert missing["expectancy_pips"] is None
-    assert missing["net_metrics_state"] == "UNAVAILABLE_MISSING_COMMISSION_OR_SLIPPAGE"
+    assert missing["net_metrics_state"] == "UNAVAILABLE_MISSING_COMMISSION_SLIPPAGE_OR_SWAP"
+    assert missing["trades"][0]["entry_price"] == 1.10054 if "trades" in missing else True
 
     complete = backtest.run("EURUSD", m15, h1, probs,
-                            commission_pips=0.2, slippage_pips=0.1)
+                            commission_pips=0.2, slippage_pips=0.1, swap_pips=0.0)
     assert complete["net_metrics_state"] == "AVAILABLE"
     assert complete["expectancy_pips"] is not None
+    assert complete["cost_inputs"]["swap_pips_round_trip"] == 0.0
+    assert complete["fill_model"] == "FIXED_SPREAD_ASSUMPTION"
 
 
 def test_news_gate_only_blocks_upcoming_high_impact():
@@ -500,3 +504,87 @@ def test_backtest_stop_gap_uses_worse_executable_open_fill():
     assert result["n"] == 1
     assert result["sl_rate"] == 1.0
     assert result["mean_gross_pnl_pips"] < -5.0
+
+
+def test_backtest_right_censors_open_positions_at_dataset_edge():
+    from app.quant_lab.scalping import ScalpDecision, ScalpTarget
+
+    class AlwaysBuy:
+        def decide(self, ctx):
+            entry = ctx.ask
+            return ScalpDecision("BUY", "EURUSD", 0.7, target=ScalpTarget(
+                5.0, 5.0, entry, "BUY", entry + 0.0005, entry - 0.0005))
+
+    idx = pd.date_range("2026-01-05 08:00", periods=202, freq="15min", tz="UTC")
+    close = np.full(len(idx), 1.1000)
+    m15 = pd.DataFrame({"open": close, "high": close + .0001,
+                        "low": close - .0001, "close": close}, index=idx)
+    hidx = pd.date_range("2026-01-01", periods=120, freq="1h", tz="UTC")
+    hclose = np.full(len(hidx), 1.1000)
+    h1 = pd.DataFrame({"open": hclose, "high": hclose + .0002,
+                       "low": hclose - .0002, "close": hclose}, index=hidx)
+    probs = pd.DataFrame({"DOWN": .2, "FLAT": .2, "UP": .6}, index=idx)
+    backtest = ScalpBacktest(ScalpConfig())
+    backtest.engine = AlwaysBuy()
+    result = backtest.run("EURUSD", m15, h1, probs)
+    assert result["n"] == 0
+    assert result["censored_candidates"] == 1
+    assert result["reason"] == "RIGHT_CENSORED_AT_DATASET_END"
+
+
+def test_backtest_never_uses_probability_from_next_entry_bar():
+    from app.quant_lab.scalping import ScalpDecision, ScalpTarget
+
+    class AlwaysBuy:
+        def decide(self, ctx):
+            entry = ctx.ask
+            return ScalpDecision("BUY", "EURUSD", .7, target=ScalpTarget(
+                5., 5., entry, "BUY", entry + .0005, entry - .0005))
+
+    idx = pd.date_range("2026-01-05 08:00", periods=210, freq="15min", tz="UTC")
+    close = np.full(len(idx), 1.1)
+    m15 = pd.DataFrame({"open": close, "high": close + .0001,
+                        "low": close - .0001, "close": close}, index=idx)
+    hidx = pd.date_range("2026-01-01", periods=120, freq="1h", tz="UTC")
+    hclose = np.full(len(hidx), 1.1)
+    h1 = pd.DataFrame({"open": hclose, "high": hclose + .0002,
+                       "low": hclose - .0002, "close": hclose}, index=hidx)
+    probs = pd.DataFrame({"DOWN": [.2], "FLAT": [.2], "UP": [.6]}, index=[idx[201]])
+    backtest = ScalpBacktest(ScalpConfig())
+    backtest.engine = AlwaysBuy()
+    result = backtest.run("EURUSD", m15, h1, probs)
+    assert result["n"] == 0
+    assert result["reason"] == "NO_QUALIFIED_TRADES"
+
+
+def test_backtest_accepts_real_bid_ask_ohlc_and_uses_executable_sides():
+    from app.quant_lab.scalping import ScalpDecision, ScalpTarget
+
+    class AlwaysBuy:
+        def decide(self, ctx):
+            entry = ctx.ask
+            return ScalpDecision("BUY", "EURUSD", .7, target=ScalpTarget(
+                5., 5., entry, "BUY", entry + .0005, entry - .0005))
+
+    idx = pd.date_range("2026-01-05 08:00", periods=210, freq="15min", tz="UTC")
+    mid = np.full(len(idx), 1.1)
+    m15 = pd.DataFrame({"open": mid, "high": mid + .0001,
+                        "low": mid - .0001, "close": mid}, index=idx)
+    hidx = pd.date_range("2026-01-01", periods=120, freq="1h", tz="UTC")
+    hc = np.full(len(hidx), 1.1)
+    h1 = pd.DataFrame({"open": hc, "high": hc + .0002,
+                       "low": hc - .0002, "close": hc}, index=hidx)
+    quotes = pd.DataFrame(index=idx)
+    for field in ("open", "high", "low", "close"):
+        quotes[f"bid_{field}"] = m15[field] - .00005
+        quotes[f"ask_{field}"] = m15[field] + .00005
+    quotes.loc[idx[201], "bid_high"] = 1.1010
+    quotes.loc[idx[201], "ask_high"] = 1.1011
+    probs = pd.DataFrame({"DOWN": .2, "FLAT": .2, "UP": .6}, index=idx)
+    backtest = ScalpBacktest(ScalpConfig())
+    backtest.engine = AlwaysBuy()
+    result = backtest.run("EURUSD", m15, h1, probs, bid_ask_bars=quotes,
+                          commission_pips=.2, slippage_pips=.1, swap_pips=0.)
+    assert result["n"] == 1
+    assert result["fill_model"] == "HISTORICAL_BID_ASK_OHLC"
+    assert result["net_metrics_state"] == "AVAILABLE"
