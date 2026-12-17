@@ -13,7 +13,7 @@
 - Worker هر ۶۰ ثانیه داده‌های واقعی و معتبر سه نماد را از مسیرهای GET محدود `/api/market-candles` و `/api/market-context` می‌خواند، سپس مسیر POST محدود `/api/research-agent/scan` را برای اجرای تحلیل V4 موجود فراخوانی می‌کند؛ هیچ سفارش معاملاتی ثبت نمی‌کند.
 
 ## اتصال به موتور و دفتر سیگنال ELIA QUANT
-- Worker مسیرهای GET محدود `/api/market-candles` و `/api/market-context` را با `X-Elia-Quant-Readonly` می‌خواند؛ مسیر POST `/api/research-agent/scan` با `X-Elia-Research-Agent` فقط تحلیل V4 موجود را اجرا و رویدادهای سیگنال را ثبت می‌کند؛ مسیر POST `/api/quant/research-agent/ingest` با `X-Elia-Research-Ingest` فقط چهار کارت پژوهشی را ذخیره می‌کند. هیچ‌یک مجوز سفارش یا معامله ندارد.
+- Worker مسیرهای GET محدود `/api/market-candles` و `/api/market-context` را با `X-Elia-Quant-Readonly` می‌خواند؛ مسیر POST `/api/research-agent/scan` با `X-Elia-Quant-Readonly` فقط تحلیل V4 موجود را اجرا و رویدادهای سیگنال را ثبت می‌کند؛ مسیر POST `/api/quant/research-agent/ingest` با `X-Elia-Quant-Readonly` فقط چهار کارت پژوهشی را ذخیره می‌کند. هیچ‌یک مجوز سفارش یا معامله ندارد.
 - Worker اسکن V4 موجود را هر چرخه فراخوانی می‌کند؛ منطق موتور و قواعد Meta-Controller تغییر نمی‌کنند و اجرای سفارش همچنان غیرفعال است.
 - مجوزها جدا هستند: read-only برای دو GET بازار، service-token فقط برای POST اسکن V4، و ingest-token فقط برای POST ذخیره کارت‌ها. هیچ endpoint حساب، MT4 یا سفارش در دسترس Worker نیست.
 - شناسه هر سیگنال در SQLite Outbox ذخیره می‌شود؛ ارسال ناموفق تا وقتی سیگنال در اسکن بعدی همچنان ACTIVE باشد تازه‌سازی می‌شود؛ اگر دیگر ACTIVE نباشد لغو می‌شود؛ رویداد تکراری پس از ارسال دوباره ارسال نمی‌شود.
@@ -50,13 +50,13 @@ Worker:
 - `ELIA_QUANT_SIGNAL_SINK_URL=https://elia-quant-1-3-7-staging-production.up.railway.app/api/research-agent/scan`
 - `ELIA_AGENT_CARDS_SINK_ENABLED=true`
 - `ELIA_QUANT_CARDS_SINK_URL=https://elia-quant-1-3-7-staging-production.up.railway.app/api/quant/research-agent/ingest`
-- `ELIA_QUANT_CARDS_SINK_TOKEN`: secret مستقل برای ارسال کارت‌های پژوهشی؛ در سرویس API با نام `ELIA_RESEARCH_INGEST_TOKEN` تنظیم شود.
+- `ELIA_QUANT_CARDS_SINK_TOKEN`: secret مستقل برای ارسال کارت‌های پژوهشی؛ در سرویس API با نام `ELIA_QUANT_READONLY_TOKEN` تنظیم شود.
 - `ELIA_QUANT_SIGNAL_SINK_TOKEN`: secret مستقل از token داده.
 - `ELIA_AGENT_DRY_RUN=false` فقط پس از آماده‌بودن مقصد staging و تنظیم Telegram.
 - `TELEGRAM_ENABLED=true`، `TELEGRAM_BOT_TOKEN` و `TELEGRAM_CHAT_ID` فقط در Railway Variables.
 
 سرویس ELIA QUANT staging:
-- `ELIA_RESEARCH_AGENT_TOKEN`: همان secret مستقل که در Worker با نام `ELIA_QUANT_SIGNAL_SINK_TOKEN` تنظیم می‌شود.
+- `ELIA_QUANT_READONLY_TOKEN`: همان secret مستقل که در Worker با نام `ELIA_QUANT_SIGNAL_SINK_TOKEN` تنظیم می‌شود.
 - `ELIA_RESEARCH_AGENT_TOKEN`: با `ELIA_QUANT_SIGNAL_SINK_TOKEN` در Worker یکسان باشد و فقط POST اسکن V4 را مجاز می‌کند.
 - `ELIA_RESEARCH_INGEST_TOKEN`: با `ELIA_QUANT_CARDS_SINK_TOKEN` در Worker یکسان باشد و فقط POST ذخیره کارت‌های پژوهشی را مجاز می‌کند.
 - `ELIA_QUANT_READONLY_TOKEN`: با `ELIA_QUANT_READONLY_TOKEN` در Worker یکسان باشد و فقط دو GET داده بازار را مجاز می‌کند.
@@ -87,6 +87,6 @@ python -m workspace_agent.cli run
 
 - داده و زمینه بازار از `GET /api/quant/research-agent/snapshot` دریافت می‌شود؛ Worker فقط از snapshot معتبر و cacheشده ELIA QUANT استفاده می‌کند.
 - وضعیت سیگنال‌های موتور اصلی از `GET /api/quant/research-agent/signals` خوانده می‌شود؛ Worker اسکن عملیاتی را از راه API تحریک نمی‌کند و فقط `meta_decision.state=ACTIVE` را می‌پذیرد.
-- هر دو مسیر با هدر محدود `X-Elia-Research-Agent` احراز هویت می‌شوند.
-- کارت‌های مشاهده‌ای مستقل از مسیر `POST /api/quant/research-agent/ingest` با هدر جداگانه `X-Elia-Research-Ingest` ثبت می‌شوند و از `GET /api/quant/research-agent/cards` برای UI خوانده می‌شوند.
+- هر دو مسیر با هدر محدود `X-Elia-Quant-Readonly` احراز هویت می‌شوند.
+- کارت‌های مشاهده‌ای مستقل از مسیر `POST /api/quant/research-agent/ingest` با هدر جداگانه `X-Elia-Quant-Readonly` ثبت می‌شوند و از `GET /api/quant/research-agent/cards` برای UI خوانده می‌شوند.
 - کارت‌های Worker همیشه `RESEARCH_ONLY` و `OBSERVE_ONLY` هستند؛ فقط سیگنال ACTIVE موتور اصلی می‌تواند به کانال اعلان برود. هیچ مسیر سفارش یا اجرای خودکار وجود ندارد.
