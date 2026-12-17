@@ -41,6 +41,8 @@ def test_swing_long_receives_reversal_risk_alert_from_fresh_multi_timeframe_cand
     assert alerts
     assert alerts[0]["action"] in {"PROTECT_PARTIAL_PROFIT","REVIEW_FULL_EXIT"}
     assert alerts[0]["profit_pips"] > 0
+    assert alerts[0]["stop_loss"] == 1.04
+    assert alerts[0]["take_profits"] == [1.07,1.08,1.09]
     assert alerts[0]["execution_enabled"] is False
     assert alerts[0]["reason_codes"]
 
