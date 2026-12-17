@@ -216,6 +216,25 @@ def test_excessive_non_hard_veto_becomes_soft_annotation(monkeypatch):
     assert result["execution_enabled"] is False
 
 
+
+def test_closed_session_is_advisory_and_does_not_prevent_promotion(monkeypatch):
+    from app.quant_lab.quality_governance import VetoBalancer
+    monkeypatch.setattr(VetoBalancer, "check_veto_health", lambda self, now=None: {})
+    signal = _sig()
+    signal.update({
+        "score": 3.8, "uncertainty": 0.1, "session_ok": False,
+        "contributing_engines": ["CORE-SWING", "CORE-MULTI_DAY"],
+        "motor_id": "CORE-SWING",
+    })
+    symbols = {"EURUSD": {"signals": [signal]}}
+    result = apply_meta_controller(symbols, {"quotes": {}}, 1000, prior_signals={})
+    assert result["summary"]["active"] == 1
+    assert signal["meta_decision"]["state"] == "ACTIVE"
+    assert signal["promotion"]["checks"]["session_context_open"] is False
+    assert signal["promotion"]["advisory"] == ["SESSION_CONTEXT_CLOSED"]
+    assert "session_context_open" not in signal["promotion"]["failed"]
+    assert result["execution_enabled"] is False
+
 def test_core_scalp_is_not_a_blanket_quarantine_and_counts_as_corroboration(monkeypatch):
     from app.quant_lab.quality_governance import VetoBalancer
     monkeypatch.setattr(VetoBalancer, "check_veto_health", lambda self, now=None: {})
