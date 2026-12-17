@@ -183,6 +183,7 @@ def evaluate_trade(signal: dict, bid_future: list[Bar], ask_future: list[Bar], p
             return None
         b, a = last_exit
         exit_price = b.close if is_buy else a.close
+        exit_ts = b.time
     gross_pips = (exit_price - entry) / pip * (1 if is_buy else -1)
     return {
         "motor": signal["engine"], "cycle": signal["cycle"], "direction": direction,
