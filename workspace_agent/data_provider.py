@@ -31,7 +31,8 @@ class EliaQuantReadOnlyClient:
         self.token = token
         self.timeout = timeout
         self.opener = opener or _safe_open
-        self.now_ms = now_ms or (lambda: int(time.time() * 1000))\n        self._snapshot_cache: dict | None = None
+        self.now_ms = now_ms or (lambda: int(time.time() * 1000))
+        self._snapshot_cache: dict | None = None
         parsed = urlsplit(self.base_url)
         if parsed.scheme != "https" and parsed.hostname not in {"localhost", "127.0.0.1"}:
             raise ValueError("HTTPS is required for the ELIA QUANT read-only API.")
