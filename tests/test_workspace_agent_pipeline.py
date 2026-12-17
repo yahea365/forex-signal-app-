@@ -48,31 +48,35 @@ def context_payload():
     }
 
 
-def test_client_only_calls_exact_authenticated_get_candle_and_context_routes():
-    seen = []
-    def opener(req, timeout):
-        seen.append((req.full_url, req.get_method(),
-                     req.get_header("X-elia-quant-readonly"), req.data))
-        path = urlsplit(req.full_url).path
-        if path == "/api/market-candles":
-            params = parse_qs(urlsplit(req.full_url).query)
-            symbol = params["symbol"][0]
-            timeframe = params["timeframe"][0]
-            return Response(candle_payload(symbol, timeframe))
-        return Response(context_payload())
+def snapshot_payload():
+    now=1800000000000
+    data={}
+    for symbol in ("EURUSD","GBPUSD","USDJPY"):
+        data[symbol]={"M15":bars(symbol)}
+    return {"updated_at_ms":now,"execution_enabled":False,"source":"ELIA QUANT validated snapshot",
+        "snapshot":{"bars":data,"dxy":{"status":"valid","value":104.2},
+        "news":{"status":"clear","events":[
+            {"currency":"USD","impact":"HIGH","name":"CPI"},
+            {"currency":"EUR","impact":"MEDIUM","name":"PMI"},
+            {"currency":"GBP","importance":"LOW","name":"Survey"}]},
+        "economic_indicators":{"status":"ok","events":[
+            {"currency":"USD","impact":"HIGH","name":"FOMC"},
+            {"currency":"EUR","impact":"MEDIUM","name":"PMI"}]}}}
 
-    client = EliaQuantReadOnlyClient("https://example.test", "secret", opener=opener)
-    got = client.candles("EURUSD", "M15")
-    context = client.market_context()
-    assert len(got["candles"]) == 80
+
+def test_client_only_calls_exact_authenticated_get_snapshot_route():
+    seen=[]
+    def opener(req,timeout):
+        seen.append((req.full_url,req.get_method(),req.get_header("X-elia-quant-readonly"),req.data))
+        return Response(snapshot_payload())
+    client=EliaQuantReadOnlyClient("https://example.test","secret",opener=opener)
+    got=client.candles("EURUSD","M15")
+    context=client.market_context()
+    assert len(got["candles"])==80
     assert context["read_only"] is True
-    assert [event["name"] for event in context["news"]["events"]] == ["CPI"]
-    assert seen == [
-        ("https://example.test/api/market-candles?symbol=EURUSD&timeframe=M15&limit=300",
-         "GET", "secret", None),
-        ("https://example.test/api/market-context", "GET", "secret", None),
-    ]
-
+    assert [event["name"] for event in context["news"]["events"]]==["CPI"]
+    assert [event["name"] for event in context["economic_indicators"]["events"]]==["FOMC"]
+    assert seen==[("https://example.test/api/quant/research-agent/snapshot","GET","secret",None)]
 
 def test_client_accepts_usdjpy_with_verified_jpy_pip_convention():
     client = EliaQuantReadOnlyClient("https://example.test", "secret",
@@ -158,7 +162,7 @@ def test_readonly_http_redirects_are_not_followed():
     from workspace_agent.data_provider import _NoRedirect
     handler = _NoRedirect()
     req = __import__("urllib.request", fromlist=["Request"]).Request(
-        "https://safe.example/api/market-candles?symbol=USDJPY&timeframe=M15"
+        "https://safe.example/api/quant/research-agent/snapshot"
     )
     assert handler.redirect_request(req, None, 302, "Found", {},
                                     "https://attacker.example/collect") is None
