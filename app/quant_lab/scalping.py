@@ -480,7 +480,15 @@ class ScalpTracker:
         return candidate
 
     def update(self, candidate: ScalpCandidate, bid: float, ask: float, now: datetime) -> None:
-        if candidate.status != "OPEN" or not (0 < bid <= ask): return
+        # Reject non-finite quotes explicitly; comparisons alone can admit
+        # positive infinity (including bid=ask=inf) and poison persisted MFE/PnL.
+        try:
+            bid, ask = float(bid), float(ask)
+        except (TypeError, ValueError, OverflowError):
+            return
+        if (candidate.status != "OPEN" or not math.isfinite(bid) or not math.isfinite(ask)
+                or not (0 < bid <= ask)):
+            return
         now = _datetime(now); ps = pip_size(candidate.pair); buy = candidate.direction == "BUY"
         exit_px = bid if buy else ask
         pnl = ((exit_px - candidate.entry) if buy else (candidate.entry - exit_px)) / ps
