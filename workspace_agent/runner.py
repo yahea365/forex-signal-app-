@@ -144,7 +144,7 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                 str(card.get("signal_id")) for card in discovered
                 if isinstance(card, dict) and card.get("signal_id")
             ])
-            pending_signal_cards = store.pending_signal_cards(limit=3)
+            pending_signal_cards = store.pending_signal_cards(limit=10)
             app_scan_result["audit"]["new_signal_events"] = len(pending_signal_cards)
             app_scan_result["signal_cards"] = pending_signal_cards
             app_scan_result["symbols"] = {}
