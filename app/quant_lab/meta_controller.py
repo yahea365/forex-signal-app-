@@ -245,8 +245,8 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                                              in ("SIGNAL", "ACTIVE", "BUY", "SELL")]
                     # Every independently emitting technical engine counts equally;
                     # research forecasts, DXY and news context remain non-voting.
-                    # PromotionRule reads this field directly; persist the filtered
-                    # corroboration set so quarantined motors cannot be counted again.
+                    # PromotionRule reads this field directly; persist the validated
+                    # technical corroboration set for transparent audit.
                     signal["contributing_engines"] = list(same_side_engines)
                     promotion = promotion_rule.evaluate(signal, {
                         "session_ok": bool(signal.get("session_ok", fx_week_open)),
