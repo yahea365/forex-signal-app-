@@ -25,11 +25,33 @@ def test_client_only_calls_allowlisted_get_endpoints():
     assert seen[0][1]=="GET" and seen[0][2]=="secret"
     assert "/api/market-candles?" in seen[0][0]
 
-def test_client_rejects_unverified_symbol():
+def test_client_rejects_symbols_outside_verified_three_pair_allowlist():
     c=EliaQuantReadOnlyClient("https://example.test","secret")
+    try: c.candles("XAUUSD","M15")
+    except DataProviderError: pass
+    else: raise AssertionError("unsupported symbol must be rejected")
+
+def test_client_accepts_usdjpy_with_three_decimal_price_convention():
+    rows=[{"ts":i*900000+900000,"open":155.300,"high":155.400,
+           "low":155.200,"close":155.350,"complete":True} for i in range(80)]
+    payload={"symbol":"USDJPY","timeframe":"M15","valid":True,
+             "source":"BiQuote OHLC","candles":rows}
+    c=EliaQuantReadOnlyClient("https://example.test","secret",
+        opener=lambda req,timeout:Response(payload))
+    got=c.candles("USDJPY","M15")
+    assert len(got["candles"])==80
+    assert got["candles"][-1]["close"]==155.350
+
+def test_client_rejects_usdjpy_prices_with_invalid_precision():
+    rows=[{"ts":i*900000+900000,"open":155.3001,"high":155.400,
+           "low":155.200,"close":155.350,"complete":True} for i in range(80)]
+    payload={"symbol":"USDJPY","timeframe":"M15","valid":True,
+             "source":"BiQuote OHLC","candles":rows}
+    c=EliaQuantReadOnlyClient("https://example.test","secret",
+        opener=lambda req,timeout:Response(payload))
     try: c.candles("USDJPY","M15")
     except DataProviderError: pass
-    else: raise AssertionError("USDJPY must remain blocked")
+    else: raise AssertionError("invalid JPY precision must be rejected")
 
 def test_client_rejects_bad_ohlc():
     payload={"symbol":"EURUSD","timeframe":"M15","valid":True,"candles":bars()}
