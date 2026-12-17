@@ -132,8 +132,16 @@ class EliaQuantReadOnlyClient:
             and str(event.get("impact") or event.get("importance") or "").strip().upper() == "HIGH"
         ]
         news = {**news_source, "events": high_events, "filter": "HIGH_ONLY"}
+        macro_source = payload.get("economic_indicators") if isinstance(payload.get("economic_indicators"), dict) else {}
+        macro_events = macro_source.get("events") if isinstance(macro_source.get("events"), list) else []
+        high_macro = [
+            event for event in macro_events
+            if isinstance(event, dict)
+            and str(event.get("impact") or event.get("importance") or "").strip().upper() == "HIGH"
+        ]
+        economic_indicators = {**macro_source, "events": high_macro, "filter": "HIGH_ONLY"}
         return {
-            "dxy": dxy, "news": news,
+            "dxy": dxy, "news": news, "economic_indicators": economic_indicators,
             "source": payload.get("source") or "ELIA_QUANT_MARKET_CONTEXT",
             "read_only": True, "execution_enabled": False,
         }
