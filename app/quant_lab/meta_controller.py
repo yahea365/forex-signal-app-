@@ -8,7 +8,7 @@ from typing import Any
 from .quality_governance import VetoBalancer, PromotionRule
 HARD_VETOES = {"INVALID_DIRECTION", "INVALID_ENTRY", "INVALID_STOP", "INVALID_TARGETS", "INVALID_PRICE_DATA", "USDJPY_CALCULATION_QUARANTINE"}
 COUNTERFACTUAL_ONLY_VETOES = {"REGIME_ENGINE_MISMATCH"}
-ADVISORY_WARNINGS = {"LOW_LIQUIDITY_SESSION", "STRONG_MTF_OPPOSITION", "UNRESOLVED_HIGH_IMPACT_RELEASE", "SPREAD_CONSUMES_RISK_BUDGET"}
+ADVISORY_WARNINGS = {"LOW_LIQUIDITY_SESSION", "STRONG_MTF_OPPOSITION", "UNRESOLVED_HIGH_IMPACT_RELEASE", "SPREAD_CONSUMES_RISK_BUDGET", "VOLATILITY_DEAD_SCALP_REVIEW"}
 def _number(value: Any) -> float | None:
     try:
         result = float(value)
@@ -257,7 +257,6 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                         "session_ok": bool(signal.get("session_ok", fx_week_open)),
                         "gates_blocked": any(reason in reasons for reason in (
                             "REVERSAL_PENDING_50_RESOLVED_SAMPLES",
-                            "VOLATILITY_DEAD_SCALP_REVIEW",
                             "VOLATILITY_EXTREME_MANUAL_REVIEW",
                         )),
                     })
