@@ -98,10 +98,17 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                     reasons.append(str(warning) + "_COUNTERFACTUAL_ONLY")
                     continue
                 if str(warning) in ADVISORY_WARNINGS:
-                    veto_balancer.apply_soft_mode(str(warning), signal, multiplier=0.5)
+                    advisory_health = veto_health.get(str(warning), {})
+                    advisory_status = str(advisory_health.get("status") or "OK").upper()
+                    veto_balancer.apply_soft_mode(
+                        str(warning), signal, multiplier=0.5,
+                        disabled=(advisory_status == "DISABLED")
+                    )
                     if str(warning) not in soft_vetoes:
                         soft_vetoes.append(str(warning))
-                    reasons.append(str(warning))
+                    reasons.append(str(warning) + ("_DISABLED" if advisory_status == "DISABLED"
+                                                   else "_SOFT_MODE" if advisory_status == "SOFT_MODE"
+                                                   else ""))
                     continue
                 health = veto_health.get(str(warning), {})
                 veto_status = str(health.get("status") or "OK").upper()
