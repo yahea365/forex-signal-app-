@@ -108,6 +108,7 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                     reasons.append(str(warning) + ("_DISABLED" if advisory_status == "DISABLED"
                                                    else "_SOFT_MODE" if advisory_status == "SOFT_MODE"
                                                    else ""))
+                    effective_warnings.append(str(warning))
                     continue
                 health = veto_health.get(str(warning), {})
                 veto_status = str(health.get("status") or "OK").upper()
@@ -227,11 +228,11 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
             # Evaluate both clean candidates and WATCHLIST candidates. Soft vetoes
             # remain visible and reduce the research risk budget; they do not prevent
             # promotion once the explicit quality checks pass.
-            news_only_review = (
+            advisory_only_review = (
                 state == "REVIEW" and not incomplete and bool(effective_warnings)
-                and set(effective_warnings).issubset({"UNRESOLVED_HIGH_IMPACT_RELEASE"})
+                and set(effective_warnings).issubset(ADVISORY_WARNINGS)
             )
-            if state in ("ACCEPTED", "WATCHLIST") or news_only_review:
+            if state in ("ACCEPTED", "WATCHLIST") or advisory_only_review:
                 try:
                     utc_now = datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc)
                     fx_week_open = utc_now.weekday() < 5 and not (utc_now.weekday() == 4 and utc_now.hour >= 22)
