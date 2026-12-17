@@ -348,3 +348,20 @@ def test_d1_and_dxy_context_conflicts_are_advisory_not_vetoes(monkeypatch):
     assert kept["risk_governance"]["risk_budget_multiplier"]==0.5
     assert {"D1_STRONGLY_OPPOSED","DXY_CONTEXT_CONFLICT"}.issubset(
         set(kept["risk_governance"]["soft_vetoes"]))
+
+
+def test_upcoming_high_impact_news_warning_does_not_veto_technical_candidate(monkeypatch):
+    from app.quant_lab.quality_governance import VetoBalancer
+    monkeypatch.setattr(VetoBalancer, "check_veto_health", lambda self, now=None: {})
+    signal = _sig()
+    signal.update({"score": 3.8, "uncertainty": 0.1, "session_ok": True,
+                   "contributing_engines": ["CORE-SCALP", "CORE-SWING"],
+                   "governance": {"warnings": ["HIGH_IMPACT_NEWS_UPCOMING_REVIEW"]}})
+    symbols = {"EURUSD": {"signals": [signal]}}
+    result = apply_meta_controller(symbols, {"quotes": {}},
+        int(__import__("time").time()*1000), prior_signals={})
+    kept = symbols["EURUSD"]["signals"][0]
+    assert kept["meta_decision"]["state"] == "ACTIVE"
+    assert result["summary"]["active"] == 1
+    assert kept["risk_governance"]["risk_budget_multiplier"] == 0.5
+    assert "HIGH_IMPACT_NEWS_UPCOMING_REVIEW" in kept["risk_governance"]["soft_vetoes"]
