@@ -99,6 +99,33 @@ def test_news_pending_and_anti_chasing_go_to_watchlist():
     assert "UNRESOLVED_HIGH_IMPACT_RELEASE" in result["decisions"][0]["reason_codes"]
 
 
+def test_mtf_session_and_news_context_are_advisory_not_signal_vetoes(monkeypatch):
+    from app.quant_lab.quality_governance import VetoBalancer
+    monkeypatch.setattr(VetoBalancer, "check_veto_health", lambda self, now=None: {})
+    now_ms = int(__import__("time").time() * 1000)
+    signal = _sig()
+    signal.update({
+        "score": 3.8, "uncertainty": 0.1, "session_ok": True,
+        "contributing_engines": ["CORE-SWING", "CORE-MULTI_DAY"],
+        "motor_id": "CORE-SWING",
+        "governance": {"warnings": [
+            "LOW_LIQUIDITY_SESSION", "STRONG_MTF_OPPOSITION",
+            "UNRESOLVED_HIGH_IMPACT_RELEASE",
+        ]},
+    })
+    symbols = {"EURUSD": {"signals": [signal]}}
+    result = apply_meta_controller(symbols, {"quotes": {}}, now_ms, prior_signals={})
+    kept = symbols["EURUSD"]["signals"][0]
+    assert result["summary"]["active"] == 1
+    assert kept["meta_decision"]["state"] == "ACTIVE"
+    assert set(kept["risk_governance"]["soft_vetoes"]) >= {
+        "LOW_LIQUIDITY_SESSION", "STRONG_MTF_OPPOSITION",
+        "UNRESOLVED_HIGH_IMPACT_RELEASE",
+    }
+    assert kept["risk_governance"]["risk_budget_multiplier"] == 0.5
+    assert result["execution_enabled"] is False
+
+
 def test_beta_extreme_halves_risk_budget_without_execution():
     signal = _sig()
     signal["beta"] = -1.0
