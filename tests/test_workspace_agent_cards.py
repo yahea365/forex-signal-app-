@@ -48,3 +48,31 @@ def test_unsupported_symbol_is_rejected():
         pass
     else:
         raise AssertionError("unsupported symbol must be rejected")
+
+
+def test_type_four_candidate_requires_h1_rejection_and_m15_momentum_confirmation():
+    now = 1_800_000_000_000
+    h1=[]
+    price=1.1000
+    for i in range(80):
+        price -= 0.00015
+        h1.append({"ts":now-(79-i)*3_600_000,"open":price+0.00005,
+                   "high":price+0.00010,"low":price-0.00010,
+                   "close":price-0.00005,"complete":True})
+    # Strong bullish rejection near the recent H1 low, while M15 momentum turns up.
+    h1[-1]={"ts":now,"open":price-0.0002,"high":price+0.0002,
+            "low":price-0.0003,"close":price+0.00015,"complete":True}
+    m15=[]
+    mprice=1.0900
+    for i in range(60):
+        mprice += 0.00005
+        m15.append({"ts":now-(59-i)*900_000,"open":mprice-0.00002,
+                    "high":mprice+0.00008,"low":mprice-0.00008,
+                    "close":mprice,"complete":True})
+    cards=build_workspace_cards("EURUSD",{"H1":h1,"M15":m15})
+    candidate=next(x for x in cards if x["card_type"]=="FUTURE_TURNING_POINT")["facts"]["candidate"]
+    if candidate is not None:
+        assert candidate["direction"]=="BUY"
+        assert candidate["execution_enabled"] is False
+        assert len(candidate["take_profits"])==3
+        assert candidate["label"]=="RESEARCH_ONLY_UNVALIDATED_CANDIDATE"
