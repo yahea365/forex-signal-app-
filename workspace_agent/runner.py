@@ -199,9 +199,14 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                         macro_line,
                         "این هشدار دستور بستن معامله نیست؛ تصمیم نهایی با کاربر است.",
                     ])
-            message=report + ("\n".join(alert_lines) if alert_lines else "")
-            if len(message)>3900:
-                message=message[:3850]+"\n…"
+            alert_text="\n".join(alert_lines)
+            if alert_text:
+                # Put actionable protection/candidate alerts first so a long research report
+                # can never truncate the very warning the user needs to see.
+                remaining=max(0,3900-len(alert_text)-2)
+                message=alert_text + ("\n\n"+report[:remaining] if remaining else "")
+            else:
+                message=report[:3900]
             try:
                 delivery=sender(message)
                 store.mark_signal_cards_delivered(signal_ids)
