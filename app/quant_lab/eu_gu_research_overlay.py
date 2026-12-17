@@ -140,7 +140,8 @@ def _carry(snapshot: dict[str, Any], symbol: str, now_ms: int, expected_formula:
     score = max(-0.35, min(0.35, differential / 5.0))
     return {"available": True, "score": round(score, 4),
             "reason": "VALIDATED_BASE_MINUS_USD_RATE_DIFFERENTIAL",
-            "source": item.get("source"), "annualized_pct": differential}
+            "source": item.get("source"), "annualized_pct": differential,
+            "formula": expected_formula}
 
 
 def _risk_signal(symbol: str, motor: str, score: float, bars: Sequence[Any],
