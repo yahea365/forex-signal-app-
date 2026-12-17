@@ -6,6 +6,7 @@ import os
 from typing import Callable, Mapping
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener, HTTPRedirectHandler
+from urllib.parse import urlencode
 
 
 class TelegramDeliveryError(RuntimeError):
@@ -39,6 +40,44 @@ def _split_messages(message: str, max_chars: int = 3900) -> list[str]:
         chunks.append(current)
     return chunks or [message[:max_chars]]
 
+
+
+def verify_telegram_destination(
+    *, environ: Mapping[str, str] | None = None, opener: Callable | None = None,
+) -> dict[str, str]:
+    """Verify bot credentials and destination chat without sending a message."""
+    env = os.environ if environ is None else environ
+    if env.get("TELEGRAM_ENABLED", "").strip().lower() != "true":
+        return {"status": "disabled"}
+    token = env.get("TELEGRAM_BOT_TOKEN", "").strip()
+    chat_id = env.get("TELEGRAM_CHAT_ID", "").strip()
+    if not token or not chat_id:
+        raise TelegramDeliveryError("Telegram destination check requires bot token and chat ID.")
+    request = Request(
+        f"https://api.telegram.org/bot{token}/getChat?{urlencode({'chat_id': chat_id})}",
+        headers={"Accept": "application/json"}, method="GET",
+    )
+    try:
+        with (opener or _safe_open)(request, timeout=10) as response:
+            body = json.loads(response.read(4096).decode("utf-8"))
+        if not isinstance(body, dict) or body.get("ok") is not True:
+            description = str((body or {}).get("description") or "destination rejected")[:140]
+            raise TelegramDeliveryError(f"Telegram destination check failed: {description}")
+        result = body.get("result")
+        if not isinstance(result, dict) or str(result.get("id")) != chat_id:
+            raise TelegramDeliveryError("Telegram returned a different destination chat ID.")
+    except HTTPError as exc:
+        try:
+            body = json.loads(exc.read(4096).decode("utf-8"))
+            description = str(body.get("description") or "request rejected")[:140]
+        except Exception:
+            description = "request rejected"
+        raise TelegramDeliveryError(f"Telegram destination check failed (HTTP {exc.code}): {description}") from None
+    except (URLError, TimeoutError, OSError, ValueError) as exc:
+        if isinstance(exc, TelegramDeliveryError):
+            raise
+        raise TelegramDeliveryError(f"Telegram destination check failed ({type(exc).__name__}).") from None
+    return {"status": "verified"}
 
 def send_research_report(
     message: str,
