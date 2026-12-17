@@ -223,7 +223,6 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                     reasons.append("REVERSAL_PENDING_50_RESOLVED_SAMPLES")
             # CORE-SCALP is not blanket-quarantined. It follows the same evidence
             # gates as every technical engine; Observer continues tracking its outcomes.
-            is_core_scalp_quarantined = False
             # Evaluate both clean candidates and WATCHLIST candidates. Soft vetoes
             # remain visible and reduce the research risk budget; they do not prevent
             # promotion once the explicit quality checks pass.
@@ -257,7 +256,7 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                     # forecasts, DXY and news context are not corroborating votes.
                     promotion["confirmed_engines"] = list(dict.fromkeys(str(x) for x in same_side_engines if x))
                     signal["promotion"] = promotion
-                    if promotion.get("status") == "ACTIVE" and not is_core_scalp_quarantined:
+                    if promotion.get("status") == "ACTIVE":
                         state = "ACTIVE"
                     # Keep an otherwise clean candidate visible as ACCEPTED when
                     # promotion evidence is incomplete; never relabel it ACTIVE.
