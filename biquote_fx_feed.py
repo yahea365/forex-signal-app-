@@ -7,7 +7,10 @@ import time
 import httpx
 
 BASE="https://biquote.io"
-SYMBOLS=("EURUSD","GBPUSD")
+SYMBOLS=("EURUSD","GBPUSD","USDJPY")
+PIP_SIZE={"EURUSD":0.0001,"GBPUSD":0.0001,"USDJPY":0.01}
+MAX_SPREAD_PIPS={"EURUSD":0.8,"GBPUSD":1.2,"USDJPY":3.0}
+PRICE_DECIMALS={"EURUSD":5,"GBPUSD":5,"USDJPY":3}
 FRAMES={"M5":("5m",300_000),"M15":("15m",900_000),"H1":("1h",3_600_000),"H4":("4h",14_400_000),"D1":("1d",86_400_000)}
 
 def _timestamp(value:Any)->int|None:
@@ -47,14 +50,20 @@ class BiQuoteFxFeed:
                 ts=_timestamp(q.get("timestamp") or q.get("lastQuoteAt"))
                 bid,ask=float(q.get("bid")),float(q.get("ask"))
                 age=q.get("quoteAgeSeconds")
-                if (ts is None or bid<=0 or ask<bid or q.get("stale") is True
+                pip=PIP_SIZE[symbol]; decimals=PRICE_DECIMALS[symbol]
+                spread_pips=(ask-bid)/pip if ask>bid>0 else float("inf")
+                precision_ok=(abs(bid-round(bid,decimals))<=1e-8 and
+                              abs(ask-round(ask,decimals))<=1e-8)
+                if (ts is None or bid<=0 or ask<=bid or not precision_ok
+                    or spread_pips>MAX_SPREAD_PIPS[symbol] or q.get("stale") is True
                     or q.get("marketState")!="open" or now_ms-ts<0 or now_ms-ts>30_000
                     or (isinstance(age,(int,float)) and age>30)
                     or not isinstance(q.get("source"),str) or not q["source"].strip()):
-                    raise ValueError("quote stale, closed, or unattributed")
+                    raise ValueError("quote stale, closed, unattributed, imprecise, or excessive spread")
                 quote={"bid":bid,"ask":ask,"ts":ts,"source":"BiQuote:"+q["source"],
                        "provider":"BiQuote","market_state":q.get("marketState"),
-                       "spread_pips":round((ask-bid)/0.0001,3)}
+                       "spread_pips":round(spread_pips,3),"pip_size":pip,
+                       "price_decimals":decimals}
                 self.on_quote(symbol,quote)
                 with self.lock:
                     self.last_quote_at=now_ms; self.quote_count+=1; self.last_error=None
@@ -77,6 +86,9 @@ class BiQuoteFxFeed:
                     if ts is None or ts+duration>now_ms: continue
                     try:o,h,l,c=(float(row[k]) for k in ("open","high","low","close"))
                     except (KeyError,TypeError,ValueError):continue
+                    decimals=PRICE_DECIMALS[symbol]
+                    if any(abs(value-round(value,decimals))>1e-8 for value in (o,h,l,c)): continue
+                    if not (0<l<=min(o,c)<=max(o,c)<=h): continue
                     out.append({"ts":ts,"open":o,"high":h,"low":l,"close":c,"complete":True})
                 out.sort(key=lambda x:x["ts"])
                 if len(out)<60: raise ValueError(f"{symbol} {tf}: fewer than 60 closed bars")
