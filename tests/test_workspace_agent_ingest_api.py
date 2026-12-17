@@ -96,3 +96,11 @@ def test_ingest_rejects_partial_card_slots_and_future_timestamp(tmp_path, monkey
     )
     assert partial.status_code == 422
     assert future.status_code == 422
+
+
+def test_public_app_route_exposes_only_readonly_workspace_cards(tmp_path, monkeypatch):
+    configure_ingest(tmp_path, monkeypatch)
+    response = client.get("/api/quant/research-agent/cards")
+    assert response.status_code == 200
+    assert response.json()["state"] == "WAIT"
+    assert response.json()["execution_enabled"] is False
