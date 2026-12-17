@@ -7,7 +7,7 @@
 - اتصال فقط‌خواندنی با HTTP GET به دو endpoint مجاز ELIA QUANT: `/api/candles` برای EURUSD/GBPUSD و `/api/market-context` برای DXY و اخبار/ماکرو.
 - ارسال secret فقط در header اختصاصی `X-Elia-Quant-Readonly`؛ هیچ endpoint نوشتنی، snapshot ingest، scan، account یا order API فراخوانی نمی‌شود.
 - اعتبارسنجی HTTPS، نماد، تایم‌فریم، timestamp صعودی، OHLC، تعداد کندل و کامل‌بودن کندل.
-- هشت slot مستقل: چهار تحلیل تکنیکال (scalp/swing/multi-day/reversal)، آمار توصیفی، AI غیرفعال تا مدل معتبر، DXY context و news/macro context.
+- هشت slot مستقل: چهار تحلیل تکنیکال (scalp/swing/multi-day/reversal)، مدل آماری AR(1) با ارزیابی زمانی ۷۰/۳۰، AI غیرفعال تا مدل معتبر، DXY context و news/macro context.
 - ذخیره پایدار SQLite برای runها، کندل‌ها، نتایج موتور و گزارش‌ها.
 - گزارش پژوهشی و آداپتور تلگرام. ارسال به‌صورت پیش‌فرض خاموش است.
 - هیچ اتصال broker، MT4، VPS یا order placement وجود ندارد. همه خروجی‌ها OBSERVE_ONLY / RESEARCH_ONLY هستند.
