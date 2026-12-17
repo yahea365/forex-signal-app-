@@ -124,7 +124,7 @@ def save_workspace_agent_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def get_workspace_agent_snapshot(symbol: str | None = None) -> dict[str, Any]:
-    with _connect() as conn:
+    with _connection() as conn:
         row = conn.execute(
             "SELECT run_id,generated_at_ms,received_at_ms,status,payload_json "
             "FROM workspace_agent_snapshots ORDER BY id DESC LIMIT 1"
