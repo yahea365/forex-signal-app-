@@ -114,6 +114,19 @@ def test_tracker_persists_and_resolves_take_profit(tmp_path):
     assert restored.closed_candidates()[0].pnl_pips > 0
 
 
+def test_tracker_rejects_non_finite_quotes_without_mutating_candidate(tmp_path):
+    tracker = ScalpTracker(ScalpConfig(), tmp_path / "state.json")
+    opened = datetime(2026,1,1,10,tzinfo=timezone.utc)
+    candidate = ScalpCandidate("finite","EURUSD","BUY",1.1000,5,5,1.1005,1.0995,opened)
+    tracker._open.append(candidate)
+    tracker.update(candidate, float("inf"), float("inf"),
+                   datetime(2026,1,1,10,1,tzinfo=timezone.utc))
+    assert candidate.status == "OPEN"
+    assert candidate.mfe_pips == 0.0
+    assert candidate.mae_pips == 0.0
+    assert tracker.open_count() == 1
+
+
 def test_metrics_include_realized_pnl():
     c = ScalpCandidate("id","EURUSD","BUY",1.1,5,5,1.1005,1.0995,
                        datetime(2026,1,1,tzinfo=timezone.utc),
