@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from statistics import mean
 from typing import Any
+import hashlib
 
 CARD_TYPES = ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
 SYMBOL_PIPS = {"EURUSD": 0.0001, "GBPUSD": 0.0001, "USDJPY": 0.01}
@@ -209,6 +210,90 @@ def _turning_candidate(symbol: str, h1: list[dict], m15: list[dict]) -> dict | N
         "warning": "سیگنال آزمایشی پژوهشی است؛ امتیاز، احتمال برد نیست و هیچ معامله‌ای اجرا نمی‌شود.",
     }
 
+
+def _trend_candidate(
+    symbol: str, horizon: str, bars: list[dict[str, Any]],
+    fast_period: int, slow_period: int, confirm_bars: list[dict[str, Any]] | None = None,
+    confirm_fast: int = 8, confirm_slow: int = 21,
+) -> dict | None:
+    """Create a graded, non-executable horizon candidate from partial technical evidence."""
+    if len(bars) < max(30, slow_period + 2):
+        return None
+    closes = [float(row["close"]) for row in bars]
+    fast, slow, atr, rsi = _ema(closes, fast_period), _ema(closes, slow_period), _atr(bars), _rsi(closes)
+    if fast is None or slow is None or atr is None or atr <= 0 or rsi is None:
+        return None
+    if fast == slow:
+        return None
+    direction = "BUY" if fast > slow else "SELL"
+    last = bars[-1]
+    price = float(last["close"])
+    bullish = price > float(last["open"])
+    candle_aligned = bullish if direction == "BUY" else not bullish
+    price_aligned = price >= slow if direction == "BUY" else price <= slow
+    rsi_aligned = (45 <= rsi <= 72) if direction == "BUY" else (28 <= rsi <= 55)
+    confirm = "UNAVAILABLE"
+    confirm_score = 0
+    confirm_bars = confirm_bars or []
+    if len(confirm_bars) >= max(30, confirm_slow + 2):
+        confirm_close = [float(row["close"]) for row in confirm_bars]
+        confirm_fast_value = _ema(confirm_close, confirm_fast)
+        confirm_slow_value = _ema(confirm_close, confirm_slow)
+        if confirm_fast_value is not None and confirm_slow_value is not None:
+            confirm_direction = "BUY" if confirm_fast_value > confirm_slow_value else (
+                "SELL" if confirm_fast_value < confirm_slow_value else "FLAT"
+            )
+            confirm = confirm_direction
+            confirm_score = 20 if confirm_direction == direction else 0
+
+    score = 30 + (20 if price_aligned else 0) + (15 if rsi_aligned else 0) + (
+        15 if candle_aligned else 0
+    ) + confirm_score
+    if score < 40:
+        return None
+    tier = "STRONG" if score >= 80 else "VALID" if score >= 60 else "FORMING"
+    tier_index = {"STRONG": 1, "VALID": 2, "FORMING": 3}[tier]
+    sign = 1 if direction == "BUY" else -1
+    risk = atr
+    entry = price
+    stop = entry - sign * risk
+    zone_step = SYMBOL_PIPS[symbol] * 5
+    zone_key = round(entry / zone_step) * zone_step
+    source_ts = int(last.get("ts") or 0)
+    candidate_id = "demo:" + hashlib.sha256(
+        f"{symbol}:{horizon}:{direction}:{zone_key:.8f}:{source_ts}".encode()
+    ).hexdigest()[:24]
+    return {
+        "candidate_id": candidate_id,
+        "source_candle_ts": source_ts,
+        "label": "DEMO_RESEARCH_CANDIDATE",
+        "signal_type": f"{horizon}_TREND_OR_MOMENTUM",
+        "horizon": horizon,
+        "timeframe": bars[-1].get("timeframe") or horizon,
+        "direction": direction,
+        "entry": entry,
+        "stop_loss": stop,
+        "take_profits": [entry + sign * risk * multiple for multiple in (1, 2, 3)],
+        "risk_distance": risk,
+        "reward_risk": [1, 2, 3],
+        "tier": tier,
+        "tier_index": tier_index,
+        "score": score,
+        "evidence": {
+            "ema_fast": fast,
+            "ema_slow": slow,
+            "atr14": atr,
+            "rsi14": rsi,
+            "price_aligned": price_aligned,
+            "rsi_aligned": rsi_aligned,
+            "candle_aligned": candle_aligned,
+            "higher_timeframe_confirmation": confirm,
+        },
+        "execution_enabled": False,
+        "warning": "سیگنال آزمایشی پژوهشی است؛ امتیاز شواهد احتمال برد نیست و هیچ سفارشی اجرا نمی‌شود.",
+    }
+
+
 def build_workspace_cards(symbol: str, bars: dict[str, list[dict]], context: dict[str, Any] | None = None) -> list[dict]:
     """Build four distinct, auditable observations from validated closed candles.
 
@@ -229,11 +314,13 @@ def build_workspace_cards(symbol: str, bars: dict[str, list[dict]], context: dic
     rsi = _rsi(c)
     momentum = "UP" if e8 is not None and e21 is not None and e8 > e21 else (
         "DOWN" if e8 is not None and e21 is not None and e8 < e21 else "UNKNOWN")
-    cards.append(_card(symbol, "SCALP", "OBSERVATION_AVAILABLE" if e21 is not None and atr else "INSUFFICIENT_DATA", {**context_facts, 
+    scalp_candidate = _trend_candidate(symbol, "SCALP", scalp, 8, 21, h1, 8, 21)
+    cards.append(_card(symbol, "SCALP", "DEMO_CANDIDATE_AVAILABLE" if scalp_candidate else ("OBSERVATION_AVAILABLE" if e21 is not None and atr else "INSUFFICIENT_DATA"), {**context_facts,
         "timeframe": "M5" if scalp is m5 else "M15",
         "last_close": c[-1] if c else None, "ema8": e8, "ema21": e21,
         "atr14": atr, "rsi14": rsi, "momentum": momentum,
-        "setup": "WAIT_FOR_VALIDATED_ENTRY",
+        "candidate": scalp_candidate,
+        "setup": "WEIGHTED_DEMO_CANDIDATE" if scalp_candidate else "WAIT_FOR_VALIDATED_ENTRY",
     }))
 
     swing = m15 if len(m15) >= 30 else h1
@@ -241,10 +328,12 @@ def build_workspace_cards(symbol: str, bars: dict[str, list[dict]], context: dic
     e9, e21 = _ema(c, 9), _ema(c, 21)
     swing_trend = "UP" if e9 is not None and e21 is not None and e9 > e21 else (
         "DOWN" if e9 is not None and e21 is not None and e9 < e21 else "UNKNOWN")
-    cards.append(_card(symbol, "SWING", "OBSERVATION_AVAILABLE" if e21 is not None else "INSUFFICIENT_DATA", {**context_facts, 
+    swing_candidate = _trend_candidate(symbol, "SWING", swing, 9, 21, h4, 21, 55)
+    cards.append(_card(symbol, "SWING", "DEMO_CANDIDATE_AVAILABLE" if swing_candidate else ("OBSERVATION_AVAILABLE" if e21 is not None else "INSUFFICIENT_DATA"), {**context_facts,
         "timeframe": "M15" if swing is m15 else "H1",
         "last_close": c[-1] if c else None, "ema9": e9, "ema21": e21,
-        "trend": swing_trend, "setup": "WAIT_FOR_PULLBACK_CONFIRMATION",
+        "trend": swing_trend, "candidate": swing_candidate,
+        "setup": "WEIGHTED_DEMO_CANDIDATE" if swing_candidate else "WAIT_FOR_PULLBACK_CONFIRMATION",
     }))
 
     multi = h4 if len(h4) >= 55 else d1
@@ -252,10 +341,13 @@ def build_workspace_cards(symbol: str, bars: dict[str, list[dict]], context: dic
     e21, e55 = _ema(c, 21), _ema(c, 55)
     multi_trend = "UP" if e21 is not None and e55 is not None and e21 > e55 else (
         "DOWN" if e21 is not None and e55 is not None and e21 < e55 else "UNKNOWN")
-    cards.append(_card(symbol, "MULTI_DAY", "OBSERVATION_AVAILABLE" if e55 is not None else "INSUFFICIENT_DATA", {**context_facts, 
+    multi_confirm = d1 if multi is h4 else h4
+    multi_candidate = _trend_candidate(symbol, "MULTI_DAY", multi, 21, 55, multi_confirm, 21, 55)
+    cards.append(_card(symbol, "MULTI_DAY", "DEMO_CANDIDATE_AVAILABLE" if multi_candidate else ("OBSERVATION_AVAILABLE" if e55 is not None else "INSUFFICIENT_DATA"), {**context_facts,
         "timeframe": "H4" if multi is h4 else "D1",
         "last_close": c[-1] if c else None, "ema21": e21, "ema55": e55,
-        "trend": multi_trend, "setup": "WAIT_FOR_STRUCTURE_CONFIRMATION",
+        "trend": multi_trend, "candidate": multi_candidate,
+        "setup": "WEIGHTED_DEMO_CANDIDATE" if multi_candidate else "WAIT_FOR_STRUCTURE_CONFIRMATION",
     }))
 
     turning = h1 if len(h1) >= 30 else m15
