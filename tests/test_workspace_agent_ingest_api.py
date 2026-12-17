@@ -112,6 +112,12 @@ def test_ingest_persists_active_signal_history_and_profit_protection_alerts(tmp_
     signal = {"signal_id":"signal-swing-01","symbol":"EURUSD","horizon":"SWING",
               "direction":"BUY","entry":1.0800,"stop_loss":1.0750,
               "take_profits":[1.0850,1.0900,1.0950],"meta_state":"ACTIVE"}
+    watchlist_signal = {"signal_id":"signal-watch-01","symbol":"GBPUSD","horizon":"SCALP",
+              "direction":"SELL","entry":1.2700,"stop_loss":1.2750,
+              "take_profits":[1.2650],"meta_state":"WATCHLIST"}
+    forming_signal = {"signal_id":"signal-forming-01","symbol":"USDJPY","horizon":"REVERSAL",
+              "direction":"BUY","entry":155.0,"stop_loss":154.8,
+              "take_profits":[155.2],"meta_state":"RESEARCH_ONLY"}
     alert = {"event_id":"protect-event-01","signal_id":"signal-swing-01",
              "symbol":"EURUSD","direction":"BUY","horizon":"SWING",
              "severity":"HIGH","action":"REVIEW_FULL_EXIT",
@@ -128,17 +134,28 @@ def test_ingest_persists_active_signal_history_and_profit_protection_alerts(tmp_
               "highest_target_reached":1,"method":"CLOSED_OHLC_PROXY",
               "execution_enabled":False}
     payload = {"run_id":47,"generated_at_ms":now,"status":"COMPLETED",
-               "cards":cards_for(),"active_signals":[signal],"signal_reviews":[review],
+               "cards":cards_for(),"active_signals":[signal,watchlist_signal,forming_signal],"signal_reviews":[review],
                "protection_alerts":[alert,candidate_alert],"signal_feed_available":True,
                "execution_enabled":False}
     response = client.post("/api/quant/research-agent/ingest",json=payload,
         headers={"X-Elia-Research-Ingest":"workspace-ingest-secret"})
     assert response.status_code == 200
     history = get_workspace_agent_history(100)
-    assert len(history["signals"]) == 1
-    assert history["signals"][0]["signal_id"] == "signal-swing-01"
-    assert history["signals"][0]["status"] == "ACTIVE"
-    assert history["signals"][0]["data"]["review"]["status"] == "TP1_REACHED"
+    assert len(history["signals"]) == 3
+    by_id = {item["signal_id"]: item for item in history["signals"]}
+    assert by_id["signal-swing-01"]["status"] == "ACTIVE"
+    assert by_id["signal-swing-01"]["data"]["tier"] == "STRONG"
+    assert by_id["signal-swing-01"]["data"]["tier_index"] == 1
+    assert by_id["signal-swing-01"]["data"]["review"]["status"] == "TP1_REACHED"
+    assert by_id["signal-watch-01"]["status"] == "WATCHLIST"
+    assert by_id["signal-watch-01"]["data"]["tier"] == "VALID"
+    assert by_id["signal-watch-01"]["data"]["tier_index"] == 2
+    assert by_id["signal-forming-01"]["status"] == "RESEARCH_ONLY"
+    assert by_id["signal-forming-01"]["data"]["tier"] == "FORMING"
+    assert by_id["signal-forming-01"]["data"]["tier_index"] == 3
+    snapshot = get_workspace_agent_snapshot()
+    assert len(snapshot["active_signals"]) == 3
+    assert snapshot["signal_feed_available"] is True
     assert len(history["protection_alerts"]) == 2
     assert any(x["data"]["action"] == "REVIEW_FULL_EXIT" for x in history["protection_alerts"])
     assert any(x["data"]["action"] == "TYPE4_RESEARCH_CANDIDATE" for x in history["protection_alerts"])
