@@ -35,9 +35,10 @@ def fetch_elia_quant_signals(
 ) -> dict:
     """Read the current automatic ELIA QUANT analysis; never trigger scans or orders.
 
-    Only explicitly ACTIVE Meta-Controller cards with valid levels are promoted.
-    Research, WAIT, WATCHLIST, rejected, missing-meta and stale cards stay hidden
-    from the operational signal queue.
+    Demo mode retains ACTIVE, WATCHLIST and RESEARCH_ONLY candidates with valid
+    geometry so the team can compare strong, valid and forming opportunities.
+    REJECTED/BLOCKED, missing-meta and stale cards remain excluded. Nothing here
+    enables execution.
     """
     parsed = urlsplit(str(url or "").strip())
     if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
@@ -95,8 +96,16 @@ def fetch_elia_quant_signals(
                 continue
             embedded = item.get("meta_decision") if isinstance(item.get("meta_decision"), dict) else {}
             meta_state = str(embedded.get("state") or item.get("meta_state") or "").upper()
-            if meta_state != "ACTIVE":
+            if meta_state not in {"ACTIVE", "WATCHLIST", "RESEARCH_ONLY", "OBSERVE_ONLY", "READY_FOR_TEAM_REVIEW"}:
                 continue
+            tier_map = {
+                "ACTIVE": ("STRONG", 1),
+                "READY_FOR_TEAM_REVIEW": ("VALID", 2),
+                "WATCHLIST": ("VALID", 2),
+                "RESEARCH_ONLY": ("FORMING", 3),
+                "OBSERVE_ONLY": ("FORMING", 3),
+            }
+            tier, tier_index = tier_map[meta_state]
             side = str(item.get("direction") or "").upper()
             horizon = str(item.get("horizon") or item.get("cycle") or item.get("engine") or "SCALP").upper()
             if horizon not in {"SCALP", "SWING", "MULTI_DAY", "REVERSAL"}:
@@ -142,10 +151,11 @@ def fetch_elia_quant_signals(
                 "cycle": horizon, "horizon": horizon, "direction": side,
                 "entry": entry, "stop_loss": stop, "take_profits": targets,
                 "score": item.get("score"), "meta_state": meta_state,
+                "tier": tier, "tier_index": tier_index,
                 "reason_codes": embedded.get("reason_codes") or item.get("reason_codes") or [],
                 "warnings": item.get("warnings") or [],
                 "created_ms": generated_ms,
-                "confidence_label": "سیگنال ACTIVE موتور اصلی ELIA QUANT؛ امتیاز فنی احتمال برد نیست",
+                "confidence_label": f"رده {tier_index} ({tier}) از تحلیل ELIA QUANT؛ امتیاز فنی احتمال برد نیست",
                 "execution_enabled": False,
             }
             created.append(card)
