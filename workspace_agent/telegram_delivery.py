@@ -65,7 +65,10 @@ def send_research_report(
     messages = _split_messages(message)
     try:
         for part in messages:
-            payload = json.dumps({"chat_id": chat_id, "text": part}).encode("utf-8")
+            payload_data = {"chat_id": chat_id, "text": part}
+            if any(tag in part for tag in ("<b>", "</b>", "<code>", "</code>", "<i>", "</i>")):
+                payload_data["parse_mode"] = "HTML"
+            payload = json.dumps(payload_data).encode("utf-8")
             request = Request(
                 f"https://api.telegram.org/bot{token}/sendMessage",
                 data=payload,
