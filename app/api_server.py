@@ -1496,7 +1496,7 @@ def readiness():
     dxy_ok, dxy_reason = validate_dxy_context(dxy, now_ms)
     news_checks = {
         symbol: evaluate_news_context(news, symbol, now_ms)
-        for symbol in ("EURUSD", "GBPUSD")
+        for symbol in _MARKET_SYMBOLS
     }
     news_ok = all(check[0] for check in news_checks.values())
 
@@ -1678,7 +1678,7 @@ def market_candles(symbol: str = "EURUSD", timeframe: str = "M15", limit: int = 
     """
     symbol = symbol.upper().replace("/", "")
     timeframe = timeframe.upper()
-    if symbol not in ("EURUSD", "GBPUSD"):
+    if symbol not in _MARKET_SYMBOLS:
         raise HTTPException(status_code=400, detail="نماد پشتیبانی نمی‌شود.")
     if timeframe not in ("M5", "M15", "H1", "H4", "D1"):
         raise HTTPException(status_code=400, detail="بازه زمانی پشتیبانی نمی‌شود.")
