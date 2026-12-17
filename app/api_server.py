@@ -847,12 +847,6 @@ def start_forecast_data_services() -> None:
     _start_tiingo_stream()
     _start_dxy_refresh()
     _start_finance_calendar_refresh()
-    # Opt-in only: run the existing gated ELIA QUANT scanner continuously for
-    # the isolated Workspace Agent staging integration. The signal engine and
-    # execution policy are unchanged; no order endpoint is called.
-    if os.environ.get("ELIA_RESEARCH_AGENT_AUTO_SCAN", "").strip().lower() == "true":
-        result = start_scan()
-        print("ELIA research-agent auto-scan enabled: " + str(result.get("message", "started"))[:240])
 
 def _accept_tiingo_quote(symbol: str, quote: dict[str, Any]) -> None:
     """Merge a fresh stream quote into the latest snapshot without inventing context."""
