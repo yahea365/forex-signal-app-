@@ -1,10 +1,8 @@
 """FX-only Mixture-of-Experts overlay for the independent ELIA QUANT app.
 
-USDJPY uses JPY-specific quote precision and pip-cost accounting.
-
-This module is deliberately isolated from the shared Elia Trade signal engine.
-It accepts only EURUSD and GBPUSD, adds advisory swing/multi-day candidates
-without changing or removing baseline signals, and never executes orders.
+Supports EURUSD, GBPUSD and USDJPY with pair-specific quote precision and pip costs.
+Adds advisory swing/multi-day candidates without changing baseline signals or
+executing orders; expert weights are transparent priors, not fitted probabilities.
 
 The expert weights are transparent priors (not online-trained weights).
 Causal statistics are diagnostics, not proof of structural causation.
