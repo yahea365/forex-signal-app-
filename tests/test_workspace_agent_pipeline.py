@@ -58,3 +58,9 @@ def test_sqlite_journal_roundtrip(tmp_path):
     summary=store.summary()
     assert summary["runs"]==1 and summary["candles"]==80 and summary["engine_results"]==8
     assert "بدون معامله خودکار" in report
+
+def test_readonly_http_redirects_are_not_followed():
+    from workspace_agent.data_provider import _NoRedirect
+    handler=_NoRedirect()
+    req=__import__("urllib.request",fromlist=["Request"]).Request("https://safe.example/api/candles")
+    assert handler.redirect_request(req,None,302,"Found",{},"https://attacker.example/collect") is None
