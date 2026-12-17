@@ -42,7 +42,7 @@ class BiQuoteFxFeed:
 
     def refresh_quotes(self,now_ms:int|None=None):
         now_ms=int(time.time()*1000) if now_ms is None else int(now_ms)
-        for symbol in SYMBOLS:
+        for symbol in self.symbols:
             try:
                 q=self._get_json(f"{BASE}/api/{symbol}",{"allowStale":"false"})
                 if not isinstance(q,dict): raise ValueError("invalid quote")
