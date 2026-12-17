@@ -1,6 +1,6 @@
 # Audit repair candidate: online APK steps run on this branch for validation.
 name: Build ELIA QUANT Android APKs
-# ELIA QUANT 1.4.3 Android 14 installer compatibility staging candidate
+# ELIA QUANT 1.4.4 Android 14 clean-install compatibility candidate
 # Audit candidate: build and emulator-install the online Railway-backed APK for the memory-safe runtime repair.
 
 on:
@@ -194,7 +194,7 @@ jobs:
           gradle --no-daemon assembleOnlineRelease \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=33 -PfxVersionName=1.4.3 \
+            -PfxVersionCode=34 -PfxVersionName=1.4.4 \
             -PfxApiBaseUrl="$ELIA_QUANT_ANDROID_API_BASE_URL"
 
       - name: Audit online APK and checksum
@@ -229,11 +229,19 @@ jobs:
           ram-size: 4096M
           heap-size: 1024M
           script: |
-            adb install -r android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk
+            # Verify the exact single-file delivery mode used by Android package installers.
+            adb install --no-incremental -r android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk
             adb shell pm path app.elia.quant
-            adb shell am start -W -n app.elia.quant/app.forex.signal.analyst.MainActivity
-            sleep 5
-            adb shell dumpsys activity activities | grep -q 'app.forex.signal.analyst.MainActivity'
+            adb shell cmd package resolve-activity --brief app.elia.quant | grep -q 'app.forex.signal.analyst.MainActivity'
+            adb shell am force-stop app.elia.quant || true
+            adb shell monkey -p app.elia.quant 1
+            sleep 10
+            adb shell pidof app.elia.quant
+            adb logcat -d -s AndroidRuntime:E | tee /tmp/elia-quant-runtime-errors.log
+            if grep -q 'FATAL EXCEPTION' /tmp/elia-quant-runtime-errors.log; then
+              echo "ELIA QUANT crashed during cold launch"
+              exit 1
+            fi
 
       - name: Upload ELIA QUANT online APK
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/release/elia-quant-1.4.3-install-compat-20261217' }}
