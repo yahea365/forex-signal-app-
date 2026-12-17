@@ -60,11 +60,13 @@ class NewsSignalContextTests(unittest.TestCase):
         self.assertEqual(reaction["direction"], "UP")
         self.assertAlmostEqual(reaction["change_pips"], 10.0)
 
-    def test_future_event_is_not_used(self):
+    def test_future_event_is_scheduled_but_not_treated_as_released(self):
         result = build_news_signal_context(
             {"events": [event(event_at_ms=NOW+M5)]}, "EURUSD", {}, NOW)
-        self.assertEqual(result["events"], [])
-        self.assertEqual(result["state"], "NO_RELEASED_EVENTS")
+        self.assertEqual(len(result["events"]), 1)
+        self.assertEqual(result["events"][0]["reaction"]["status"], "scheduled")
+        self.assertFalse(result["events"][0]["actual_forecast_available"])
+        self.assertEqual(len(result["upcoming_alerts"]), 1)
 
     def test_irrelevant_currency_is_excluded(self):
         result = build_news_signal_context(
