@@ -90,7 +90,10 @@ class FinanceCalendarAdapterTests(unittest.TestCase):
                "release_at_utc":None, "all_day":True, "status":"confirmed"}
         result = self.adapt(payload([row]))
         self.assertIsNone(result["events"][0]["event_at_ms"])
-        self.assertFalse(evaluate_news_context(result, "EURUSD", NOW)[0])
+        allowed, _reason, context = evaluate_news_context(result, "EURUSD", NOW)
+        self.assertTrue(allowed)
+        self.assertEqual(context["status"], "high_impact_time_unknown_watch")
+        self.assertEqual(context["unknown_time_watch"], ["US release"])
 
     def test_unsupported_pair_fails_closed(self):
         result = self.adapt(payload(), "USDJPY")
