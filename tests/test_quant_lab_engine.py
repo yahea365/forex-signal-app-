@@ -10,8 +10,8 @@ def _snapshot(n=220, step=900000):
         op=price
         price += delta
         rows.append({"ts": (i+1)*step, "open": op, "high": max(op,price)+0.00008,
-                     "low": min(op,price)-0.00008, "close": price})
-    return {"now_ms": n*step, "bars": {"EURUSD": {"M15": rows}, "GBPUSD": {"M15": rows}}}
+                     "low": min(op,price)-0.00008, "close": price, "complete": True})
+    return {"now_ms": (n+1)*step, "bars": {"EURUSD": {"M15": rows}, "GBPUSD": {"M15": rows}}}
 
 
 def test_forecast_contract_and_determinism():
@@ -47,3 +47,19 @@ def test_stale_data_abstains():
     snap["now_ms"] += 60*60*1000
     out=forecast_symbol(snap, "EURUSD")
     assert out["state"] == "WAIT"
+
+
+def test_forecast_ignores_open_or_unconfirmed_latest_m15_candle():
+    snap = _snapshot()
+    last_ts = snap["bars"]["EURUSD"]["M15"][-1]["ts"]
+    snap["bars"]["EURUSD"]["M15"][-1]["complete"] = False
+    result = forecast_symbol(snap, "EURUSD")
+    assert result["state"] == "FORECAST"
+    assert result["latest_bar_ts"] < last_ts
+
+
+def test_forecast_waits_when_completion_timestamp_cannot_be_verified():
+    snap = _snapshot()
+    snap.pop("now_ms")
+    result = forecast_symbol(snap, "EURUSD")
+    assert result["state"] == "WAIT"
