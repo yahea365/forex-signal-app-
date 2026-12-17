@@ -209,6 +209,25 @@ def test_frame_from_snapshot_sorts_and_deduplicates():
     assert frame.index.is_monotonic_increasing
 
 
+
+def test_scalp_snapshot_requires_explicitly_closed_candles_and_excludes_open_bar():
+    from app.quant_lab.scalping import frame_from_snapshot
+    now_ms = 1_767_800_000_000
+    rows = [
+        {"ts": now_ms - 1_800_000, "open": 1.1, "high": 1.101,
+         "low": 1.099, "close": 1.1005, "complete": True},
+        {"ts": now_ms - 900_000, "open": 1.1005, "high": 1.102,
+         "low": 1.100, "close": 1.101, "complete": True},
+        {"ts": now_ms, "open": 1.101, "high": 1.103,
+         "low": 1.100, "close": 1.102, "complete": True},
+        {"ts": now_ms - 2_700_000, "open": 1.1, "high": 1.101,
+         "low": 1.099, "close": 1.1005},  # no explicit completion marker
+    ]
+    frame = frame_from_snapshot(rows, now_ms=now_ms, timeframe="M15")
+    assert len(frame) == 2
+    assert frame.index.is_monotonic_increasing
+    assert frame.index[-1].value // 1_000_000 == now_ms - 900_000
+
 def test_backtest_is_non_overlapping_and_research_only():
     assert ScalpBacktest().run("EURUSD", pd.DataFrame(), pd.DataFrame())["execution_enabled"] is False
 
