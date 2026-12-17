@@ -135,7 +135,7 @@ def _turning_candidate(symbol: str, h1: list[dict], m15: list[dict]) -> dict | N
     if risk <= 0:
         return None
     sign=1 if direction=="BUY" else -1
-    zone_step=PIPSIZE=SYMBOL_PIPS[symbol]*5
+    zone_step=SYMBOL_PIPS[symbol]*5
     zone_key=round(extreme/zone_step)*zone_step
     import hashlib
     candidate_id="type4:"+hashlib.sha256(f"{symbol}:{direction}:{zone_key:.8f}".encode()).hexdigest()[:24]
