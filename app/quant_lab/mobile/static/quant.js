@@ -39,7 +39,7 @@ function activeTab(name){
  return true;
 }
 window.eliaQuantNavigate=activeTab;
-const entryScreen=$('eliaQuantEntry'),entryButton=$('eliaEnterDashboard');
+const entryScreen=$('eliaQuantEntry'),entryButton=$('qdEnter');
 if(entryScreen&&entryButton){entryButton.addEventListener('click',()=>{entryScreen.hidden=true;document.body.classList.remove('elia-entry-open');try{sessionStorage.setItem('eliaQuantEntrySeen','1')}catch(_){}});document.body.classList.add('elia-entry-open');}
 
 const tabBar=document.querySelector('.tabs');
@@ -517,7 +517,7 @@ function currencyImpactFromBars(data,event,currency){
  return null;
 }
 function renderGlobalCurrencyImpact(data){
- const target=$('globalCurrencyImpactBanner');if(!target)return;
+ const target=$('globalNewsImpactBanner');if(!target)return;
  const now=Date.now(),storeKey='elia_quant_currency_impact_v1';
  let state={};try{state=JSON.parse(localStorage.getItem(storeKey)||'{}')||{};}catch(_){}
  const events=((((data||{}).news||{}).events)||[]).filter(e=>['USD','EUR','GBP','JPY'].includes(String(e.currency||e.country||'').toUpperCase())).filter(e=>newsImpact(e)==='high');
