@@ -53,9 +53,9 @@ def test_client_rejects_symbols_outside_three_pair_allowlist():
     else:raise AssertionError("unsupported symbol must be rejected")
 
 
-def test_client_rejects_usdjpy_prices_with_invalid_precision():
+def test_client_rejects_usdjpy_prices_with_invalid_scale():
     rows=bars("USDJPY")
-    rows[10]["open"]=155.3001
+    rows[10]["open"]=15.530
     c=EliaQuantReadOnlyClient("https://example.test","secret",
         opener=lambda req,timeout:Response(snapshot_payload("USDJPY",rows)))
     try:c.candles("USDJPY","M15")
