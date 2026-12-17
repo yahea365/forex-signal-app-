@@ -520,7 +520,7 @@ function renderGlobalCurrencyImpact(data){
  const target=$('globalNewsImpactBanner');if(!target)return;
  const now=Date.now(),storeKey='elia_quant_currency_impact_v1';
  let state={};try{state=JSON.parse(localStorage.getItem(storeKey)||'{}')||{};}catch(_){}
- const events=((((data||{}).news||{}).events)||[]).filter(e=>['USD','EUR','GBP','JPY'].includes(String(e.currency||e.country||'').toUpperCase())).filter(e=>newsImpact(e)==='high');
+ const events=((((data||{}).news||{}).events)||[]).filter(e=>['USD','EUR','GBP'].includes(String(e.currency||e.country||'').toUpperCase())).filter(e=>newsImpact(e)==='high');
  for(const event of events){
   const currency=String(event.currency||event.country||'').toUpperCase(),at=eventTimeMs(event);
   if(!at||now<at||now-at>30*60_000)continue;
@@ -530,7 +530,7 @@ function renderGlobalCurrencyImpact(data){
   const threshold=0.012;
   if(Math.abs(move.pct)<threshold)continue;
   const direction=move.pct>0?'strengthening':'weakening';
-  state[identity]={currency,direction,detected_at_ms:now,expires_at_ms:now+30*60_000,name:String(event.name||event.title||'خبر/شاخص اقتصادی').slice(0,90),event_at_ms:at};
+  state[identity]={currency,direction,detected_at_ms:now,expires_at_ms:now+30*60_000,event_at_ms:at};
  }
  for(const [key,item] of Object.entries(state))if(!item||Number(item.expires_at_ms)<=now)delete state[key];
  try{localStorage.setItem(storeKey,JSON.stringify(state));}catch(_){}
@@ -541,7 +541,7 @@ function renderGlobalCurrencyImpact(data){
   const color=item.direction==='strengthening'?'up':'down';
   const label=item.direction==='strengthening'?'اثر تقویتی':'اثر تضعیفی';
   const remaining=Math.max(0,Math.ceil((Number(item.expires_at_ms)-now)/60000));
-  return '<div class="currency-impact-ribbon '+color+'"><b>'+escapeHtml(item.currency)+'</b><strong>'+label+'</strong><span>'+escapeHtml(item.name)+'</span><small>'+remaining+' دقیقه باقی‌مانده</small></div>';
+  return '<div class="currency-impact-ribbon '+color+'"><b>'+escapeHtml(item.currency)+'</b><strong>'+label+'</strong><small>'+remaining+' دقیقه باقی‌مانده</small></div>';
  }).join('');
 }
 
