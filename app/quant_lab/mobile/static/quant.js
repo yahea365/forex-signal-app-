@@ -441,7 +441,7 @@ function workspaceAgentDateTime(value){
 function renderWorkspaceAgentHistory(history){
  const hosts=[$('workspaceAgentHistory'),$('workspaceAgentHistoryPage')].filter(Boolean);
  if(!hosts.length)return;
- const signals=Array.isArray(history?.signals)?history.signals:[];
+ const signals=Array.isArray(history?.signals)?history.signals:(Array.isArray(history?.items)?history.items.map(item=>({symbol:item.symbol,direction:item.direction,horizon:item.horizon||item.card_type,first_seen_ms:item.generated_at_ms,last_seen_ms:item.updated_at_ms,data:{...item,review:item.review||{}}})):[]);
  const alerts=Array.isArray(history?.protection_alerts)?history.protection_alerts:[];
  const outcomeLabels={OPEN:'هنوز هیچ سطحی لمس نشده',TP1_REACHED:'هدف اول لمس شد؛ موقعیت باز است',TP2_REACHED:'هدف دوم لمس شد؛ موقعیت باز است',TP3_REACHED:'هدف سوم لمس شد',STOP_LOSS:'حد ضرر لمس شد',STOP_AFTER_TP1:'حد ضرر پس از هدف اول لمس شد',STOP_AFTER_TP2:'حد ضرر پس از هدف دوم لمس شد',AMBIGUOUS_SAME_CANDLE:'مبهم: TP و SL در یک کندل لمس شدند',LEFT_CENSORED_INSUFFICIENT_HISTORY:'تاریخچه کافی از زمان ایجاد موجود نیست',UNVERIFIED_MISSING_OR_INVALID_SIGNAL_TIMESTAMP:'زمان ایجاد سیگنال تأیید نشده',CORE_NO_LONGER_ACTIVE_NO_TP_SL_CONFIRMATION:'دیگر فعال نیست؛ نتیجه TP/SL تأیید نشده',WAITING_FOR_CLOSED_BAR:'در انتظار کندل بسته بعدی',WAITING_FOR_SOURCE_TIMESTAMP:'در انتظار زمان منبع',INSUFFICIENT_VALIDATED_CANDLES:'کندل معتبر کافی نیست',STALE_CANDLES_NO_REVIEW:'کندل‌ها قدیمی‌اند؛ بررسی متوقف است'};
  const signalHtml=signals.map(item=>{
@@ -465,7 +465,7 @@ async function loadWorkspaceAgent(force=false){
  try{
   const [payload,history]=await Promise.all([
    api('/api/quant/research-agent/cards'),
-   api('/api/quant/research-agent/history?limit=100')
+   api('/api/quant/research-agent/signal-history?limit=100')
   ]);
   renderWorkspaceAgent(payload);
   renderWorkspaceAgentHistory(history);
