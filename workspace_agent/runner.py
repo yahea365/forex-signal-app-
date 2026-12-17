@@ -254,6 +254,10 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
             delivery={"status":"no_new_signal","active_signals":active_signals}
         else:
             alert_blocks=[]
+            # Send durable ELIA QUANT core signal events through Telegram too.
+            # Outbox acknowledgements remain gated on successful transport below.
+            for item in pending_signal_cards:
+                alert_blocks.append(_telegram_signal_card(item))
             for item in pending_protection_alerts:
                 if item.get("alert_type") in {"TYPE4_RESEARCH_CANDIDATE", "DEMO_SIGNAL_CANDIDATE"}:
                     alert_blocks.append(_telegram_signal_card(item))
