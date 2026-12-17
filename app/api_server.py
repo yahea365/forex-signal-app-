@@ -6,6 +6,7 @@ from pathlib import Path
 from threading import RLock, Thread, Event
 from typing import Any
 import copy
+import hashlib
 import json
 import sys
 import time
@@ -72,7 +73,7 @@ _login_attempts: dict[str, list[float]] = {}
 _login_attempts_lock = RLock()
 _throttle_db = __import__("os").environ.get("FX_THROTTLE_DB_PATH", "").strip()
 _action_limiter = (SQLiteSlidingWindowLimiter(_throttle_db) if _throttle_db else SlidingWindowLimiter(max_keys=4096))
-_ACTION_LIMITS = {"/api/scan/now": (30, 60), "/api/scan/start": (6, 60), "/api/market-snapshot": (60, 60)}
+_ACTION_LIMITS = {"/api/scan/now": (30, 60), "/api/scan/start": (6, 60), "/api/market-snapshot": (60, 60), "/api/research-agent/scan": (6, 60)}
 
 def _api_reject(status: int, detail: str, headers: dict[str, str] | None = None):
     response = JSONResponse(status_code=status, content={"detail": detail}, headers=headers or {})
@@ -138,6 +139,17 @@ def _csp_connect_sources(env: dict[str, str] | None = None) -> str:
         except (ValueError, UnicodeError):
             continue
     return " ".join(sorted(approved))
+
+def _research_agent_scan_token_valid(path: str, method: str, supplied: str,
+                                    env: dict[str, str] | None = None) -> bool:
+    """A service token is valid only for one exact POST route."""
+    import hmac
+    source = __import__("os").environ if env is None else env
+    expected = str(source.get("ELIA_RESEARCH_AGENT_TOKEN", "")).strip()
+    return bool(path == "/api/research-agent/scan" and method.upper() == "POST"
+                and expected and supplied
+                and hmac.compare_digest(expected, str(supplied).strip()))
+
 
 @app.middleware("http")
 async def secure_api_boundary(request: Request, call_next):
@@ -211,13 +223,23 @@ async def secure_api_boundary(request: Request, call_next):
                     response.headers["Vary"] = "Origin"
                 return response
             if path not in _PUBLIC_API_PATHS:
-                auth_header = request.headers.get("authorization", "")
-                scheme, _, token = auth_header.partition(" ")
-                claims = verify_token(token) if scheme.lower() == "bearer" and token else None
-                if not claims:
-                    return _api_reject(401, "ورود معتبر لازم است یا نشست منقضی شده است.", {"WWW-Authenticate": "Bearer"})
-                request.state.auth_user = claims.get("sub")
-                request.state.auth_role = claims.get("role", "user")
+                # The isolated research worker receives exactly one narrowly scoped
+                # capability: POST /api/research-agent/scan. It cannot use this
+                # credential on any other endpoint or HTTP method.
+                agent_scan_authorized = _research_agent_scan_token_valid(
+                    path, request.method, request.headers.get("X-Elia-Research-Agent", "")
+                )
+                if agent_scan_authorized:
+                    request.state.auth_user = "elia-forex-research-agent"
+                    request.state.auth_role = "service"
+                if not agent_scan_authorized:
+                    auth_header = request.headers.get("authorization", "")
+                    scheme, _, token = auth_header.partition(" ")
+                    claims = verify_token(token) if scheme.lower() == "bearer" and token else None
+                    if not claims:
+                        return _api_reject(401, "ورود معتبر لازم است یا نشست منقضی شده است.", {"WWW-Authenticate": "Bearer"})
+                    request.state.auth_user = claims.get("sub")
+                    request.state.auth_role = claims.get("role", "user")
         else:
             return _api_reject(503, "حالت استقرار نامعتبر است؛ API مسدود شد.")
 
@@ -1759,7 +1781,13 @@ def scan_v3_now():
                 "entry": (signal or {}).get("entry"),
                 "stop_loss": (signal or {}).get("stop_loss"),
                 "take_profits": (signal or {}).get("take_profits", []),
-                "signal_id": f"v3:{symbol}:{horizon}:{result.get('generated_at','')}",
+                "signal_id": "v3:" + hashlib.sha256(json.dumps({
+                    "symbol": symbol, "horizon": horizon,
+                    "side": (signal or {}).get("direction"),
+                    "entry": (signal or {}).get("entry"),
+                    "stop_loss": (signal or {}).get("stop_loss"),
+                    "take_profits": (signal or {}).get("take_profits", []),
+                }, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest(),
                 "v3_signal": signal,
             }
         audit_symbols[symbol] = modes
@@ -1774,6 +1802,40 @@ def scan_v3_now():
     recorded_at = datetime.now(timezone.utc).isoformat()
     saved = record_scan(audit_payload, recorded_at)
     result["audit"] = {**saved, "strategy_version": "signal-engine-v4.0"}
+    return result
+
+@app.post("/api/research-agent/scan")
+def research_agent_scan(request: Request):
+    """Run the existing ELIA QUANT engines for the isolated research worker.
+
+    A dedicated token can reach only this POST route. Results are persisted
+    through the existing scan audit store and appear in the normal app history.
+    """
+    if getattr(request.state, "auth_role", None) != "service":
+        raise HTTPException(status_code=401, detail="Research-agent service authentication required.")
+    result = scan_v3_now()
+    result["research_agent"] = {
+        "triggered": True,
+        "execution_enabled": False,
+        "note": "Existing ELIA QUANT engines were run; no broker order was created.",
+    }
+    return result
+
+@app.post("/api/research-agent/scan")
+def research_agent_scan(request: Request):
+    """Run the existing ELIA QUANT engines for the isolated research worker.
+
+    A dedicated token can reach only this POST route. Results are persisted
+    through the existing scan audit store and appear in the normal app history.
+    """
+    if getattr(request.state, "auth_role", None) != "service":
+        raise HTTPException(status_code=401, detail="Research-agent service authentication required.")
+    result = scan_v3_now()
+    result["research_agent"] = {
+        "triggered": True,
+        "execution_enabled": False,
+        "note": "Existing ELIA QUANT engines were run; no broker order was created.",
+    }
     return result
 
 if __name__ == "__main__":
