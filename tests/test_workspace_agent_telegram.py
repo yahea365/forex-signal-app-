@@ -6,6 +6,7 @@ import pytest
 from workspace_agent.telegram_delivery import (
     TelegramDeliveryError,
     send_research_report,
+    verify_telegram_destination,
 )
 
 
@@ -19,7 +20,7 @@ class FakeResponse:
     def __exit__(self, *args):
         return False
 
-    def read(self):
+    def read(self, *args):
         return json.dumps(self.payload).encode("utf-8")
 
 
@@ -114,3 +115,32 @@ def test_formatted_signal_cards_enable_html_parse_mode_only_when_needed():
     assert send_research_report("<b>EURUSD</b> <code>1.06815</code>",environ=env,opener=capture)=={"status":"sent"}
     assert captured[0]["parse_mode"]=="HTML"
     assert captured[0]["text"]=="<b>EURUSD</b> <code>1.06815</code>"
+
+
+def test_telegram_destination_preflight_verifies_chat_without_sending_message():
+    captured = {}
+    def opener(request, timeout):
+        captured["url"] = request.full_url
+        captured["method"] = request.get_method()
+        captured["timeout"] = timeout
+        return FakeResponse({"ok": True, "result": {"id": 123456, "type": "private"}})
+    result = verify_telegram_destination(
+        environ={"TELEGRAM_ENABLED":"true","TELEGRAM_BOT_TOKEN":"test-secret-token","TELEGRAM_CHAT_ID":"123456"},
+        opener=opener,
+    )
+    assert result == {"status":"verified"}
+    assert captured["method"] == "GET"
+    assert "getChat" in captured["url"]
+    assert "chat_id=123456" in captured["url"]
+    assert captured["timeout"] == 10
+
+
+def test_telegram_destination_preflight_reports_chat_not_found_without_token_leak():
+    def opener(request, timeout):
+        return FakeResponse({"ok":False,"description":"Bad Request: chat not found"})
+    with pytest.raises(TelegramDeliveryError, match="chat not found") as error:
+        verify_telegram_destination(
+            environ={"TELEGRAM_ENABLED":"true","TELEGRAM_BOT_TOKEN":"private-token","TELEGRAM_CHAT_ID":"123456"},
+            opener=opener,
+        )
+    assert "private-token" not in str(error.value)
