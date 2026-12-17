@@ -101,3 +101,33 @@ def test_market_quality_does_not_invent_missing_volume():
     volume = result["market_quality"]["tick_volume_proxy"]
     assert volume["state"] == "UNAVAILABLE_OR_INSUFFICIENT"
     assert volume["samples"] == 0
+
+
+def test_upcoming_high_impact_news_is_visible_advisory_for_relevant_pair():
+    from app.quant_lab.signal_governance import upcoming_high_impact_news
+    now = 1_800_000_000_000
+    news = {"events": [
+        {"currency": "USD", "impact": "high", "name": "US CPI",
+         "event_at_ms": now + 15 * 60_000},
+        {"currency": "JPY", "impact": "high", "name": "Japan CPI",
+         "event_at_ms": now + 20 * 60_000},
+        {"currency": "GBP", "impact": "medium", "name": "UK PMI",
+         "event_at_ms": now + 10 * 60_000},
+    ]}
+    rows = upcoming_high_impact_news(news, "EURUSD", now, 30)
+    assert len(rows) == 1
+    assert rows[0]["name"] == "US CPI"
+    assert rows[0]["minutes_until_release"] == 15.0
+
+
+def test_upcoming_news_warning_does_not_change_signal_direction():
+    now = 1_800_000_000_000
+    news = {"events": [{"currency": "USD", "impact": "high",
+                        "event_at_ms": now + 10 * 60_000}]}
+    signal = {"cycle": "SCALP", "direction": "BUY", "entry": 1.1,
+              "stop_loss": 1.099, "take_profits": [1.102], "uncertainty": .2}
+    bars = {"M5": [], "M15": [], "H1": [], "H4": []}
+    result = assess_signal(signal, bars, news, "EURUSD", now, .8)
+    assert "HIGH_IMPACT_NEWS_UPCOMING_REVIEW" in result["warnings"]
+    assert result["mode"] == "SHADOW_ONLY"
+    assert result["execution_enabled"] is False
