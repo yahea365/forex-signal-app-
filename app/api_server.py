@@ -32,6 +32,7 @@ from forecast_calibration import record_and_resolve  # noqa: E402
 from signal_engine_v2 import swing_risk_monitor  # noqa: E402
 from signal_engine_v1 import validate_bars, DataError  # noqa: E402
 from audit_store import record_scan, get_signal_history, get_scan_history, get_daily_signal_audit, get_recent_signal_events  # noqa: E402
+from workspace_agent_store import save_workspace_agent_snapshot, get_workspace_agent_snapshot  # noqa: E402
 from tiingo_fx_stream import TiingoFxStream  # noqa: E402
 from tiingo_fx_adapter import TiingoError  # noqa: E402
 from tiingo_candle_manager import TiingoCandleManager  # noqa: E402
@@ -234,7 +235,22 @@ async def secure_api_boundary(request: Request, call_next):
                     and bool(supplied_agent)
                     and __import__("hmac").compare_digest(expected_agent, supplied_agent)
                 )
-                if agent_ok:
+                ingest_ok = (
+                    request.method == "POST"
+                    and path == "/api/quant/research-agent/ingest"
+                    and bool(os.environ.get("ELIA_RESEARCH_INGEST_TOKEN", ""))
+                    and bool(request.headers.get("x-elia-research-ingest", ""))
+                    and __import__("hmac").compare_digest(
+                        os.environ.get("ELIA_RESEARCH_INGEST_TOKEN", ""),
+                        request.headers.get("x-elia-research-ingest", ""),
+                    )
+                )
+                if path == "/api/quant/research-agent/ingest":
+                    if not ingest_ok:
+                        return _api_reject(401, "توکن اختصاصی دریافت کارت پژوهشی معتبر نیست.")
+                    request.state.auth_user = "elia-workspace-agent-ingest"
+                    request.state.auth_role = "research_ingest_only"
+                elif agent_ok:
                     request.state.auth_user = "elia-forex-research-agent"
                     request.state.auth_role = "read_only"
                 elif readonly_ok:
@@ -1746,6 +1762,30 @@ def research_agent_signal_events(limit: int = 50):
         "last_scan_at": last_updated,
         "execution_enabled": False,
     }
+
+
+@app.post("/api/quant/research-agent/ingest")
+def research_agent_ingest(payload: dict, request: Request):
+    """Persist only bounded research cards; this endpoint cannot write core signals."""
+    expected = __import__("os").environ.get("ELIA_RESEARCH_INGEST_TOKEN", "")
+    supplied = request.headers.get("x-elia-research-ingest", "")
+    if (not expected or not supplied
+            or not __import__("hmac").compare_digest(expected, supplied)):
+        raise HTTPException(status_code=401, detail="توکن دریافت کارت پژوهشی معتبر نیست.")
+    try:
+        result = save_workspace_agent_snapshot(payload)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)[:180])
+    return {"ok": True, **result, "source": "ELIA_WORKSPACE_AGENT", "execution_enabled": False}
+
+
+@app.get("/api/quant/research-agent/cards")
+def research_agent_cards(symbol: str | None = None):
+    """Read the latest isolated research cards for the authenticated app user."""
+    try:
+        return get_workspace_agent_snapshot(symbol)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @app.get("/api/candles")
