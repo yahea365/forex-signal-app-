@@ -182,10 +182,12 @@ def _audit_symbol(broker_rows: list[dict[str, Any]], ref_rows: list[dict[str, An
         "ask_abs_difference_pips_p95": _percentile(ask_diffs, 0.95),
         "spread_abs_difference_pips_mean": (sum(spread_diffs) / matched) if matched else None,
         "spread_abs_difference_pips_p95": _percentile(spread_diffs, 0.95),
-        "broker_spread_pips_p50": _percentile(
-            [(r["ask"] - r["bid"]) / pip for r in broker_rows], 0.50),
-        "broker_spread_pips_p95": _percentile(
-            [(r["ask"] - r["bid"]) / pip for r in broker_rows], 0.95),
+        "broker_spread_pips_p50": (round(_percentile(
+            [(r["ask"] - r["bid"]) / pip for r in broker_rows], 0.50), 6)
+            if broker_rows else None),
+        "broker_spread_pips_p95": (round(_percentile(
+            [(r["ask"] - r["bid"]) / pip for r in broker_rows], 0.95), 6)
+            if broker_rows else None),
     }
 
 
