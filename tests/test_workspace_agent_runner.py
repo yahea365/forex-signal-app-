@@ -188,3 +188,22 @@ def test_all_horizon_candidates_are_included_in_one_demo_delivery_batch(tmp_path
         assert horizon in sent[0]
     assert sent[0].count("رده 2: VALID") == 4
     assert "RESEARCH_ONLY" in sent[0]
+
+
+
+def test_telegram_signal_card_is_compact_and_formats_pair_prices():
+    from workspace_agent.runner import _telegram_signal_card, _telegram_price
+    card=_telegram_signal_card({
+        "symbol":"EURUSD","direction":"BUY","horizon":"SCALP","tier":"STRONG",
+        "tier_index":1,"entry":1.06815432,"stop_loss":1.06699999,
+        "take_profits":[1.06987654,1.07123456,1.07234567],
+    })
+    assert "<b>EURUSD</b>" in card
+    assert "<b>1.06815</b>" in card
+    assert "TP1" in card and "TP2" in card and "TP3" in card
+    assert "<b>1.06988</b>" in card
+    assert "<b>1.07123</b>" in card
+    assert "<b>1.07235</b>" in card
+    assert "1.06699999" not in card
+    assert _telegram_price(155.12345,"USDJPY")=="155.123"
+    assert _telegram_price(1.06815432,"EURUSD")=="1.06815"
