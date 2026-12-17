@@ -80,3 +80,57 @@ def test_protection_alert_outbox_rejects_stale_events(tmp_path):
     now = int(time.time() * 1000)
     alert = {"event_id":"protect-old","generated_at_ms":now-600_000}
     assert store.enqueue_protection_alerts([alert]) == 0
+
+
+def test_signal_outcome_review_tracks_targets_then_stop_using_closed_ohlc(tmp_path):
+    store=ResearchStore(str(tmp_path/"outcomes.sqlite3"))
+    now=int(time.time()*1000)
+    created=now-150*60_000
+    bars=[
+        {"ts":now-180*60_000,"open":1.08,"high":1.081,"low":1.079,"close":1.08,"complete":True},
+        {"ts":now-120*60_000,"open":1.08,"high":1.091,"low":1.081,"close":1.09,"complete":True},
+        {"ts":now-60*60_000,"open":1.09,"high":1.101,"low":1.085,"close":1.10,"complete":True},
+    ]
+    signal={"signal_id":"outcome-1","symbol":"EURUSD","horizon":"SWING","direction":"BUY",
+            "entry":1.08,"stop_loss":1.07,"take_profits":[1.09,1.10,1.11],
+            "signal_created_ms":created}
+    first=store.review_signal_outcomes([signal],{"EURUSD":{"H1":bars}},now_ms=now)
+    assert first[0]["status"]=="TP2_REACHED"
+    assert first[0]["highest_target_reached"]==2
+    assert first[0]["method"]=="CLOSED_OHLC_PROXY"
+    assert first[0]["execution_enabled"] is False
+    bars.append({"ts":now-10*60_000,"open":1.08,"high":1.081,"low":1.069,"close":1.075,"complete":True})
+    second=store.review_signal_outcomes([signal],{"EURUSD":{"H1":bars}},now_ms=now)
+    assert second[0]["status"]=="STOP_AFTER_TP2"
+    assert second[0]["terminal"] is True
+
+
+def test_signal_outcome_review_marks_same_candle_stop_and_target_ambiguous(tmp_path):
+    store=ResearchStore(str(tmp_path/"ambiguous.sqlite3"))
+    now=int(time.time()*1000)
+    created=now-90*60_000
+    bars=[
+        {"ts":now-120*60_000,"open":1.08,"high":1.081,"low":1.079,"close":1.08,"complete":True},
+        {"ts":now-30*60_000,"open":1.08,"high":1.091,"low":1.069,"close":1.08,"complete":True},
+    ]
+    signal={"signal_id":"ambiguous-1","symbol":"EURUSD","horizon":"SWING","direction":"BUY",
+            "entry":1.08,"stop_loss":1.07,"take_profits":[1.09],
+            "signal_created_ms":created}
+    result=store.review_signal_outcomes([signal],{"EURUSD":{"H1":bars}},now_ms=now)
+    assert result[0]["status"]=="AMBIGUOUS_SAME_CANDLE"
+    assert result[0]["ambiguous"] is True
+    assert result[0]["terminal"] is True
+
+
+def test_signal_outcome_review_never_guesses_when_creation_time_missing_or_history_left_censored(tmp_path):
+    store=ResearchStore(str(tmp_path/"left-censored.sqlite3"))
+    now=int(time.time()*1000)
+    bars=[{"ts":now-60*60_000,"open":1.08,"high":1.081,"low":1.079,"close":1.08,"complete":True}]
+    missing={"signal_id":"missing-time","symbol":"EURUSD","horizon":"SWING","direction":"BUY",
+             "entry":1.08,"stop_loss":1.07,"take_profits":[1.09]}
+    old={"signal_id":"left-censored","symbol":"GBPUSD","horizon":"SWING","direction":"SELL",
+         "entry":1.27,"stop_loss":1.28,"take_profits":[1.26],"signal_created_ms":now-5*60*60_000}
+    results=store.review_signal_outcomes([missing,old],{"EURUSD":{"H1":bars},"GBPUSD":{"H1":bars}},now_ms=now)
+    by_id={x["signal_id"]:x for x in results}
+    assert by_id["missing-time"]["status"]=="UNVERIFIED_MISSING_OR_INVALID_SIGNAL_TIMESTAMP"
+    assert by_id["left-censored"]["status"]=="LEFT_CENSORED_INSUFFICIENT_HISTORY"
