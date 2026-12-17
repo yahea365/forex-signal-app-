@@ -133,15 +133,25 @@ def test_ingest_persists_active_signal_history_and_profit_protection_alerts(tmp_
     review = {"signal_id":"signal-swing-01","status":"TP1_REACHED",
               "highest_target_reached":1,"method":"CLOSED_OHLC_PROXY",
               "execution_enabled":False}
+    cards = cards_for()
+    cards[3]["facts"] = {"candidate": {
+        "candidate_id": "candidate-card-01", "direction": "SELL", "horizon": "REVERSAL",
+        "entry": 1.2700, "stop_loss": 1.2750, "take_profits": [1.2650, 1.2600],
+        "tier": "FORMING", "tier_index": 3, "score": 68,
+    }}
+    candidate_review = {"signal_id": "candidate-card-01", "status": "TP2_REACHED",
+        "highest_target_reached": 2, "method": "CLOSED_OHLC_PROXY",
+        "execution_result_confirmed": False}
     payload = {"run_id":47,"generated_at_ms":now,"status":"COMPLETED",
-               "cards":cards_for(),"active_signals":[signal,watchlist_signal,forming_signal],"signal_reviews":[review],
+               "cards":cards,"active_signals":[signal,watchlist_signal,forming_signal],
+               "signal_reviews":[review,candidate_review],
                "protection_alerts":[alert,candidate_alert],"signal_feed_available":True,
                "execution_enabled":False}
     response = client.post("/api/quant/research-agent/ingest",json=payload,
         headers={"X-Elia-Research-Ingest":"workspace-ingest-secret"})
     assert response.status_code == 200
     history = get_workspace_agent_history(100)
-    assert len(history["signals"]) == 3
+    assert len(history["signals"]) == 4
     by_id = {item["signal_id"]: item for item in history["signals"]}
     assert by_id["signal-swing-01"]["status"] == "ACTIVE"
     assert by_id["signal-swing-01"]["data"]["tier"] == "STRONG"
@@ -153,6 +163,10 @@ def test_ingest_persists_active_signal_history_and_profit_protection_alerts(tmp_
     assert by_id["signal-forming-01"]["status"] == "RESEARCH_ONLY"
     assert by_id["signal-forming-01"]["data"]["tier"] == "FORMING"
     assert by_id["signal-forming-01"]["data"]["tier_index"] == 3
+    assert by_id["candidate-card-01"]["status"] == "RESEARCH_ONLY"
+    assert by_id["candidate-card-01"]["data"]["entry"] == 1.2700
+    assert by_id["candidate-card-01"]["data"]["review"]["status"] == "TP2_REACHED"
+    assert by_id["candidate-card-01"]["data"]["execution_enabled"] is False
     snapshot = get_workspace_agent_snapshot()
     assert len(snapshot["active_signals"]) == 3
     assert snapshot["signal_feed_available"] is True
