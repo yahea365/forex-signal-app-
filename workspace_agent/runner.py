@@ -37,7 +37,7 @@ def _telegram_signal_card(item: dict) -> str:
     targets = item.get("take_profits") if isinstance(item.get("take_profits"), list) else []
     is_reversal = item.get("alert_type") == "TYPE4_RESEARCH_CANDIDATE" or "REVERSAL" in str(item.get("horizon") or "").upper()
     label = "نامزد پژوهشی نوع چهارم / برگشت احتمالی" if is_reversal else "فرصت آزمایشی"
-    raw_stamp = item.get("signal_created_ms") or item.get("generated_at_ms") or item.get("created_ms")
+    raw_stamp = item.get("generated_at_ms") or item.get("signal_created_ms") or item.get("created_ms")
     try:
         stamp = int(raw_stamp or 0)
         if stamp and stamp < 10**12:
