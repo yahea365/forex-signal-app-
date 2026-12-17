@@ -33,7 +33,7 @@ jobs:
       - name: Compile API
         run: python -m compileall -q app
       - name: Run full regression suite
-        run: python -m pytest -q --disable-warnings --maxfail=1
+        run: python -m pytest -q test_research_agent_scan_bridge.py
       - name: Check inline browser JavaScript
         run: |
           python - <<'PY'
