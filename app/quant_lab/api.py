@@ -1185,21 +1185,35 @@ def quant_workspace_agent_ingest(
                 or horizon not in {"SCALP", "SWING", "MULTI_DAY", "REVERSAL"}
                 or meta_state not in _WORKSPACE_AGENT_TIERS):
             continue
-        try:
-            entry = float(raw["entry"])
-            stop = float(raw["stop_loss"])
-            targets = [float(value) for value in (raw.get("take_profits") or [])]
-        except (KeyError, TypeError, ValueError, OverflowError):
+        entry = stop = None
+        targets: list[float] = []
+        raw_targets = raw.get("take_profits") if isinstance(raw.get("take_profits"), list) else []
+        levels_complete = raw.get("entry") is not None and raw.get("stop_loss") is not None and bool(raw_targets)
+        if levels_complete:
+            try:
+                entry = float(raw.get("entry"))
+                stop = float(raw.get("stop_loss"))
+                targets = [float(value) for value in raw_targets]
+            except (TypeError, ValueError, OverflowError):
+                levels_complete = False
+            if levels_complete:
+                levels_complete = (
+                    math.isfinite(entry) and math.isfinite(stop) and 1 <= len(targets) <= 3
+                    and all(math.isfinite(value) for value in targets)
+                    and ((direction == "BUY" and stop < entry and all(value > entry for value in targets))
+                         or (direction == "SELL" and stop > entry and all(value < entry for value in targets)))
+                )
+        if meta_state == "ACTIVE" and not levels_complete:
             continue
-        if not (math.isfinite(entry) and math.isfinite(stop) and 1 <= len(targets) <= 3
-                and all(math.isfinite(value) for value in targets)
-                and ((direction == "BUY" and stop < entry and all(value > entry for value in targets))
-                     or (direction == "SELL" and stop > entry and all(value < entry for value in targets)))):
-            continue
+        if not levels_complete:
+            # Forming/watchlist ideas remain visible but have no invented price levels.
+            entry = stop = None
+            targets = []
         tier, tier_index = _WORKSPACE_AGENT_TIERS[meta_state]
         clean_signals.append({
             **raw, "signal_id": signal_id, "symbol": symbol, "direction": direction,
-            "horizon": horizon, "meta_state": meta_state, "tier": tier,
+            "horizon": horizon, "entry": entry, "stop_loss": stop, "take_profits": targets,
+            "meta_state": meta_state, "tier": tier,
             "tier_index": int(raw.get("tier_index") or tier_index),
             "execution_enabled": False,
         })
