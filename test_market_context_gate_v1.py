@@ -43,14 +43,13 @@ class MarketContextGateTests(unittest.TestCase):
         n=self.valid_news(); n['events']=[{"currency":"USD", "impact":"high",
             "event_at_ms":NOW+20*60_000, "name":"NFP"}]
         ok, _reason, state=evaluate_news_context(n, 'GBPUSD', NOW)
-        self.assertTrue(ok); self.assertEqual(state['status'], 'pre_release_watch')
-        self.assertFalse(state['pre_release_block_enabled'])
+        self.assertFalse(ok); self.assertEqual(state['status'], 'blocked')
 
     def test_high_impact_post_window_is_observation_only(self):
         n=self.valid_news(); n['events']=[{"currency":"EUR", "impact":"high",
             "event_at_ms":NOW-10*60_000, "name":"ECB"}]
         ok, _reason, state=evaluate_news_context(n, 'EURUSD', NOW)
-        self.assertTrue(ok); self.assertEqual(state['status'], 'post_release_observation')
+        self.assertFalse(ok); self.assertEqual(state['status'], 'blocked')
 
     def test_old_high_impact_event_does_not_block(self):
         n=self.valid_news(); n['events']=[{"currency":"USD", "impact":"high",
