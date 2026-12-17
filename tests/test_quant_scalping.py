@@ -607,3 +607,38 @@ def test_backtest_accepts_real_bid_ask_ohlc_and_uses_executable_sides():
     assert result["n"] == 1
     assert result["fill_model"] == "HISTORICAL_BID_ASK_OHLC"
     assert result["net_metrics_state"] == "AVAILABLE"
+
+
+def test_tracker_ignores_out_of_order_quote_timestamp(tmp_path):
+    tracker = ScalpTracker(ScalpConfig(), tmp_path / "out-of-order.json")
+    opened = datetime(2026, 1, 1, 10, tzinfo=timezone.utc)
+    candidate = ScalpCandidate("ordered", "EURUSD", "BUY", 1.1, 5, 5,
+                               1.1005, 1.0995, opened)
+    tracker._open.append(candidate)
+    tracker.update(candidate, 1.1006, 1.1007,
+                   datetime(2026, 1, 1, 9, 59, tzinfo=timezone.utc))
+    assert candidate.status == "OPEN"
+    assert candidate.mfe_pips == 0.0
+    assert tracker.open_count() == 1
+
+
+def test_tracker_rejects_invalid_candidate_geometry(tmp_path):
+    from app.quant_lab.scalping import ScalpDecision, ScalpTarget
+    tracker = ScalpTracker(ScalpConfig(), tmp_path / "invalid-geometry.json")
+    ctx = _balanced_scalp_context(probability=.6)
+    target = ScalpTarget(5, 5, 1.08, "BUY", 1.079, 1.081)
+    decision = ScalpDecision("BUY", "EURUSD", .6, target=target)
+    assert tracker.open(decision, ctx) is None
+    assert tracker.open_count() == 0
+
+
+def test_tracker_force_close_rejects_crossed_or_nonfinite_quotes(tmp_path):
+    tracker = ScalpTracker(ScalpConfig(), tmp_path / "force-close.json")
+    opened = datetime(2026, 1, 1, 10, tzinfo=timezone.utc)
+    candidate = ScalpCandidate("force", "EURUSD", "BUY", 1.1, 5, 5,
+                               1.1005, 1.0995, opened)
+    tracker._open.append(candidate)
+    tracker.force_close("MANUAL", float("nan"), 1.1,
+                        datetime(2026, 1, 1, 10, 1, tzinfo=timezone.utc))
+    assert candidate.status == "OPEN"
+    assert tracker.open_count() == 1
