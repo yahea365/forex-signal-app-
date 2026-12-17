@@ -14,3 +14,5 @@ def test_android_bundle_displays_the_packaged_release_version():
     assert "نسخه 1.4.2 · تحلیل" in source
     assert "نسخه 1.4.1 · تحلیل" not in source
     assert "quant.js?v=1.4.2" in source
+    workflow = (ROOT / ".github" / "workflows" / "elia-quant-android.yml").read_text(encoding="utf-8")
+    assert "-PfxVersionCode=31 -PfxVersionName=1.4.2" in workflow
