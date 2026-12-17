@@ -38,6 +38,10 @@ try:
 except ImportError:
     from .quant_lab.usdjpy_signals import analyze_usdjpy
 try:
+    from quant_lab.eu_gu_research_overlay import analyze_eu_gu_overlay
+except ImportError:
+    from .quant_lab.eu_gu_research_overlay import analyze_eu_gu_overlay
+try:
     from quant_lab.meta_controller import apply_meta_controller
 except ImportError:
     from .quant_lab.meta_controller import apply_meta_controller
@@ -437,6 +441,9 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
             }
 
         moe = enrich_fx_moe(market, result, snapshot, news_context)
+        eu_gu_overlay = analyze_eu_gu_overlay(market, {**snapshot, "now_ms": now_ms}) if symbol in ("EURUSD", "GBPUSD") else None
+        if eu_gu_overlay:
+            result.setdefault("signals", []).extend(eu_gu_overlay.get("signals", []))
         usdjpy_motors = analyze_usdjpy(market, snapshot) if symbol == "USDJPY" else None
         if usdjpy_motors:
             result.setdefault("signals", []).extend(usdjpy_motors.get("signals", []))
@@ -453,6 +460,8 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
                     swing_signal["reversal_confirmation"] = computed_confirmation
         result["news_research_context"] = news_context
         result["fx_moe"] = moe
+        if eu_gu_overlay is not None:
+            result["eu_gu_research_overlay"] = eu_gu_overlay
         if usdjpy_motors is not None:
             result["usd_jpy_engines"] = usdjpy_motors
 
