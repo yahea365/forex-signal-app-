@@ -94,6 +94,9 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                     "evidence_state":"RESEARCH_ONLY","decision":"OBSERVE_ONLY","facts":{"reason":"No valid read-only candles were received."}}
                     for name,horizon in (("TECH_SCALP","SCALP"),("TECH_SWING","SWING"),("TECH_MULTI_DAY","MULTI_DAY"),("TECH_REVERSAL","SCALP"),("FORECAST_STATISTICAL","SWING"),("FORECAST_AI","MULTI_DAY"),("CONTEXT_DXY","ALL"),("CONTEXT_NEWS_MACRO","ALL"))])
             symbol_cards=build_workspace_cards(symbol,bars,context)
+            card_generated_at_ms = int(__import__("time").time() * 1000)
+            for card in symbol_cards:
+                card["generated_at_ms"] = card_generated_at_ms
             workspace_cards.extend(symbol_cards)
             store.save_engine_results(run_id,[{
                 "engine_id":"WORKSPACE_CARD_"+card["card_type"],
@@ -120,12 +123,6 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
             log.info("ELIA QUANT signal feed OK: state=%s active=%s new_events=%s", app_scan_result.get("status"), (app_scan_result.get("summary") or {}).get("signals", 0), (app_scan_result.get("audit") or {}).get("new_signal_events", 0))
         pending_signal_cards = []
         active_signal_cards = list((app_scan_result or {}).get("signal_cards") or [])
-        signal_reviews = store.review_signal_outcomes(
-            active_signal_cards, bars_by_symbol, signal_feed_available=bool(app_scan_result)
-        )
-        review_by_id = {item.get("signal_id"): item for item in signal_reviews}
-        for signal in active_signal_cards:
-            signal["review"] = review_by_id.get(signal.get("signal_id"))
         reversal_alerts = evaluate_protection_alerts(active_signal_cards, bars_by_symbol, context) if active_signal_cards else []
         candidate_alerts = []
         for card in workspace_cards:
@@ -159,9 +156,28 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                 "reason_codes": list((candidate.get("evidence") or {}).keys())[:6],
                 "timeframes": [{"timeframe": candidate.get("timeframe") or facts.get("timeframe") or candidate_horizon}],
                 "generated_at_ms": int(__import__("time").time()*1000),
+                "signal_created_ms": int(candidate.get("source_candle_ts") or 0) * (1000 if int(candidate.get("source_candle_ts") or 0) < 10**12 else 1),
                 "execution_enabled": False,
                 "disclaimer": candidate.get("warning"),
             })
+        # Review both core signals and Workspace Agent research candidates against
+        # subsequent validated closed candles. Same-bar TP/SL collisions remain ambiguous.
+        review_inputs = list(active_signal_cards) + candidate_alerts
+        signal_reviews = store.review_signal_outcomes(
+            review_inputs, bars_by_symbol,
+            signal_feed_available=bool(app_scan_result) or bool(candidate_alerts),
+        )
+        review_by_id = {item.get("signal_id"): item for item in signal_reviews}
+        for signal in active_signal_cards:
+            signal["review"] = review_by_id.get(signal.get("signal_id"))
+        for card in workspace_cards:
+            facts = card.get("facts") if isinstance(card.get("facts"), dict) else {}
+            candidate = facts.get("candidate") if isinstance(facts.get("candidate"), dict) else None
+            if candidate:
+                candidate["signal_created_ms"] = int(candidate.get("source_candle_ts") or 0) * (
+                    1000 if int(candidate.get("source_candle_ts") or 0) < 10**12 else 1
+                )
+                candidate["review"] = review_by_id.get(candidate.get("candidate_id"))
         protection_alerts = reversal_alerts + candidate_alerts
         store.enqueue_protection_alerts(protection_alerts)
         pending_protection_alerts = store.pending_protection_alerts(limit=36)
