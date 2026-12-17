@@ -72,17 +72,6 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                 "card":card,
             } for card in symbol_cards])
         store.save_engine_results(run_id,all_results)
-        if settings.card_sink_enabled:
-            try:
-                card_publication = publish_workspace_cards(
-                    settings.card_sink_url, settings.card_sink_token,
-                    run_id=run_id, cards=workspace_cards,
-                    protection_alerts=protection_alerts,
-                    status="PARTIAL" if warnings or errors else "COMPLETED",
-                )
-            except Exception as exc:
-                warnings.append(f"card_publication:{type(exc).__name__}")
-                card_publication={"status":"failed","error":type(exc).__name__}
         app_scan_result = None
         if settings.signal_sink_enabled:
             try:
@@ -101,6 +90,18 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
             protection_alerts = evaluate_protection_alerts(active_signal_cards, bars_by_symbol)
             store.enqueue_protection_alerts(protection_alerts)
             pending_protection_alerts = store.pending_protection_alerts(limit=5)
+        if settings.card_sink_enabled:
+            try:
+                card_publication = publish_workspace_cards(
+                    settings.card_sink_url, settings.card_sink_token,
+                    run_id=run_id, cards=workspace_cards,
+                    protection_alerts=protection_alerts,
+                    active_signals=active_signal_cards,
+                    status="PARTIAL" if warnings or errors else "COMPLETED",
+                )
+            except Exception as exc:
+                warnings.append(f"card_publication:{type(exc).__name__}")
+                card_publication={"status":"failed","error":type(exc).__name__}
         if app_scan_result:
             discovered = ((app_scan_result.get("audit") or {}).get("created_signals") or [])
             store.enqueue_signal_cards(discovered)
@@ -158,7 +159,7 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                     f"⚠️ حفاظت سود | {item.get('severity')} | {item.get('symbol')} {item.get('direction')} ({item.get('horizon')})",
                     f"اقدام پیشنهادی: {item.get('recommendation')}",
                     f"قیمت: {item.get('current_price')} | سود شناور تقریبی: {item.get('profit_pips')} pip",
-                    f"امتیاز شواهد: {item.get('score')}/{item.get('max_score')} | بازه‌ها: {', '.join(item.get('timeframes_seen', []))}",
+                    f"امتیاز شواهد: {item.get('score')}/{item.get('max_score')} | بازه‌ها: {', '.join(x.get('timeframe', '') for x in item.get('timeframes', []))}",
                     "این هشدار دستور بستن معامله نیست؛ تصمیم نهایی با کاربر است.",
                 ])
             message=report + ("\n".join(alert_lines) if alert_lines else "")
