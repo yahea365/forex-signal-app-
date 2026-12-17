@@ -81,6 +81,9 @@ def save_workspace_agent_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Workspace Agent cards must be a bounded list.")
     protection_alerts = payload.get("protection_alerts", [])
     active_signals = payload.get("active_signals", [])
+    signal_reviews = payload.get("signal_reviews", [])
+    if not isinstance(signal_reviews, list) or len(signal_reviews) > 100:
+        raise ValueError("Workspace Agent signal reviews must be a bounded list.")
     if not isinstance(protection_alerts, list) or len(protection_alerts) > 36:
         raise ValueError("Workspace Agent protection alerts must be a bounded list.")
     if not isinstance(active_signals, list) or len(active_signals) > 36:
@@ -129,6 +132,7 @@ def save_workspace_agent_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
         "cards": clean,
         "protection_alerts": protection_alerts,
         "active_signals": active_signals,
+        "signal_reviews": signal_reviews,
         "signal_feed_available": payload.get("signal_feed_available") is True,
         "execution_enabled": False,
     }
@@ -180,6 +184,24 @@ def save_workspace_agent_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
                     symbol=excluded.symbol,direction=excluded.direction,horizon=excluded.horizon,
                     status='ACTIVE',last_seen_ms=excluded.last_seen_ms,payload_json=excluded.payload_json
                 """,(signal_id,symbol,direction,horizon,generated_at_ms,generated_at_ms,encoded_signal))
+        for review in signal_reviews:
+            if not isinstance(review, dict):
+                continue
+            signal_id = str(review.get("signal_id") or "").strip()
+            if not signal_id:
+                continue
+            row = conn.execute("SELECT payload_json FROM workspace_agent_signals WHERE signal_id=?", (signal_id,)).fetchone()
+            if row is None:
+                continue
+            try:
+                stored = json.loads(row["payload_json"])
+                if not isinstance(stored, dict):
+                    stored = {}
+            except (TypeError, ValueError):
+                stored = {}
+            stored["review"] = review
+            conn.execute("UPDATE workspace_agent_signals SET payload_json=?,last_seen_ms=? WHERE signal_id=?",
+                (json.dumps(stored,ensure_ascii=False,separators=(",",":")),generated_at_ms,signal_id))
         for alert in protection_alerts:
             if not isinstance(alert, dict):
                 continue
