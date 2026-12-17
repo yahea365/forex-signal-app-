@@ -107,3 +107,27 @@ def test_report_delivery_is_deduplicated_and_rate_limited(tmp_path):
     assert not store.should_deliver_report("digest-a",900,now_ms=now+1000)
     assert not store.should_deliver_report("digest-b",900,now_ms=now+1000)
     assert store.should_deliver_report("digest-b",900,now_ms=now+901000)
+
+
+def test_runner_publishes_all_four_research_cards_without_enabling_execution(tmp_path):
+    settings=Settings(
+        readonly_base_url="https://example.test", readonly_token="read-token",
+        database_path=str(tmp_path/"agent.sqlite3"), dry_run=True,
+        card_sink_enabled=True,
+        card_sink_url="https://app.example/api/quant/research-agent/ingest",
+        card_sink_token="ingest-token",
+        symbols=("EURUSD",), timeframes=("M15",),
+    )
+    captured={}
+    def publish(url, token, **kwargs):
+        captured.update({"url":url,"token":token,**kwargs})
+        return {"status":"published","stored":4,"run_id":kwargs["run_id"]}
+    with mock.patch("workspace_agent.runner.publish_workspace_cards",side_effect=publish):
+        result=run_once(settings,client=FakeClient())
+    assert result["workspace_card_count"]==4
+    assert result["card_publication"]["status"]=="published"
+    assert len(captured["cards"])==4
+    assert all(card["evidence_state"]=="RESEARCH_ONLY" for card in captured["cards"])
+    assert all(card["decision"]=="OBSERVE_ONLY" for card in captured["cards"])
+    assert all(card["execution_enabled"] is False for card in captured["cards"])
+    assert captured["url"].endswith("/api/quant/research-agent/ingest")
