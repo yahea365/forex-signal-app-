@@ -77,3 +77,7 @@ def test_type_four_candidate_requires_h1_rejection_and_m15_momentum_confirmation
         assert candidate["execution_enabled"] is False
         assert len(candidate["take_profits"])==3
         assert candidate["label"]=="RESEARCH_ONLY_UNVALIDATED_CANDIDATE"
+        assert candidate["tier"] in {"STRONG", "VALID", "FORMING"}
+        assert candidate["tier_index"] in {1, 2, 3}
+        assert 40 <= candidate["score"] <= 100
+        assert candidate["execution_enabled"] is False
