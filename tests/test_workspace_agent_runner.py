@@ -18,7 +18,7 @@ class FakeClient:
 
 def test_runner_persists_results_and_calls_report_sender_only_when_enabled(tmp_path):
     settings=Settings(readonly_base_url="https://example.test",readonly_token="test-token",
-        database_path=str(tmp_path/"agent.sqlite3"),dry_run=False,symbols=("EURUSD",),timeframes=("M15","H1"))
+        database_path=str(tmp_path/"agent.sqlite3"),dry_run=False,telegram_enabled=True,symbols=("EURUSD",),timeframes=("M15","H1"))
     store=ResearchStore(settings.database_path)
     sent=[]
     result=run_once(settings,client=FakeClient(),store=store,sender=lambda message:(sent.append(message) or {"status":"sent"}))
@@ -37,3 +37,14 @@ def test_runner_dry_run_never_calls_sender(tmp_path):
         raise AssertionError("sender must not be called in dry-run")
     result=run_once(settings,client=FakeClient(),store=ResearchStore(settings.database_path),sender=forbidden)
     assert result["delivery"]["status"]=="dry_run"
+
+def test_report_delivery_is_deduplicated_and_rate_limited(tmp_path):
+    import time
+    store=ResearchStore(str(tmp_path/"reports.sqlite3"))
+    run=store.start_run({"test":True})
+    now=int(time.time()*1000)
+    assert store.should_deliver_report("digest-a",900,now_ms=now)
+    store.save_report(run,"sent","first report","digest-a")
+    assert not store.should_deliver_report("digest-a",900,now_ms=now+1000)
+    assert not store.should_deliver_report("digest-b",900,now_ms=now+1000)
+    assert store.should_deliver_report("digest-b",900,now_ms=now+901000)
