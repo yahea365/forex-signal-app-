@@ -1,7 +1,7 @@
 import json
 import pytest
 
-from workspace_agent.signal_sink import SignalSinkError, trigger_elia_quant_scan
+from workspace_agent.signal_sink import SignalSinkError, fetch_elia_quant_signals
 
 
 class Response:
@@ -12,64 +12,63 @@ class Response:
     def read(self, n=-1): return json.dumps(self.payload).encode("utf-8")
 
 
-def valid_payload():
+def payload():
     return {
-        "status": "WAIT",
-        "engine_version": "v4.0",
-        "generated_at": "2026-12-17T00:00:00Z",
-        "summary": {"signals": 0, "waiting": 3},
+        "state": "READY", "updated_at_ms": 1797518000000,
+        "summary": {"signals": 1, "waiting": 8},
         "symbols": {"EURUSD": {"signals": []}},
-        "audit": {"scan_saved": 1, "new_signal_events": 0},
+        "signal_lifecycle": {"created": [{
+            "id": "signal-001", "symbol": "EURUSD", "cycle": "SCALP",
+            "engine": "SCALP", "direction": "BUY", "entry": 1.08,
+            "stop_loss": 1.079, "take_profits": [1.082, 1.084],
+            "created_ms": 1797518000000,
+        }]},
         "execution_enabled": False,
     }
 
 
-def test_signal_sink_posts_only_exact_route_with_service_header():
+def test_signal_reader_uses_exact_authenticated_get_route():
     seen = []
     def opener(req, timeout):
         seen.append((req.full_url, req.get_method(), req.get_header("X-elia-research-agent"), req.data))
-        return Response(valid_payload())
-    result = trigger_elia_quant_scan(
-        "https://elia-quant.example/api/research-agent/scan",
-        "scoped-secret",
-        opener=opener,
+        return Response(payload())
+    result = fetch_elia_quant_signals(
+        "https://elia-quant.example/api/quant/research-agent/signals",
+        "scoped-secret", opener=opener,
     )
     assert result["execution_enabled"] is False
-    assert result["audit"]["scan_saved"] == 1
+    assert result["audit"]["new_signal_events"] == 1
+    assert result["audit"]["created_signals"][0]["signal_id"] == "signal-001"
     assert seen == [(
-        "https://elia-quant.example/api/research-agent/scan",
-        "POST",
-        "scoped-secret",
-        b"{}",
+        "https://elia-quant.example/api/quant/research-agent/signals",
+        "GET", "scoped-secret", None,
     )]
 
 
 @pytest.mark.parametrize("url", [
-    "http://elia-quant.example/api/research-agent/scan",
-    "https://elia-quant.example/api/history",
-    "https://elia-quant.example/api/research-agent/scan?admin=true",
-    "https://user:pass@elia-quant.example/api/research-agent/scan",
+    "http://elia-quant.example/api/quant/research-agent/signals",
+    "https://elia-quant.example/api/quant/signals/latest",
+    "https://elia-quant.example/api/quant/research-agent/signals?admin=true",
+    "https://user:pass@elia-quant.example/api/quant/research-agent/signals",
 ])
-def test_signal_sink_rejects_non_exact_or_unsafe_urls(url):
+def test_signal_reader_rejects_non_exact_or_unsafe_urls(url):
     with pytest.raises(ValueError):
-        trigger_elia_quant_scan(url, "secret", opener=lambda *a, **k: Response(valid_payload()))
+        fetch_elia_quant_signals(url, "secret", opener=lambda *a, **k: Response(payload()))
 
 
-def test_signal_sink_rejects_any_response_that_claims_execution_enabled():
-    payload = valid_payload()
-    payload["execution_enabled"] = True
+def test_signal_reader_rejects_response_that_claims_execution_enabled():
+    data = payload()
+    data["execution_enabled"] = True
     with pytest.raises(SignalSinkError):
-        trigger_elia_quant_scan(
-            "https://elia-quant.example/api/research-agent/scan",
-            "secret",
-            opener=lambda *a, **k: Response(payload),
+        fetch_elia_quant_signals(
+            "https://elia-quant.example/api/quant/research-agent/signals",
+            "secret", opener=lambda *a, **k: Response(data),
         )
 
 
-def test_signal_sink_rejects_missing_scan_contract():
+def test_signal_reader_rejects_missing_lifecycle_contract():
     with pytest.raises(SignalSinkError):
-        trigger_elia_quant_scan(
-            "https://elia-quant.example/api/research-agent/scan",
-            "secret",
-            opener=lambda *a, **k: Response({"execution_enabled": False}),
+        fetch_elia_quant_signals(
+            "https://elia-quant.example/api/quant/research-agent/signals",
+            "secret", opener=lambda *a, **k: Response({"execution_enabled": False, "summary": {}}),
         )
