@@ -36,7 +36,7 @@ function activeTab(name){
   panel.setAttribute('aria-hidden',selected?'false':'true');
  });
  document.body.dataset.activeTab=name;
- if(name==='workspace-agent')loadWorkspaceAgent(true).catch(()=>{});
+ if(name==='workspace-agent'||name==='history')loadWorkspaceAgent(true).catch(()=>{});
  return true;
 }
 window.eliaQuantNavigate=activeTab;
@@ -363,8 +363,8 @@ setInterval(loadLatestMarketData,20000);
 setInterval(loadLatestAutomaticSignals,20000);
 setInterval(loadSignalHistory,20000);
 setInterval(loadScanHistory,60000);
-setInterval(()=>{if(!document.hidden&&document.body.dataset.activeTab==='workspace-agent')loadWorkspaceAgent()},30000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){loadLatestMarketData();loadLatestAutomaticSignals();loadSignalHistory();loadScanHistory();if(document.body.dataset.activeTab==='workspace-agent')loadWorkspaceAgent(true);}});
+setInterval(()=>{if(!document.hidden&&['workspace-agent','history'].includes(document.body.dataset.activeTab))loadWorkspaceAgent()},30000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){loadLatestMarketData();loadLatestAutomaticSignals();loadSignalHistory();loadScanHistory();if(['workspace-agent','history'].includes(document.body.dataset.activeTab))loadWorkspaceAgent(true);}});
 
 
 
@@ -409,7 +409,10 @@ function renderWorkspaceAgent(payload){
     :'';
    const macro=(Array.isArray(f.high_impact_news)?f.high_impact_news.length:0)+(Array.isArray(f.high_impact_indicators)?f.high_impact_indicators.length:0);
    const candidate=f.candidate&&typeof f.candidate==='object'?f.candidate:null;
-   const candidateHtml=candidate?'<div class="small">رده '+Number(candidate.tier_index||3)+' · '+escapeHtml(candidate.tier||'FORMING')+' · امتیاز شواهد '+escapeHtml(candidate.score??'—')+'/100</div><div class="small">ورود فرضی: '+escapeHtml(workspaceAgentPrice(candidate.entry,symbol))+' · حد ضرر: '+escapeHtml(workspaceAgentPrice(candidate.stop_loss,symbol))+' · اهداف: '+escapeHtml((candidate.take_profits||[]).map(v=>workspaceAgentPrice(v,symbol)).join(' / '))+'</div>':'';
+   const candidateDirection=String(candidate?.direction||'').toUpperCase()==='BUY'?'BUY':'SELL';
+   const candidateStamp=workspaceAgentDateTime(payload?.generated_at_ms||candidate?.generated_at_ms||candidate?.source_candle_ts);
+   const candidateTargets=Array.isArray(candidate?.take_profits)?candidate.take_profits.slice(0,3):[];
+   const candidateHtml=candidate?'<article class="wa-signal-ticket '+candidateDirection.toLowerCase()+'"><div class="wa-ticket-head"><strong>'+escapeHtml(symbol)+'</strong><span class="wa-ticket-direction '+candidateDirection.toLowerCase()+'">'+candidateDirection+'</span></div><div class="wa-ticket-time">🕒 '+escapeHtml(candidateStamp)+'</div><div class="wa-ticket-level entry"><small>📍 نقطه ورود</small><b>'+escapeHtml(workspaceAgentPrice(candidate.entry,symbol))+'</b></div><div class="wa-ticket-levels">'+candidateTargets.map((v,i)=>'<div class="wa-ticket-level target"><small>🎯 هدف '+(i+1)+'</small><b>'+escapeHtml(workspaceAgentPrice(v,symbol))+'</b></div>').join('')+'<div class="wa-ticket-level stop"><small>🛑 حد ضرر</small><b>'+escapeHtml(workspaceAgentPrice(candidate.stop_loss,symbol))+'</b></div></div><div class="wa-ticket-foot">رده '+Number(candidate.tier_index||3)+' · '+escapeHtml(candidate.tier||'FORMING')+' · امتیاز شواهد '+escapeHtml(candidate.score??'—')+'/100 · پژوهشی، بدون اجرای خودکار</div></article>':'';
    return '<article class="card"><div class="signal-head"><strong>'+escapeHtml(symbol)+' · '+escapeHtml(kind)+'</strong><b class="wait">'+escapeHtml(card.status||'WAIT')+'</b></div><div class="signal">'+escapeHtml(trend)+'</div><div class="small">بازه: '+escapeHtml(timeframe)+' · آخرین بسته‌شدن: '+escapeHtml(last)+'</div><div class="small">'+escapeHtml([rsi,ema,atr].filter(Boolean).join(' · '))+'</div>'+(zones?'<div class="small">'+escapeHtml(zones)+'</div>':'')+candidateHtml+'<div class="small">DXY: '+escapeHtml(f.dxy_status||'نامشخص')+' · رویدادهای HIGH: '+macro+'</div><div class="small">RESEARCH_ONLY · OBSERVE_ONLY · امتیازها احتمال برد نیستند · بدون ورود اجرایی</div></article>';
   }).join('');
  }
@@ -423,27 +426,37 @@ function renderWorkspaceAgent(payload){
  }else{
   signalHost.innerHTML=visible.map(signal=>{
    const symbol=String(signal.symbol||'—'),targets=(Array.isArray(signal.take_profits)?signal.take_profits:[]).slice(0,3);
-   const targetText=targets.map(v=>workspaceAgentPrice(v,symbol)).join(' / ');
+   const direction=String(signal.direction||'').toUpperCase()==='BUY'?'BUY':'SELL';
    const tier=String(signal.tier||'FORMING'),tierIndex=Number(signal.tier_index)||({STRONG:1,VALID:2,FORMING:3}[tier]||3);
+   const stamp=workspaceAgentDateTime(signal.generated_at_ms||signal.signal_created_ms||signal.created_ms||payload?.generated_at_ms);
    const reasons=Array.isArray(signal.reason_codes)?signal.reason_codes.slice(0,3).join(' · '):'';
-   return '<article class="signal-card"><div class="signal-head"><strong>'+escapeHtml(symbol)+' · '+escapeHtml(signal.horizon||signal.cycle||'—')+'</strong><b class="tag">رده '+tierIndex+' · '+escapeHtml(tier)+'</b></div><div class="signal">'+escapeHtml(String(signal.direction).toUpperCase())+'</div><div class="signal-grid"><span>ورود: '+escapeHtml(workspaceAgentPrice(signal.entry,symbol))+'</span><span>حدضرر: '+escapeHtml(workspaceAgentPrice(signal.stop_loss,symbol))+'</span><span>اهداف: '+escapeHtml(targetText||'—')+'</span><span>وضعیت: '+escapeHtml(signal.meta_state||'—')+'</span></div><div class="small">'+escapeHtml(reasons)+'</div><div class="small">امتیاز فنی احتمال برد نیست · بدون اجرای خودکار</div></article>';
+   return '<article class="wa-signal-ticket '+direction.toLowerCase()+'"><div class="wa-ticket-head"><strong>'+escapeHtml(symbol)+'</strong><span class="wa-ticket-direction '+direction.toLowerCase()+'">'+direction+'</span></div><div class="wa-ticket-time">🕒 '+escapeHtml(stamp)+' · '+escapeHtml(signal.horizon||signal.cycle||'—')+'</div><div class="wa-ticket-level entry"><small>📍 نقطه ورود</small><b>'+escapeHtml(workspaceAgentPrice(signal.entry,symbol))+'</b></div><div class="wa-ticket-levels">'+targets.map((v,i)=>'<div class="wa-ticket-level target"><small>🎯 هدف '+(i+1)+'</small><b>'+escapeHtml(workspaceAgentPrice(v,symbol))+'</b></div>').join('')+'<div class="wa-ticket-level stop"><small>🛑 حد ضرر</small><b>'+escapeHtml(workspaceAgentPrice(signal.stop_loss,symbol))+'</b></div></div><div class="wa-ticket-foot">رده '+tierIndex+' · '+escapeHtml(tier)+' · '+escapeHtml(signal.meta_state||'—')+' · '+escapeHtml(reasons)+' · بدون اجرای خودکار</div></article>';
   }).join('');
  }
 }
+function workspaceAgentDateTime(value){
+ let n=Number(value||0);if(!Number.isFinite(n)||n<=0)return 'زمان ثبت نشده';if(n<1e12)n*=1000;
+ try{return new Date(n).toLocaleString('fa-IR',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'});}catch(_){return new Date(n).toLocaleString('fa-IR');}
+}
 function renderWorkspaceAgentHistory(history){
- const host=$('workspaceAgentHistory');
- if(!host)return;
+ const hosts=[$('workspaceAgentHistory'),$('workspaceAgentHistoryPage')].filter(Boolean);
+ if(!hosts.length)return;
  const signals=Array.isArray(history?.signals)?history.signals:[];
  const alerts=Array.isArray(history?.protection_alerts)?history.protection_alerts:[];
+ const outcomeLabels={OPEN:'هنوز هیچ سطحی لمس نشده',TP1_REACHED:'هدف اول لمس شد؛ موقعیت باز است',TP2_REACHED:'هدف دوم لمس شد؛ موقعیت باز است',TP3_REACHED:'هدف سوم لمس شد',STOP_LOSS:'حد ضرر لمس شد',STOP_AFTER_TP1:'حد ضرر پس از هدف اول لمس شد',STOP_AFTER_TP2:'حد ضرر پس از هدف دوم لمس شد',AMBIGUOUS_SAME_CANDLE:'مبهم: TP و SL در یک کندل لمس شدند',LEFT_CENSORED_INSUFFICIENT_HISTORY:'تاریخچه کافی از زمان ایجاد موجود نیست',UNVERIFIED_MISSING_OR_INVALID_SIGNAL_TIMESTAMP:'زمان ایجاد سیگنال تأیید نشده',CORE_NO_LONGER_ACTIVE_NO_TP_SL_CONFIRMATION:'دیگر فعال نیست؛ نتیجه TP/SL تأیید نشده',WAITING_FOR_CLOSED_BAR:'در انتظار کندل بسته بعدی',WAITING_FOR_SOURCE_TIMESTAMP:'در انتظار زمان منبع',INSUFFICIENT_VALIDATED_CANDLES:'کندل معتبر کافی نیست',STALE_CANDLES_NO_REVIEW:'کندل‌ها قدیمی‌اند؛ بررسی متوقف است'};
  const signalHtml=signals.map(item=>{
-  const d=item.data&&typeof item.data==='object'?item.data:{},symbol=String(item.symbol||'—');
-  const tier=String(d.tier||({ACTIVE:'STRONG',WATCHLIST:'VALID',READY_FOR_TEAM_REVIEW:'VALID',RESEARCH_ONLY:'FORMING',OBSERVE_ONLY:'FORMING'}[String(item.status||'').toUpperCase()]||'FORMING'));
-  const tierIndex=Number(d.tier_index)||({STRONG:1,VALID:2,FORMING:3}[tier]||3);
-  const targets=(Array.isArray(d.take_profits)?d.take_profits:[]).slice(0,3).map(v=>workspaceAgentPrice(v,symbol)).join(' / ');
-  return '<article class="signal-card"><div class="signal-head"><strong>'+escapeHtml(symbol)+' · '+escapeHtml(item.horizon||'—')+'</strong><b class="tag">رده '+tierIndex+' · '+escapeHtml(tier)+'</b></div><div class="small">'+escapeHtml(item.direction||'—')+' · '+escapeHtml(item.status||'—')+'</div><div class="signal-grid"><span>ورود: '+escapeHtml(workspaceAgentPrice(d.entry,symbol))+'</span><span>حدضرر: '+escapeHtml(workspaceAgentPrice(d.stop_loss,symbol))+'</span><span>اهداف: '+escapeHtml(targets||'—')+'</span></div><div class="small">اولین مشاهده: '+escapeHtml(item.first_seen_ms?new Date(item.first_seen_ms).toLocaleString('fa-IR'):'—')+' · آخرین مشاهده: '+escapeHtml(item.last_seen_ms?new Date(item.last_seen_ms).toLocaleString('fa-IR'):'—')+'</div></article>';
+  const d=item.data&&typeof item.data==='object'?item.data:{},symbol=String(item.symbol||'—'),direction=String(item.direction||'').toUpperCase()==='BUY'?'BUY':'SELL';
+  const targets=(Array.isArray(d.take_profits)?d.take_profits:[]).slice(0,3),review=d.review&&typeof d.review==='object'?d.review:{};
+  const status=String(review.status||'PENDING_REVIEW'),label=outcomeLabels[status]||status;
+  const outcomeClass=status==='AMBIGUOUS_SAME_CANDLE'?'ambiguous':status.startsWith('STOP')?'stop':status.startsWith('TP')?'target':'pending';
+  const highest=Number(review.highest_target_reached||0);
+  const levels=targets.map((v,i)=>'<div class="wa-ticket-level target"><small>🎯 هدف '+(i+1)+'</small><b>'+escapeHtml(workspaceAgentPrice(v,symbol))+'</b></div>').join('');
+  const created=d.signal_created_ms||d.generated_at_ms||d.created_ms||item.first_seen_ms;
+  return '<article class="wa-history-card '+direction.toLowerCase()+'"><div class="wa-ticket-head"><strong>'+escapeHtml(symbol)+' · '+escapeHtml(item.horizon||'—')+'</strong><span class="wa-ticket-direction '+direction.toLowerCase()+'">'+direction+'</span></div><div class="wa-ticket-time">🕒 ایجاد: '+escapeHtml(workspaceAgentDateTime(created))+' · آخرین بررسی: '+escapeHtml(workspaceAgentDateTime(item.last_seen_ms))+'</div><div class="wa-ticket-level entry"><small>📍 نقطه ورود</small><b>'+escapeHtml(workspaceAgentPrice(d.entry,symbol))+'</b></div><div class="wa-ticket-levels">'+levels+'<div class="wa-ticket-level stop"><small>🛑 حد ضرر</small><b>'+escapeHtml(workspaceAgentPrice(d.stop_loss,symbol))+'</b></div></div><div class="wa-outcome '+outcomeClass+'">بررسی نتیجه: '+escapeHtml(label)+' · بیشترین هدف لمس‌شده: '+(highest?'TP'+highest:'—')+'</div><div class="wa-ticket-foot">رده '+escapeHtml(d.tier||'FORMING')+' · امتیاز فنی '+escapeHtml(d.score??'—')+' (احتمال برد نیست) · '+escapeHtml(review.note||'')+' · '+escapeHtml(review.method||'CLOSED_OHLC_PROXY')+' · نتیجه اجرای واقعی بروکر نیست</div></article>';
  }).join('');
- const alertHtml=alerts.map(item=>'<article class="signal-card"><div class="signal-head"><strong>'+escapeHtml(item.symbol||'—')+' · هشدار '+escapeHtml(item.action||'—')+'</strong><b class="wait">'+escapeHtml(item.severity||'—')+'</b></div><div class="small">'+escapeHtml(item.data?.recommendation||'هشدار پژوهشی؛ بدون اجرای خودکار')+'</div></article>').join('');
- host.innerHTML=(signalHtml||'<div class="empty">هنوز سیگنالی در تاریخچه ثبت نشده است.</div>')+(alertHtml||'');
+ const alertHtml=alerts.map(item=>'<article class="wa-history-card"><div class="wa-ticket-head"><strong>'+escapeHtml(item.symbol||'—')+' · هشدار '+escapeHtml(item.action||'—')+'</strong><span class="wa-ticket-direction sell">'+escapeHtml(item.severity||'—')+'</span></div><div class="wa-ticket-time">🕒 '+escapeHtml(workspaceAgentDateTime(item.last_seen_ms))+'</div><div class="wa-ticket-foot">'+escapeHtml(item.data?.recommendation||'هشدار پژوهشی؛ بدون اجرای خودکار')+'</div></article>').join('');
+ const markup=(signalHtml||'<div class="empty">هنوز سیگنالی در تاریخچه Workspace Agent ثبت نشده است.</div>')+(alertHtml||'');
+ hosts.forEach(host=>host.innerHTML=markup);
 }
 async function loadWorkspaceAgent(force=false){
  if(workspaceAgentBusy||document.hidden)return;
