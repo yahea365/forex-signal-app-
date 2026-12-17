@@ -190,3 +190,11 @@
 
 - کالیبراتورهای قدیمی که منشأ داده آن‌ها قابل اثبات نیست، با migration به `LEGACY_UNVERIFIED` علامت می‌خورند و در خروجی احتمال/Meta feedback استفاده نمی‌شوند. فقط کالیبراسیون تازه با `EXECUTABLE_BID_ASK_ONLY_V1` قابل خواندن است.
 - گزارش Observer تفکیک کیفیت نتیجه را نمایش می‌دهد؛ proxy TP/SL دیگر با نتیجه اجرایی جمع نمی‌شود و افت کیفیت/اثر veto فقط از نمونه‌های executable معتبر محاسبه می‌شود.
+
+
+## تکمیل مسیر ضدسرکوب در Meta Controller — 2026-12-17
+
+- `REGIME_ENGINE_MISMATCH` در مسیر Meta فقط به‌صورت counterfactual ثبت می‌شود و veto عملیاتی نیست.
+- تعارض DXY و مخالفت D1، در صورت حضور به‌عنوان warning، زمینه/ریسک هستند و به‌تنهایی promotion را متوقف نمی‌کنند.
+- `HIDDEN_SELF_HEDGE_WITHIN_SPREAD_REVIEW` همچنان ثبت می‌شود، اما دیگر دو candidate را از promotion محروم نمی‌کند؛ هر دو قابل مشاهده می‌مانند و با ضریب بودجه پژوهشی 0.5 و marker صریح در risk governance ثبت می‌شوند. این تغییر مجوز اجرای هم‌زمان یا معامله واقعی نیست؛ execution همچنان خاموش است.
+- آزمون regression جدید رفتار حفظ هر دو candidate و advisory بودن self-hedge/D1/DXY را بررسی می‌کند.
