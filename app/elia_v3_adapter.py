@@ -186,6 +186,92 @@ def _cycle_timeout_for_signal(signal: dict[str, Any]) -> tuple[str, int]:
     return "SCALP", 90
 
 
+def _repair_usdjpy_directional_levels(signal: dict[str, Any], symbol: str) -> dict[str, Any]:
+    """Repair inverted USDJPY stop/target geometry at the final signal boundary.
+
+    The repair is deterministic: it preserves each supplied absolute price
+    distance, mirrors a level to the correct side of entry, and enforces the
+    existing one-pip minimum. It does not estimate pip value, position size,
+    or authorize execution. Malformed levels are left for the integrity guard
+    to quarantine rather than guessed.
+    """
+    if str(symbol).upper().replace("/", "") != "USDJPY":
+        return signal
+    import math
+
+    direction = str(signal.get("direction") or "").upper()
+    if direction not in ("BUY", "SELL"):
+        return signal
+    try:
+        entry = round(float(signal.get("entry")), 3)
+        stop = round(float(signal.get("stop_loss")), 3)
+        if not (math.isfinite(entry) and math.isfinite(stop) and entry > 0 and stop > 0):
+            return signal
+    except (TypeError, ValueError, OverflowError):
+        return signal
+
+    original_stop = stop
+    original_targets = signal.get("take_profits")
+    try:
+        targets = [round(float(value), 3) for value in original_targets]
+        if not 1 <= len(targets) <= 3 or any(
+            not math.isfinite(value) or value <= 0 for value in targets
+        ):
+            return signal
+    except (TypeError, ValueError, OverflowError):
+        return signal
+
+    repaired = []
+    reasons = []
+    stop_is_wrong_side = stop <= entry if direction == "SELL" else stop >= entry
+    stop_distance = max(abs(entry - stop), 0.01)
+    if stop_is_wrong_side or abs(entry - stop) < 0.01:
+        stop = round(entry + stop_distance if direction == "SELL"
+                     else entry - stop_distance, 3)
+        if stop == entry:
+            stop = round(entry + 0.01 if direction == "SELL" else entry - 0.01, 3)
+        reasons.append("STOP_LOSS_MIRRORED_TO_PROTECTIVE_SIDE")
+
+    target_wrong_side = any(
+        value >= entry if direction == "SELL" else value <= entry
+        for value in targets
+    )
+    expected_targets = sorted(targets, reverse=(direction == "SELL"))
+    target_order_invalid = targets != expected_targets
+    if target_wrong_side or target_order_invalid:
+        distances = sorted(max(abs(entry - value), 0.01) for value in targets)
+        targets = [
+            round(entry - distance if direction == "SELL" else entry + distance, 3)
+            for distance in distances
+        ]
+        reasons.append("TAKE_PROFITS_NORMALIZED_TO_DIRECTION")
+
+    signal["entry"] = entry
+    signal["stop_loss"] = stop
+    signal["take_profits"] = targets
+    signal["pip_size"] = 0.01
+    signal["price_decimals"] = 3
+    signal["directional_level_repair"] = {
+        "state": "REPAIRED" if reasons else "NOT_REQUIRED",
+        "reasons": reasons,
+        "original_stop_loss": original_stop,
+        "original_take_profits": original_targets,
+        "final_stop_loss": stop,
+        "final_take_profits": list(targets),
+        "minimum_stop_distance_price": 0.01,
+        "execution_enabled": False,
+    }
+    if reasons:
+        governance = signal.get("governance")
+        if not isinstance(governance, dict):
+            governance = {}
+            signal["governance"] = governance
+        warnings = list(governance.get("warnings") or [])
+        warnings.append("USDJPY_DIRECTIONAL_LEVELS_REPAIRED")
+        governance["warnings"] = list(dict.fromkeys(str(x) for x in warnings))
+    return signal
+
+
 def _apply_pair_eligibility_guard(
     signal: dict[str, Any], symbol: str, quote: dict[str, Any] | None = None,
     now_ms: int | None = None,
@@ -525,6 +611,9 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         # Enforce the USDJPY quarantine after all advisory overlays have run.
         if symbol == "USDJPY":
             for candidate in result.get("signals", []):
+                # Final directional geometry normalization runs after all level
+                # overlays, immediately before the USDJPY integrity/quarantine gate.
+                _repair_usdjpy_directional_levels(candidate, symbol)
                 _apply_pair_eligibility_guard(candidate, symbol, q, now_ms)
         out[symbol] = result
 
