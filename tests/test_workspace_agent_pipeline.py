@@ -64,28 +64,30 @@ def snapshot_payload():
             {"currency":"EUR","impact":"MEDIUM","name":"PMI"}]}}}
 
 
-def test_client_only_calls_exact_authenticated_get_snapshot_route():
-    seen=[]
-    def opener(req,timeout):
-        seen.append((req.full_url,req.get_method(),req.get_header("X-elia-quant-readonly"),req.data))
-        return Response(snapshot_payload())
-    client=EliaQuantReadOnlyClient("https://example.test","secret",opener=opener)
-    got=client.candles("EURUSD","M15")
-    context=client.market_context()
-    assert len(got["candles"])==80
+def test_client_uses_only_exact_authenticated_market_routes():
+    seen = []
+    def opener(req, timeout):
+        seen.append((req.full_url, req.get_method(), req.get_header("X-elia-quant-readonly"), req.data))
+        if "/api/market-candles?" in req.full_url:
+            return Response(candle_payload("EURUSD", "M15"))
+        return Response(context_payload())
+    client = EliaQuantReadOnlyClient("https://example.test", "secret", opener=opener)
+    got = client.candles("EURUSD", "M15")
+    context = client.market_context()
+    assert len(got["candles"]) == 80
     assert context["read_only"] is True
-    assert [event["name"] for event in context["news"]["events"]]==["CPI"]
-    assert [event["name"] for event in context["economic_indicators"]["events"]]==["FOMC"]
-    assert seen==[("https://example.test/api/quant/research-agent/snapshot","GET","secret",None)]
+    assert [event["name"] for event in context["news"]["events"]] == ["CPI"]
+    assert seen[0][0].startswith("https://example.test/api/market-candles?")
+    assert seen[1][0] == "https://example.test/api/market-context"
+    assert all(item[1] == "GET" and item[2] == "secret" and item[3] is None for item in seen)
 
 def test_client_accepts_usdjpy_with_verified_jpy_pip_convention():
     client = EliaQuantReadOnlyClient("https://example.test", "secret",
-        opener=lambda req, timeout: Response(snapshot_payload()))
+        opener=lambda req, timeout: Response(candle_payload("USDJPY", "M15")))
     got = client.candles("USDJPY", "M15")
     assert len(got["candles"]) == 80
     assert got["candles"][-1]["close"] == 155.3
     assert got["pip_size"] == 0.01
-
 
 def test_client_rejects_symbols_outside_three_pair_allowlist():
     client = EliaQuantReadOnlyClient("https://example.test", "secret")
@@ -125,7 +127,7 @@ def test_client_rejects_bad_ohlc_and_invalid_market_candle_contract():
 
 def test_client_rejects_context_that_does_not_confirm_read_only():
     data = context_payload()
-    data["read_only"] = False
+    data["execution_enabled"] = True
     client = EliaQuantReadOnlyClient("https://example.test", "secret",
         opener=lambda req, timeout: Response(data))
     try:
@@ -162,7 +164,7 @@ def test_readonly_http_redirects_are_not_followed():
     from workspace_agent.data_provider import _NoRedirect
     handler = _NoRedirect()
     req = __import__("urllib.request", fromlist=["Request"]).Request(
-        "https://safe.example/api/quant/research-agent/snapshot"
+        "https://safe.example/api/market-candles"
     )
     assert handler.redirect_request(req, None, 302, "Found", {},
                                     "https://attacker.example/collect") is None
