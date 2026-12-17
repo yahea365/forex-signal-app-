@@ -66,8 +66,8 @@ class ScalpConfig:
     model_min_oos: int = 500
     model_max_brier: float = 0.18
     model_min_auc: float = 0.58
-    model_min_positive_class_rate: float = 0.55
-    # Deprecated compatibility alias; this is class prevalence, not trade win rate.
+    model_min_positive_class_rate: float = 0.0  # Deprecated; class prevalence is descriptive, not a quality gate.
+    # Deprecated compatibility alias; ignored for model approval.
     model_min_win_rate: Optional[float] = None
     model_min_class_presence: int = 100
 
@@ -635,15 +635,11 @@ class ScalpModelGate:
         else:
             auc = 0.5
         positive_class_rate = positives / len(y)
-        # Keep old configuration callers working, but never mislabel prevalence
-        # as trade win rate in the emitted audit contract.
-        min_positive_rate = (self.cfg.model_min_positive_class_rate
-                             if self.cfg.model_min_win_rate is None
-                             else self.cfg.model_min_win_rate)
+        # Class prevalence is reported for audit only. It is not a model-quality
+        # metric and must not reject a balanced chronological OOS sample.
         reasons = []
         if brier > self.cfg.model_max_brier: reasons.append("BRIER_HIGH")
         if auc < self.cfg.model_min_auc: reasons.append("AUC_LOW")
-        if positive_class_rate < min_positive_rate: reasons.append("POSITIVE_CLASS_RATE_LOW")
         if positives < self.cfg.model_min_class_presence or negatives < self.cfg.model_min_class_presence:
             reasons.append("CLASS_PRESENCE_LOW")
         return {"approved": not reasons, "reasons": reasons, "n_oos": int(len(y)),
