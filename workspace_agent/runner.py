@@ -37,9 +37,21 @@ def _telegram_signal_card(item: dict) -> str:
     targets = item.get("take_profits") if isinstance(item.get("take_profits"), list) else []
     is_reversal = item.get("alert_type") == "TYPE4_RESEARCH_CANDIDATE" or "REVERSAL" in str(item.get("horizon") or "").upper()
     label = "نامزد پژوهشی نوع چهارم / برگشت احتمالی" if is_reversal else "فرصت آزمایشی"
-    lines = ["━━━━━━━━━━━━━━━━━━", f"<b>{symbol}</b>  <b>{direction}</b>",
+    raw_stamp = item.get("signal_created_ms") or item.get("generated_at_ms") or item.get("created_ms")
+    try:
+        stamp = int(raw_stamp or 0)
+        if stamp and stamp < 10**12:
+            stamp *= 1000
+        created_at = __import__("datetime").datetime.fromtimestamp(
+            stamp / 1000, tz=__import__("datetime").timezone.utc
+        ).strftime("%Y-%m-%d %H:%M:%S UTC") if stamp > 0 else "زمان ثبت نشده"
+    except (TypeError, ValueError, OverflowError, OSError):
+        created_at = "زمان ثبت نشده"
+    direction_icon = "🔵" if direction == "BUY" else "🔴"
+    lines = ["━━━━━━━━━━━━━━━━━━", f"{direction_icon} <b>{symbol} · {direction}</b>",
+        f"🕒 <b>{created_at}</b>",
         f"<code>{'REVERSAL' if is_reversal else horizon}</code>  ·  رده {tier_index} {tier}",
-        f"<i>{label}</i>", f"⚪ <b>ENTRY</b>  <b>{entry}</b>"]
+        f"<i>{label}</i>", f"📍 <b>ENTRY</b>  <b>{entry}</b>"]
     for index, value in enumerate(targets[:3], start=1):
         shade = ("🟩", "🟢", "💚")[index - 1]
         lines.append(f"{shade} <b>TP{index}</b>  <b>{html.escape(_telegram_price(value, raw_symbol))}</b>")
