@@ -48,7 +48,7 @@ def _telegram_signal_card(item: dict) -> str:
     except (TypeError, ValueError, OverflowError, OSError):
         created_at = "زمان ثبت نشده"
     direction_icon = "🔵" if direction == "BUY" else "🔴"
-    lines = ["━━━━━━━━━━━━━━━━━━", f"{direction_icon} <b>{symbol} · {direction}</b>",
+    lines = ["━━━━━━━━━━━━━━━━━━", f"{direction_icon} <b>{symbol}</b>  <b>{direction}</b>",
         f"🕒 <b>{created_at}</b>",
         f"<code>{'REVERSAL' if is_reversal else horizon}</code>  ·  رده {tier_index} {tier}",
         f"<i>{label}</i>", f"📍 <b>ENTRY</b>  <b>{entry}</b>"]
