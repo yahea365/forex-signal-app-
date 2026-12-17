@@ -111,6 +111,46 @@ def unresolved_high_impact_news(news: Any, symbol: str, now_ms: int,
     return found
 
 
+def upcoming_high_impact_news(news: Any, symbol: str, now_ms: int,
+                               window_minutes: int = 30) -> list[dict[str, Any]]:
+    """Return upcoming pair-relevant high-impact events as risk context only."""
+    if not isinstance(news, dict) or not isinstance(news.get("events"), list):
+        return []
+    currencies = {"EURUSD": {"EUR", "USD"}, "GBPUSD": {"GBP", "USD"},
+                  "USDJPY": {"USD", "JPY"}}.get(str(symbol).upper(), set())
+    country_currency = {"UNITED STATES": "USD", "US": "USD", "USA": "USD",
+                        "EURO AREA": "EUR", "EUROZONE": "EUR", "EU": "EUR",
+                        "UNITED KINGDOM": "GBP", "UK": "GBP",
+                        "JAPAN": "JPY", "JP": "JPY"}
+    found = []
+    for event in news["events"]:
+        if not isinstance(event, dict) or str(event.get("impact", "")).lower() != "high":
+            continue
+        raw_currency = str(event.get("currency") or event.get("country") or "").upper()
+        currency = country_currency.get(raw_currency, raw_currency)
+        if currency not in currencies:
+            continue
+        raw_time = event.get("event_at_ms") or event.get("timestamp_ms") or event.get("timestamp")
+        try:
+            if isinstance(raw_time, (int, float)) or str(raw_time).strip().replace(".", "", 1).isdigit():
+                event_ms = int(float(raw_time))
+                if abs(event_ms) < 100_000_000_000:
+                    event_ms *= 1000
+            else:
+                parsed = datetime.fromisoformat(str(raw_time).replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    continue
+                event_ms = int(parsed.timestamp() * 1000)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        minutes = (event_ms - int(now_ms)) / 60000.0
+        if 0 <= minutes <= max(0, int(window_minutes)):
+            found.append({"name": event.get("name", "High-impact release"),
+                          "currency": currency,
+                          "minutes_until_release": round(minutes, 1)})
+    return found
+
+
 def _market_quality_snapshot(bars: dict[str, list[Any]], spread_pips: float | None,
                              pip_size: float, session: dict[str, Any],
                              spread_to_stop_risk: float | None) -> dict[str, Any]:
@@ -171,6 +211,7 @@ def assess_signal(signal: dict[str, Any], bars: dict[str, list[Any]],
     except (TypeError, ValueError, ZeroDivisionError):
         risk_pips = None
     pending_news = unresolved_high_impact_news(news, symbol, now_ms)
+    upcoming_news = upcoming_high_impact_news(news, symbol, now_ms)
     opposing = (direction == "BUY" and confluence["score"] <= -0.5) or (
         direction == "SELL" and confluence["score"] >= 0.5)
     warnings = []
@@ -178,6 +219,8 @@ def assess_signal(signal: dict[str, Any], bars: dict[str, list[Any]],
         warnings.append("LOW_LIQUIDITY_SESSION")
     if pending_news:
         warnings.append("UNRESOLVED_HIGH_IMPACT_RELEASE")
+    if upcoming_news:
+        warnings.append("HIGH_IMPACT_NEWS_UPCOMING_REVIEW")
     if cycle == "SCALP" and opposing:
         warnings.append("STRONG_MTF_OPPOSITION")
     if cycle == "SCALP" and spread_pips is not None and risk_pips is not None and risk_pips > 0:
@@ -210,6 +253,7 @@ def assess_signal(signal: dict[str, Any], bars: dict[str, list[Any]],
         "spread_to_stop_risk": spread_to_stop_risk,
         "risk_distance_pips": round(risk_pips, 2) if risk_pips is not None else None,
         "unresolved_high_impact_events": pending_news,
+        "upcoming_high_impact_events": upcoming_news,
         "execution_enabled": False,
     }
 
