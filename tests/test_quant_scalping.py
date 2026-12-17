@@ -337,6 +337,21 @@ def test_one_independent_confirmation_is_enough_after_probability_and_h1_gates()
     assert decision.ctx_snapshot["confirmations"] >= 1
 
 
+def test_h1_opposition_is_context_not_a_hard_veto():
+    ctx = _balanced_scalp_context(probability=0.60)
+    # Keep M15 bullish while making H1 bearish: this is a pullback/transition candidate.
+    hclose = np.linspace(1.09, 1.05, len(ctx.h1))
+    ctx.h1.loc[:, "open"] = hclose
+    ctx.h1.loc[:, "high"] = hclose + .0004
+    ctx.h1.loc[:, "low"] = hclose - .0004
+    ctx.h1.loc[:, "close"] = hclose
+    engine = ScalpDecisionEngine(ScalpConfig(atr_percentile_min=0.0, atr_percentile_max=100.0))
+    decision = engine.decide(ctx)
+    assert decision.action == "BUY"
+    assert decision.ctx_snapshot["h1_alignment"] is False
+    assert "H1_TREND_OPPOSITION_REVIEW" in decision.reasons
+
+
 def test_flat_dominant_three_class_output_never_becomes_sell():
     ctx = _balanced_scalp_context(probability=0.10)
     ctx.model_probability_down = 0.10
