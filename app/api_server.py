@@ -139,6 +139,17 @@ def _csp_connect_sources(env: dict[str, str] | None = None) -> str:
             continue
     return " ".join(sorted(approved))
 
+def _research_agent_scan_token_valid(path: str, method: str, supplied: str,
+                                    env: dict[str, str] | None = None) -> bool:
+    """A service token is valid only for one exact POST route."""
+    import hmac
+    source = __import__("os").environ if env is None else env
+    expected = str(source.get("ELIA_RESEARCH_AGENT_TOKEN", "")).strip()
+    return bool(path == "/api/research-agent/scan" and method.upper() == "POST"
+                and expected and supplied
+                and hmac.compare_digest(expected, str(supplied).strip()))
+
+
 @app.middleware("http")
 async def secure_api_boundary(request: Request, call_next):
     path = request.url.path
@@ -214,15 +225,12 @@ async def secure_api_boundary(request: Request, call_next):
                 # The isolated research worker receives exactly one narrowly scoped
                 # capability: POST /api/research-agent/scan. It cannot use this
                 # credential on any other endpoint or HTTP method.
-                agent_scan_authorized = False
-                if path == "/api/research-agent/scan" and request.method == "POST":
-                    expected_agent_token = os.environ.get("ELIA_RESEARCH_AGENT_TOKEN", "").strip()
-                    supplied_agent_token = request.headers.get("X-Elia-Research-Agent", "").strip()
-                    if (expected_agent_token and supplied_agent_token
-                            and __import__("hmac").compare_digest(expected_agent_token, supplied_agent_token)):
-                        agent_scan_authorized = True
-                        request.state.auth_user = "elia-forex-research-agent"
-                        request.state.auth_role = "service"
+                agent_scan_authorized = _research_agent_scan_token_valid(
+                    path, request.method, request.headers.get("X-Elia-Research-Agent", "")
+                )
+                if agent_scan_authorized:
+                    request.state.auth_user = "elia-forex-research-agent"
+                    request.state.auth_role = "service"
                 if not agent_scan_authorized:
                     auth_header = request.headers.get("authorization", "")
                     scheme, _, token = auth_header.partition(" ")
@@ -1787,6 +1795,23 @@ def scan_v3_now():
     recorded_at = datetime.now(timezone.utc).isoformat()
     saved = record_scan(audit_payload, recorded_at)
     result["audit"] = {**saved, "strategy_version": "signal-engine-v4.0"}
+    return result
+
+@app.post("/api/research-agent/scan")
+def research_agent_scan(request: Request):
+    """Run the existing ELIA QUANT engines for the isolated research worker.
+
+    A dedicated token can reach only this POST route. Results are persisted
+    through the existing scan audit store and appear in the normal app history.
+    """
+    if getattr(request.state, "auth_role", None) != "service":
+        raise HTTPException(status_code=401, detail="Research-agent service authentication required.")
+    result = scan_v3_now()
+    result["research_agent"] = {
+        "triggered": True,
+        "execution_enabled": False,
+        "note": "Existing ELIA QUANT engines were run; no broker order was created.",
+    }
     return result
 
 @app.post("/api/research-agent/scan")
