@@ -183,7 +183,7 @@ def _turning_candidate(symbol: str, h1: list[dict], m15: list[dict]) -> dict | N
     return {
         "candidate_id": candidate_id,
         "source_candle_ts": int(last.get("ts") or 0),
-        "label": "DEMO_RESEARCH_CANDIDATE",
+        "label": "RESEARCH_ONLY_UNVALIDATED_CANDIDATE",
         "signal_type": "TYPE_4_BOTTOM_BUY_OR_TOP_SELL",
         "direction": direction,
         "entry": entry,
