@@ -93,6 +93,7 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
             store.enqueue_signal_cards(discovered)
             pending_signal_cards = store.pending_signal_cards(limit=3)
             app_scan_result["audit"]["new_signal_events"] = len(pending_signal_cards)
+            app_scan_result["signal_cards"] = pending_signal_cards
             app_scan_result["symbols"] = {}
             for card in pending_signal_cards:
                 app_scan_result["symbols"].setdefault(card["symbol"], {"signals": []})["signals"].append(card)
