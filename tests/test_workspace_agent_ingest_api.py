@@ -174,10 +174,31 @@ def test_ingest_persists_active_signal_history_and_profit_protection_alerts(tmp_
     snapshot = get_workspace_agent_snapshot()
     assert len(snapshot["active_signals"]) == 3
     assert snapshot["signal_feed_available"] is True
-    assert len(history["protection_alerts"]) == 3
+    assert len(history["protection_alerts"]) == 1
     assert any(x["data"]["action"] == "REVIEW_FULL_EXIT" for x in history["protection_alerts"])
-    assert any(x["data"]["action"] == "TYPE4_RESEARCH_CANDIDATE" for x in history["protection_alerts"])
+    assert all(x["data"]["action"] != "TYPE4_RESEARCH_CANDIDATE" for x in history["protection_alerts"])
     assert history["execution_enabled"] is False
+
+    # A later cycle must refresh the old candidate's review even when it is no longer current.
+    updated_review = {**candidate_review, "status":"STOP_AFTER_TP2",
+                      "highest_target_reached":2, "terminal":True}
+    later = {**payload, "run_id":48, "generated_at_ms":now+60_000,
+             "active_signals":[], "protection_alerts":[],
+             "signal_reviews":[updated_review], "signal_feed_available":True}
+    later_response = client.post("/api/quant/research-agent/ingest",json=later,
+        headers={"X-Elia-Research-Ingest":"workspace-ingest-secret"})
+    assert later_response.status_code == 200
+    later_history = get_workspace_agent_history(100)
+    later_candidate = next(x for x in later_history["signals"] if x["signal_id"]=="type4-candidate-01")
+    assert later_candidate["status"] == "NO_LONGER_ACTIVE"
+    assert later_candidate["data"]["review"]["status"] == "STOP_AFTER_TP2"
+    assert later_history["protection_alerts"] == [{"event_id": "protect-event-01",
+        "signal_id": "signal-swing-01", "symbol": "EURUSD", "severity": "HIGH",
+        "action": "REVIEW_FULL_EXIT", "first_seen_ms": now, "last_seen_ms": now,
+        "data": {"event_id":"protect-event-01","signal_id":"signal-swing-01",
+                 "symbol":"EURUSD","direction":"BUY","horizon":"SWING","severity":"HIGH",
+                 "action":"REVIEW_FULL_EXIT","recommendation":"بررسی بستن کامل و تثبیت سود",
+                 "current_price":1.087,"profit_pips":70,"generated_at_ms":now,"execution_enabled":False}}]
 
 
 def test_workspace_agent_history_route_requires_and_accepts_authenticated_user(tmp_path, monkeypatch):
