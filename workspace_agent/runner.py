@@ -159,9 +159,19 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                 "reason_codes": list((candidate.get("evidence") or {}).keys())[:6],
                 "timeframes": [{"timeframe": candidate.get("timeframe") or facts.get("timeframe") or candidate_horizon}],
                 "generated_at_ms": int(__import__("time").time()*1000),
+                "signal_created_ms": candidate.get("source_candle_ts") or int(__import__("time").time()*1000),
                 "execution_enabled": False,
                 "disclaimer": candidate.get("warning"),
             })
+        # Review research candidates against subsequent validated closed candles too.
+        # Ambiguous same-candle TP/SL touches remain explicitly ambiguous.
+        candidate_reviews = store.review_signal_outcomes(
+            candidate_alerts, bars_by_symbol, signal_feed_available=False
+        ) if candidate_alerts else []
+        candidate_review_by_id = {item.get("signal_id"): item for item in candidate_reviews}
+        for candidate_alert in candidate_alerts:
+            candidate_alert["review"] = candidate_review_by_id.get(candidate_alert.get("signal_id"))
+        signal_reviews.extend(candidate_reviews)
         protection_alerts = reversal_alerts + candidate_alerts
         store.enqueue_protection_alerts(protection_alerts)
         pending_protection_alerts = store.pending_protection_alerts(limit=36)
