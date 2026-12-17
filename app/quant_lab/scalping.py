@@ -782,12 +782,20 @@ class ScalpBacktest:
                 "execution_enabled": False}
 
 
-def frame_from_snapshot(rows: list[dict]) -> pd.DataFrame:
+def frame_from_snapshot(rows: list[dict], now_ms: int | None = None,
+                        timeframe: str | None = None) -> pd.DataFrame:
+    """Build a sorted frame; when timeframe is supplied, require explicitly closed bars."""
+    frame_ms = {"M5": 300_000, "M15": 900_000, "H1": 3_600_000,
+                "H4": 14_400_000, "D1": 86_400_000}
+    if timeframe is not None and (timeframe not in frame_ms or now_ms is None):
+        return pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
     clean = []
     for row in rows or []:
         if not isinstance(row, dict): continue
         try:
             ts = int(row["ts"]); o,h,l,c = (float(row[k]) for k in ("open","high","low","close"))
+            if timeframe is not None and (row.get("complete") is not True or ts + frame_ms[timeframe] > int(now_ms)):
+                continue
             if ts > 0 and all(math.isfinite(x) and x > 0 for x in (o,h,l,c)) and 0 < l <= min(o,c) <= max(o,c) <= h:
                 clean.append((pd.to_datetime(ts, unit="ms", utc=True), o,h,l,c,
                               float(row.get("volume") or 0)))
@@ -852,7 +860,10 @@ def evaluate_scalp_snapshot(snapshot: dict, analysis: dict, model_statuses: dict
     news = ((snapshot.get("news") or {}).get("events") or [])
     for pair in engine.cfg.enabled_pairs:
         bars = (snapshot.get("bars") or {}).get(pair) or {}
-        m15, h1 = frame_from_snapshot(bars.get("M15") or []), frame_from_snapshot(bars.get("H1") or [])
+        # The classical scalp path must use the same explicit closed-candle contract
+        # as the primary adapter; never infer completion from an open timestamp alone.
+        m15 = frame_from_snapshot(bars.get("M15") or [], now_ms=now_ms, timeframe="M15")
+        h1 = frame_from_snapshot(bars.get("H1") or [], now_ms=now_ms, timeframe="H1")
         quote = (snapshot.get("quotes") or {}).get(pair) or {}
         try: bid, ask = float(quote["bid"]), float(quote["ask"])
         except (KeyError, TypeError, ValueError): bid = ask = 0.0
