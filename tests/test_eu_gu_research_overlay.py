@@ -27,7 +27,8 @@ def _market(symbol):
     return SimpleNamespace(
         symbol=symbol, bid=start + 0.01, ask=start + 0.0101,
         data_age_seconds=2, h1=_bars(start=start),
-        m15=_bars(start=start, frame_ms=900_000), h4=[], d1=[],
+        m15=_bars(start=start, frame_ms=900_000), h4=[],
+        d1=_bars(start= start, frame_ms=86_400_000, start_ms=1_790_000_000_000),
     )
 
 
@@ -60,6 +61,8 @@ def test_carry_requires_validated_fresh_pair_rate_differential():
     }})
     assert valid["motors"]["CARRY"]["available"] is True
     assert valid["motors"]["CARRY"]["score"] == 0.35
+    assert any(x["motor_id"] == "GBPUSD-CARRY" and x["cycle"] == "MULTI_DAY"
+               for x in valid["signals"])
 
 
 def test_stale_carry_is_unavailable():
