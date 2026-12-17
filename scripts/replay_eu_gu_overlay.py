@@ -101,7 +101,7 @@ def join_bid_ask(bid: dict[int, Bar], ask: dict[int, Bar]) -> tuple[list[Bar], l
     return bid_rows, ask_rows, {
         "bid_rows": len(bid), "ask_rows": len(ask), "matched_timestamps": len(common),
         "invalid_spread_rows": invalid_spread, "stale_flat_bid_rows_removed": flat_bid,
-        "usable_rows": len(bid_rows), "unmatched_bid_ask_rows": abs(len(bid) - len(ask)),
+        "usable_rows": len(bid_rows), "unmatched_bid_ask_rows": len(set(bid) ^ set(ask)),
     }
 
 
@@ -146,9 +146,23 @@ def evaluate_trade(signal: dict, bid_future: list[Bar], ask_future: list[Bar], p
     outcome = "TIME_EXIT"
     exit_price = None
     exit_ts = None
+    previous_ts = None
     for b, a in zip(bid_future, ask_future):
         if b.time > end_ts:
             break
+        # A missing M15 bar makes intragap stop/target ordering unknowable.
+        # Exit at the first available executable open; never bridge the gap.
+        if previous_ts is not None and b.time - previous_ts != M15_MS:
+            gap_open = b.open if is_buy else a.open
+            if (is_buy and gap_open <= stop) or (not is_buy and gap_open >= stop):
+                outcome = "GAP_STOP"
+            elif (is_buy and gap_open >= target) or (not is_buy and gap_open <= target):
+                outcome = "GAP_TARGET"
+            else:
+                outcome = "DATA_GAP_EXIT"
+            exit_price, exit_ts = gap_open, b.time
+            break
+        previous_ts = b.time
         # BUY exits sell into BID; SELL exits buy back at ASK.
         adverse = (b.low <= stop) if is_buy else (a.high >= stop)
         favorable = (b.high >= target) if is_buy else (a.low <= target)
@@ -214,6 +228,11 @@ def replay(symbol: str, bid_path: Path, ask_path: Path) -> dict:
     fold_size = n // FOLDS
     trades_by_fold: dict[str, list[dict]] = {f"F{i+1}": [] for i in range(FOLDS)}
     last_exit_by_motor: dict[str, int] = {}
+    # Precompute completed H1 bars once. The cursor exposes only H1 bars whose
+    # closing timestamp is <= the current M15 decision timestamp.
+    h1_all = completed_h1(bid_rows)
+    h1_cursor = 0
+    h1_end_times = [bar.time + H1_MS for bar in h1_all]
     for i in range(WARMUP_BARS, n - 2):
         ts = bid_rows[i].time
         fold = min(FOLDS - 1, i // fold_size)
@@ -229,8 +248,10 @@ def replay(symbol: str, bid_path: Path, ask_path: Path) -> dict:
         recent_m15 = bid_rows[max(0, i - 8):i + 1]
         if len(recent_m15) != 9 or any(b.time - a.time != M15_MS for a, b in zip(recent_m15, recent_m15[1:])):
             continue
-        h1_all = completed_h1(bid_rows[max(0, i - 96):i + 1])
-        h1 = h1_all[-24:]
+        decision_time_ms = ts + M15_MS
+        while h1_cursor < len(h1_all) and h1_end_times[h1_cursor] <= decision_time_ms:
+            h1_cursor += 1
+        h1 = h1_all[max(0, h1_cursor - 24):h1_cursor]
         if len(h1) < 21 or any(b.time - a.time != H1_MS for a, b in zip(h1[-21:], h1[-21:][1:])):
             continue
         if i + 1 >= n or bid_rows[i + 1].time - bid_rows[i].time != M15_MS:
@@ -241,7 +262,7 @@ def replay(symbol: str, bid_path: Path, ask_path: Path) -> dict:
             symbol=symbol, bid=current.close, ask=ask_current.close,
             data_age_seconds=0.0, m15=m15, h1=h1, h4=[], d1=[],
         )
-        result = analyze_eu_gu_overlay(market, {"now_ms": ts + M15_MS})
+        result = analyze_eu_gu_overlay(market, {"now_ms": decision_time_ms})
         if result.get("state") == "WAIT":
             continue
         for signal in result.get("signals", []):
