@@ -408,10 +408,12 @@ function renderWorkspaceAgentCards(payload,latest){
    return '<article class="card" style="border-color:#42a98788"><div class="history-head"><b>'+esc(symbol)+' · '+esc(kind)+'</b><span class="tag">'+esc(card.status||'WAIT')+'</span></div><div class="signal" style="font-size:14px">'+esc(trend)+'</div><div class="reason">بازه: '+esc(timeframe)+' · آخرین بسته‌شدن: '+esc(last)+'</div><div class="detail">'+esc([rsi,ema,atr].filter(Boolean).join(' · '))+'</div>'+(zones?'<div class="reason">'+esc(zones)+'</div>':'')+'<div class="history-meta">DXY: '+esc(f.dxy_status||'نامشخص')+' · رویدادهای HIGH: '+macro+' · RESEARCH_ONLY / OBSERVE_ONLY</div></article>';
   }).join('');
  }
- const generated=Number(latest?.generated_at_ms||0);
+ const generated=Number(latest?.updated_at_ms||latest?.generated_at_ms||0);
  const fresh=generated>0&&Date.now()-generated>=-60000&&Date.now()-generated<=300000;
- const signals=Array.isArray(latest?.signal_cards)?latest.signal_cards:[];
- const active=fresh?signals.filter(x=>x&&x.execution_enabled===false&&String(x.meta_state||'').toUpperCase()==='ACTIVE'&&['BUY','SELL'].includes(String(x.direction||'').toUpperCase())):[];
+ const analysis=latest?.analysis&&typeof latest.analysis==='object'?latest.analysis:latest;
+ const signals=Object.entries(analysis?.symbols||{}).flatMap(([symbol,item])=>(Array.isArray(item?.signals)?item.signals:[]).map(signal=>({...signal,symbol})));
+ const active=fresh?signals.filter(x=>String(x.meta_decision?.state||'').toUpperCase()==='ACTIVE'&&['BUY','SELL'].includes(String(x.direction||'').toUpperCase())):[];
+
  if(!fresh){
   signalHost.innerHTML='<div class="empty">آخرین اسکن موتور اصلی تازه نیست؛ سیگنال قدیمی به‌عنوان فرصت جاری نمایش داده نمی‌شود.</div>';
  }else if(!active.length){
@@ -430,7 +432,7 @@ async function loadWorkspaceAgent(force=false){
  try{
   const [cards,latest]=await Promise.all([
    api('/api/quant/research-agent/cards'),
-   api('/api/results/latest')
+   api('/api/quant/signals/latest')
   ]);
   renderWorkspaceAgentCards(cards,latest);
   workspaceAgentLoadedAt=Date.now();
