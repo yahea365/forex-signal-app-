@@ -98,6 +98,24 @@ def test_news_gate_only_blocks_upcoming_high_impact():
     assert gate_news(cfg, now, [{"impact":"high","time_utc":"2026-01-01T09:55:00+00:00"}])[0] is True
 
 
+
+def test_session_news_spread_and_volatility_are_advisories_not_candidate_deletion():
+    ctx = _balanced_scalp_context(probability=0.60)
+    ctx.now_utc = datetime(2026, 1, 7, 22, 10, tzinfo=timezone.utc)
+    ctx.upcoming_events = [{"impact": "high", "time_utc": "2026-01-07T22:20:00+00:00"}]
+    ctx.bid, ctx.ask = 1.07980, 1.08000  # 2.0 pips: above the reference spread.
+    engine = ScalpDecisionEngine(ScalpConfig(
+        atr_percentile_min=0.0, atr_percentile_max=0.0
+    ))
+    decision = engine.decide(ctx)
+    assert decision.action == "BUY"
+    assert decision.target is not None
+    assert {"SESSION_CONTEXT_REVIEW", "HIGH_IMPACT_NEWS_CONTEXT_REVIEW",
+            "SPREAD_COST_REVIEW", "VOLATILITY_CONTEXT_REVIEW",
+            "TP_SPREAD_ECONOMICS_REVIEW"}.issubset(set(decision.reason_codes))
+    assert decision.ctx_snapshot["risk_budget_multiplier"] == 0.5
+    assert decision.ctx_snapshot["execution_enabled"] is False
+
 def test_tracker_persists_and_resolves_take_profit(tmp_path):
     cfg = ScalpConfig()
     path = tmp_path / "scalp-state.json"
