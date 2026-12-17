@@ -143,3 +143,22 @@ def test_ingest_persists_active_signal_history_and_profit_protection_alerts(tmp_
     assert any(x["data"]["action"] == "REVIEW_FULL_EXIT" for x in history["protection_alerts"])
     assert any(x["data"]["action"] == "TYPE4_RESEARCH_CANDIDATE" for x in history["protection_alerts"])
     assert history["execution_enabled"] is False
+
+
+def test_workspace_agent_history_route_requires_and_accepts_authenticated_user(tmp_path, monkeypatch):
+    configure_ingest(tmp_path, monkeypatch)
+    monkeypatch.setenv("FX_AUTH_SECRET","x"*48)
+    monkeypatch.setenv("FX_ADMIN_USERNAME","operator")
+    monkeypatch.setenv("FX_ADMIN_PASSWORD","a-long-test-password-123")
+    anonymous=client.get("/api/quant/research-agent/history?limit=100")
+    assert anonymous.status_code == 404
+    login=client.post("/api/auth/login",json={
+        "username":"operator","password":"a-long-test-password-123"})
+    assert login.status_code == 200
+    token=login.json()["access_token"]
+    response=client.get("/api/quant/research-agent/history?limit=100",
+        headers={"Authorization":"Bearer "+token})
+    assert response.status_code == 200
+    assert response.json()["signals"] == []
+    assert response.json()["protection_alerts"] == []
+    assert response.json()["execution_enabled"] is False
