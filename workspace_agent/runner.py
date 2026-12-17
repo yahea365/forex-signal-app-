@@ -8,7 +8,7 @@ from .engines import run_engines
 from .report import build_report
 from .store import ResearchStore
 from .telegram_delivery import send_research_report, TelegramDeliveryError
-from .signal_sink import trigger_elia_quant_scan
+from .signal_sink import fetch_elia_quant_signals
 
 log=logging.getLogger("elia.workspace_agent")
 
@@ -48,12 +48,21 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
         app_scan_result = None
         if settings.signal_sink_enabled:
             try:
-                app_scan_result = trigger_elia_quant_scan(
+                app_scan_result = fetch_elia_quant_signals(
                     settings.signal_sink_url, settings.signal_sink_token,
                     timeout=settings.request_timeout_seconds + 10,
                 )
             except Exception as exc:
                 errors.append(f"elia_quant_scan:{type(exc).__name__}")
+        pending_signal_cards = []
+        if app_scan_result:
+            discovered = ((app_scan_result.get("audit") or {}).get("created_signals") or [])
+            store.enqueue_signal_cards(discovered)
+            pending_signal_cards = store.pending_signal_cards(limit=3)
+            app_scan_result["audit"]["new_signal_events"] = len(pending_signal_cards)
+            app_scan_result["symbols"] = {}
+            for card in pending_signal_cards:
+                app_scan_result["symbols"].setdefault(card["symbol"], {"signals": []})["signals"].append(card)
         try:
             configured_costs=json.loads(os.getenv("ELIA_BACKTEST_COSTS_JSON","{}"))
             if not isinstance(configured_costs,dict):
@@ -83,20 +92,23 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
         min_interval=max(60,int(os.getenv("ELIA_AGENT_REPORT_MIN_INTERVAL_SECONDS","900")))
         new_signal_events=int(((app_scan_result or {}).get("audit") or {}).get("new_signal_events") or 0)
         active_signals=int(((app_scan_result or {}).get("summary") or {}).get("signals") or 0)
+        signal_ids=[str(card.get("signal_id")) for card in pending_signal_cards if card.get("signal_id")]
         if settings.dry_run:
-            delivery={"status":"dry_run","new_signal_events":new_signal_events}
+            delivery={"status":"dry_run","pending_signal_events":len(pending_signal_cards)}
         elif not settings.telegram_enabled:
-            delivery={"status":"disabled","new_signal_events":new_signal_events}
-        elif new_signal_events <= 0:
+            delivery={"status":"disabled","pending_signal_events":len(pending_signal_cards)}
+        elif not pending_signal_cards:
             delivery={"status":"no_new_signal","active_signals":active_signals}
-        elif store.should_deliver_report(report_digest,min_interval):
+        else:
             try:
                 delivery=sender(report)
+                store.mark_signal_cards_delivered(signal_ids)
+                delivery={**(delivery if isinstance(delivery,dict) else {}),"status":"sent","signal_count":len(signal_ids)}
             except Exception as exc:
+                error=str(exc)[:180] if isinstance(exc,TelegramDeliveryError) else type(exc).__name__
+                store.record_signal_delivery_failure(signal_ids,error)
                 errors.append(f"telegram_delivery:{type(exc).__name__}")
-                delivery={"status":"failed","error":str(exc)[:180] if isinstance(exc,TelegramDeliveryError) else type(exc).__name__}
-        else:
-            delivery={"status":"suppressed_unchanged_or_rate_limited","new_signal_events":new_signal_events}
+                delivery={"status":"failed","error":error,"pending_signal_events":len(signal_ids)}
         store.save_report(run_id,delivery.get("status","unknown"),report,report_digest)
         status="PARTIAL" if errors else "COMPLETED"
         store.finish_run(run_id,status,{"errors":errors,"result_count":len(all_results),"backtest_count":len(backtest_results),"app_scan":app_scan_result,"delivery":delivery})
