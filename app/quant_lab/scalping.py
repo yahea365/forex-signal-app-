@@ -65,7 +65,9 @@ class ScalpConfig:
     model_min_oos: int = 500
     model_max_brier: float = 0.18
     model_min_auc: float = 0.58
-    model_min_win_rate: float = 0.55
+    model_min_positive_class_rate: float = 0.55
+    # Deprecated compatibility alias; this is class prevalence, not trade win rate.
+    model_min_win_rate: Optional[float] = None
     model_min_class_presence: int = 100
 
 
@@ -580,16 +582,23 @@ class ScalpModelGate:
             auc = float(roc_auc_score(y, p))
         except Exception:
             auc = 0.5
-        win_rate = positives / len(y)
+        positive_class_rate = positives / len(y)
+        # Keep old configuration callers working, but never mislabel prevalence
+        # as trade win rate in the emitted audit contract.
+        min_positive_rate = (self.cfg.model_min_positive_class_rate
+                             if self.cfg.model_min_win_rate is None
+                             else self.cfg.model_min_win_rate)
         reasons = []
         if brier > self.cfg.model_max_brier: reasons.append("BRIER_HIGH")
         if auc < self.cfg.model_min_auc: reasons.append("AUC_LOW")
-        if win_rate < self.cfg.model_min_win_rate: reasons.append("WIN_RATE_LOW")
+        if positive_class_rate < min_positive_rate: reasons.append("POSITIVE_CLASS_RATE_LOW")
         if positives < self.cfg.model_min_class_presence or negatives < self.cfg.model_min_class_presence:
             reasons.append("CLASS_PRESENCE_LOW")
         return {"approved": not reasons, "reasons": reasons, "n_oos": int(len(y)),
-                "brier": round(brier, 4), "auc": round(auc, 4), "win_rate": round(win_rate, 4),
-                "wins": positives, "losses": negatives, "split_policy": "PRECOMPUTED_CHRONOLOGICAL_OOS"}
+                "brier": round(brier, 4), "auc": round(auc, 4),
+                "positive_class_rate": round(positive_class_rate, 4),
+                "positive_class_count": positives, "negative_class_count": negatives,
+                "split_policy": "PRECOMPUTED_CHRONOLOGICAL_OOS"}
 
 
 class ScalpBacktest:
