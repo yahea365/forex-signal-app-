@@ -1977,7 +1977,9 @@ def scan_v3_now():
 @app.post("/api/research-agent/scan")
 def research_agent_scan(request: Request):
     """Run existing ELIA QUANT V4 analysis and persist signal events; never executes orders."""
-    if getattr(request.state, "auth_role", None) != "service":
+    if (getattr(request.state, "auth_role", None) != "service"
+            and not _research_agent_token_valid(request.url.path, request.method,
+                                                request.headers.get("X-Elia-Research-Agent", ""))):
         raise HTTPException(status_code=401, detail="Research-agent service authentication required.")
     return scan_v3_now()
 
