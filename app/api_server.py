@@ -31,7 +31,7 @@ from forecast_recommendations import statistical_recommendation, ai_recommendati
 from forecast_calibration import record_and_resolve  # noqa: E402
 from signal_engine_v2 import swing_risk_monitor  # noqa: E402
 from signal_engine_v1 import validate_bars, DataError  # noqa: E402
-from audit_store import record_scan, get_signal_history, get_scan_history, get_daily_signal_audit  # noqa: E402
+from audit_store import record_scan, get_signal_history, get_scan_history, get_daily_signal_audit, get_recent_signal_events  # noqa: E402
 from tiingo_fx_stream import TiingoFxStream  # noqa: E402
 from tiingo_fx_adapter import TiingoError  # noqa: E402
 from tiingo_candle_manager import TiingoCandleManager  # noqa: E402
@@ -214,7 +214,7 @@ async def secure_api_boundary(request: Request, call_next):
                 # A dedicated service token may read only the two explicitly
                 # approved market-context endpoints. It cannot reach POST routes,
                 # user/account APIs, scans, or execution controls.
-                readonly_paths = {"/api/candles", "/api/market-context"}
+                readonly_paths = {"/api/candles", "/api/market-context", "/api/quant/research-agent/snapshot", "/api/quant/research-agent/signals"}
                 expected_readonly = os.environ.get("ELIA_QUANT_READONLY_TOKEN", "")
                 supplied_readonly = request.headers.get("x-elia-quant-readonly", "")
                 readonly_ok = (
@@ -1664,6 +1664,76 @@ def stop_scan():
     if worker and worker.is_alive() and worker is not __import__('threading').current_thread():
         worker.join(timeout=1.0)
     return {"active": False, "message": "اسکن متوقف شد. تاریخچه حفظ شده است."}
+
+@app.get("/api/quant/research-agent/snapshot")
+def research_agent_snapshot():
+    """Versioned, GET-only snapshot contract for the isolated research worker."""
+    with _lock:
+        snapshot = copy.deepcopy(_state.get("snapshot"))
+    if not isinstance(snapshot, dict):
+        snapshot = {"bars": {}, "quotes": {}, "news": {"status": "unknown"}}
+    bars = snapshot.get("bars") if isinstance(snapshot.get("bars"), dict) else {}
+    allowed_symbols = ("EURUSD", "GBPUSD", "USDJPY")
+    allowed_timeframes = ("M5", "M15", "H1", "H4", "D1")
+    clean_bars = {}
+    for symbol in allowed_symbols:
+        source_rows = bars.get(symbol) if isinstance(bars.get(symbol), dict) else {}
+        clean_bars[symbol] = {
+            timeframe: source_rows.get(timeframe, [])
+            for timeframe in allowed_timeframes
+            if isinstance(source_rows.get(timeframe, []), list)
+        }
+    context = {}
+    with _market_context_lock:
+        context = copy.deepcopy(_market_context_cache)
+    news_source = snapshot.get("news") if isinstance(snapshot.get("news"), dict) else {}
+    events = news_source.get("events") if isinstance(news_source.get("events"), list) else []
+    high_events = [
+        item for item in events
+        if isinstance(item, dict) and str(item.get("impact") or item.get("importance") or "").strip().upper() == "HIGH"
+    ]
+    news = {**news_source, "events": high_events, "filter": "HIGH_ONLY"}
+    dxy = snapshot.get("dxy") if isinstance(snapshot.get("dxy"), dict) else context.get("dxy")
+    return {
+        "contract_version": "elia-workspace-snapshot.v1",
+        "state": "AVAILABLE" if any(clean_bars.values()) else "WAIT",
+        "snapshot": {
+            **snapshot, "bars": clean_bars, "dxy": dxy or {},
+            "news": news, "source": snapshot.get("source") or "ELIA_QUANT_READ_ONLY_SNAPSHOT",
+            "generated_at_ms": int(time.time() * 1000),
+        },
+        "execution_enabled": False,
+    }
+
+
+@app.get("/api/quant/research-agent/signals")
+def research_agent_signal_events(limit: int = 50):
+    """Expose durable signal events without triggering scans or enabling execution."""
+    try:
+        events = get_recent_signal_events(limit)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="تعداد رویداد نامعتبر است.")
+    items = events.get("items") or []
+    created = [{
+        "id": item.get("id"), "symbol": item.get("symbol"),
+        "engine": item.get("mode"), "cycle": item.get("mode"),
+        "direction": item.get("direction"), "entry": item.get("entry"),
+        "stop_loss": item.get("stop_loss"), "take_profits": item.get("take_profits") or [],
+        "score": item.get("score"), "created_ms": item.get("recorded_at"),
+    } for item in items if isinstance(item, dict)]
+    with _lock:
+        last_updated = _state.get("updated_at")
+    return {
+        "contract_version": "elia-workspace-signals.v1",
+        "state": "AVAILABLE" if created else "NO_NEW_EVENTS",
+        "updated_at_ms": int(time.time() * 1000),
+        "summary": {"signals": len(created), "waiting": 0},
+        "signal_lifecycle": {"created": created},
+        "source": "ELIA_QUANT_DURABLE_SIGNAL_AUDIT",
+        "last_scan_at": last_updated,
+        "execution_enabled": False,
+    }
+
 
 @app.get("/api/candles")
 def market_candles(symbol: str = "EURUSD", timeframe: str = "M15", limit: int = 100):
