@@ -130,7 +130,7 @@ def get_workspace_agent_snapshot(symbol: str | None = None) -> dict[str, Any]:
     with _connection() as conn:
         row = conn.execute(
             "SELECT run_id,generated_at_ms,received_at_ms,status,payload_json "
-            "FROM workspace_agent_snapshots ORDER BY id DESC LIMIT 1"
+            "FROM workspace_agent_snapshots ORDER BY generated_at_ms DESC,id DESC LIMIT 1"
         ).fetchone()
     if row is None:
         return {
