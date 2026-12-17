@@ -2,6 +2,7 @@
 from __future__ import annotations
 import json
 import sqlite3
+from contextlib import contextmanager
 import time
 from pathlib import Path
 from typing import Any
@@ -18,8 +19,20 @@ class ResearchStore:
         db.execute("PRAGMA foreign_keys=ON")
         return db
 
+    @contextmanager
+    def _connection(self):
+        db = self._connect()
+        try:
+            yield db
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+
     def _init(self):
-        with self._connect() as db:
+        with self._connection() as db:
             db.executescript("""
             CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY AUTOINCREMENT, started_at_ms INTEGER NOT NULL, finished_at_ms INTEGER, status TEXT NOT NULL, details_json TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS candles(symbol TEXT NOT NULL,timeframe TEXT NOT NULL,ts INTEGER NOT NULL,source TEXT NOT NULL,ohlc_json TEXT NOT NULL,PRIMARY KEY(symbol,timeframe,ts));
@@ -40,35 +53,35 @@ class ResearchStore:
                 db.execute("ALTER TABLE reports ADD COLUMN report_digest TEXT")
 
     def start_run(self, details: dict) -> int:
-        with self._connect() as db:
+        with self._connection() as db:
             cur=db.execute("INSERT INTO runs(started_at_ms,status,details_json) VALUES(?,?,?)",
                 (int(time.time()*1000),"RUNNING",json.dumps(details,ensure_ascii=False)))
             return int(cur.lastrowid)
 
     def save_candles(self, symbol: str, timeframe: str, source: str, candles: list[dict]) -> None:
-        with self._connect() as db:
+        with self._connection() as db:
             db.executemany("INSERT OR REPLACE INTO candles(symbol,timeframe,ts,source,ohlc_json) VALUES(?,?,?,?,?)",
                 [(symbol,timeframe,int(c["ts"]),source,json.dumps(c,separators=(",",":"))) for c in candles])
 
     def save_engine_results(self, run_id: int, results: list[dict]) -> None:
-        with self._connect() as db:
+        with self._connection() as db:
             db.executemany("INSERT INTO engine_results(run_id,engine_id,symbol,horizon,status,evidence_state,result_json) VALUES(?,?,?,?,?,?,?)",
                 [(run_id,r["engine_id"],r["symbol"],r["horizon"],r["status"],r["evidence_state"],json.dumps(r,ensure_ascii=False,separators=(",",":"))) for r in results])
 
     def save_backtests(self, run_id: int, results: list[dict]) -> None:
-        with self._connect() as db:
+        with self._connection() as db:
             db.executemany("INSERT INTO backtests(run_id,symbol,timeframe,result_json) VALUES(?,?,?,?)",
                 [(run_id,r["symbol"],r["timeframe"],json.dumps(r,ensure_ascii=False,separators=(",",":"))) for r in results])
 
     def finish_run(self, run_id: int, status: str, details: dict) -> None:
-        with self._connect() as db:
+        with self._connection() as db:
             db.execute("UPDATE runs SET finished_at_ms=?,status=?,details_json=? WHERE id=?",
                 (int(time.time()*1000),status,json.dumps(details,ensure_ascii=False),run_id))
 
     def should_deliver_report(self, digest: str, min_interval_seconds: int=900, *, now_ms: int | None=None) -> bool:
         """Send only changed reports and enforce a minimum interval between Telegram messages."""
         now=int(time.time()*1000) if now_ms is None else int(now_ms)
-        with self._connect() as db:
+        with self._connection() as db:
             last=db.execute(
                 "SELECT report_digest,created_at_ms FROM reports WHERE delivery_status='sent' ORDER BY id DESC LIMIT 1"
             ).fetchone()
@@ -80,7 +93,7 @@ class ResearchStore:
         return now-int(last_sent_at) >= max(60,int(min_interval_seconds))*1000
 
     def save_report(self, run_id: int, status: str, message: str, digest: str | None=None) -> None:
-        with self._connect() as db:
+        with self._connection() as db:
             db.execute("INSERT INTO reports(run_id,created_at_ms,delivery_status,message,report_digest) VALUES(?,?,?,?,?)",
                 (run_id,int(time.time()*1000),status,message,digest))
 
@@ -103,7 +116,7 @@ class ResearchStore:
             rows.append((signal_id,created_at,json.dumps(card,ensure_ascii=False,separators=(",",":"))))
         if not rows:
             return 0
-        with self._connect() as db:
+        with self._connection() as db:
             before=db.total_changes
             db.executemany(
                 "INSERT OR IGNORE INTO signal_delivery_outbox(signal_id,created_at_ms,payload_json,status) VALUES(?,?,?,'PENDING')",
@@ -114,7 +127,7 @@ class ResearchStore:
     def reconcile_pending_signal_cards(self, active_signal_ids: list[str]) -> int:
         """Cancel queued alerts that are no longer ACTIVE in the latest core scan."""
         active = {str(value).strip() for value in (active_signal_ids or []) if str(value).strip()}
-        with self._connect() as db:
+        with self._connection() as db:
             rows = db.execute(
                 "SELECT signal_id FROM signal_delivery_outbox WHERE status='PENDING'"
             ).fetchall()
@@ -130,7 +143,7 @@ class ResearchStore:
     def pending_signal_cards(self, limit: int=3) -> list[dict]:
         """Return a bounded oldest-first batch; failed sends remain pending for retry."""
         now=int(time.time()*1000)
-        with self._connect() as db:
+        with self._connection() as db:
             db.execute(
                 "UPDATE signal_delivery_outbox SET status='EXPIRED',last_error='signal expired before delivery' "
                 "WHERE status='PENDING' AND created_at_ms<?",
@@ -157,7 +170,7 @@ class ResearchStore:
         if not ids:
             return
         now=int(time.time()*1000)
-        with self._connect() as db:
+        with self._connection() as db:
             db.executemany(
                 "UPDATE signal_delivery_outbox SET status='SENT',attempts=attempts+1,delivered_at_ms=?,last_error=NULL WHERE signal_id=? AND status='PENDING'",
                 [(now,signal_id) for signal_id in ids],
@@ -168,14 +181,14 @@ class ResearchStore:
         if not ids:
             return
         safe_error=str(error or "delivery failed")[:180]
-        with self._connect() as db:
+        with self._connection() as db:
             db.executemany(
                 "UPDATE signal_delivery_outbox SET attempts=attempts+1,last_error=? WHERE signal_id=? AND status='PENDING'",
                 [(safe_error,signal_id) for signal_id in ids],
             )
 
     def summary(self) -> dict[str,Any]:
-        with self._connect() as db:
+        with self._connection() as db:
             return {"runs":db.execute("SELECT COUNT(*) FROM runs").fetchone()[0],
                     "candles":db.execute("SELECT COUNT(*) FROM candles").fetchone()[0],
                     "engine_results":db.execute("SELECT COUNT(*) FROM engine_results").fetchone()[0],
