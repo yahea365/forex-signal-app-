@@ -16,9 +16,29 @@ def build_report(run_id: int, results: list[dict], context: dict | None=None, ba
                 summary=f"RSI14={facts.get('rsi14')}"
             elif item["engine_id"]=="FORECAST_STATISTICAL":
                 summary=f"OOS_n={facts.get('oos_samples')} MAE={facts.get('oos_mae')} beats_zero={facts.get('beats_zero_return_mae')}"
+            elif item["engine_id"]=="CONTEXT_DXY":
+                summary=f"DXY={facts.get('value')} valid={facts.get('valid')} (context only)"
+            elif item["engine_id"]=="CONTEXT_NEWS_MACRO":
+                summary=f"HIGH_news={facts.get('high_impact_news_count',0)} HIGH_macro={facts.get('high_impact_indicator_count',0)} (context only)"
             else:
                 summary=f"status={item['status']}"
             lines.append(f"- {item['engine_id']}: {summary} [{item['evidence_state']}]")
+    if context:
+        dxy=context.get("dxy") if isinstance(context.get("dxy"),dict) else {}
+        news=context.get("news") if isinstance(context.get("news"),dict) else {}
+        macro=context.get("economic_indicators") if isinstance(context.get("economic_indicators"),dict) else {}
+        lines.append("\\nزمینه کلان فقط با رویدادهای پراثر:")
+        lines.append(f"- DXY: {dxy.get('value',dxy.get('price','نامشخص'))} · منبع: {dxy.get('source','نامشخص')}")
+        for title,source in (("اخبار HIGH",news),("شاخص‌های اقتصادی HIGH",macro)):
+            events=source.get("events") if isinstance(source.get("events"),list) else []
+            lines.append(f"- {title}: {len(events)} رویداد")
+            for event in events[:3]:
+                if isinstance(event,dict):
+                    name=event.get("name") or event.get("eventName") or "Economic release"
+                    currency=event.get("currency") or "USD"
+                    lines.append(f"  · {currency}: {name} | actual={event.get('actual','—')} forecast={event.get('forecast','—')} previous={event.get('previous','—')}")
+        lines.append("- اخبار و DXY نقش زمینه‌ای دارند؛ رأی سخت برای حذف سیگنال نیستند.")
+
     if app_scan_result:
         lines.append("\nاسکن موتور اصلی ELIA QUANT:")
         summary=app_scan_result.get("summary") if isinstance(app_scan_result.get("summary"),dict) else {}
