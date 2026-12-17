@@ -41,6 +41,9 @@ def _connect(path: str | None = None):
       engine TEXT PRIMARY KEY, intercept REAL NOT NULL, slope REAL NOT NULL,
       sample_count INTEGER NOT NULL, brier REAL, fitted_ms INTEGER NOT NULL);
     """)
+    columns={row[1] for row in con.execute("PRAGMA table_info(observer_calibrator)").fetchall()}
+    if "source_policy" not in columns:
+        con.execute("ALTER TABLE observer_calibrator ADD COLUMN source_policy TEXT NOT NULL DEFAULT 'LEGACY_UNVERIFIED'")
     con.commit()
     return con
 
@@ -278,7 +281,12 @@ def recalibrate(path:str|None=None)->dict[str,Any]:
             intercept,slope,_train_brier=fit
             brier=sum((1/(1+math.exp(-max(-30.,min(30.,intercept+slope*x))))-y)**2 for x,y in holdout)/len(holdout)
             now=int(time.time()*1000)
-            con.execute("INSERT INTO observer_calibrator(engine,intercept,slope,sample_count,brier,fitted_ms) VALUES(?,?,?,?,?,?) ON CONFLICT(engine) DO UPDATE SET intercept=excluded.intercept,slope=excluded.slope,sample_count=excluded.sample_count,brier=excluded.brier,fitted_ms=excluded.fitted_ms",(engine,intercept,slope,len(values),brier,now))
+            con.execute("""INSERT INTO observer_calibrator
+              (engine,intercept,slope,sample_count,brier,fitted_ms,source_policy)
+              VALUES(?,?,?,?,?,?,?) ON CONFLICT(engine) DO UPDATE SET
+              intercept=excluded.intercept,slope=excluded.slope,sample_count=excluded.sample_count,
+              brier=excluded.brier,fitted_ms=excluded.fitted_ms,source_policy=excluded.source_policy""",
+              (engine,intercept,slope,len(values),brier,now,"EXECUTABLE_BID_ASK_ONLY_V1"))
             results.append({'engine':engine,'state':'CALIBRATED_MONITORING_ONLY','samples':len(values),'training_samples':len(train),'holdout_samples':len(holdout),'holdout_brier':round(brier,5),'fitted_ms':now})
         con.commit()
         return {'state':'CALIBRATION_UPDATED' if any(x['state']=='CALIBRATED_MONITORING_ONLY' for x in results) else 'COLLECTING','engines':results,'execution_enabled':False}
@@ -290,7 +298,8 @@ def observer_report(path:str|None=None)->dict[str,Any]:
           COUNT(*) n,AVG(mfe_pips) mfe,AVG(mae_pips) mae,AVG(elapsed_minutes) elapsed
           FROM observer_candidates GROUP BY decision,outcome,quality""").fetchall()
         totals=con.execute("SELECT COUNT(*),SUM(outcome IS NOT NULL) FROM observer_candidates").fetchone()
-        cal=con.execute("SELECT engine,intercept,slope,sample_count,brier,fitted_ms FROM observer_calibrator ORDER BY engine").fetchall()
+        cal=con.execute("""SELECT engine,intercept,slope,sample_count,brier,fitted_ms FROM observer_calibrator
+          WHERE source_policy='EXECUTABLE_BID_ASK_ONLY_V1' ORDER BY engine""").fetchall()
         engines=con.execute("""SELECT engine,cycle,decision,
           json_extract(raw_json,'$.counterfactual_quality') quality,COUNT(*) n,
           SUM(CASE WHEN json_extract(raw_json,'$.counterfactual_quality')='EXECUTABLE_BID_ASK'
@@ -434,7 +443,8 @@ def feedback_for_engine(engine:str, score:Any=None, path:str|None=None)->dict[st
           "execution_enabled":False}
     con=_connect(path)
     try:
-        cal=con.execute("SELECT intercept,slope,sample_count,brier FROM observer_calibrator WHERE engine=?",(str(engine),)).fetchone()
+        cal=con.execute("""SELECT intercept,slope,sample_count,brier FROM observer_calibrator
+          WHERE engine=? AND source_policy='EXECUTABLE_BID_ASK_ONLY_V1'""",(str(engine),)).fetchone()
         rows=con.execute("""SELECT decision,COUNT(*) n,
           SUM(CASE WHEN json_extract(raw_json,'$.counterfactual_quality')='EXECUTABLE_BID_ASK'
                    AND outcome IN ('TP1','TP2','TP3') THEN 1 ELSE 0 END) wins,
