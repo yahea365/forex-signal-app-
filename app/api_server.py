@@ -58,7 +58,7 @@ from candle_integrity_bridge_steps641_680 import audit_snapshot_candles  # noqa:
 from provider_control_plane_steps1111_1260 import ProviderControlPlane  # noqa: E402
 from request_throttle import SlidingWindowLimiter  # noqa: E402
 from durable_request_throttle import SQLiteSlidingWindowLimiter  # noqa: E402
-from workspace_agent_store import save_workspace_agent_snapshot, get_workspace_agent_snapshot  # noqa: E402
+from workspace_agent_store import save_workspace_agent_snapshot, get_workspace_agent_snapshot, get_workspace_agent_history  # noqa: E402
 
 app = FastAPI(title="FX Market Analyst API", version="0.1.0", docs_url="/api/docs")
 _MARKET_SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY")
@@ -2016,6 +2016,15 @@ def research_agent_cards(symbol: str | None = None):
     try:
         return get_workspace_agent_snapshot(symbol)
     except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/quant/research-agent/history")
+def research_agent_history(limit: int = 100):
+    """Return isolated Workspace Agent signal history and reversal/profit-protection alerts."""
+    try:
+        return get_workspace_agent_history(limit)
+    except (TypeError, ValueError, OverflowError) as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
 if __name__ == "__main__":
