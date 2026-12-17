@@ -152,6 +152,22 @@ def test_model_gate_rejects_small_or_invalid_oos_sample():
     assert gate.check(np.array([0,1,0]), np.array([.2,float("nan"),.4]))["approved"] is False
 
 
+def test_model_gate_rejects_fractional_labels_before_integer_cast():
+    y = np.array([0.0, 1.0] * 249 + [0.9, 1.0])
+    p = np.where(y >= 0.95, 0.9, 0.1)
+    result = ScalpModelGate().check(y, p)
+    assert result["approved"] is False
+    assert result["reason"] == "INVALID_LABELS_OR_PROBABILITIES"
+
+
+def test_model_gate_rejects_non_vector_inputs():
+    y = np.array([[0, 1]] * 250)
+    p = np.array([[0.1, 0.9]] * 250)
+    result = ScalpModelGate().check(y, p)
+    assert result["approved"] is False
+    assert result["reason"] == "OOS_SAMPLE_COUNT_INVALID"
+
+
 def test_frame_from_snapshot_sorts_and_deduplicates():
     rows = [{"ts":2000,"open":1.1,"high":1.2,"low":1.0,"close":1.15},
             {"ts":1000,"open":1.0,"high":1.1,"low":.9,"close":1.05},
