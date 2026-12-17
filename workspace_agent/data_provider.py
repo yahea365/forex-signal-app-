@@ -113,7 +113,7 @@ class EliaQuantReadOnlyClient:
             raise DataProviderError("Insufficient closed candles after validation.")
         return {
             "symbol": symbol, "timeframe": timeframe, "candles": clean,
-            "            "source": str(snapshot.get("source") or "ELIA_QUANT_VALIDATED_SNAPSHOT"),
+            "source": str(snapshot.get("source") or "ELIA_QUANT_VALIDATED_SNAPSHOT"),
             "pip_size": pip_size,
             "last_candle_at": clean[-1]["ts"],
         }
