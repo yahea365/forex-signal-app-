@@ -36,21 +36,30 @@ def record_workspace_agent_signals(payload: dict[str,Any]) -> dict[str,int]:
                   "take_profits":candidate.get("take_profits") or [],
                   "generated_at_ms":candidate.get("generated_at_ms") or payload.get("generated_at_ms"),
                   "card_type":card.get("card_type"),"evidence_state":"RESEARCH_ONLY","execution_enabled":False})
+    # Outcome reviews also refresh older records even after a candidate leaves the current scan.
+    for review in payload.get("signal_reviews",[]) if isinstance(payload.get("signal_reviews"),list) else []:
+        if isinstance(review,dict) and review.get("signal_id"):
+            items.append({**review,"signal_id":review["signal_id"],"review":review})
     db=_connect(); count=0
     try:
         for item in items:
             sid=str(item.get("signal_id") or item.get("event_id") or "").strip()
             symbol=str(item.get("symbol") or "").upper(); direction=str(item.get("direction") or "").upper()
             if not sid or symbol not in {"EURUSD","GBPUSD","USDJPY"} or direction not in {"BUY","SELL"}: continue
-            stamp=item.get("generated_at_ms") or item.get("created_ms") or item.get("signal_created_ms") or payload.get("generated_at_ms") or now
+            old=db.execute("SELECT generated_at_ms,payload_json,review_json FROM workspace_agent_signal_history WHERE signal_id=?",(sid,)).fetchone()
+            old_payload={}
+            old_review={}
+            if old:
+                try: old_payload=json.loads(old["payload_json"])
+                except Exception: old_payload={}
+                try: old_review=json.loads(old["review_json"])
+                except Exception: old_review={}
+            item={**old_payload,**item}
+            stamp=item.get("generated_at_ms") or item.get("created_ms") or (old["generated_at_ms"] if old else None) or item.get("signal_created_ms") or payload.get("generated_at_ms") or now
             try: stamp=int(stamp)
             except (TypeError,ValueError,OverflowError): stamp=now
             if stamp<10**12: stamp*=1000
-            review=reviews.get(sid) or item.get("review") or {}
-            old=db.execute("SELECT review_json FROM workspace_agent_signal_history WHERE signal_id=?",(sid,)).fetchone()
-            if old and not review:
-                try: review=json.loads(old["review_json"])
-                except Exception: review={}
+            review=reviews.get(sid) or item.get("review") or old_review or {}
             db.execute("""INSERT INTO workspace_agent_signal_history VALUES(?,?,?,?,?,?,?)
               ON CONFLICT(signal_id) DO UPDATE SET payload_json=excluded.payload_json,
               review_json=excluded.review_json,updated_at_ms=excluded.updated_at_ms""",
