@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import os
 from typing import Callable, Mapping
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 
 
@@ -53,8 +53,17 @@ def send_research_report(
     try:
         with opener(request, timeout=10) as response:
             result = json.loads(response.read().decode("utf-8"))
+    except HTTPError as exc:
+        # Telegram's JSON description is useful for fixing chat/token issues;
+        # never surface the request URL, which contains the bot token.
+        try:
+            body = json.loads(exc.read(4096).decode("utf-8"))
+            description = str(body.get("description") or "request rejected")[:140]
+        except Exception:
+            description = "request rejected"
+        raise TelegramDeliveryError(f"Telegram API rejected report (HTTP {exc.code}): {description}") from None
     except (URLError, TimeoutError, OSError, ValueError) as exc:
-        raise TelegramDeliveryError("Telegram delivery request failed.") from None
+        raise TelegramDeliveryError(f"Telegram delivery request failed ({type(exc).__name__}).") from None
 
     if not isinstance(result, dict) or result.get("ok") is not True:
         raise TelegramDeliveryError("Telegram rejected the research report.")
