@@ -69,7 +69,7 @@ def save_workspace_agent_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
             "decision": "OBSERVE_ONLY",
             "execution_enabled": False,
         })
-    if len(clean) != len(cards) or len(clean) not in {0, 3, 6, 9, 12}:
+    if len(clean) != len(cards) or len(clean) not in {0, 4, 8, 12, 16, 20, 24}:
         # Worker sends exactly four slots per symbol; partial symbol coverage is
         # allowed, but duplicate/unsupported cards are never silently accepted.
         if len(clean) != len(cards):
