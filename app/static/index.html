@@ -263,6 +263,21 @@ body[data-screen-theme="light-premium"] .elia-card-size-actions button{backgroun
 @media(max-width:620px){.page-launcher-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.signal-ticket-pair{font-size:20px}.signal-ticket-levels{gap:5px}.signal-ticket-level{padding:8px 4px}.signal-ticket-level b{font-size:11px}.header-actions{width:100%;justify-content:space-between}}
 @media(max-width:370px){.signal-ticket-levels{grid-template-columns:repeat(2,minmax(0,1fr))}.signal-ticket-entry strong{font-size:17px}}
 
+
+/* Direction-aware signal cards: blue BUY, red SELL, larger symbol and clear levels. */
+.signal-ticket{padding:18px!important}
+.signal-ticket-pair{font-size:26px!important}
+.signal-ticket.buy{border-color:rgba(80,165,255,.62)!important;box-shadow:inset 0 0 0 1px rgba(80,165,255,.14),0 13px 30px #0003}
+.signal-ticket.sell{border-color:rgba(255,91,112,.62)!important;box-shadow:inset 0 0 0 1px rgba(255,91,112,.14),0 13px 30px #0003}
+.signal-ticket.buy:before{background:#419cff}.signal-ticket.sell:before{background:#ff5b70}
+.signal-ticket.buy .signal-ticket-pair{color:#8bc8ff}.signal-ticket.sell .signal-ticket-pair{color:#ff929f}
+.signal-ticket-direction.buy{background:rgba(65,156,255,.18);border:1px solid rgba(65,156,255,.42);color:#8bc8ff}
+.signal-ticket-direction.sell{background:rgba(255,91,112,.16);border:1px solid rgba(255,91,112,.42);color:#ff929f}
+.signal-ticket-entry span{color:#ffd078;font-weight:800}
+.signal-ticket-time{font-size:11px;color:#a8bdd2;margin:-5px 0 10px;direction:rtl}
+.signal-ticket-level.tp1:before,.signal-ticket-level.tp2:before,.signal-ticket-level.tp3:before{content:"🎯 "}
+.signal-ticket-level.sl small:before{content:"🛑 "}.signal-ticket-entry span:before{content:"📍 "}
+@media(max-width:620px){.signal-ticket-pair{font-size:24px!important}.signal-ticket{padding:16px!important}}
 </style></head>
 <body><main class="wrap">
 <header class="top"><div class="brand-lockup"><span class="brand-emblem" aria-hidden="true"><svg viewBox="0 0 48 48"><defs><linearGradient id="eliaMark" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#70e7c2"/><stop offset="1" stop-color="#65aaff"/></linearGradient></defs><path d="M24 3 43 14v20L24 45 5 34V14z" fill="#102b40" stroke="url(#eliaMark)" stroke-width="1.8"/><path d="M13 29V19l7-5 7 4v11m-14-6 7 4 14-9M20 14v16m7-12v12" fill="none" stroke="url(#eliaMark)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div><div class="brand">ELIA QUANT</div><div class="sub">هوشمندی بازار · تحلیل و هشدار حرفه‌ای</div></div></div><div class="header-actions"><button type="button" class="home-corner-btn" id="homeCornerBtn" hidden aria-label="بازگشت به خانه">⌂ <span>خانه</span></button><div class="pill" id="connection">API: بررسی نشده</div></div><label class="theme-picker" for="eliaThemeSelect"><span>🎨 تم</span><select id="eliaThemeSelect" aria-label="انتخاب پوسته"><option value="dark-pro">Dark Pro · مشکی طلایی</option><option value="midnight-blue">Midnight Blue · آبی نئونی</option><option value="light-premium">Light Premium · روشن</option></select></label></header>
@@ -478,6 +493,11 @@ function workspaceAgentPrice(value,symbol){
  const n=Number(value);
  return Number.isFinite(n)?n.toFixed(symbol==='USDJPY'?3:5):'—';
 }
+function workspaceAgentStamp(value){
+ let n=Number(value||0);if(!Number.isFinite(n)||n<=0)return 'زمان ثبت نشده';
+ if(n<1e12)n*=1000;
+ return new Date(n).toLocaleString('fa-IR',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+}
 function renderWorkspaceAgentCards(payload,latest){
  const host=$('workspaceAgentCards'),signalHost=$('workspaceAgentSignalCards');
  const cards=Array.isArray(payload?.cards)?payload.cards:[];
@@ -514,7 +534,7 @@ function renderWorkspaceAgentCards(payload,latest){
    const macro=(Array.isArray(f.high_impact_news)?f.high_impact_news.length:0)+(Array.isArray(f.high_impact_indicators)?f.high_impact_indicators.length:0);
    const candidate=f.candidate&&typeof f.candidate==='object'?f.candidate:null;
    const candidateTargets=candidate&&Array.isArray(candidate.take_profits)?candidate.take_profits:[];
-   const candidateLevels=candidate?'<div class="signal-ticket"><div class="signal-ticket-head"><div class="signal-ticket-pair">'+esc(symbol)+'</div><div class="signal-ticket-meta"><span class="signal-ticket-badge">رده '+Number(candidate.tier_index||3)+' · '+esc(candidate.tier||'FORMING')+'</span><span class="signal-ticket-direction">'+esc(candidate.direction||'—')+'</span></div></div><div class="signal-ticket-entry"><span>ENTRY</span><strong>'+esc(workspaceAgentPrice(candidate.entry,symbol))+'</strong></div><div class="signal-ticket-levels">'+candidateTargets.slice(0,3).map((v,i)=>'<div class="signal-ticket-level tp'+(i+1)+'"><small>TP'+(i+1)+'</small><b>'+esc(workspaceAgentPrice(v,symbol))+'</b></div>').join('')+'<div class="signal-ticket-level sl"><small>STOP LOSS</small><b>'+esc(workspaceAgentPrice(candidate.stop_loss,symbol))+'</b></div></div><div class="signal-ticket-foot"><span>نامزد برگشت احتمالی</span><span class="signal-ticket-status">امتیاز شواهد '+esc(candidate.score??'—')+'/100 · پژوهشی</span></div></div>':'';
+   const candidateLevels=candidate?'<div class="signal-ticket"><div class="signal-ticket-head"><div class="signal-ticket-pair">'+esc(symbol)+'</div><div class="signal-ticket-meta"><span class="signal-ticket-badge">رده '+Number(candidate.tier_index||3)+' · '+esc(candidate.tier||'FORMING')+'</span><span class="signal-ticket-direction">'+esc(candidate.direction||'—')+'</span></div></div><div class="signal-ticket-time">🕒 '+esc(stamp)+'</div><div class="signal-ticket-entry"><span>نقطه ورود</span><strong>'+esc(workspaceAgentPrice(candidate.entry,symbol))+'</strong></div><div class="signal-ticket-levels">'+candidateTargets.slice(0,3).map((v,i)=>'<div class="signal-ticket-level tp'+(i+1)+'"><small>🎯 TP'+(i+1)+'</small><b>'+esc(workspaceAgentPrice(v,symbol))+'</b></div>').join('')+'<div class="signal-ticket-level sl"><small>حد ضرر</small><b>'+esc(workspaceAgentPrice(candidate.stop_loss,symbol))+'</b></div></div><div class="signal-ticket-foot"><span>نامزد برگشت احتمالی</span><span class="signal-ticket-status">امتیاز شواهد '+esc(candidate.score??'—')+'/100 · پژوهشی</span></div></div>':'';
    return '<article class="card" style="border-color:#42a98788"><div class="history-head"><b>'+esc(symbol)+' · '+esc(kind)+'</b><span class="tag">'+esc(card.status||'WAIT')+'</span></div><div class="signal" style="font-size:14px">'+esc(trend)+'</div><div class="reason">بازه: '+esc(timeframe)+' · آخرین بسته‌شدن: '+esc(last)+'</div><div class="detail">'+esc([rsi,ema,atr].filter(Boolean).join(' · '))+'</div>'+(zones?'<div class="reason">'+esc(zones)+'</div>':'')+candidateLevels+'<div class="history-meta">DXY: '+esc(f.dxy_status||'نامشخص')+' · رویدادهای HIGH: '+macro+' · RESEARCH_ONLY / OBSERVE_ONLY</div></article>';
   }).join('');
  }
@@ -532,8 +552,10 @@ function renderWorkspaceAgentCards(payload,latest){
    const targetCount=rawTargets.length;
    const levelCheck=targetCount>=1&&targetCount<=3&&Number.isFinite(Number(x.entry))&&Number.isFinite(Number(x.stop_loss));
    const tier=String(x.tier||'FORMING'),tierIndex=Number(x.tier_index)||({STRONG:1,VALID:2,FORMING:3}[tier]||3);
+   const side=String(x.direction||'').toUpperCase(),sideClass=side==='BUY'?'buy':'sell';
+   const stamp=workspaceAgentStamp(x.generated_at_ms||x.signal_created_ms||x.created_ms||x.created_at_ms);
    const tp=targets.map((v,i)=>'<div class="signal-ticket-level tp'+(i+1)+'"><small>TP'+(i+1)+'</small><b>'+esc(workspaceAgentPrice(v,symbol))+'</b></div>').join('');
-   return '<article class="signal-ticket"><div class="signal-ticket-head"><div class="signal-ticket-pair">'+esc(symbol)+'</div><div class="signal-ticket-meta"><span class="signal-ticket-badge">رده '+tierIndex+' · '+esc(tier)+'</span><span class="signal-ticket-direction">'+esc(String(x.direction).toUpperCase())+'</span></div></div><div class="signal-ticket-entry"><span>ENTRY</span><strong>'+esc(workspaceAgentPrice(x.entry,symbol))+'</strong></div><div class="signal-ticket-levels">'+tp+'<div class="signal-ticket-level sl"><small>STOP LOSS</small><b>'+esc(workspaceAgentPrice(x.stop_loss,symbol))+'</b></div></div><div class="signal-ticket-foot"><span>'+esc(x.horizon||x.cycle||'—')+'</span><span class="signal-ticket-status">'+(levelCheck?'سطوح دریافت شد':'سطوح ناقص')+' · بدون اجرای خودکار</span></div></article>';
+   return '<article class="signal-ticket '+sideClass+'"><div class="signal-ticket-head"><div class="signal-ticket-pair">'+esc(symbol)+'</div><div class="signal-ticket-meta"><span class="signal-ticket-badge">رده '+tierIndex+' · '+esc(tier)+'</span><span class="signal-ticket-direction">'+esc(String(x.direction).toUpperCase())+'</span></div></div><div class="signal-ticket-entry"><span>ENTRY</span><strong>'+esc(workspaceAgentPrice(x.entry,symbol))+'</strong></div><div class="signal-ticket-levels">'+tp+'<div class="signal-ticket-level sl"><small>STOP LOSS</small><b>'+esc(workspaceAgentPrice(x.stop_loss,symbol))+'</b></div></div><div class="signal-ticket-foot"><span>'+esc(x.horizon||x.cycle||'—')+'</span><span class="signal-ticket-status">'+(levelCheck?'سطوح دریافت شد':'سطوح ناقص')+' · بدون اجرای خودکار</span></div></article>';
   }).join('');
  }
 }
