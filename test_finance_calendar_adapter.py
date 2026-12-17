@@ -50,7 +50,9 @@ class FinanceCalendarAdapterTests(unittest.TestCase):
                "release_at_utc":"2026-12-05T12:10:00Z", "all_day":False}
         result = self.adapt(payload([row]))
         self.assertFalse(result["coverage_complete"])
-        self.assertFalse(evaluate_news_context(result, "EURUSD", NOW)[0])
+        allowed, _, metadata = evaluate_news_context(result, "EURUSD", NOW)
+        self.assertTrue(allowed)
+        self.assertEqual(metadata["status"], "high_impact_time_unknown_watch")
 
     def test_more_paid_records_fails_closed(self):
         result = self.adapt(payload(more_on_paid_plans=2))
