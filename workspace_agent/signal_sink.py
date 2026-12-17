@@ -92,6 +92,7 @@ def fetch_elia_quant_signals(
         "generated_at": payload.get("updated_at_ms"),
         "summary": payload["summary"],
         "symbols": symbols,
+        "signal_cards": created,
         "audit": {"new_signal_events": len(created), "created_signals": created},
         "execution_enabled": False,
         "source": payload.get("source") or "ELIA QUANT automatic signal lifecycle",
