@@ -366,6 +366,12 @@ class ResearchStore:
                         "updated_at_ms":now,"execution_enabled":False})
                     db.execute("UPDATE signal_outcome_reviews SET status=?,review_json=?,updated_at_ms=? WHERE signal_id=?",
                         (status,json.dumps(review,ensure_ascii=False,separators=(",",":")),now,signal_id))
+            db.execute("""
+                DELETE FROM signal_outcome_reviews
+                WHERE signal_id NOT IN (
+                    SELECT signal_id FROM signal_outcome_reviews ORDER BY updated_at_ms DESC LIMIT 500
+                )
+            """)
             rows=db.execute("SELECT signal_id,review_json FROM signal_outcome_reviews ORDER BY updated_at_ms DESC LIMIT 100").fetchall()
         output=[]
         for signal_id,raw in rows:
