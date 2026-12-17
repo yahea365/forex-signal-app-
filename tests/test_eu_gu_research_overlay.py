@@ -56,7 +56,7 @@ def test_carry_requires_validated_fresh_pair_rate_differential():
     missing = analyze_eu_gu_overlay(market, {"now_ms": now})
     assert missing["motors"]["CARRY"]["available"] is False
     valid = analyze_eu_gu_overlay(market, {"now_ms": now, "rate_differentials": {
-        "GBPUSD": {"annualized_pct": 2.0, "status": "VALIDATED",
+        "GBPUSD": {"annualized_pct": 2.0, "status": "VALIDATED", "formula": "BOE_MINUS_FED",
                    "source": "test-central-bank-feed", "ts": now - 1000}
     }})
     assert valid["motors"]["CARRY"]["available"] is True
@@ -69,7 +69,7 @@ def test_stale_carry_is_unavailable():
     market = _market("EURUSD")
     now = 1_800_000_000_000
     result = analyze_eu_gu_overlay(market, {"now_ms": now, "rate_differentials": {
-        "EURUSD": {"annualized_pct": 3.0, "status": "VALIDATED",
+        "EURUSD": {"annualized_pct": 3.0, "status": "VALIDATED", "formula": "ECB_MINUS_FED",
                    "source": "test-feed", "ts": now - 25 * 60 * 60_000}
     }})
     assert result["motors"]["CARRY"]["available"] is False
@@ -138,3 +138,26 @@ def test_generated_pair_candidate_has_directionally_valid_stops_and_targets():
     else:
         assert signal["take_profits"][0] < signal["entry"] < signal["stop_loss"]
     assert signal["execution_enabled"] is False
+
+
+
+def test_carry_rejects_wrong_base_quote_rate_formula():
+    market = _market("GBPUSD")
+    now = 1_800_000_000_000
+    result = analyze_eu_gu_overlay(market, {"now_ms": now, "rate_differentials": {
+        "GBPUSD": {"annualized_pct": 2.0, "status": "VALIDATED", "formula": "ECB_MINUS_FED",
+                   "source": "wrong-pair-feed", "ts": now - 1000}
+    }})
+    assert result["motors"]["CARRY"]["available"] is False
+
+
+def test_recent_h1_gap_disables_breakout_instead_of_bridging_missing_data():
+    market = _market("EURUSD")
+    rows = _bars(40)
+    rows[-1].time = str(int(rows[-2].time) + 3 * 60 * 60_000)
+    rows[-1].close = max(x.high for x in rows[-21:-1]) + 0.0002
+    rows[-1].high = rows[-1].close + 0.0001
+    market.h1 = rows
+    result = analyze_eu_gu_overlay(market, {"now_ms": 1_800_000_000_000})
+    assert result["motors"]["BREAKOUT"]["available"] is False
+    assert result["motors"]["BREAKOUT"]["reason"] == "RECENT_H1_GAP_OR_HISTORY_INSUFFICIENT"
