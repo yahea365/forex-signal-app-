@@ -208,3 +208,15 @@ def test_resolver_expires_stale_counterfactual_candidate_after_48_hours(tmp_path
     report = observer_report(db)
     assert report["resolved_count"] == 1
     assert any(x["outcome"] == "EXPIRED" for x in report["outcomes_by_decision"])
+
+
+def test_context_conflicts_are_not_classified_as_hard_vetoes(tmp_path):
+    db = str(tmp_path / "context-vetoes.sqlite3")
+    rows = [(i, "REVIEW", ["HIDDEN_SELF_HEDGE_WITHIN_SPREAD"], "BUY", "CORE") for i in range(20)]
+    rows += [(i + 20, "REVIEW", ["HIGH_MODEL_UNCERTAINTY"], "SELL", "CORE") for i in range(20)]
+    rows += [(i + 40, "ACCEPTED", [], "BUY", "CORE") for i in range(10)]
+    _observer_db(db, rows)
+    health = VetoBalancer(path=db).check_veto_health()
+    assert health["HIDDEN_SELF_HEDGE_WITHIN_SPREAD"]["status"] == "DISABLED"
+    assert health["HIGH_MODEL_UNCERTAINTY"]["status"] == "DISABLED"
+    assert health["INVALID_PRICE_DATA"]["status"] != "DISABLED"
