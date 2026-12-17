@@ -5,14 +5,13 @@ on:
     branches: [main]
     paths:
       - "workspace_agent/**"
-      - "tests/test_workspace_agent_policy.py"
-      - "tests/test_workspace_agent_telegram.py"
+      - "tests/test_workspace_agent_*.py"
       - ".github/workflows/workspace-agent-ci.yml"
   push:
     branches: ["feature/elia-forex-research-agent-staging-20261217"]
     paths:
       - "workspace_agent/**"
-      - "tests/test_workspace_agent_policy.py"
+      - "tests/test_workspace_agent_*.py"
       - ".github/workflows/workspace-agent-ci.yml"
 
 permissions:
@@ -23,15 +22,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  policy-tests:
+  isolated-agent-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install test runner
+      - name: Install pytest
         run: python -m pip install --upgrade pip pytest
-      - name: Run isolated workspace agent policy tests
-        run: python -m pytest -q tests/test_workspace_agent_policy.py tests/test_workspace_agent_telegram.py
+      - name: Run isolated agent tests
+        run: python -m pytest -q tests/test_workspace_agent_*.py
