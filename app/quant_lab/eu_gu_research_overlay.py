@@ -104,7 +104,8 @@ def _session_range(rows: Sequence[Any], now_ms: int, zones: Sequence[str]) -> di
     return {"available": True, "session": zone_name, "timezone": zone_name,
             "high": max(float(bar.high) for bar in prior),
             "low": min(float(bar.low) for bar in prior), "bars": len(prior),
-            "source": "CLOSED_M15_LOCAL_SESSION_RANGE"}
+            "source": "CLOSED_M15_LOCAL_SESSION_RANGE",
+            "trigger_timestamp_ms": _timestamp_ms(getattr(selected[-1], "time", None))}
 
 
 def _carry(snapshot: dict[str, Any], symbol: str, now_ms: int) -> dict[str, Any]:
@@ -143,7 +144,7 @@ def _risk_signal(symbol: str, motor: str, score: float, bars: Sequence[Any],
     return {
         "symbol": symbol, "engine": motor, "cycle": cycle, "motor_id": f"{symbol}-{motor}",
         "direction": direction, "entry": entry, "stop_loss": stop, "take_profits": targets,
-        "expires_minutes": 1440 if cycle == "SWING" else 240,
+        "expires_minutes": 5 * 24 * 60 if cycle == "MULTI_DAY" else 1440 if cycle == "SWING" else 240,
         "score": round(2 + 3 * abs(score), 2),
         "confidence_label": "امتیاز پژوهشی مستقل؛ احتمال برد کالیبره‌شده نیست",
         "research_score": round(score, 4), "status": "ACTIVE",
@@ -204,12 +205,16 @@ def analyze_eu_gu_overlay(market: Any, snapshot: dict[str, Any] | None = None) -
     now_ms = _number(snapshot.get("now_ms"))
     session = _session_range(m15, int(now_ms), config["session_zones"]) if now_ms else {
         "available": False, "reason": "UTC_REFERENCE_TIME_UNAVAILABLE"}
-    if session.get("available") and m15:
-        last = m15[-1]
-        close = float(last.close)
+    latest_m15_ts = _timestamp_ms(getattr(m15[-1], "time", None)) if m15 else None
+    if session.get("available") and m15 and latest_m15_ts == session.get("trigger_timestamp_ms"):
+        close = float(m15[-1].close)
         score = 0.75 if close > session["high"] else -0.75 if close < session["low"] else 0.0
         motors["SESSION_BREAKOUT"] = {"available": score != 0, "score": score,
                                       "reason": "CLOSED_LOCAL_SESSION_RANGE",
+                                      "session": session}
+    elif session.get("available"):
+        motors["SESSION_BREAKOUT"] = {"available": False, "score": None,
+                                      "reason": "LATEST_CLOSED_BAR_NOT_IN_ACTIVE_SESSION",
                                       "session": session}
     else:
         motors["SESSION_BREAKOUT"] = {"available": False, "score": None,
@@ -234,6 +239,7 @@ def analyze_eu_gu_overlay(market: Any, snapshot: dict[str, Any] | None = None) -
         signal = _risk_signal(symbol, motor, score, source_bars, quote, direction,
                               cycle, config, str(item.get("reason", motor)))
         if signal:
+            signal["cost_pips"] = round((ask - bid) / config["pip_size"], 3)
             signals.append(signal)
 
     return {
