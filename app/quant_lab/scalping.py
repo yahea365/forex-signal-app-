@@ -678,35 +678,103 @@ class ScalpModelGate:
 
 
 class ScalpBacktest:
-    """Conservative M15 bar backtest; same-bar TP/SL collisions resolve to SL."""
+    """Chronological M15 shadow backtest with next-bar execution and conservative fills."""
     def __init__(self, cfg: ScalpConfig | None = None):
         self.cfg = cfg or ScalpConfig()
         self.engine = ScalpDecisionEngine(self.cfg)
 
+    @staticmethod
+    def _valid_ohlc(frame: pd.DataFrame, columns: tuple[str, ...]) -> bool:
+        if not isinstance(frame, pd.DataFrame) or not set(columns).issubset(frame.columns):
+            return False
+        if not isinstance(frame.index, pd.DatetimeIndex) or not frame.index.is_monotonic_increasing or frame.index.has_duplicates:
+            return False
+        values = frame[list(columns)].apply(pd.to_numeric, errors="coerce")
+        if values.empty or not np.isfinite(values.to_numpy(dtype=float)).all() or (values <= 0).to_numpy().any():
+            return False
+        for prefix in ("",):
+            opn, high, low, close = (values[name] for name in columns[:4])
+            if ((high < pd.concat([opn, low, close], axis=1).max(axis=1)) |
+                    (low > pd.concat([opn, high, close], axis=1).min(axis=1))).any():
+                return False
+        return True
+
+    @staticmethod
+    def _validate_bid_ask(frame: pd.DataFrame, index: pd.Index) -> tuple[bool, str]:
+        required = ("bid_open", "bid_high", "bid_low", "bid_close",
+                    "ask_open", "ask_high", "ask_low", "ask_close")
+        if not isinstance(frame, pd.DataFrame) or not set(required).issubset(frame.columns):
+            return False, "BID_ASK_OHLC_COLUMNS_REQUIRED"
+        if not frame.index.equals(index):
+            return False, "BID_ASK_INDEX_MISMATCH"
+        for side in ("bid", "ask"):
+            values = frame[[f"{side}_{x}" for x in ("open", "high", "low", "close")]].apply(
+                pd.to_numeric, errors="coerce")
+            if not np.isfinite(values.to_numpy(dtype=float)).all() or (values <= 0).to_numpy().any():
+                return False, f"INVALID_{side.upper()}_OHLC"
+            opn, high, low, close = (values[f"{side}_{x}"] for x in ("open", "high", "low", "close"))
+            if ((high < pd.concat([opn, low, close], axis=1).max(axis=1)) |
+                    (low > pd.concat([opn, high, close], axis=1).min(axis=1))).any():
+                return False, f"INVALID_{side.upper()}_OHLC_RANGE"
+        for field in ("open", "high", "low", "close"):
+            if (frame[f"ask_{field}"].astype(float) < frame[f"bid_{field}"].astype(float)).any():
+                return False, "CROSSED_BID_ASK_QUOTES"
+        return True, ""
+
     def run(self, pair: str, m15: pd.DataFrame, h1: pd.DataFrame,
             proba_series: Optional[pd.DataFrame] = None, spread_pips: float = 0.8,
             commission_pips: Optional[float] = None,
-            slippage_pips: Optional[float] = None) -> dict:
-        """Research backtest requiring timestamped DOWN/FLAT/UP probabilities.
+            slippage_pips: Optional[float] = None,
+            swap_pips: Optional[float] = None,
+            bid_ask_bars: Optional[pd.DataFrame] = None) -> dict:
+        """Run only on chronological data.
 
-        Commission and slippage are round-trip pip costs supplied by the caller.
-        Scalar UP-only probabilities are intentionally rejected because they
-        cannot distinguish DOWN from FLAT.
+        A prediction indexed by an M15 candle timestamp is treated as available
+        for that candle only after it closes. Entry is the following candle open.
+        When bid_ask_bars is supplied, all fills use its executable bid/ask OHLC.
+        Otherwise a fixed spread assumption is applied to mid OHLC. Commission,
+        slippage and swap are round-trip pip costs supplied by the caller; net
+        metrics remain unavailable unless all three are explicitly provided.
         """
-        costs_complete = commission_pips is not None and slippage_pips is not None
-        commission_cost = 0.0 if commission_pips is None else float(commission_pips)
-        slippage_cost = 0.0 if slippage_pips is None else float(slippage_pips)
-        costs = (commission_cost, slippage_cost, float(spread_pips))
+        try:
+            fixed_spread = float(spread_pips)
+            commission_cost = 0.0 if commission_pips is None else float(commission_pips)
+            slippage_cost = 0.0 if slippage_pips is None else float(slippage_pips)
+            swap_cost = 0.0 if swap_pips is None else float(swap_pips)
+        except (TypeError, ValueError, OverflowError):
+            return {"n": 0, "reason": "INVALID_COST_INPUT", "execution_enabled": False}
+        costs = (fixed_spread, commission_cost, slippage_cost, swap_cost)
         if not all(math.isfinite(value) and value >= 0 for value in costs):
             return {"n": 0, "reason": "INVALID_COST_INPUT", "execution_enabled": False}
+        if not self._valid_ohlc(m15, ("open", "high", "low", "close")):
+            return {"n": 0, "reason": "INVALID_OR_UNSORTED_M15_OHLC", "execution_enabled": False}
+        if not self._valid_ohlc(h1, ("open", "high", "low", "close")):
+            return {"n": 0, "reason": "INVALID_OR_UNSORTED_H1_OHLC", "execution_enabled": False}
+        if bid_ask_bars is not None:
+            valid_quotes, quote_reason = self._validate_bid_ask(bid_ask_bars, m15.index)
+            if not valid_quotes:
+                return {"n": 0, "reason": quote_reason, "execution_enabled": False}
         required = {"DOWN", "FLAT", "UP"}
         if not isinstance(proba_series, pd.DataFrame) or not required.issubset(proba_series.columns):
             return {"n": 0, "reason": "THREE_CLASS_PROBABILITY_FRAME_REQUIRED",
                     "execution_enabled": False}
-        trades, next_free = [], 0
-        for i in range(max(self.cfg.min_candles_m15, 200), len(m15)-1):
+        if not isinstance(proba_series.index, pd.DatetimeIndex) or not proba_series.index.is_monotonic_increasing or proba_series.index.has_duplicates:
+            return {"n": 0, "reason": "INVALID_PROBABILITY_TIMESTAMPS", "execution_enabled": False}
+
+        costs_complete = all(value is not None for value in (commission_pips, slippage_pips, swap_pips))
+        trades: list[dict[str, Any]] = []
+        censored = 0
+        next_free = 0
+        start_i = max(self.cfg.min_candles_m15, 200)
+        max_bars = max(1, int(math.ceil(self.cfg.timeout_minutes / 15.0)))
+        ps = pip_size(pair)
+        half_fixed = fixed_spread * ps / 2.0
+
+        for i in range(start_i, len(m15) - 1):
             if i < next_free:
                 continue
+            # Probability rows are keyed to the signal candle's open timestamp;
+            # never consume a row timestamped at the following entry candle.
             eligible = proba_series.loc[proba_series.index <= m15.index[i]]
             if eligible.empty:
                 continue
@@ -715,35 +783,73 @@ class ScalpBacktest:
                 down, flat, up = (float(row[key]) for key in ("DOWN", "FLAT", "UP"))
             except (TypeError, ValueError, KeyError, OverflowError):
                 continue
-            now = m15.index[i].to_pydatetime()
-            now = now.replace(tzinfo=UTC) if now.tzinfo is None else now.astimezone(UTC)
-            mid = float(m15["close"].iloc[i])
-            half = spread_pips * pip_size(pair)/2
-            h1_slice = h1.loc[h1.index <= m15.index[i]].tail(200)
-            ctx = ScalpContext(pair, now, m15.iloc[:i+1], h1_slice,
-                               mid-half, mid+half, model_probability_up=up,
-                               model_probability_down=down, model_probability_flat=flat)
+
+            signal_bar_open = m15.index[i]
+            signal_close_time = signal_bar_open + pd.Timedelta(minutes=15)
+            now = signal_close_time.to_pydatetime().astimezone(UTC)
+            closed_m15 = m15.iloc[:i+1]
+            # H1 candles are eligible only after their full 60-minute interval ended.
+            closed_h1 = h1.loc[(h1.index + pd.Timedelta(hours=1)) <= signal_close_time].tail(200)
+            mid_close = float(m15["close"].iloc[i])
+            if bid_ask_bars is not None:
+                current_bid = float(bid_ask_bars["bid_close"].iloc[i])
+                current_ask = float(bid_ask_bars["ask_close"].iloc[i])
+            else:
+                current_bid, current_ask = mid_close-half_fixed, mid_close+half_fixed
+            current_spread_pips = (current_ask-current_bid)/ps
+            ctx = ScalpContext(pair, now, closed_m15, closed_h1, current_bid, current_ask,
+                               model_probability_up=up, model_probability_down=down,
+                               model_probability_flat=flat)
             decision = self.engine.decide(ctx)
-            if decision.action not in ("BUY","SELL") or not decision.target:
+            if decision.action not in ("BUY", "SELL") or not decision.target:
                 continue
+
+            # No same-candle close fill: execute at the next M15 bar's open.
+            entry_i = i + 1
+            if bid_ask_bars is not None:
+                bid_open = float(bid_ask_bars["bid_open"].iloc[entry_i])
+                ask_open = float(bid_ask_bars["ask_open"].iloc[entry_i])
+            else:
+                mid_open = float(m15["open"].iloc[entry_i])
+                bid_open, ask_open = mid_open-half_fixed, mid_open+half_fixed
             buy = decision.action == "BUY"
-            target = decision.target
-            outcome, exit_price, exit_index = "TIMEOUT", mid, min(len(m15)-1, i+6)
-            max_bars = max(1, self.cfg.timeout_minutes // 15)
-            end = min(i+1+max_bars, len(m15))
-            for j in range(i+1, end):
-                opn = float(m15["open"].iloc[j])
-                hi, lo = float(m15["high"].iloc[j]), float(m15["low"].iloc[j])
-                bid_open, bid_high, bid_low = opn-half, hi-half, lo-half
-                ask_open, ask_high, ask_low = opn+half, hi+half, lo+half
-                hit_sl = bid_low <= target.sl_price if buy else ask_high >= target.sl_price
-                hit_tp = bid_high >= target.tp_price if buy else ask_low <= target.tp_price
-                # A stop gapped through at the bar open is filled at the worse
-                # executable open, not optimistically at the requested stop.
-                stop_fill = min(target.sl_price, bid_open) if buy else max(target.sl_price, ask_open)
-                if hit_sl and hit_tp:
-                    outcome, exit_price = "SL", stop_fill
-                elif hit_sl:
+            entry_price = ask_open if buy else bid_open
+            atr_value = float(atr(closed_m15, self.cfg.atr_period).iloc[-1])
+            target = compute_targets(self.cfg, pair, entry_price, decision.action,
+                                     atr_value, current_spread_pips)
+            if target is None:
+                continue
+
+            # Require a full observation window; a dataset-edge open trade is
+            # right-censored, never mislabeled TIMEOUT or silently counted.
+            end = entry_i + max_bars
+            if end > len(m15):
+                censored += 1
+                next_free = len(m15)
+                break
+
+            outcome, exit_price, exit_index = "TIMEOUT", None, end-1
+            for j in range(entry_i, end):
+                if bid_ask_bars is not None:
+                    bo = float(bid_ask_bars["bid_open"].iloc[j])
+                    bh = float(bid_ask_bars["bid_high"].iloc[j])
+                    bl = float(bid_ask_bars["bid_low"].iloc[j])
+                    ao = float(bid_ask_bars["ask_open"].iloc[j])
+                    ah = float(bid_ask_bars["ask_high"].iloc[j])
+                    al = float(bid_ask_bars["ask_low"].iloc[j])
+                    bid_close = float(bid_ask_bars["bid_close"].iloc[j])
+                    ask_close = float(bid_ask_bars["ask_close"].iloc[j])
+                else:
+                    opn = float(m15["open"].iloc[j])
+                    hi, lo = float(m15["high"].iloc[j]), float(m15["low"].iloc[j])
+                    cl = float(m15["close"].iloc[j])
+                    bo, bh, bl = opn-half_fixed, hi-half_fixed, lo-half_fixed
+                    ao, ah, al = opn+half_fixed, hi+half_fixed, lo+half_fixed
+                    bid_close, ask_close = cl-half_fixed, cl+half_fixed
+                hit_sl = bl <= target.sl_price if buy else ah >= target.sl_price
+                hit_tp = bh >= target.tp_price if buy else al <= target.tp_price
+                stop_fill = min(target.sl_price, bo) if buy else max(target.sl_price, ao)
+                if hit_sl:  # stop priority on ambiguous same-bar TP/SL collisions
                     outcome, exit_price = "SL", stop_fill
                 elif hit_tp:
                     outcome, exit_price = "TP", target.tp_price
@@ -751,35 +857,54 @@ class ScalpBacktest:
                     continue
                 exit_index = j
                 break
-            if outcome == "TIMEOUT" and end > i+1:
-                exit_index = end-1
-                exit_price = float(m15["close"].iloc[exit_index]) - (half if buy else -half)
-            gross_pnl = ((exit_price-target.entry) if buy else (target.entry-exit_price))/pip_size(pair)
-            total_cost = commission_cost + slippage_cost
-            net_pnl = gross_pnl - total_cost if costs_complete else None
-            trades.append({"outcome": outcome, "gross_pnl_pips": round(gross_pnl, 3),
-                           "cost_pips": round(total_cost, 3) if costs_complete else None,
-                           "pnl_pips": round(net_pnl, 3) if net_pnl is not None else None,
-                           "entry_index": i, "exit_index": exit_index})
+            if outcome == "TIMEOUT":
+                exit_price = bid_close if buy else ask_close
+            gross_pnl = ((exit_price-entry_price) if buy else (entry_price-exit_price))/ps
+            total_cost = commission_cost + slippage_cost + swap_cost
+            net_pnl = gross_pnl-total_cost if costs_complete else None
+            trades.append({
+                "outcome": outcome, "entry_price": round(entry_price, 8),
+                "exit_price": round(float(exit_price), 8),
+                "gross_pnl_pips": round(gross_pnl, 3),
+                "commission_pips": round(commission_cost, 3) if commission_pips is not None else None,
+                "slippage_pips": round(slippage_cost, 3) if slippage_pips is not None else None,
+                "swap_pips": round(swap_cost, 3) if swap_pips is not None else None,
+                "cost_pips": round(total_cost, 3) if costs_complete else None,
+                "pnl_pips": round(net_pnl, 3) if net_pnl is not None else None,
+                "signal_bar_index": i, "entry_index": entry_i, "exit_index": exit_index,
+                "signal_close_time": signal_close_time.isoformat(),
+                "entry_time": m15.index[entry_i].isoformat(),
+                "fill_model": "HISTORICAL_BID_ASK_OHLC" if bid_ask_bars is not None else "FIXED_SPREAD_ASSUMPTION",
+            })
             next_free = exit_index + 1
+
         if not trades:
-            return {"n": 0, "reason": "NO_QUALIFIED_TRADES", "execution_enabled": False,
-                    "cost_model": "bid_ask_spread_plus_round_trip_commission_and_slippage"}
+            return {"n": 0, "censored_candidates": censored,
+                    "reason": "NO_QUALIFIED_TRADES" if not censored else "RIGHT_CENSORED_AT_DATASET_END",
+                    "execution_enabled": False,
+                    "cost_model": "historical_bid_ask_or_fixed_spread_plus_commission_slippage_swap"}
         frame = pd.DataFrame(trades)
         net_mean = round(float(frame.pnl_pips.mean()), 3) if costs_complete else None
         net_sum = round(float(frame.pnl_pips.sum()), 2) if costs_complete else None
-        return {"n": len(frame), "tp_rate": round(float((frame.outcome=="TP").mean()),4),
-                "sl_rate": round(float((frame.outcome=="SL").mean()),4),
-                "timeout_rate": round(float((frame.outcome=="TIMEOUT").mean()),4),
-                "mean_gross_pnl_pips": round(float(frame.gross_pnl_pips.mean()),3),
-                "mean_pnl_pips": net_mean, "sum_pnl_pips": net_sum,
-                "expectancy_pips": net_mean,
-                "net_metrics_state": "AVAILABLE" if costs_complete else "UNAVAILABLE_MISSING_COMMISSION_OR_SLIPPAGE",
-                "cost_inputs": {"spread_pips": spread_pips, "commission_pips_round_trip": commission_pips,
-                                "slippage_pips_round_trip": slippage_pips},
-                "cost_model": "bid_ask_spread_plus_round_trip_commission_and_slippage",
-                "cost_inputs_complete": costs_complete,
-                "execution_enabled": False}
+        return {
+            "n": len(frame), "censored_candidates": censored,
+            "tp_rate": round(float((frame.outcome == "TP").mean()), 4),
+            "sl_rate": round(float((frame.outcome == "SL").mean()), 4),
+            "timeout_rate": round(float((frame.outcome == "TIMEOUT").mean()), 4),
+            "mean_gross_pnl_pips": round(float(frame.gross_pnl_pips.mean()), 3),
+            "mean_pnl_pips": net_mean, "sum_pnl_pips": net_sum,
+            "expectancy_pips": net_mean,
+            "net_metrics_state": "AVAILABLE" if costs_complete else
+                "UNAVAILABLE_MISSING_COMMISSION_SLIPPAGE_OR_SWAP",
+            "cost_inputs": {"fixed_spread_pips": fixed_spread,
+                            "commission_pips_round_trip": commission_pips,
+                            "slippage_pips_round_trip": slippage_pips,
+                            "swap_pips_round_trip": swap_pips},
+            "cost_model": "HISTORICAL_BID_ASK_PLUS_COMMISSION_SLIPPAGE_SWAP" if bid_ask_bars is not None
+                          else "FIXED_SPREAD_ASSUMPTION_PLUS_COMMISSION_SLIPPAGE_SWAP",
+            "fill_model": "HISTORICAL_BID_ASK_OHLC" if bid_ask_bars is not None else "FIXED_SPREAD_ASSUMPTION",
+            "cost_inputs_complete": costs_complete, "execution_enabled": False,
+        }
 
 
 def frame_from_snapshot(rows: list[dict], now_ms: int | None = None,
