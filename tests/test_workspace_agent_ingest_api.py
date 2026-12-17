@@ -151,7 +151,7 @@ def test_workspace_agent_history_route_requires_and_accepts_authenticated_user(t
     monkeypatch.setenv("FX_ADMIN_USERNAME","operator")
     monkeypatch.setenv("FX_ADMIN_PASSWORD","a-long-test-password-123")
     anonymous=client.get("/api/quant/research-agent/history?limit=100")
-    assert anonymous.status_code == 404
+    assert anonymous.status_code == 401
     login=client.post("/api/auth/login",json={
         "username":"operator","password":"a-long-test-password-123"})
     assert login.status_code == 200
