@@ -126,6 +126,39 @@ def test_mtf_session_and_news_context_are_advisory_not_signal_vetoes(monkeypatch
     assert result["execution_enabled"] is False
 
 
+def test_dead_volatility_is_advisory_but_extreme_volatility_stays_manual_review(monkeypatch):
+    from app.quant_lab.quality_governance import VetoBalancer
+    monkeypatch.setattr(VetoBalancer, "check_veto_health", lambda self, now=None: {})
+    now_ms = int(__import__("time").time() * 1000)
+    dead = _sig()
+    dead.update({
+        "score": 3.8, "uncertainty": 0.1, "session_ok": True,
+        "contributing_engines": ["CORE-SWING", "CORE-MULTI_DAY"],
+        "motor_id": "CORE-SWING",
+        "governance": {"warnings": ["VOLATILITY_DEAD_SCALP_REVIEW"]},
+        "risk_governance": {"risk_budget_multiplier": 0.5},
+    })
+    dead_result = {"EURUSD": {"signals": [dead]}}
+    result = apply_meta_controller(dead_result, {"quotes": {}}, now_ms, prior_signals={})
+    assert result["summary"]["active"] == 1
+    assert dead["meta_decision"]["state"] == "ACTIVE"
+    assert dead["risk_governance"]["risk_budget_multiplier"] == 0.5
+
+    extreme = _sig()
+    extreme.update({
+        "score": 3.8, "uncertainty": 0.1, "session_ok": True,
+        "contributing_engines": ["CORE-SWING", "CORE-MULTI_DAY"],
+        "motor_id": "CORE-SWING",
+        "governance": {"warnings": ["VOLATILITY_EXTREME_MANUAL_REVIEW"]},
+        "risk_governance": {"risk_budget_multiplier": 0.25},
+    })
+    extreme_result = {"EURUSD": {"signals": [extreme]}}
+    result = apply_meta_controller(extreme_result, {"quotes": {}}, now_ms, prior_signals={})
+    assert result["summary"]["active"] == 0
+    assert extreme["meta_decision"]["state"] == "REVIEW"
+    assert extreme["risk_governance"]["risk_budget_multiplier"] == 0.25
+
+
 def test_beta_extreme_halves_risk_budget_without_execution():
     signal = _sig()
     signal["beta"] = -1.0
