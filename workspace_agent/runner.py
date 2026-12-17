@@ -97,6 +97,7 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                     run_id=run_id, cards=workspace_cards,
                     protection_alerts=protection_alerts,
                     active_signals=active_signal_cards,
+                    signal_feed_available=bool(app_scan_result),
                     status="PARTIAL" if warnings or errors else "COMPLETED",
                 )
             except Exception as exc:
