@@ -66,6 +66,7 @@ def test_observer_calibrator_waits_for_100_resolved_candidates(tmp_path):
     assert result["engines"][0]["samples"]==100
     assert result["execution_enabled"] is False
     assert observer_report(db)["sizing_enabled"] is False
+    assert observer_report(db)["calibrator"]["state"] == "CALIBRATED_MONITORING_ONLY"
 
 
 def test_observer_deduplicates_same_scan(tmp_path):
@@ -195,3 +196,20 @@ def test_proxy_ohlc_outcomes_never_calibrate_probability(tmp_path):
     assert result["state"]=="COLLECTING"
     assert result["engines"][0]["samples"]==0
     assert result["engines"][0]["state"]=="NOT_CALIBRATED"
+
+
+def test_legacy_calibrator_without_executable_provenance_is_ignored(tmp_path):
+    import sqlite3
+    from app.quant_lab.observer import feedback_for_engine
+    db=str(tmp_path/"legacy-calibrator.sqlite3")
+    record_candidates(_analysis("ACCEPTED"),"legacy-cal",db)
+    con=sqlite3.connect(db)
+    con.execute("""INSERT INTO observer_calibrator
+        (engine,intercept,slope,sample_count,brier,fitted_ms)
+        VALUES('CORE-SWING',0.0,1.0,500,0.1,1700000000000)""")
+    con.commit();con.close()
+    report=observer_report(db)
+    feedback=feedback_for_engine("CORE-SWING",0.7,db)
+    assert report["calibrator"]["state"]=="NOT_CALIBRATED"
+    assert feedback["calibration_state"]=="NOT_CALIBRATED"
+    assert feedback["calibrated_p_win"] is None
