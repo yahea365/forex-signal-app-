@@ -102,3 +102,15 @@ def test_empty_reports_are_rejected_and_oversized_reports_are_split():
     assert send_research_report(long_message, environ=env, opener=capture)=={"status":"sent"}
     assert len(sent)>=3
     assert "".join(sent)==long_message
+
+
+
+def test_formatted_signal_cards_enable_html_parse_mode_only_when_needed():
+    env={"TELEGRAM_ENABLED":"true","TELEGRAM_BOT_TOKEN":"test-secret-token","TELEGRAM_CHAT_ID":"123"}
+    captured=[]
+    def capture(request, timeout):
+        captured.append(json.loads(request.data.decode("utf-8")))
+        return FakeResponse({"ok":True,"result":{"message_id":1}})
+    assert send_research_report("<b>EURUSD</b> <code>1.06815</code>",environ=env,opener=capture)=={"status":"sent"}
+    assert captured[0]["parse_mode"]=="HTML"
+    assert captured[0]["text"]=="<b>EURUSD</b> <code>1.06815</code>"
