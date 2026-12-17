@@ -27,6 +27,13 @@ class ResearchStore:
             CREATE INDEX IF NOT EXISTS idx_engine_symbol ON engine_results(symbol,engine_id,id);
             CREATE TABLE IF NOT EXISTS backtests(id INTEGER PRIMARY KEY AUTOINCREMENT,run_id INTEGER NOT NULL REFERENCES runs(id),symbol TEXT NOT NULL,timeframe TEXT NOT NULL,result_json TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY AUTOINCREMENT,run_id INTEGER NOT NULL REFERENCES runs(id),created_at_ms INTEGER NOT NULL,delivery_status TEXT NOT NULL,message TEXT NOT NULL,report_digest TEXT);
+            CREATE TABLE IF NOT EXISTS signal_delivery_outbox(
+                signal_id TEXT PRIMARY KEY, created_at_ms INTEGER NOT NULL,
+                payload_json TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'PENDING',
+                attempts INTEGER NOT NULL DEFAULT 0, delivered_at_ms INTEGER, last_error TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_signal_outbox_pending
+                ON signal_delivery_outbox(status, created_at_ms);
             """)
             columns={row[1] for row in db.execute("PRAGMA table_info(reports)")}
             if "report_digest" not in columns:
@@ -77,6 +84,67 @@ class ResearchStore:
             db.execute("INSERT INTO reports(run_id,created_at_ms,delivery_status,message,report_digest) VALUES(?,?,?,?,?)",
                 (run_id,int(time.time()*1000),status,message,digest))
 
+    def enqueue_signal_cards(self, cards: list[dict]) -> int:
+        """Persist each newly approved signal once until Telegram confirms delivery."""
+        now=int(time.time()*1000)
+        rows=[]
+        for card in cards or []:
+            if not isinstance(card,dict):
+                continue
+            signal_id=str(card.get("signal_id") or "").strip()
+            if not signal_id:
+                continue
+            rows.append((signal_id,now,json.dumps(card,ensure_ascii=False,separators=(",",":"))))
+        if not rows:
+            return 0
+        with self._connect() as db:
+            before=db.total_changes
+            db.executemany(
+                "INSERT OR IGNORE INTO signal_delivery_outbox(signal_id,created_at_ms,payload_json,status) VALUES(?,?,?,'PENDING')",
+                rows,
+            )
+            return db.total_changes-before
+
+    def pending_signal_cards(self, limit: int=3) -> list[dict]:
+        """Return a bounded oldest-first batch; failed sends remain pending for retry."""
+        with self._connect() as db:
+            rows=db.execute(
+                "SELECT signal_id,payload_json FROM signal_delivery_outbox WHERE status='PENDING' ORDER BY created_at_ms,signal_id LIMIT ?",
+                (max(1,min(10,int(limit))),),
+            ).fetchall()
+        cards=[]
+        for signal_id,payload in rows:
+            try:
+                card=json.loads(payload)
+                if isinstance(card,dict):
+                    card["signal_id"]=signal_id
+                    cards.append(card)
+            except (TypeError,ValueError):
+                continue
+        return cards
+
+    def mark_signal_cards_delivered(self, signal_ids: list[str]) -> None:
+        ids=[str(x) for x in signal_ids if str(x)]
+        if not ids:
+            return
+        now=int(time.time()*1000)
+        with self._connect() as db:
+            db.executemany(
+                "UPDATE signal_delivery_outbox SET status='SENT',attempts=attempts+1,delivered_at_ms=?,last_error=NULL WHERE signal_id=? AND status='PENDING'",
+                [(now,signal_id) for signal_id in ids],
+            )
+
+    def record_signal_delivery_failure(self, signal_ids: list[str], error: str) -> None:
+        ids=[str(x) for x in signal_ids if str(x)]
+        if not ids:
+            return
+        safe_error=str(error or "delivery failed")[:180]
+        with self._connect() as db:
+            db.executemany(
+                "UPDATE signal_delivery_outbox SET attempts=attempts+1,last_error=? WHERE signal_id=? AND status='PENDING'",
+                [(safe_error,signal_id) for signal_id in ids],
+            )
+
     def summary(self) -> dict[str,Any]:
         with self._connect() as db:
             return {"runs":db.execute("SELECT COUNT(*) FROM runs").fetchone()[0],
@@ -85,4 +153,6 @@ class ResearchStore:
                     "backtests":db.execute("SELECT COUNT(*) FROM backtests").fetchone()[0],
                     "reports":db.execute("SELECT COUNT(*) FROM reports").fetchone()[0],
                     "sent_reports":db.execute("SELECT COUNT(*) FROM reports WHERE delivery_status='sent'").fetchone()[0],
+                    "pending_signal_deliveries":db.execute("SELECT COUNT(*) FROM signal_delivery_outbox WHERE status='PENDING'").fetchone()[0],
+                    "sent_signal_deliveries":db.execute("SELECT COUNT(*) FROM signal_delivery_outbox WHERE status='SENT'").fetchone()[0],
                     "last_run":db.execute("SELECT id,status,finished_at_ms FROM runs ORDER BY id DESC LIMIT 1").fetchone()}
