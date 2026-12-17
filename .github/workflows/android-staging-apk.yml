@@ -34,12 +34,17 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Prepare preinstalled Android SDK
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: "20.0"
+          accept-android-sdk-licenses: false
+          packages: "platform-tools"
+
+      - name: Install Android 35 build tools
         shell: bash
         run: |
           set -euo pipefail
-          : "${ANDROID_HOME:?Android SDK is not preinstalled on this runner}"
-          command -v sdkmanager
           yes | sdkmanager --licenses >/dev/null
           sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
           test -f "$ANDROID_HOME/platforms/android-35/android.jar"
