@@ -185,7 +185,7 @@ def _audit_symbol(broker_rows: list[dict[str, Any]], ref_rows: list[dict[str, An
         "broker_spread_pips_p50": _percentile(
             [(r["ask"] - r["bid"]) / pip for r in broker_rows], 0.50),
         "broker_spread_pips_p95": _percentile(
-            [(r["ask"] - r["bid"]) / 0.0001 for r in broker_rows], 0.95),
+            [(r["ask"] - r["bid"]) / pip for r in broker_rows], 0.95),
     }
 
 
@@ -227,6 +227,7 @@ def audit_quote_files(broker_csv: str | Path, reference_csv: str | Path,
         "symbols": per_symbol,
         "overall_status": "MATCH_COVERAGE_OK_NOT_EXECUTION_VALIDATION" if overall_ok
                           else "REVIEW_REQUIRED",
+        "overall_ok": overall_ok,
         "limitations": [
             "This is an offline comparison of supplied CSV files; no live provider or broker was contacted.",
             "Timestamp match coverage and quote differences do not prove executable fills or profitability.",
@@ -256,6 +257,7 @@ def render_html_report(report: dict[str, Any]) -> str:
     labels = {
         "EURUSD": "یورو / دلار آمریکا",
         "GBPUSD": "پوند / دلار آمریکا",
+        "USDJPY": "دلار آمریکا / ین ژاپن",
         "MATCH_COVERAGE_OK_NOT_EXECUTION_VALIDATION": "پوشش تطبیق کافی؛ نه تأیید اجرای معامله",
         "REVIEW_REQUIRED": "نیازمند بازبینی",
         "INSUFFICIENT_MATCHES": "تعداد تطبیق کافی نیست",
@@ -267,7 +269,7 @@ def render_html_report(report: dict[str, Any]) -> str:
     status = str(report.get("overall_status", "REVIEW_REQUIRED"))
     status_text = labels.get(status, status)
     symbol_rows = []
-    for symbol in ("EURUSD", "GBPUSD"):
+    for symbol in ("EURUSD", "GBPUSD", "USDJPY"):
         item = report.get("symbols", {}).get(symbol, {})
         metrics = [
             ("تعداد قیمت بروکر", item.get("broker_quotes")),
