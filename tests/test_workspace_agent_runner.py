@@ -145,12 +145,14 @@ def test_type_four_research_candidate_is_sent_once_with_explicit_non_trade_label
         "status":"RESEARCH_CANDIDATE_AVAILABLE","evidence_state":"RESEARCH_ONLY",
         "decision":"OBSERVE_ONLY","execution_enabled":False,"facts":{"candidate":candidate}}
     sent=[]
-    with mock.patch("workspace_agent.runner.build_workspace_cards",return_value=[card]):
+    with mock.patch("workspace_agent.runner.build_workspace_cards",return_value=[card]), \
+         mock.patch("workspace_agent.runner.build_report",return_value="R"*4096):
         result=run_once(settings,client=FakeClient(),
             sender=lambda message:(sent.append(message) or {"status":"sent"}))
         assert result["delivery"]["status"]=="sent"
         assert "نامزد پژوهشی نوع چهارم" in sent[0]
         assert "RESEARCH_ONLY" in sent[0]
+        assert sent[0].index("نامزد پژوهشی نوع چهارم") < 3900
         result2=run_once(settings,client=FakeClient(),
             sender=lambda message:(_ for _ in ()).throw(AssertionError("duplicate candidate must not resend")))
         assert result2["delivery"]["status"]=="no_new_signal"
