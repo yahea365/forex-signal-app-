@@ -154,3 +154,33 @@ def test_adapter_rejects_future_dated_pair_quotes():
         analysis = result["symbols"][symbol]
         assert analysis["context"]["quote_age_seconds"] >= 1e9
         assert analysis["eu_gu_research_overlay"]["state"] == "WAIT"
+
+
+def test_main_signal_engine_keeps_valid_setup_during_news_and_high_spread_as_advisories():
+    from app.elia_ai_engine_v3 import Bar, MarketSnapshot, _quality, scalp
+    bars = []
+    price = 1.1000
+    for i in range(50):
+        op = price
+        close = price + (0.00008 if i % 2 == 0 else -0.00007)
+        bars.append(Bar(str(i), op, max(op, close) + .00008,
+                        min(op, close) - .00008, close))
+        price = close
+    recent_low = min(x.low for x in bars[-8:-1])
+    last_open = bars[-1].close
+    last_close = last_open + .00015
+    bars[-1] = Bar("last", last_open, last_close + .00005,
+                   recent_low - .00015, last_close)
+    snapshot = MarketSnapshot(
+        "EURUSD", 1.1000, 1.1003, m5=bars, m15=bars,
+        dxy_bias=.9, news_risk=.99, event_minutes=5,
+        data_age_seconds=5, source="test-feed")
+    ok, hard_errors = _quality(snapshot)
+    assert ok is True
+    assert hard_errors == []
+    candidate = scalp(snapshot)
+    assert candidate is not None
+    assert set(candidate.governance["warnings"]) == {
+        "UNRESOLVED_HIGH_IMPACT_RELEASE", "SPREAD_CONSUMES_RISK_BUDGET"}
+    assert candidate.governance["risk_budget_multiplier"] == .5
+    assert candidate.governance["execution_enabled"] is False
