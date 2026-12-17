@@ -1223,7 +1223,7 @@ def market_status():
             age = now_ms - int(q.get("ts"))
             bid, ask = float(q.get("bid")), float(q.get("ask"))
             valid = bid > 0 and ask >= bid and age >= 0
-            spread = round((ask - bid) / 0.0001, 2) if valid else None
+            spread = round((ask - bid) / (0.01 if symbol.endswith("JPY") else 0.0001), 2) if valid else None
         except (TypeError, ValueError):
             age, spread, valid = None, None, False
         symbol_bars = bars_root.get(symbol) if isinstance(bars_root.get(symbol), dict) else {}
@@ -1450,7 +1450,7 @@ def market_structure_data(symbol: str = "EURUSD", timeframe: str = "H1"):
     """Read-only pivot/ATR support and resistance from audited closed candles."""
     symbol = symbol.upper().replace("/", "")
     timeframe = timeframe.upper()
-    if symbol not in ("EURUSD", "GBPUSD"):
+    if symbol not in _MARKET_SYMBOLS:
         raise HTTPException(status_code=400, detail="نماد پشتیبانی نمی‌شود.")
     if timeframe not in ("M5", "M15", "H1", "H4", "D1"):
         raise HTTPException(status_code=400, detail="بازه زمانی پشتیبانی نمی‌شود.")
@@ -1501,7 +1501,7 @@ def readiness():
     news_ok = all(check[0] for check in news_checks.values())
 
     out = {}
-    for symbol in ("EURUSD", "GBPUSD"):
+    for symbol in _MARKET_SYMBOLS:
         quote = quotes.get(symbol) if isinstance(quotes.get(symbol), dict) else {}
         quote_blockers = []
         try:
