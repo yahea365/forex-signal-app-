@@ -335,7 +335,7 @@ class ResearchStore:
                                 "execution_result_confirmed":False,
                                 "note":"ردیابی کندل بسته‌شده؛ نتیجه اجرایی واقعی پس از اسپرد/لغزش/کمیسیون اثبات نشده است."}
                             if terminal: break
-                        if not new_rows and status in {"WAITING_FOR_SOURCE_TIMESTAMP","INSUFFICIENT_VALIDATED_CANDLES","STALE_CANDLES_NO_REVIEW"}:
+                        if not new_rows and status in {"WAITING_FOR_SOURCE_TIMESTAMP","INSUFFICIENT_VALIDATED_CANDLES"}:
                             status="WAITING_FOR_CLOSED_BAR"
                             review={"method":"CLOSED_OHLC_PROXY","status":status,
                                     "timeframe":timeframe,"execution_result_confirmed":False}
