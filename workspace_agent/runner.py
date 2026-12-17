@@ -86,10 +86,33 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
             log.info("ELIA QUANT signal feed OK: state=%s active=%s new_events=%s", app_scan_result.get("status"), (app_scan_result.get("summary") or {}).get("signals", 0), (app_scan_result.get("audit") or {}).get("new_signal_events", 0))
         pending_signal_cards = []
         active_signal_cards = list((app_scan_result or {}).get("signal_cards") or [])
-        if active_signal_cards:
-            protection_alerts = evaluate_protection_alerts(active_signal_cards, bars_by_symbol)
-            store.enqueue_protection_alerts(protection_alerts)
-            pending_protection_alerts = store.pending_protection_alerts(limit=5)
+        reversal_alerts = evaluate_protection_alerts(active_signal_cards, bars_by_symbol) if active_signal_cards else []
+        candidate_alerts = []
+        for card in workspace_cards:
+            facts = card.get("facts") if isinstance(card.get("facts"), dict) else {}
+            candidate = facts.get("candidate") if isinstance(facts.get("candidate"), dict) else None
+            if not candidate or not candidate.get("candidate_id"):
+                continue
+            candidate_alerts.append({
+                "event_id": str(candidate["candidate_id"]),
+                "signal_id": str(candidate["candidate_id"]),
+                "alert_type": "TYPE4_RESEARCH_CANDIDATE",
+                "symbol": card["symbol"], "horizon": "REVERSAL",
+                "direction": candidate["direction"], "severity": "RESEARCH",
+                "action": "TYPE4_RESEARCH_CANDIDATE",
+                "recommendation": "نامزد پژوهشی خرید در کف احتمالی / فروش در سقف احتمالی؛ هنوز تأیید عملیاتی نشده است.",
+                "current_price": candidate["entry"], "entry": candidate["entry"],
+                "stop_loss": candidate["stop_loss"],
+                "take_profits": candidate["take_profits"],
+                "profit_pips": None, "score": None, "max_score": None,
+                "reason_codes": ["H1_EXTREME_REJECTION", "M15_MOMENTUM_CONFIRMATION"],
+                "timeframes": [], "generated_at_ms": int(__import__("time").time()*1000),
+                "execution_enabled": False,
+                "disclaimer": candidate.get("warning"),
+            })
+        protection_alerts = reversal_alerts + candidate_alerts
+        store.enqueue_protection_alerts(protection_alerts)
+        pending_protection_alerts = store.pending_protection_alerts(limit=5)
         if settings.card_sink_enabled:
             try:
                 card_publication = publish_workspace_cards(
@@ -155,14 +178,23 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
         else:
             alert_lines=[]
             for item in pending_protection_alerts:
-                alert_lines.extend([
-                    "",
-                    f"⚠️ حفاظت سود | {item.get('severity')} | {item.get('symbol')} {item.get('direction')} ({item.get('horizon')})",
-                    f"اقدام پیشنهادی: {item.get('recommendation')}",
-                    f"قیمت: {item.get('current_price')} | سود شناور تقریبی: {item.get('profit_pips')} pip",
-                    f"امتیاز شواهد: {item.get('score')}/{item.get('max_score')} | بازه‌ها: {', '.join(x.get('timeframe', '') for x in item.get('timeframes', []))}",
-                    "این هشدار دستور بستن معامله نیست؛ تصمیم نهایی با کاربر است.",
-                ])
+                if item.get("alert_type") == "TYPE4_RESEARCH_CANDIDATE":
+                    targets=" / ".join(str(x) for x in item.get("take_profits", []))
+                    alert_lines.extend([
+                        "",
+                        f"🔎 نامزد پژوهشی نوع چهارم | {item.get('symbol')} | {item.get('direction')}",
+                        f"ورود فرضی: {item.get('entry')} | حدضرر: {item.get('stop_loss')} | اهداف: {targets}",
+                        "این فقط نامزد RESEARCH است، نه سیگنال ACTIVE؛ قبل از هر استفاده نیازمند اعتبارسنجی مستقل است.",
+                    ])
+                else:
+                    alert_lines.extend([
+                        "",
+                        f"⚠️ حفاظت سود | {item.get('severity')} | {item.get('symbol')} {item.get('direction')} ({item.get('horizon')})",
+                        f"اقدام پیشنهادی: {item.get('recommendation')}",
+                        f"قیمت: {item.get('current_price')} | سود شناور تقریبی: {item.get('profit_pips')} pip",
+                        f"امتیاز شواهد: {item.get('score')}/{item.get('max_score')} | بازه‌ها: {', '.join(x.get('timeframe', '') for x in item.get('timeframes', []))}",
+                        "این هشدار دستور بستن معامله نیست؛ تصمیم نهایی با کاربر است.",
+                    ])
             message=report + ("\n".join(alert_lines) if alert_lines else "")
             if len(message)>3900:
                 message=message[:3850]+"\n…"
