@@ -199,3 +199,36 @@ Pair config:
 - نتیجه نهایی هر موتور: PASS / FAIL / INSUFFICIENT EVIDENCE
 
 هیچ نرخ برد، سودآوری یا تأیید عملیاتی بدون replay مستقل و هزینه‌های واقعی بروکر اعلام نشود.
+
+
+## الحاقیه وضعیت پس از اصلاحات 2026-12-17
+
+این الحاقیه بر نسخه قبلی سند مقدم است؛ نکته‌های قدیمی زیر نباید به‌عنوان وضعیت فعلی کد خوانده شوند:
+
+### اصلاحات اعمال‌شده در head فعلی PR #149
+- parser خبرهای High Impact، `event_at_ms` را به‌عنوان epoch milliseconds و timestampهای عمومی را با تشخیص seconds/milliseconds می‌خواند.
+- ScalpBacktest در صورت نبود commission یا slippage، مقادیر net PnL/expectancy را `None` و وضعیت net را `UNAVAILABLE_MISSING_COMMISSION_OR_SLIPPAGE` گزارش می‌کند؛ بنابراین ایراد قدیمی «هزینه گمشده صفر فرض می‌شود و net PnL جعلی گزارش می‌شود» در کد فعلی رفع شده است.
+- ScalpModelGate نسبت کلاس مثبت را با نام صریح `positive_class_rate` گزارش می‌کند، نه `win_rate`. نام قدیمی config فقط alias سازگاری است.
+- ScalpModelGate برچسب‌ها را قبل از تبدیل integer اعتبارسنجی می‌کند؛ تنها 0/1 متناهی و آرایه‌های یک‌بعدی هم‌اندازه پذیرفته می‌شوند.
+- ScalpTracker اکنون bid/ask غیرمتناهی (از جمله infinity) را رد می‌کند تا MFE/MAE و state ذخیره‌شده آلوده نشوند.
+
+### آزمون‌های regression افزوده‌شده
+- epoch milliseconds برای خبر
+- net metrics unavailable در نبود هزینه کامل
+- قرارداد جدید positive class prevalence و alias قدیمی config
+- رد برچسب fractional و ورودی چندبعدی در ModelGate
+- رد quote غیرمتناهی در Tracker بدون mutation
+
+### وضعیت اعتبارسنجی
+- CI اختصاصی Overlay قبلاً با موفقیت اجرا شده است؛ این run شامل تست‌های Overlay و Adapter است و جایگزین broad suite یا تست‌های جدید Scalp نیست.
+- اجرای broad CI شامل `tests/test_quant_scalping.py` برای commit کد اخیر در حال اجرا/انتظار نتیجه است؛ تا زمان مشاهده conclusion موفق، نتیجه را PASS اعلام نکنید.
+- هیچ replay کامل موتور کلاسیک با Bid/Ask متغیر و هزینه‌های واقعی بروکر انجام نشده است.
+- آخرین head مستند: `ceae9aa6c33735871bd0e8f4964be4d5b059c45a`.
+- PR #149 همچنان Draft و unmerged؛ baseline، Railway، سرور اصلی و APK تغییر نکرده‌اند.
+
+### موارد باز که همچنان نیازمند داده/قراردادند
+- اثبات رسمی بسته‌بودن کندل در ورودی مستقیم Scalp snapshot، با قرارداد timestamp و complete از provider.
+- session کلاسیک 06:00–20:00 UTC هنوز DST-aware نیست؛ تغییر آن بدون تعریف دقیق سیاست سشن انجام نشود.
+- `max_probability` هنوز مصرف نمی‌شود؛ پیش از حذف باید compatibility و مصرف‌کنندگان بررسی شوند.
+- Tracker state file اتمیک rename می‌شود اما تضمین multi-process locking ندارد؛ تا تعیین مدل استقرار و آزمون همزمانی، استفاده چند worker از یک فایل state تأییدشده نیست.
+- replay واقعی و خالص با spread متغیر، کمیسیون، لغزش، swap و ارزش pip/قرارداد هر نماد هنوز در دسترس نیست.
