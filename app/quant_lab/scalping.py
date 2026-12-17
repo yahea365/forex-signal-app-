@@ -209,7 +209,7 @@ def gate_session(cfg: ScalpConfig, now: datetime) -> tuple[bool, str]:
     from .signal_governance import session_weight
     weight, session = session_weight(int(current.timestamp() * 1000))
     if session == "ROLLOVER":
-        return False, "ROLLOVER_BLACKOUT"
+        return False, "OUT_OF_SESSION"
     if session in ("LONDON_NY_OVERLAP", "LONDON", "NEW_YORK") and weight >= 0.8:
         return True, ""
     return False, "OUT_OF_SESSION"
