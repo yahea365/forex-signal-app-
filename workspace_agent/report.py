@@ -38,10 +38,10 @@ def build_report(run_id: int, results: list[dict], context: dict | None=None, ba
                 except (TypeError,ValueError,OverflowError): return "—"
             targets=" / ".join(price(x) for x in (signal.get("take_profits") or []))
             lines.append(
-                f"\\n{symbol} · {signal.get('horizon','—')} · {side}"
-                f"\\nورود: {price(signal.get('entry'))} · حدضرر: {price(signal.get('stop_loss'))}"
-                f"\\nاهداف: {targets or '—'} · امتیاز فنی: {signal.get('score','—')}"
-                f"\\nوضعیت: {signal.get('meta_state','ACTIVE')} · هیچ سفارش خودکاری اجرا نمی‌شود."
+                f"\n{symbol} · {signal.get('horizon','—')} · {side}"
+                f"\nورود: {price(signal.get('entry'))} · حدضرر: {price(signal.get('stop_loss'))}"
+                f"\nاهداف: {targets or '—'} · امتیاز فنی: {signal.get('score','—')}"
+                f"\nوضعیت: {signal.get('meta_state','ACTIVE')} · هیچ سفارش خودکاری اجرا نمی‌شود."
             )
         if app_scan_result.get("execution_enabled") is not False:
             lines.append("- هشدار: وضعیت اجرای خودکار در پاسخ اسکن به‌طور صریح غیرفعال تأیید نشد.")
@@ -50,5 +50,5 @@ def build_report(run_id: int, results: list[dict], context: dict | None=None, ba
         lines.append("\nارزیابی تاریخی baseline (فقط پژوهشی):")
         for item in backtests:
             lines.append(f"- {item['symbol']} {item['timeframe']}: {item['status']} trades={item.get('trades',0)} expectancy_pips={item.get('net_expectancy_pips')}")
-    lines.append("\nهشدار: خروجی‌ها سیگنال معاملاتی یا توصیه ورود نیستند؛ مدل AI تا اعتبارسنجی مستقل غیرفعال است.")
+    lines.append("\nهشدار: فقط سیگنال‌های ACTIVE موتور ELIA QUANT ارسال می‌شوند؛ موتورهای پژوهشی OBSERVE_ONLY هستند و هیچ سفارش خودکاری اجرا نمی‌شود.")
     return "\n".join(lines)[:4096]
