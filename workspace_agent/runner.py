@@ -1,6 +1,6 @@
 """One-cycle orchestration for the isolated research agent."""
 from __future__ import annotations
-import logging, json, os, hashlib
+import logging, json, os, hashlib, html
 from .config import Settings
 from .backtest import evaluate_ema_baseline
 from .data_provider import EliaQuantReadOnlyClient, DataProviderError
@@ -12,6 +12,37 @@ from .telegram_delivery import send_research_report, TelegramDeliveryError
 from .signal_sink import fetch_elia_quant_signals
 from .protection import evaluate_protection_alerts
 from .card_sink import publish_workspace_cards
+
+
+def _telegram_price(value, symbol: str) -> str:
+    try:
+        number = float(value)
+        if not __import__("math").isfinite(number):
+            return "—"
+        return f"{number:.3f}" if symbol == "USDJPY" else f"{number:.5f}"
+    except (TypeError, ValueError):
+        return "—"
+
+
+def _telegram_signal_card(item: dict) -> str:
+    """Compact HTML card formatting only; never changes the signal or its levels."""
+    raw_symbol = str(item.get("symbol") or "—")
+    symbol = html.escape(raw_symbol)
+    direction = "BUY" if str(item.get("direction") or "").upper() == "BUY" else "SELL"
+    horizon = html.escape(str(item.get("horizon") or "—"))
+    tier = html.escape(str(item.get("tier") or "FORMING"))
+    tier_index = int(item.get("tier_index") or 3)
+    entry = html.escape(_telegram_price(item.get("entry"), raw_symbol))
+    stop = html.escape(_telegram_price(item.get("stop_loss"), raw_symbol))
+    targets = item.get("take_profits") if isinstance(item.get("take_profits"), list) else []
+    lines = ["━━━━━━━━━━━━━━━━━━", f"<b>{symbol}</b>  <b>{direction}</b>",
+        f"<code>{horizon}</code>  ·  رده {tier_index} {tier}",
+        f"⚪ <b>ENTRY</b>  <b>{entry}</b>"]
+    for index, value in enumerate(targets[:3], start=1):
+        shade = ("🟩", "🟢", "💚")[index - 1]
+        lines.append(f"{shade} <b>TP{index}</b>  <b>{html.escape(_telegram_price(value, raw_symbol))}</b>")
+    lines.extend([f"🔴 <b>STOP LOSS</b>  <b>{stop}</b>", "<i>آزمایشی · بدون اجرای خودکار</i>"])
+    return "\\n".join(lines)
 
 log=logging.getLogger("elia.workspace_agent")
 
@@ -196,39 +227,29 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
         elif not pending_signal_cards and not pending_protection_alerts:
             delivery={"status":"no_new_signal","active_signals":active_signals}
         else:
-            alert_lines=[]
+            alert_blocks=[]
             for item in pending_protection_alerts:
                 if item.get("alert_type") in {"TYPE4_RESEARCH_CANDIDATE", "DEMO_SIGNAL_CANDIDATE"}:
-                    targets=" / ".join(str(x) for x in item.get("take_profits", [])) or "هنوز تعیین نشده"
-                    label="نامزد پژوهشی نوع چهارم / برگشت احتمالی" if item.get("alert_type") == "TYPE4_RESEARCH_CANDIDATE" else "فرصت آزمایشی"
-                    alert_lines.extend([
-                        "",
-                        f"🔎 {label} | {item.get('symbol')} | {item.get('horizon')} | {item.get('direction')}",
-                        f"رده {item.get('tier_index', 3)}: {item.get('tier', 'FORMING')} | امتیاز شواهد: {item.get('score', '—')}/100",
-                        f"ورود فرضی: {item.get('entry') or '—'} | حدضرر: {item.get('stop_loss') or '—'} | اهداف: {targets}",
-                        "وضعیت: RESEARCH_ONLY / آزمایشی؛ امتیاز احتمال برد نیست و هیچ سفارشی اجرا نمی‌شود.",
-                    ])
+                    alert_blocks.append(_telegram_signal_card(item))
                 else:
                     macro=item.get("macro_context") if isinstance(item.get("macro_context"),dict) else {}
                     nearby=macro.get("nearby_high_impact_events") if isinstance(macro.get("nearby_high_impact_events"),list) else []
                     macro_line=f"DXY: {macro.get('dxy_value','—')} (context only) | خبر HIGH نزدیک: {', '.join(str(x.get('currency'))+' '+str(x.get('name')) for x in nearby[:3]) or 'ندارد/داده موجود نیست'}"
-                    alert_lines.extend([
-                        "",
+                    plain_lines=[
                         f"⚠️ حفاظت سود | {item.get('severity')} | {item.get('symbol')} {item.get('direction')} ({item.get('horizon')})",
                         f"اقدام پیشنهادی: {item.get('recommendation')}",
-                        f"ورود: {item.get('entry')} | حدضرر فعلی: {item.get('stop_loss')} | اهداف: {' / '.join(str(x) for x in item.get('take_profits', []))}",
-                        f"آخرین بسته‌شدن معتبر: {item.get('current_price')} | سود تقریبی نسبت به ورود: {item.get('profit_pips')} pip",
+                        f"ورود: {_telegram_price(item.get('entry'), str(item.get('symbol') or ''))} | حدضرر فعلی: {_telegram_price(item.get('stop_loss'), str(item.get('symbol') or ''))} | اهداف: {' / '.join(_telegram_price(x, str(item.get('symbol') or '')) for x in item.get('take_profits', []))}",
+                        f"آخرین بسته‌شدن معتبر: {_telegram_price(item.get('current_price'), str(item.get('symbol') or ''))} | سود تقریبی نسبت به ورود: {item.get('profit_pips')} pip",
                         f"امتیاز شواهد: {item.get('score')}/{item.get('max_score')} | بازه‌ها: {', '.join(x.get('timeframe', '') for x in item.get('timeframes', []))}",
                         macro_line,
                         "این هشدار دستور بستن معامله نیست؛ تصمیم نهایی با کاربر است.",
-                    ])
-            alert_text="\n".join(alert_lines)
+                    ]
+                    alert_blocks.append(html.escape("\\n".join(plain_lines)))
+            alert_text="\\n\\n".join(alert_blocks)
             if alert_text:
-                # Put actionable protection/candidate alerts first so a long research report
-                # can never truncate the very warning the user needs to see.
-                message=alert_text + ("\n\n"+report if report else "")
+                message=alert_text + ("\\n\\n"+html.escape(report) if report else "")
             else:
-                message=report[:3900]
+                message=html.escape(report[:3900])
             try:
                 delivery=sender(message)
                 store.mark_signal_cards_delivered(signal_ids)
