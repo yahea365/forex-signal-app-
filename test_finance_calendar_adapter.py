@@ -35,7 +35,9 @@ class FinanceCalendarAdapterTests(unittest.TestCase):
         for pair in ("EURUSD", "GBPUSD"):
             result = self.adapt(payload([row]), pair)
             self.assertEqual(result["events"][0]["currency"], "USD")
-            self.assertFalse(evaluate_news_context(result, pair, NOW)[0])
+            allowed, _reason, context = evaluate_news_context(result, pair, NOW)
+            self.assertTrue(allowed)
+            self.assertEqual(context["status"], "pre_release_watch")
 
     def test_eurozone_event_maps_to_eur_only(self):
         row = {"id":"ecb", "series_code":"ecb-rate", "name":"ECB", "country":"EU",
@@ -50,7 +52,10 @@ class FinanceCalendarAdapterTests(unittest.TestCase):
                "release_at_utc":"2026-12-05T12:10:00Z", "all_day":False}
         result = self.adapt(payload([row]))
         self.assertFalse(result["coverage_complete"])
-        self.assertFalse(evaluate_news_context(result, "EURUSD", NOW)[0])
+        allowed, _reason, context = evaluate_news_context(result, "EURUSD", NOW)
+        self.assertTrue(allowed)
+        self.assertEqual(context["status"], "high_impact_time_unknown_watch")
+        self.assertEqual(context["unknown_time_watch"], ["US release"])
 
     def test_more_paid_records_fails_closed(self):
         result = self.adapt(payload(more_on_paid_plans=2))
