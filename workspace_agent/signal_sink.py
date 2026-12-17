@@ -1,6 +1,5 @@
-"""Narrow POST-only trigger for the existing ELIA QUANT signal engines."""
+"""Authenticated GET-only reader for ELIA QUANT's persisted new signal events."""
 from __future__ import annotations
-
 import json
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -9,7 +8,7 @@ from typing import Callable
 
 
 class SignalSinkError(RuntimeError):
-    """Sanitized failure while requesting an ELIA QUANT scan."""
+    """Sanitized failure while reading ELIA QUANT signal events."""
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -21,68 +20,79 @@ def _safe_open(request, timeout):
     return build_opener(_NoRedirect()).open(request, timeout=timeout)
 
 
-def trigger_elia_quant_scan(
+def fetch_elia_quant_signals(
     url: str,
     token: str,
     *,
     timeout: float = 20.0,
     opener: Callable | None = None,
 ) -> dict:
-    """Ask the existing ELIA QUANT core to run and persist its current scan.
-
-    This client can POST only to /api/research-agent/scan. It never submits
-    snapshots, modifies engine settings, touches accounts, or places orders.
-    """
+    """Read the latest automatic scan; never triggers a scan or submits an order."""
     parsed = urlsplit(str(url or "").strip())
     if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
-            or parsed.path != "/api/research-agent/scan" or parsed.query or parsed.fragment):
-        raise ValueError("Signal sink URL must be the exact HTTPS research-agent scan route.")
+            or parsed.path != "/api/quant/research-agent/signals" or parsed.query or parsed.fragment):
+        raise ValueError("Signal reader URL must be the exact HTTPS ELIA QUANT signals route.")
     if not token or not str(token).strip():
-        raise ValueError("Signal sink token is required.")
-
-    request = Request(
-        url,
-        data=b"{}",
-        headers={
-            "Accept": "application/json",
-            "Content-Type": "application/json",
-            "X-Elia-Research-Agent": str(token).strip(),
-        },
-        method="POST",
-    )
+        raise ValueError("ELIA QUANT research-agent token is required.")
+    request = Request(url, headers={
+        "Accept": "application/json",
+        "X-Elia-Research-Agent": str(token).strip(),
+    }, method="GET")
     opener = opener or _safe_open
     try:
         with opener(request, timeout=timeout) as response:
             status = getattr(response, "status", 200)
-            raw = response.read(1_000_001)
-            if len(raw) > 1_000_000:
-                raise SignalSinkError("ELIA QUANT scan response exceeded the size limit.")
+            raw = response.read(2_000_001)
+            if len(raw) > 2_000_000:
+                raise SignalSinkError("ELIA QUANT signal response exceeded the size limit.")
             if status != 200:
-                raise SignalSinkError(f"ELIA QUANT scan returned HTTP {status}.")
-            result = json.loads(raw.decode("utf-8"))
+                raise SignalSinkError(f"ELIA QUANT signals returned HTTP {status}.")
+            payload = json.loads(raw.decode("utf-8"))
     except HTTPError as exc:
-        raise SignalSinkError(f"ELIA QUANT scan rejected the request (HTTP {exc.code}).") from None
+        raise SignalSinkError(f"ELIA QUANT signals rejected the request (HTTP {exc.code}).") from None
     except (URLError, TimeoutError, OSError, UnicodeError, json.JSONDecodeError) as exc:
-        raise SignalSinkError(f"ELIA QUANT scan request failed ({type(exc).__name__}).") from None
+        raise SignalSinkError(f"ELIA QUANT signal request failed ({type(exc).__name__}).") from None
 
-    if not isinstance(result, dict) or not isinstance(result.get("symbols"), dict):
-        raise SignalSinkError("ELIA QUANT returned an unexpected scan contract.")
-    if result.get("execution_enabled") is not False:
+    if not isinstance(payload, dict) or not isinstance(payload.get("summary"), dict):
+        raise SignalSinkError("ELIA QUANT signal response contract is incomplete.")
+    if payload.get("execution_enabled") is not False:
         raise SignalSinkError("ELIA QUANT response did not confirm execution is disabled.")
-    if not isinstance(result.get("summary"), dict):
-        raise SignalSinkError("ELIA QUANT scan summary is missing.")
-    audit = result.get("audit") if isinstance(result.get("audit"), dict) else {}
+    lifecycle = payload.get("signal_lifecycle")
+    if not isinstance(lifecycle, dict) or not isinstance(lifecycle.get("created", []), list):
+        raise SignalSinkError("ELIA QUANT signal lifecycle is missing.")
+    symbols: dict[str, dict] = {}
+    created = []
+    for item in lifecycle.get("created") or []:
+        if not isinstance(item, dict):
+            continue
+        signal_id = str(item.get("id") or "").strip()
+        symbol = str(item.get("symbol") or "").upper()
+        side = str(item.get("direction") or "").upper()
+        if not signal_id or symbol not in {"EURUSD", "GBPUSD", "USDJPY"} or side not in {"BUY", "SELL"}:
+            continue
+        card = {
+            "signal_id": signal_id,
+            "symbol": symbol,
+            "engine": str(item.get("engine") or item.get("cycle") or "ELIA QUANT"),
+            "cycle": str(item.get("cycle") or "SCALP"),
+            "direction": side,
+            "entry": item.get("entry"),
+            "stop_loss": item.get("stop_loss"),
+            "take_profits": item.get("take_profits") or [],
+            "score": item.get("score"),
+            "confidence_label": "سیگنال تأییدشده موتور اصلی؛ امتیاز فنی احتمال برد نیست",
+            "created_ms": item.get("created_ms"),
+            "execution_enabled": False,
+        }
+        created.append(card)
+        symbols.setdefault(symbol, {"signals": []})["signals"].append(card)
     return {
-        "status": str(result.get("status") or "UNKNOWN"),
-        "engine_version": str(result.get("engine_version") or "UNKNOWN"),
-        "generated_at": result.get("generated_at"),
-        "summary": result["summary"],
-        "symbols": result["symbols"],
-        "signal_cards": result.get("signal_cards") if isinstance(result.get("signal_cards"), list) else [],
-        "audit": {
-            "scan_saved": audit.get("scan_saved", 0),
-            "new_signal_events": audit.get("new_signal_events", 0),
-            "strategy_version": audit.get("strategy_version"),
-        },
+        "status": str(payload.get("state") or "WAIT"),
+        "engine_version": "ELIA QUANT automatic eight-core",
+        "generated_at": payload.get("updated_at_ms"),
+        "summary": payload["summary"],
+        "symbols": symbols,
+        "audit": {"new_signal_events": len(created), "created_signals": created},
         "execution_enabled": False,
+        "source": payload.get("source") or "ELIA QUANT automatic signal lifecycle",
     }
