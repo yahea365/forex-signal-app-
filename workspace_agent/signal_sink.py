@@ -47,7 +47,7 @@ def fetch_elia_quant_signals(
         raise ValueError("ELIA QUANT research-agent service token is required.")
     request = Request(url, headers={
         "Accept": "application/json",
-        "X-Elia-Quant-Readonly": str(token).strip(),
+        "X-Elia-Research-Agent": str(token).strip(),
     }, method="GET")
     try:
         with (opener or _safe_open)(request, timeout=timeout) as response:
