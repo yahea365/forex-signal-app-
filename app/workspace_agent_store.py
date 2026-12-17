@@ -153,7 +153,10 @@ def save_workspace_agent_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
             WHERE id NOT IN (SELECT id FROM workspace_agent_snapshots ORDER BY id DESC LIMIT 200)
         """)
         if normalized["signal_feed_available"]:
-            conn.execute("UPDATE workspace_agent_signals SET status='NO_LONGER_ACTIVE' WHERE status='ACTIVE'")
+            conn.execute(
+                "UPDATE workspace_agent_signals SET status='NO_LONGER_ACTIVE' "
+                "WHERE status IN ('ACTIVE','WATCHLIST','RESEARCH_ONLY','OBSERVE_ONLY','READY_FOR_TEAM_REVIEW')"
+            )
             seen = set()
             for item in active_signals:
                 if not isinstance(item, dict):
@@ -162,8 +165,17 @@ def save_workspace_agent_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
                 symbol = str(item.get("symbol") or "").upper()
                 direction = str(item.get("direction") or "").upper()
                 horizon = str(item.get("horizon") or item.get("cycle") or "").upper()
+                meta_state = str(item.get("meta_state") or "ACTIVE").upper()
+                tier_map = {
+                    "ACTIVE": ("STRONG", 1),
+                    "READY_FOR_TEAM_REVIEW": ("VALID", 2),
+                    "WATCHLIST": ("VALID", 2),
+                    "RESEARCH_ONLY": ("FORMING", 3),
+                    "OBSERVE_ONLY": ("FORMING", 3),
+                }
                 if (not signal_id or symbol not in ALLOWED_SYMBOLS or direction not in {"BUY","SELL"}
-                        or horizon not in {"SCALP","SWING","MULTI_DAY","REVERSAL"}):
+                        or horizon not in {"SCALP","SWING","MULTI_DAY","REVERSAL"}
+                        or meta_state not in tier_map):
                     continue
                 try:
                     entry = float(item["entry"]); stop = float(item["stop_loss"])
@@ -176,14 +188,18 @@ def save_workspace_agent_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
                              or (direction == "SELL" and stop > entry and all(x < entry for x in targets)))):
                     continue
                 seen.add(signal_id)
+                tier, tier_index = tier_map[meta_state]
+                item = {**item, "meta_state": meta_state, "tier": item.get("tier") or tier,
+                        "tier_index": int(item.get("tier_index") or tier_index),
+                        "execution_enabled": False}
                 encoded_signal = json.dumps(item, ensure_ascii=False, separators=(",",":"))
                 conn.execute("""
                     INSERT INTO workspace_agent_signals(signal_id,symbol,direction,horizon,status,first_seen_ms,last_seen_ms,payload_json)
-                    VALUES(?,?,?,?, 'ACTIVE', ?, ?, ?)
+                    VALUES(?,?,?,?,?,?,?,?)
                     ON CONFLICT(signal_id) DO UPDATE SET
                     symbol=excluded.symbol,direction=excluded.direction,horizon=excluded.horizon,
-                    status='ACTIVE',last_seen_ms=excluded.last_seen_ms,payload_json=excluded.payload_json
-                """,(signal_id,symbol,direction,horizon,generated_at_ms,generated_at_ms,encoded_signal))
+                    status=excluded.status,last_seen_ms=excluded.last_seen_ms,payload_json=excluded.payload_json
+                """,(signal_id,symbol,direction,horizon,meta_state,generated_at_ms,generated_at_ms,encoded_signal))
         for review in signal_reviews:
             if not isinstance(review, dict):
                 continue
@@ -271,6 +287,9 @@ def get_workspace_agent_snapshot(symbol: str | None = None) -> dict[str, Any]:
         "age_ms": age_ms,
         "status": str(row["status"]),
         "cards": cards,
+        "active_signals": payload.get("active_signals") if isinstance(payload.get("active_signals"), list) else [],
+        "signal_feed_available": payload.get("signal_feed_available") is True,
+        "signal_reviews": payload.get("signal_reviews") if isinstance(payload.get("signal_reviews"), list) else [],
         "execution_enabled": False,
     }
 
