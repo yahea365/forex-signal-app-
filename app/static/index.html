@@ -344,7 +344,7 @@ body[data-theme="light-premium"] .theme-picker select{background:#fff;color:#172
  <p class="history-meta">پایش مستقل EUR/USD، GBP/USD و USD/JPY؛ چهار افق خروجی SCALP، SWING، MULTI-DAY و FUTURE / TURNING POINT. کارت‌ها پژوهشی‌اند و تا عبور از آزمون‌های علمی، سیگنال ورود یا مجوز معامله محسوب نمی‌شوند.</p>
  <div class="info" id="workspaceAgentStatus" aria-live="polite">در انتظار دریافت وضعیت Worker…</div>
  <div class="actions"><button class="btn secondary" id="workspaceAgentRefresh" type="button">به‌روزرسانی کارت‌ها</button></div>
- <h3 class="section">سیگنال‌های تازه موتور اصلی ELIA QUANT</h3>
+ <h3 class="section">سیگنال‌های ثبت‌شده موتور ELIA QUANT · سه رده آزمایشی</h3>
  <div id="workspaceAgentSignalCards"><div class="empty">سیگنال تازه‌ای ثبت نشده است.</div></div>
  <h3 class="section">چهار خروجی مستقل برای هر نماد</h3>
  <div id="workspaceAgentCards" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px">
@@ -381,15 +381,18 @@ function renderWorkspaceAgentCards(payload){
    const rsi=Number.isFinite(Number(f.rsi14))?'RSI14 '+Number(f.rsi14).toFixed(1):'RSI14 —';
    const ema=Number.isFinite(Number(f.ema21))?'EMA21 '+workspaceAgentPrice(f.ema21,symbol):'';
    const atr=Number.isFinite(Number(f.atr14))?'ATR14 '+workspaceAgentPrice(f.atr14,symbol):'';
-   const status=String(card.status||'WAIT');
-   return '<article class="card" style="border-color:#42a98788"><div class="history-head"><b>'+esc(symbol)+' · '+esc(kind)+'</b><span class="tag">'+esc(status)+'</span></div><div class="signal" style="font-size:15px">'+esc(trend)+'</div><div class="reason">بازه: '+esc(timeframe)+' · آخرین بسته‌شدن: '+esc(close)+'</div><div class="detail">'+esc(rsi)+' · '+esc(ema)+' · '+esc(atr)+'</div><div class="history-meta">RESEARCH_ONLY · OBSERVE_ONLY · بدون ورود اجرایی</div></article>';
+   const status=String(card.status||'WAIT'),candidate=f.candidate&&typeof f.candidate==='object'?f.candidate:null;
+   const candidateHtml=candidate?'<div class="detail">رده '+Number(candidate.tier_index||3)+' · '+esc(candidate.tier||'FORMING')+' · '+esc(candidate.direction||'—')+' · امتیاز شواهد '+esc(candidate.score??'—')+'/100</div><div class="detail">ورود فرضی: '+esc(workspaceAgentPrice(candidate.entry,symbol))+' · ابطال: '+esc(workspaceAgentPrice(candidate.stop_loss,symbol))+' · اهداف: '+esc((candidate.take_profits||[]).map(v=>workspaceAgentPrice(v,symbol)).join(' / '))+'</div>':'';
+   return '<article class="card" style="border-color:#42a98788"><div class="history-head"><b>'+esc(symbol)+' · '+esc(kind)+'</b><span class="tag">'+esc(status)+'</span></div><div class="signal" style="font-size:15px">'+esc(trend)+'</div><div class="reason">بازه: '+esc(timeframe)+' · آخرین بسته‌شدن: '+esc(close)+'</div><div class="detail">'+esc(rsi)+' · '+esc(ema)+' · '+esc(atr)+'</div>'+candidateHtml+'<div class="history-meta">RESEARCH_ONLY · OBSERVE_ONLY · امتیازها احتمال برد نیستند · بدون ورود اجرایی</div></article>';
   }).join('');
  }
  const signals=Array.isArray(payload?.recent_signals)?payload.recent_signals:[];
- const fresh=signals.filter(x=>{const t=typeof x.created_ms==='number'?x.created_ms:Date.parse(String(x.created_ms||''));return Number.isFinite(t)&&Date.now()-t>=-60000&&Date.now()-t<=300000&&['BUY','SELL'].includes(String(x.direction||'').toUpperCase())});
+ const fresh=signals.filter(x=>['BUY','SELL'].includes(String(x.direction||'').toUpperCase()));
  signalHost.innerHTML=fresh.length?fresh.map(x=>{
   const symbol=String(x.symbol||'—'),targets=(Array.isArray(x.take_profits)?x.take_profits:[]).map(v=>workspaceAgentPrice(v,symbol)).join(' / ');
-  return '<article class="card" style="border-color:#4b9b7c;margin-bottom:9px"><div class="history-head"><b>'+esc(symbol)+' · '+esc(x.horizon||x.cycle||x.engine||'—')+'</b><span class="signal">'+(String(x.direction).toUpperCase()==='BUY'?'BUY':'SELL')+'</span></div><div class="detail">ورود: '+esc(workspaceAgentPrice(x.entry,symbol))+' · حدضرر: '+esc(workspaceAgentPrice(x.stop_loss,symbol))+' · اهداف: '+esc(targets||'—')+'</div><div class="history-meta">ثبت‌شده در موتور اصلی · رویداد تازه · بدون اجرای خودکار</div></article>';
+  const tier=String(x.tier||({ACTIVE:'STRONG',WATCHLIST:'VALID',READY_FOR_TEAM_REVIEW:'VALID',RESEARCH_ONLY:'FORMING',OBSERVE_ONLY:'FORMING'}[String(x.meta_state||'').toUpperCase()]||'FORMING'));
+  const tierIndex=Number(x.tier_index)||({STRONG:1,VALID:2,FORMING:3}[tier]||3);
+  return '<article class="card" style="border-color:#4b9b7c;margin-bottom:9px"><div class="history-head"><b>'+esc(symbol)+' · '+esc(x.horizon||x.cycle||x.engine||'—')+'</b><span class="tag">رده '+tierIndex+' · '+esc(tier)+'</span></div><div class="signal" style="font-size:15px">'+(String(x.direction).toUpperCase()==='BUY'?'BUY':'SELL')+'</div><div class="detail">ورود: '+esc(workspaceAgentPrice(x.entry,symbol))+' · حدضرر: '+esc(workspaceAgentPrice(x.stop_loss,symbol))+' · اهداف: '+esc(targets||'—')+'</div><div class="history-meta">وضعیت: '+esc(x.meta_state||'RESEARCH_ONLY')+' · امتیاز فنی: '+esc(x.score??'—')+' (احتمال برد نیست) · بدون اجرای خودکار</div></article>';
  }).join(''):'<div class="empty">در پنج دقیقه اخیر رویداد سیگنال تازه‌ای از موتور اصلی ثبت نشده است.</div>';
 }
 async function loadWorkspaceAgent(force=false){
@@ -399,7 +402,7 @@ async function loadWorkspaceAgent(force=false){
  try{
   const [cards,signals]=await Promise.all([
    api('/api/quant/research-agent/cards'),
-   api('/api/quant/research-agent/signals?limit=20')
+   api('/api/quant/research-agent/signals?limit=50')
   ]);
   cards.recent_signals=signals?.signal_lifecycle?.created||[];
   renderWorkspaceAgentCards(cards);
