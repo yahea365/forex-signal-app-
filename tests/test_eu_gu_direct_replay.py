@@ -63,3 +63,32 @@ def test_data_gap_forces_executable_open_exit_instead_of_bridging_missing_bars()
     trade = evaluate_trade(signal, bid, ask, .0001)
     assert trade["outcome"] == "GAP_STOP"
     assert trade["exit"] == 1.098
+
+
+def test_replay_excludes_trade_when_fold_or_history_ends_before_expiry():
+    signal = {
+        "engine": "MOMENTUM", "cycle": "SCALP", "direction": "BUY",
+        "entry": 1.1002, "stop_loss": 1.0902, "take_profits": [1.1102],
+        "expires_minutes": 60, "_signal_ts_ms": 900_000, "pip_size": .0001,
+    }
+    bid = [Bar(ts, 1.1002, 1.1005, 1.1000, 1.1003)
+           for ts in (900_000, 1_800_000, 2_700_000, 3_600_000)]
+    ask = [Bar(x.time, x.open + .0002, x.high + .0002, x.low + .0002, x.close + .0002)
+           for x in bid]
+    assert evaluate_trade(signal, bid, ask, .0001) is None
+
+
+def test_replay_records_time_exit_only_after_full_holding_horizon_is_observed():
+    signal = {
+        "engine": "MOMENTUM", "cycle": "SCALP", "direction": "BUY",
+        "entry": 1.1002, "stop_loss": 1.0902, "take_profits": [1.1102],
+        "expires_minutes": 60, "_signal_ts_ms": 900_000, "pip_size": .0001,
+    }
+    bid = [Bar(ts, 1.1002, 1.1005, 1.1000, 1.1003)
+           for ts in (900_000, 1_800_000, 2_700_000, 3_600_000, 4_500_000)]
+    ask = [Bar(x.time, x.open + .0002, x.high + .0002, x.low + .0002, x.close + .0002)
+           for x in bid]
+    trade = evaluate_trade(signal, bid, ask, .0001)
+    assert trade is not None
+    assert trade["outcome"] == "TIME_EXIT"
+    assert trade["exit_ts_ms"] == 4_500_000
