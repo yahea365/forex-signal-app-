@@ -49,3 +49,15 @@ def test_outbox_cancels_pending_signal_when_core_no_longer_reports_active(tmp_pa
             "SELECT status FROM signal_delivery_outbox WHERE signal_id='signal-1'"
         ).fetchone()[0]
     assert state == "CANCELLED"
+
+
+def test_pending_signal_timestamp_refreshes_only_while_still_active(tmp_path):
+    store = ResearchStore(str(tmp_path / "outbox-refresh.sqlite3"))
+    now = int(time.time() * 1000)
+    old = {"signal_id": "still-active", "created_ms": now - 240_000, "entry": 1.1}
+    new = {"signal_id": "still-active", "created_ms": now, "entry": 1.1}
+    assert store.enqueue_signal_cards([old]) == 1
+    assert store.enqueue_signal_cards([new]) == 0
+    pending = store.pending_signal_cards()
+    assert len(pending) == 1
+    assert pending[0]["created_ms"] == now
