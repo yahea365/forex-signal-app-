@@ -19,7 +19,7 @@ def test_single_quote_above_target_is_mark_only_not_a_proven_tp(tmp_path):
     db=str(tmp_path/"observer.sqlite3")
     result=record_candidates(_analysis("REJECTED"),"scan-a",db)
     assert result["recorded"]==1
-    now=1_000_060
+    now=1_100_060
     update=update_counterfactuals({"now_ms":now,"quotes":{"EURUSD":{
         "bid":1.1021,"ask":1.1022,"ts":now-1000,"source":"TEST_BID_ASK"
     }}},db)
@@ -145,6 +145,7 @@ def test_observer_reports_pair_and_horizon_quality_drift_as_watchlist(tmp_path):
                 (1_700_000_000_000 + 50 * 60_000,))
     con.execute("UPDATE observer_candidates SET outcome='SL' WHERE created_ms >= ?",
                 (1_700_000_000_000 + 50 * 60_000,))
+    con.execute("UPDATE observer_candidates SET raw_json='{\"counterfactual_quality\":\"EXECUTABLE_BID_ASK\"}'")
     con.commit()
     con.close()
     report = observer_report(db)
