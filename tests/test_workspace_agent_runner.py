@@ -71,7 +71,7 @@ def test_telegram_failure_does_not_abort_or_mark_scan_failed(tmp_path):
         result=run_once(settings,client=FakeClient(),
             sender=lambda _:(_ for _ in ()).throw(TelegramDeliveryError("Telegram API rejected report (HTTP 400): chat not found")))
     assert result["delivery"]["status"]=="failed"
-    assert result["status"]=="COMPLETED"
+    assert result["status"]=="PARTIAL"
     assert "chat not found" in result["delivery"]["error"]
 
 
