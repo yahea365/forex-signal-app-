@@ -55,7 +55,7 @@ def test_global_news_impact_ribbon_is_present_and_refreshed_outside_news_tab():
     assert 'id="globalNewsImpactBanner"' in html
     assert "function renderGlobalNewsImpact(data)" in js
     assert "renderGlobalNewsImpact(data)" in js
-    global_impact = js.split("function renderGlobalCurrencyImpact(data){", 1)[1].split("\\nfunction renderGlobalNewsImpact(data){", 1)[0]
+    global_impact = js.split("function renderGlobalCurrencyImpact(data){", 1)[1].split("function renderGlobalNewsImpact(data){", 1)[0]
     assert "['USD','EUR','GBP']" in global_impact
     assert "escapeHtml(item.name)" not in global_impact
     assert "name:String(event.name" not in global_impact
