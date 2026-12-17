@@ -430,3 +430,35 @@ def test_probationary_release_only_publishes_gated_directional_decisions():
     assert _scalp_release_status("SELL") == "PROBATIONARY_ACTIVE"
     assert _scalp_release_status("NO_TRADE") == "WAIT"
     assert _scalp_release_status("WAIT") == "WAIT"
+
+
+def test_backtest_stop_gap_uses_worse_executable_open_fill():
+    from app.quant_lab.scalping import ScalpDecision, ScalpTarget
+
+    class AlwaysBuy:
+        def decide(self, ctx):
+            entry = ctx.ask
+            target = ScalpTarget(5.0, 5.0, entry, "BUY",
+                                 entry + 0.0005, entry - 0.0005)
+            return ScalpDecision("BUY", "EURUSD", 0.7, target=target)
+
+    idx = pd.date_range("2026-01-05 08:00", periods=202, freq="15min", tz="UTC")
+    close = np.full(len(idx), 1.1000)
+    m15 = pd.DataFrame({"open": close, "high": close + 0.0001,
+                        "low": close - 0.0001, "close": close}, index=idx)
+    m15.iloc[201, m15.columns.get_loc("open")] = 1.0990
+    m15.iloc[201, m15.columns.get_loc("high")] = 1.1002
+    m15.iloc[201, m15.columns.get_loc("low")] = 1.0988
+    m15.iloc[201, m15.columns.get_loc("close")] = 1.0992
+    hidx = pd.date_range("2026-01-01", periods=120, freq="1h", tz="UTC")
+    hclose = np.full(len(hidx), 1.1000)
+    h1 = pd.DataFrame({"open": hclose, "high": hclose + 0.0002,
+                       "low": hclose - 0.0002, "close": hclose}, index=hidx)
+    probs = pd.DataFrame({"DOWN": 0.2, "FLAT": 0.2, "UP": 0.6}, index=idx)
+    backtest = ScalpBacktest(ScalpConfig())
+    backtest.engine = AlwaysBuy()
+    result = backtest.run("EURUSD", m15, h1, probs,
+                          commission_pips=0.0, slippage_pips=0.0)
+    assert result["n"] == 1
+    assert result["sl_rate"] == 1.0
+    assert result["mean_gross_pnl_pips"] < -5.0
