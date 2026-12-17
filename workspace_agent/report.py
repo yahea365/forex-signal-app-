@@ -1,11 +1,11 @@
 """Compact human-readable research-only report."""
 from __future__ import annotations
-from datetime import datetime, timezone
 
 def build_report(run_id: int, results: list[dict], context: dict | None=None, backtests: list[dict] | None=None) -> str:
     lines=[f"ELIA FOREX RESEARCH AGENT | Run #{run_id}","حالت: پژوهش و مشاهده؛ بدون معامله خودکار"]
     by_symbol={}
-    for item in results: by_symbol.setdefault(item["symbol"],[]).append(item)
+    for item in results:
+        by_symbol.setdefault(item["symbol"],[]).append(item)
     for symbol,items in by_symbol.items():
         lines.append(f"\n{symbol}")
         for item in items:
@@ -19,6 +19,9 @@ def build_report(run_id: int, results: list[dict], context: dict | None=None, ba
             else:
                 summary=f"status={item['status']}"
             lines.append(f"- {item['engine_id']}: {summary} [{item['evidence_state']}]")
+    if backtests:
+        lines.append("\nارزیابی تاریخی baseline (فقط پژوهشی):")
+        for item in backtests:
+            lines.append(f"- {item['symbol']} {item['timeframe']}: {item['status']} trades={item.get('trades',0)} expectancy_pips={item.get('net_expectancy_pips')}")
     lines.append("\nهشدار: خروجی‌ها سیگنال معاملاتی یا توصیه ورود نیستند؛ مدل AI تا اعتبارسنجی مستقل غیرفعال است.")
-    message="\n".join(lines)
-    return message[:4096]
+    return "\n".join(lines)[:4096]
