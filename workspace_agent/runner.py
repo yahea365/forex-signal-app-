@@ -86,7 +86,7 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
             log.info("ELIA QUANT signal feed OK: state=%s active=%s new_events=%s", app_scan_result.get("status"), (app_scan_result.get("summary") or {}).get("signals", 0), (app_scan_result.get("audit") or {}).get("new_signal_events", 0))
         pending_signal_cards = []
         active_signal_cards = list((app_scan_result or {}).get("signal_cards") or [])
-        reversal_alerts = evaluate_protection_alerts(active_signal_cards, bars_by_symbol) if active_signal_cards else []
+        reversal_alerts = evaluate_protection_alerts(active_signal_cards, bars_by_symbol, context) if active_signal_cards else []
         candidate_alerts = []
         for card in workspace_cards:
             facts = card.get("facts") if isinstance(card.get("facts"), dict) else {}
