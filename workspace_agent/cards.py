@@ -93,7 +93,7 @@ def _context_facts(context: dict[str, Any] | None) -> dict[str, Any]:
     }
 
 
-def _turning_candidate(h1: list[dict], m15: list[dict]) -> dict | None:
+def _turning_candidate(symbol: str, h1: list[dict], m15: list[dict]) -> dict | None:
     """Strict, unvalidated research candidate; never an operational signal."""
     if len(h1) < 60 or len(m15) < 40:
         return None
@@ -135,7 +135,13 @@ def _turning_candidate(h1: list[dict], m15: list[dict]) -> dict | None:
     if risk <= 0:
         return None
     sign=1 if direction=="BUY" else -1
+    zone_step=PIPSIZE=SYMBOL_PIPS[symbol]*5
+    zone_key=round(extreme/zone_step)*zone_step
+    import hashlib
+    candidate_id="type4:"+hashlib.sha256(f"{symbol}:{direction}:{zone_key:.8f}".encode()).hexdigest()[:24]
     return {
+        "candidate_id":candidate_id,
+        "source_candle_ts":int(last.get("ts") or 0),
         "label":"RESEARCH_ONLY_UNVALIDATED_CANDIDATE",
         "signal_type":"TYPE_4_BOTTOM_BUY_OR_TOP_SELL",
         "direction":direction,"entry":entry,"stop_loss":stop,
@@ -208,7 +214,7 @@ def build_workspace_cards(symbol: str, bars: dict[str, list[dict]], context: dic
     # Extremes are zones for observation only; no reversal is asserted.
     low_watch = bool(rsi_turn is not None and rsi_turn <= 30 and last is not None and low is not None and last <= low + (last * 0.001))
     high_watch = bool(rsi_turn is not None and rsi_turn >= 70 and last is not None and high is not None and last >= high - (last * 0.001))
-    candidate = _turning_candidate(h1, m15)
+    candidate = _turning_candidate(symbol, h1, m15)
     cards.append(_card(symbol, "FUTURE_TURNING_POINT", "RESEARCH_CANDIDATE_AVAILABLE" if candidate else ("OBSERVATION_AVAILABLE" if rsi_turn is not None else "INSUFFICIENT_DATA"), {**context_facts, 
         "timeframe": "H1" if turning is h1 else "M15",
         "last_close": last, "rsi14": rsi_turn,
