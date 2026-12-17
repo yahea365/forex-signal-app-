@@ -149,14 +149,15 @@ def test_model_gate_reports_positive_class_prevalence_not_trade_win_rate():
     assert "win_rate" not in result
 
 
-def test_model_gate_legacy_threshold_alias_remains_compatible():
+def test_model_gate_legacy_win_rate_alias_does_not_gate_class_prevalence():
     y = np.array([0, 1] * 250)
     p = np.where(y == 1, 0.9, 0.1)
     result = ScalpModelGate(ScalpConfig(
         model_min_win_rate=0.55
     )).check(y, p)
-    assert result["approved"] is False
-    assert "POSITIVE_CLASS_RATE_LOW" in result["reasons"]
+    assert result["approved"] is True
+    assert result["positive_class_rate"] == 0.5
+    assert "POSITIVE_CLASS_RATE_LOW" not in result["reasons"]
 
 
 def test_model_gate_rejects_small_or_invalid_oos_sample():
