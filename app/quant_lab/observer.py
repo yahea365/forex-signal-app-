@@ -272,6 +272,9 @@ def observer_report(path:str|None=None)->dict[str,Any]:
           reason_codes_json,score,outcome FROM observer_candidates ORDER BY created_ms DESC LIMIT 50""").fetchall()
         veto_rows=con.execute("""SELECT reason_codes_json,outcome,mfe_pips,mae_pips FROM observer_candidates
           WHERE decision IN ('REJECTED','BLOCKED','WATCHLIST','REVIEW')""").fetchall()
+        drift_rows=con.execute("""SELECT engine,symbol,cycle,outcome,created_ms
+          FROM observer_candidates WHERE outcome IN ('TP1','TP2','TP3','SL')
+          ORDER BY engine,symbol,cycle,created_ms""").fetchall()
     finally: con.close()
     groups=[]
     for r in rows:
@@ -335,10 +338,33 @@ def observer_report(path:str|None=None)->dict[str,Any]:
           "symbol":r["symbol"],"cycle":r["cycle"],"engine":r["engine"],"direction":r["direction"],
           "entry":r["entry"],"decision":r["decision"],"reason_codes":json.loads(r["reason_codes_json"]),
           "score":r["score"],"outcome":r["outcome"],"calibrated_p_win":probability})
+    drift_groups={}
+    for row in drift_rows:
+        key=(str(row["engine"]),str(row["symbol"]),str(row["cycle"]))
+        drift_groups.setdefault(key,[]).append(str(row["outcome"]))
+    engine_drift=[]
+    for (engine,symbol,cycle), outcomes in drift_groups.items():
+        state="INSUFFICIENT_DATA"; prior_rate=None; recent_rate=None; delta=None
+        if len(outcomes)>=100:
+            prior=outcomes[-100:-50]; recent_window=outcomes[-50:]
+            prior_rate=sum(x in ("TP1","TP2","TP3") for x in prior)/len(prior)
+            recent_rate=sum(x in ("TP1","TP2","TP3") for x in recent_window)/len(recent_window)
+            delta=recent_rate-prior_rate
+            state="WATCHLIST" if delta<=-0.15 else "STABLE"
+        engine_drift.append({
+            "engine":engine,"symbol":symbol,"cycle":cycle,"resolved_tp_sl_samples":len(outcomes),
+            "prior_tp_rate":round(prior_rate,4) if prior_rate is not None else None,
+            "recent_tp_rate":round(recent_rate,4) if recent_rate is not None else None,
+            "delta_tp_rate":round(delta,4) if delta is not None else None,
+            "recommended_state":state,
+            "policy":"ANNOTATION_ONLY_NO_AUTOMATIC_ENGINE_SWITCH_OR_ORDER",
+        })
+    engine_drift.sort(key=lambda x:(x["recommended_state"]!="WATCHLIST",-x["resolved_tp_sl_samples"],x["engine"],x["symbol"],x["cycle"]))
     return {"state":"READY" if totals[0] else "COLLECTING","candidate_count":totals[0],
       "resolved_count":totals[1] or 0,"unresolved_count":totals[0]-(totals[1] or 0),
       "outcomes_by_decision":groups,"meta_controller_performance":list(meta_summary.values()),
       "engine_breakdown":by_engine,"veto_effectiveness":veto_effectiveness,
+      "engine_drift":engine_drift,
       "calibrator":calibration,"recent_candidates":recent_items,
       "counterfactual_policy":"POST_ENTRY_OHLC_AND_EXECUTABLE_SIDE_QUOTES; SL_WINS_IF_BARRIERS_SHARE_A_CANDLE",
       "sizing_enabled":False,"execution_enabled":False}
