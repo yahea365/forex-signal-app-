@@ -513,6 +513,19 @@ class ScalpTracker:
     def open(self, decision: ScalpDecision, ctx: ScalpContext) -> Optional[ScalpCandidate]:
         if decision.action not in ("BUY", "SELL") or decision.target is None:
             return None
+        target = decision.target
+        try:
+            values = (float(target.entry), float(target.tp_pips), float(target.sl_pips),
+                      float(target.tp_price), float(target.sl_price))
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if (str(decision.pair).upper() != str(ctx.pair).upper()
+                or str(target.direction).upper() != decision.action
+                or not all(math.isfinite(x) for x in values)
+                or values[0] <= 0 or values[1] <= 0 or values[2] <= 0
+                or (decision.action == "BUY" and not values[4] < values[0] < values[3])
+                or (decision.action == "SELL" and not values[3] < values[0] < values[4])):
+            return None
         if any(c.pair == decision.pair and c.direction == decision.action for c in self._open):
             return None
         if self.open_count() >= self.cfg.max_concurrent:
@@ -534,7 +547,14 @@ class ScalpTracker:
         if (candidate.status != "OPEN" or not math.isfinite(bid) or not math.isfinite(ask)
                 or not (0 < bid <= ask)):
             return
-        now = _datetime(now); ps = pip_size(candidate.pair); buy = candidate.direction == "BUY"
+        try:
+            now = _datetime(now)
+            opened_at = _datetime(candidate.opened_at)
+        except (TypeError, ValueError, OverflowError):
+            return
+        if now < opened_at:
+            return
+        ps = pip_size(candidate.pair); buy = candidate.direction == "BUY"
         exit_px = bid if buy else ask
         pnl = ((exit_px - candidate.entry) if buy else (candidate.entry - exit_px)) / ps
         candidate.mfe_pips = max(candidate.mfe_pips, pnl)
@@ -555,6 +575,14 @@ class ScalpTracker:
         else: self._save()
 
     def _close(self, candidate: ScalpCandidate, status: str, price: float, now: datetime) -> None:
+        if not math.isfinite(float(price)) or float(price) <= 0:
+            return
+        try:
+            now = _datetime(now)
+            if now < _datetime(candidate.opened_at):
+                return
+        except (TypeError, ValueError, OverflowError):
+            return
         candidate.status, candidate.close_price, candidate.closed_at = status, float(price), now
         candidate.pnl_pips = ((price - candidate.entry) if candidate.direction == "BUY"
                               else (candidate.entry - price)) / pip_size(candidate.pair)
@@ -562,8 +590,18 @@ class ScalpTracker:
         self._closed.append(candidate); self._closed = self._closed[-2000:]; self._save()
 
     def force_close(self, reason: str, bid: float, ask: float, now: datetime) -> None:
+        try:
+            bid, ask = float(bid), float(ask)
+        except (TypeError, ValueError, OverflowError):
+            return
+        if not (math.isfinite(bid) and math.isfinite(ask) and 0 < bid <= ask):
+            return
+        try:
+            current = _datetime(now)
+        except (TypeError, ValueError, OverflowError):
+            return
         for candidate in list(self._open):
-            self._close(candidate, reason, bid if candidate.direction == "BUY" else ask, _datetime(now))
+            self._close(candidate, reason, bid if candidate.direction == "BUY" else ask, current)
 
 
 class ScalpMetrics:
