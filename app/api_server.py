@@ -153,6 +153,17 @@ def _research_agent_token_valid(path: str, method: str, supplied: str,
                 and hmac.compare_digest(expected, str(supplied).strip()))
 
 
+def _research_agent_readonly_token_valid(path: str, method: str, supplied: str,
+                                          env: dict[str, str] | None = None) -> bool:
+    """Read-only service token is limited to market candles and context GETs."""
+    source = os.environ if env is None else env
+    expected = str(source.get("ELIA_QUANT_READONLY_TOKEN", "")).strip()
+    return bool(method.upper() == "GET"
+                and path in {"/api/market-candles", "/api/market-context"}
+                and expected and supplied
+                and hmac.compare_digest(expected, str(supplied).strip()))
+
+
 @app.middleware("http")
 async def secure_api_boundary(request: Request, call_next):
     path = request.url.path
@@ -228,9 +239,15 @@ async def secure_api_boundary(request: Request, call_next):
                 agent_authorized = _research_agent_token_valid(
                     path, request.method, request.headers.get("X-Elia-Research-Agent", "")
                 )
+                readonly_authorized = _research_agent_readonly_token_valid(
+                    path, request.method, request.headers.get("X-Elia-Quant-Readonly", "")
+                )
                 if agent_authorized:
                     request.state.auth_user = "elia-forex-research-agent"
                     request.state.auth_role = "service"
+                elif readonly_authorized:
+                    request.state.auth_user = "elia-forex-research-agent"
+                    request.state.auth_role = "read_only"
                 else:
                     auth_header = request.headers.get("authorization", "")
                     scheme, _, token = auth_header.partition(" ")
@@ -1429,6 +1446,21 @@ def dxy_candles_data(timeframe: str = "H1"):
         return {"valid": False, "symbol": "DXY", "timeframe": timeframe.upper(),
                 "source": "BiQuote OHLC", "candles": [],
                 "message": f"تاریخچه DXY در دسترس نیست: {str(exc)[:140]}"}
+
+
+@app.get("/api/market-context")
+def research_agent_market_context():
+    """Expose only the latest public DXY/news market context to the read-only worker."""
+    with _lock:
+        snapshot = _state.get("snapshot")
+    snapshot = snapshot if isinstance(snapshot, dict) else {}
+    return {
+        "dxy": snapshot.get("dxy") if isinstance(snapshot.get("dxy"), dict) else {},
+        "news": snapshot.get("news") if isinstance(snapshot.get("news"), dict) else {},
+        "source": (snapshot.get("provider_status") or {}).get("context_source", "ELIA QUANT market context"),
+        "fetched_at": snapshot.get("received_at_ms") or snapshot.get("as_of_ms"),
+        "read_only": True,
+    }
 
 
 @app.get("/api/market-candles")
