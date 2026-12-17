@@ -381,11 +381,13 @@ function renderWorkspaceAgent(payload){
  const age=payload?.age_ms==null?'—':Math.round(Number(payload.age_ms)/1000)+' ثانیه';
  $('workspaceAgentStatus').textContent='وضعیت کارت‌ها: '+state+' · چرخه: '+(payload?.run_id??'—')+' · تازگی: '+age+' · زمان تولید: '+(payload?.generated_at_ms?new Date(payload.generated_at_ms).toLocaleString('fa-IR'):'—')+' · اجرای خودکار: غیرفعال';
  const firstFacts=cards.find(x=>x&&x.facts&&typeof x.facts==='object')?.facts||{};
- const dxyValue=firstFacts.dxy_value==null?'نامشخص':Number(firstFacts.dxy_value).toFixed(2);
- const macroEvents=[...(firstFacts.high_impact_news||[]),...(firstFacts.high_impact_indicators||[])].slice(0,5);
+ const dxyNumber=Number(firstFacts.dxy_value);
+ const dxyValue=Number.isFinite(dxyNumber)?dxyNumber.toFixed(2):'نامشخص';
+ const macroEvents=[...(Array.isArray(firstFacts.high_impact_news)?firstFacts.high_impact_news:[]),...(Array.isArray(firstFacts.high_impact_indicators)?firstFacts.high_impact_indicators:[])].slice(0,5);
  const macroText=macroEvents.length?macroEvents.map(e=>{
   const label=String(e.name||'رویداد مهم'),currency=String(e.currency||'');
-  const stamp=e.event_at_ms?new Date(Number(e.event_at_ms)).toLocaleString('fa-IR'):'زمان نامشخص';
+  const rawTime=e.event_at_ms,parsedTime=typeof rawTime==='number'?rawTime:Date.parse(String(rawTime||''));
+  const stamp=Number.isFinite(parsedTime)?new Date(parsedTime).toLocaleString('fa-IR'):'زمان نامشخص';
   const values=(e.actual!=null?'واقعی '+e.actual:'')+(e.forecast!=null?' · پیش‌بینی '+e.forecast:'')+(e.previous!=null?' · قبلی '+e.previous:'');
   return escapeHtml(currency+' '+label+' · '+stamp+(values?' · '+values:''));
  }).join('<br>'):'در حال حاضر رویداد HIGH با زمان/داده معتبر دریافت نشده است.';
