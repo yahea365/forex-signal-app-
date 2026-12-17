@@ -20,7 +20,7 @@ def build_report(run_id: int, results: list[dict], context: dict | None=None, ba
                 summary=f"status={item['status']}"
             lines.append(f"- {item['engine_id']}: {summary} [{item['evidence_state']}]")
     if app_scan_result:
-        lines.append("\\nاسکن موتور اصلی ELIA QUANT:")
+        lines.append("\nاسکن موتور اصلی ELIA QUANT:")
         summary=app_scan_result.get("summary") if isinstance(app_scan_result.get("summary"),dict) else {}
         audit=app_scan_result.get("audit") if isinstance(app_scan_result.get("audit"),dict) else {}
         lines.append(f"- نسخه موتور: {app_scan_result.get('engine_version','UNKNOWN')} · سیگنال فعال: {summary.get('signals',0)} · رویداد جدید ثبت‌شده: {audit.get('new_signal_events',0)}")
@@ -37,10 +37,10 @@ def build_report(run_id: int, results: list[dict], context: dict | None=None, ba
                     except (TypeError,ValueError,OverflowError): return "—"
                 targets=" / ".join(price(x) for x in (signal.get("take_profits") or []))
                 lines.append(
-                    f"\\n{symbol} · {signal.get('engine',signal.get('cycle','—'))} · {side}"
-                    f"\\nورود: {price(signal.get('entry'))} · حدضرر: {price(signal.get('stop_loss'))}"
-                    f"\\nاهداف: {targets or '—'} · امتیاز فنی: {signal.get('score','—')}"
-                    f"\\nاعتبار: {signal.get('confidence_label','امتیاز فنی؛ نه احتمال برد کالیبره‌شده')}"
+                    f"\n{symbol} · {signal.get('engine',signal.get('cycle','—'))} · {side}"
+                    f"\nورود: {price(signal.get('entry'))} · حدضرر: {price(signal.get('stop_loss'))}"
+                    f"\nاهداف: {targets or '—'} · امتیاز فنی: {signal.get('score','—')}"
+                    f"\nاعتبار: {signal.get('confidence_label','امتیاز فنی؛ نه احتمال برد کالیبره‌شده')}"
                 )
         if app_scan_result.get("execution_enabled") is not False:
             lines.append("- هشدار: وضعیت اجرای خودکار در پاسخ اسکن به‌طور صریح غیرفعال تأیید نشد.")
