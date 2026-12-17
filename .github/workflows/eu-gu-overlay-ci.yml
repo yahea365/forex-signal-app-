@@ -9,6 +9,9 @@ on:
       - "tests/test_eu_gu_research_overlay.py"
       - "app/elia_v3_adapter.py"
       - ".github/workflows/eu-gu-overlay-ci.yml"
+  pull_request:
+    branches:
+      - baseline/elia-quant-1.4.1-approved-20261213
   workflow_dispatch:
 
 permissions:
