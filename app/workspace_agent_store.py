@@ -9,6 +9,7 @@ import json
 import os
 import sqlite3
 import time
+from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -84,17 +85,19 @@ def save_workspace_agent_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
             "decision": "OBSERVE_ONLY",
             "execution_enabled": False,
         })
-    if len(clean) != len(cards) or len(clean) not in {0, 4, 8, 12, 16, 20, 24}:
-        # Worker sends exactly four slots per symbol; partial symbol coverage is
-        # allowed, but duplicate/unsupported cards are never silently accepted.
-        if len(clean) != len(cards):
-            raise ValueError("Workspace Agent card identity or uniqueness check failed.")
+    per_symbol = Counter(card["symbol"] for card in clean)
+    if (len(clean) != len(cards) or len(clean) not in {4, 8, 12, 16, 20, 24}
+            or any(count != 4 for count in per_symbol.values())):
+        # Every included symbol must carry all four card slots. Partial symbol
+        # coverage is allowed, but partial slots are not.
+        raise ValueError("Workspace Agent card identity, uniqueness, or four-slot completeness check failed.")
     run_id = int(payload.get("run_id") or 0)
     if run_id <= 0:
         raise ValueError("Workspace Agent run_id must be a positive integer.")
-    generated_at_ms = int(payload.get("generated_at_ms") or int(time.time() * 1000))
-    if generated_at_ms <= 0:
-        raise ValueError("Workspace Agent generated_at_ms must be positive.")
+    now_ms = int(time.time() * 1000)
+    generated_at_ms = int(payload.get("generated_at_ms") or now_ms)
+    if generated_at_ms <= 0 or generated_at_ms > now_ms + 60_000:
+        raise ValueError("Workspace Agent generated_at_ms must be positive and not in the future.")
     status = str(payload.get("status") or "PARTIAL")[:32]
     normalized = {
         "contract_version": "elia-workspace-cards.v1",
