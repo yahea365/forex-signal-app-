@@ -165,3 +165,28 @@ def test_expired_protection_alert_can_be_requeued_when_it_reappears(tmp_path):
     assert store.pending_protection_alerts() == []
     assert store.enqueue_protection_alerts([{**alert, "generated_at_ms": now + 1}]) == 1
     assert [x["event_id"] for x in store.pending_protection_alerts()] == ["retry-alert"]
+
+
+def test_workspace_candidate_review_continues_after_candidate_leaves_latest_scan(tmp_path):
+    store = ResearchStore(str(tmp_path / "candidate-continuation.sqlite3"))
+    now = int(time.time() * 1000)
+    created = now - 150 * 60_000
+    bars = [
+        {"ts": now - 180 * 60_000, "open": 1.08, "high": 1.081, "low": 1.079, "close": 1.08, "complete": True},
+        {"ts": now - 120 * 60_000, "open": 1.08, "high": 1.091, "low": 1.081, "close": 1.09, "complete": True},
+        {"ts": now - 60 * 60_000, "open": 1.09, "high": 1.101, "low": 1.085, "close": 1.10, "complete": True},
+    ]
+    candidate = {
+        "signal_id": "demo:continuation-1", "symbol": "EURUSD", "horizon": "SWING",
+        "direction": "BUY", "entry": 1.08, "stop_loss": 1.07,
+        "take_profits": [1.09, 1.10, 1.11], "signal_created_ms": created,
+    }
+    first = store.review_signal_outcomes([candidate], {"EURUSD": {"H1": bars}},
+                                         signal_feed_available=False, now_ms=now)
+    assert next(x for x in first if x["signal_id"] == candidate["signal_id"])["status"] == "TP2_REACHED"
+    bars.append({"ts": now - 10 * 60_000, "open": 1.08, "high": 1.081, "low": 1.069, "close": 1.075, "complete": True})
+    second = store.review_signal_outcomes([], {"EURUSD": {"H1": bars}},
+                                          signal_feed_available=False, now_ms=now)
+    outcome = next(x for x in second if x["signal_id"] == candidate["signal_id"])
+    assert outcome["status"] == "STOP_AFTER_TP2"
+    assert outcome["terminal"] is True
