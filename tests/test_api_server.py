@@ -351,6 +351,6 @@ def test_candles_endpoint_fails_closed_when_snapshot_is_missing():
 
 
 def test_candles_endpoint_rejects_unsupported_symbol_or_timeframe():
-    assert client.get('/api/candles?symbol=USDJPY&timeframe=M5').status_code == 400
+    assert client.get('/api/candles?symbol=XAUUSD&timeframe=M5').status_code == 400
     assert client.get('/api/candles?symbol=EURUSD&timeframe=M30').status_code == 400
 
