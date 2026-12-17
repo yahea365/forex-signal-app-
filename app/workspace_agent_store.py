@@ -200,6 +200,52 @@ def save_workspace_agent_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
                     symbol=excluded.symbol,direction=excluded.direction,horizon=excluded.horizon,
                     status=excluded.status,last_seen_ms=excluded.last_seen_ms,payload_json=excluded.payload_json
                 """,(signal_id,symbol,direction,horizon,meta_state,generated_at_ms,generated_at_ms,encoded_signal))
+        # Persist valid research candidates from the four independent cards as
+        # reviewable history records. They remain RESEARCH_ONLY and never become
+        # core trade signals; subsequent closed-candle reviews attach by candidate_id.
+        for card in clean:
+            facts = card.get("facts") if isinstance(card.get("facts"), dict) else {}
+            candidate = facts.get("candidate") if isinstance(facts.get("candidate"), dict) else None
+            if not candidate:
+                continue
+            signal_id = str(candidate.get("candidate_id") or "").strip()
+            symbol = str(card.get("symbol") or "").upper()
+            direction = str(candidate.get("direction") or "").upper()
+            horizon = str(candidate.get("horizon") or {
+                "SCALP": "SCALP", "SWING": "SWING", "MULTI_DAY": "MULTI_DAY",
+                "FUTURE_TURNING_POINT": "REVERSAL"
+            }.get(str(card.get("card_type") or "").upper(), "")).upper()
+            try:
+                entry = float(candidate["entry"])
+                stop = float(candidate["stop_loss"])
+                targets = [float(x) for x in candidate.get("take_profits", [])]
+            except (KeyError, TypeError, ValueError, OverflowError):
+                continue
+            if (not signal_id or symbol not in ALLOWED_SYMBOLS
+                    or direction not in {"BUY", "SELL"}
+                    or horizon not in {"SCALP", "SWING", "MULTI_DAY", "REVERSAL"}
+                    or not (entry > 0 and stop > 0 and 1 <= len(targets) <= 3
+                            and all(x > 0 for x in targets)
+                            and ((direction == "BUY" and stop < entry and all(x > entry for x in targets))
+                                 or (direction == "SELL" and stop > entry and all(x < entry for x in targets)))):
+                continue
+            candidate_record = {
+                **candidate, "signal_id": signal_id, "symbol": symbol,
+                "direction": direction, "horizon": horizon,
+                "meta_state": "RESEARCH_ONLY",
+                "tier": candidate.get("tier") or "FORMING",
+                "tier_index": int(candidate.get("tier_index") or 3),
+                "execution_enabled": False,
+            }
+            encoded_candidate = json.dumps(candidate_record, ensure_ascii=False, separators=(",", ":"))
+            conn.execute("""
+                INSERT INTO workspace_agent_signals(signal_id,symbol,direction,horizon,status,first_seen_ms,last_seen_ms,payload_json)
+                VALUES(?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(signal_id) DO UPDATE SET
+                symbol=excluded.symbol,direction=excluded.direction,horizon=excluded.horizon,
+                status=excluded.status,last_seen_ms=excluded.last_seen_ms,payload_json=excluded.payload_json
+            """, (signal_id, symbol, direction, horizon, "RESEARCH_ONLY",
+                  generated_at_ms, generated_at_ms, encoded_candidate))
         for review in signal_reviews:
             if not isinstance(review, dict):
                 continue
