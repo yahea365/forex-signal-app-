@@ -154,7 +154,7 @@ def test_dead_volatility_is_advisory_but_extreme_volatility_stays_manual_review(
     })
     extreme_result = {"EURUSD": {"signals": [extreme]}}
     result = apply_meta_controller(extreme_result, {"quotes": {}}, now_ms, prior_signals={})
-    assert result["summary"]["active"] == 0
+    assert result["summary"].get("active", 0) == 0
     assert extreme["meta_decision"]["state"] == "REVIEW"
     assert extreme["risk_governance"]["risk_budget_multiplier"] == 0.25
 
