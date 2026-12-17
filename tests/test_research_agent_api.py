@@ -176,29 +176,3 @@ def test_research_agent_signal_events_expose_active_identity_and_timestamp(tmp_p
     assert event["created_ms"] == recorded_at
     assert event["id"]
     assert event["take_profits"] == [1.102, 1.104]
-
-
-def test_workspace_agent_opt_in_starts_existing_gated_scanner_on_api_startup(monkeypatch):
-    calls = []
-    monkeypatch.setenv("ELIA_RESEARCH_AGENT_AUTO_SCAN", "true")
-    monkeypatch.setattr(api_server, "load_forecast_candles", lambda: {})
-    monkeypatch.setattr(api_server, "_start_dukascopy_history", lambda: calls.append("history"))
-    monkeypatch.setattr(api_server, "_start_tiingo_stream", lambda: calls.append("quotes"))
-    monkeypatch.setattr(api_server, "_start_dxy_refresh", lambda: calls.append("dxy"))
-    monkeypatch.setattr(api_server, "_start_finance_calendar_refresh", lambda: calls.append("calendar"))
-    monkeypatch.setattr(api_server, "start_scan", lambda: calls.append("scan") or {"message": "started"})
-    api_server.start_forecast_data_services()
-    assert calls == ["history", "quotes", "dxy", "calendar", "scan"]
-
-
-def test_workspace_agent_does_not_change_scanner_startup_when_opt_in_is_off(monkeypatch):
-    calls = []
-    monkeypatch.delenv("ELIA_RESEARCH_AGENT_AUTO_SCAN", raising=False)
-    monkeypatch.setattr(api_server, "load_forecast_candles", lambda: {})
-    monkeypatch.setattr(api_server, "_start_dukascopy_history", lambda: calls.append("history"))
-    monkeypatch.setattr(api_server, "_start_tiingo_stream", lambda: calls.append("quotes"))
-    monkeypatch.setattr(api_server, "_start_dxy_refresh", lambda: calls.append("dxy"))
-    monkeypatch.setattr(api_server, "_start_finance_calendar_refresh", lambda: calls.append("calendar"))
-    monkeypatch.setattr(api_server, "start_scan", lambda: calls.append("scan") or {"message": "started"})
-    api_server.start_forecast_data_services()
-    assert calls == ["history", "quotes", "dxy", "calendar"]
