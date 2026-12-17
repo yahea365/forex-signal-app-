@@ -57,10 +57,11 @@ Worker:
 - `TELEGRAM_ENABLED=true`، `TELEGRAM_BOT_TOKEN` و `TELEGRAM_CHAT_ID` فقط در Railway Variables.
 
 سرویس ELIA QUANT staging:
+- `ELIA_RESEARCH_AGENT_AUTO_SCAN=true`: فقط در محیط staging، اسکن زمان‌بندی‌شده موجود موتور اصلی را هنگام startup فعال می‌کند؛ الگوریتم، قواعد سیگنال و اجرای سفارش تغییر نمی‌کنند.
 - `ELIA_RESEARCH_AGENT_TOKEN`: همان secret مستقل که در Worker با نام `ELIA_QUANT_SIGNAL_SINK_TOKEN` تنظیم می‌شود.
 - توکن فقط برای دو GET مسیر `/api/quant/research-agent/snapshot` و `/api/quant/research-agent/signals` معتبر است؛ هیچ دسترسی نوشتن یا سفارش ایجاد نمی‌کند.
 
-هر دو secret را جداگانه بسازید؛ آن‌ها را در Git، APK، فایل نمونه یا چت قرار ندهید. در این گردش‌کار از ELIA QUANT Production استفاده نمی‌شود؛ مقصد اولیه فقط staging است.
+توکن ingest کارت و توکن read-only/agent باید مستقل و محرمانه بمانند؛ آن‌ها را در Git، APK، فایل نمونه یا چت قرار ندهید. در این گردش‌کار، فقط محیط staging هدف است و هسته/سرویس production اصلی ELIA QUANT نباید تغییر کند.
 
 ## Railway Docker setup
 - Service: `elia-forex-research-agent`
