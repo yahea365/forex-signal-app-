@@ -25,7 +25,9 @@ class BiQuoteFxFeed:
                  quote_interval:float=15.0,candle_interval:float=300.0,symbols:tuple[str,...]|None=None):
         self.http=http_client or httpx.Client(timeout=timeout)
         self.owns_http=http_client is None
-        self.timeout=timeout; self.symbols=tuple(symbols or SYMBOLS)\n        if not self.symbols or any(symbol not in SYMBOLS for symbol in self.symbols): raise ValueError("unsupported BiQuote symbol selection")\n        self.quote_interval=max(10.0,quote_interval)
+        self.timeout=timeout; self.symbols=tuple(symbols or SYMBOLS)
+        if not self.symbols or any(symbol not in SYMBOLS for symbol in self.symbols): raise ValueError("unsupported BiQuote symbol selection")
+        self.quote_interval=max(10.0,quote_interval)
         self.candle_interval=max(60.0,candle_interval)
         self.on_quote=on_quote; self.on_candles=on_candles
         self.stop_event=Event(); self.thread=None; self.lock=RLock()
