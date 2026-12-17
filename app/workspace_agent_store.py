@@ -9,6 +9,7 @@ import json
 import os
 import sqlite3
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +41,19 @@ def _connect():
     conn.execute("CREATE INDEX IF NOT EXISTS idx_workspace_agent_latest ON workspace_agent_snapshots(id DESC)")
     conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_workspace_agent_run_unique ON workspace_agent_snapshots(run_id)")
     return conn
+
+
+@contextmanager
+def _connection():
+    conn = _connect()
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def save_workspace_agent_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
@@ -76,7 +90,11 @@ def save_workspace_agent_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
         if len(clean) != len(cards):
             raise ValueError("Workspace Agent card identity or uniqueness check failed.")
     run_id = int(payload.get("run_id") or 0)
+    if run_id <= 0:
+        raise ValueError("Workspace Agent run_id must be a positive integer.")
     generated_at_ms = int(payload.get("generated_at_ms") or int(time.time() * 1000))
+    if generated_at_ms <= 0:
+        raise ValueError("Workspace Agent generated_at_ms must be positive.")
     status = str(payload.get("status") or "PARTIAL")[:32]
     normalized = {
         "contract_version": "elia-workspace-cards.v1",
@@ -89,7 +107,7 @@ def save_workspace_agent_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
     encoded = json.dumps(normalized, ensure_ascii=False, separators=(",", ":"))
     if len(encoded.encode("utf-8")) > 256_000:
         raise ValueError("Workspace Agent payload exceeds 256 KB.")
-    with _connect() as conn:
+    with _connection() as conn:
         conn.execute(
             "INSERT INTO workspace_agent_snapshots(run_id,generated_at_ms,received_at_ms,status,cards_json,payload_json) VALUES(?,?,?,?,?,?) "
             "ON CONFLICT(run_id) DO UPDATE SET generated_at_ms=excluded.generated_at_ms, "
