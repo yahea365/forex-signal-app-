@@ -37,7 +37,7 @@ def test_card_sink_posts_research_only_payload_to_exact_ingest_route():
     )
     assert result == {"status": "published", "stored": 1, "run_id": 7}
     assert seen["method"] == "POST"
-    assert seen["headers"]["X-elia-research-agent"] == "secret"
+    assert seen["headers"]["X-elia-research-ingest"] == "secret"
     assert seen["payload"]["execution_enabled"] is False
     assert seen["payload"]["cards"] == cards
 
