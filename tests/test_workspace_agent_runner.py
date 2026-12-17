@@ -43,6 +43,7 @@ def test_runner_persists_results_and_only_sends_new_core_signals(tmp_path):
         "symbols":{"EURUSD":{"signals":[{"engine":"SCALP","direction":"BUY","entry":1.08,
         "stop_loss":1.079,"take_profits":[1.082,1.083],"score":4.2,
         "confidence_label":"technical score only"}]}},
+        "signal_cards":[{"symbol":"EURUSD","horizon":"SCALP","direction":"BUY","entry":1.08,"stop_loss":1.079,"take_profits":[1.082,1.083],"score":4.2,"meta_state":"ACTIVE"}],
         "audit":{"scan_saved":1,"new_signal_events":1},"execution_enabled":False}
     with mock.patch("workspace_agent.runner.trigger_elia_quant_scan",return_value=app_scan):
         result=run_once(settings,client=FakeClient(),store=store,
