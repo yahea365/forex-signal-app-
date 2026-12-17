@@ -36,7 +36,7 @@ def test_swing_long_receives_reversal_risk_alert_from_fresh_multi_timeframe_cand
     }
     signals=[{"signal_id":"swing-1","symbol":"EURUSD","horizon":"SWING",
               "direction":"BUY","entry":1.05,"stop_loss":1.04,
-              "take_profits":[1.07,1.08,1.09]}]
+              "take_profits":[1.07,1.08,1.09],"meta_state":"ACTIVE"}]
     alerts=evaluate_protection_alerts(signals,{"EURUSD":bars},now_ms=now)
     assert alerts
     assert alerts[0]["action"] in {"PROTECT_PARTIAL_PROFIT","REVIEW_FULL_EXIT"}
