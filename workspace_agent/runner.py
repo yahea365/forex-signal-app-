@@ -41,7 +41,7 @@ def _telegram_signal_card(item: dict) -> str:
     for index, value in enumerate(targets[:3], start=1):
         shade = ("🟩", "🟢", "💚")[index - 1]
         lines.append(f"{shade} <b>TP{index}</b>  <b>{html.escape(_telegram_price(value, raw_symbol))}</b>")
-    lines.extend([f"🔴 <b>STOP LOSS</b>  <b>{stop}</b>", "<i>آزمایشی · بدون اجرای خودکار</i>"])
+    lines.extend([f"🔴 <b>STOP LOSS</b>  <b>{stop}</b>", "<i>RESEARCH_ONLY · آزمایشی · بدون اجرای خودکار</i>"])
     return "\\n".join(lines)
 
 log=logging.getLogger("elia.workspace_agent")
