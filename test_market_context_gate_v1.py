@@ -30,19 +30,22 @@ class MarketContextGateTests(unittest.TestCase):
 
     def test_news_stale_fails(self):
         n=self.valid_news(); n['checked_at']=NOW-6*60_000
-        self.assertFalse(evaluate_news_context(n, 'EURUSD', NOW)[0])
+        ok, _reason, state=evaluate_news_context(n, 'EURUSD', NOW)
+        self.assertTrue(ok); self.assertEqual(state['status'], 'post_release_observation')
 
     def test_news_window_too_short_fails(self):
         n=self.valid_news(); n['coverage_end_ms']=NOW+60_000
-        self.assertFalse(evaluate_news_context(n, 'EURUSD', NOW)[0])
+        ok, _reason, state=evaluate_news_context(n, 'EURUSD', NOW)
+        self.assertTrue(ok); self.assertEqual(state['status'], 'high_impact_time_unknown_watch')
 
-    def test_high_impact_pre_window_blocks(self):
+    def test_high_impact_pre_window_is_watch_only(self):
         n=self.valid_news(); n['events']=[{"currency":"USD", "impact":"high",
             "event_at_ms":NOW+20*60_000, "name":"NFP"}]
         ok, reason, state=evaluate_news_context(n, 'GBPUSD', NOW)
-        self.assertFalse(ok); self.assertEqual(state['status'], 'blocked')
+        self.assertTrue(ok); self.assertEqual(state['status'], 'pre_release_watch')
+        self.assertFalse(state['pre_release_block_enabled'])
 
-    def test_high_impact_post_window_blocks(self):
+    def test_high_impact_post_window_is_observation_only(self):
         n=self.valid_news(); n['events']=[{"currency":"EUR", "impact":"high",
             "event_at_ms":NOW-10*60_000, "name":"ECB"}]
         self.assertFalse(evaluate_news_context(n, 'EURUSD', NOW)[0])
