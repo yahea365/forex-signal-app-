@@ -887,7 +887,18 @@ def _start_tiingo_stream() -> str:
             _tiingo_candles.start()
         except TiingoError as exc:
             return f"جریان قیمت درخواست شد؛ دریافت کندل شروع نشد: {exc}"
-    return "درخواست WebSocket قیمت و دریافت دوره‌ای کندل‌ها ارسال شد؛ تا تأیید همه ورودی‌ها وضعیت WAIT حفظ می‌شود."
+        # Tiingo's current adapter covers EURUSD/GBPUSD only. BiQuote supplies
+        # USDJPY independently; it must never overwrite the two Tiingo pairs.
+        if _biquote_fx_feed is None:
+            _biquote_fx_feed = BiQuoteFxFeed(
+                on_quote=_accept_tiingo_quote, on_candles=_accept_tiingo_candles,
+                symbols=("USDJPY",),
+            )
+        try:
+            _biquote_fx_feed.start()
+        except Exception as exc:
+            print("USDJPY BiQuote supplemental feed failed: " + type(exc).__name__)
+    return "Tiingo برای EURUSD/GBPUSD و BiQuote مستقل برای USDJPY فعال شد؛ تازگی و کیفیت هر نماد جداگانه کنترل می‌شود."
 
 
 def _stop_tiingo_stream() -> None:
