@@ -202,6 +202,7 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                         "",
                         f"⚠️ حفاظت سود | {item.get('severity')} | {item.get('symbol')} {item.get('direction')} ({item.get('horizon')})",
                         f"اقدام پیشنهادی: {item.get('recommendation')}",
+                        f"ورود: {item.get('entry')} | حدضرر فعلی: {item.get('stop_loss')} | اهداف: {' / '.join(str(x) for x in item.get('take_profits', []))}",
                         f"آخرین بسته‌شدن معتبر: {item.get('current_price')} | سود تقریبی نسبت به ورود: {item.get('profit_pips')} pip",
                         f"امتیاز شواهد: {item.get('score')}/{item.get('max_score')} | بازه‌ها: {', '.join(x.get('timeframe', '') for x in item.get('timeframes', []))}",
                         macro_line,
