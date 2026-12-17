@@ -27,6 +27,7 @@
 <nav class="tabs" role="tablist" aria-label="صفحه‌های ELIA QUANT">
  <button type="button" class="active" data-tab="analysis" role="tab" aria-selected="true">خانه</button>
  <button type="button" data-tab="signals" role="tab" aria-selected="false">سیگنال‌ها</button>
+ <button type="button" data-tab="workspace-agent" role="tab" aria-selected="false">🤖 Workspace Agent</button>
  <button type="button" data-tab="scalping" role="tab" aria-selected="false">موتور اسکالپ</button>
  <button type="button" data-tab="forecast" role="tab" aria-selected="false">پیش‌بینی آماری</button>
  <button type="button" data-tab="models" role="tab" aria-selected="false">هوش پیش‌بینی</button>
@@ -44,9 +45,10 @@
 <main>
 <section id="panel-analysis" role="tabpanel" data-panel="analysis">
  <div class="home-pages-section">
-  <div class="home-pages-heading"><div><h2>همه بخش‌های ELIA QUANT</h2><p>برای ورود به هر بخش، کارت مربوطه را انتخاب کن.</p></div><span>۱۵ بخش تخصصی</span></div>
+  <div class="home-pages-heading"><div><h2>همه بخش‌های ELIA QUANT</h2><p>برای ورود به هر بخش، کارت مربوطه را انتخاب کن.</p></div><span>۱۶ بخش تخصصی</span></div>
   <div class="home-page-grid" aria-label="فهرست کامل صفحات برنامه">
    <button type="button" class="home-page-tile" data-home-tab="signals"><span class="home-tile-icon">🎯</span><span><b>سیگنال‌ها</b><small>ورود، حد ضرر و اهداف</small></span><i>←</i></button>
+   <button type="button" class="home-page-tile" data-home-tab="workspace-agent"><span class="home-tile-icon">🤖</span><span><b>Workspace Agent</b><small>چهار موتور پژوهشی و هشدارهای تازه</small></span><i>←</i></button>
    <button type="button" class="home-page-tile" data-home-tab="scalping"><span class="home-tile-icon">⚡</span><span><b>موتور اسکالپ</b><small>تحلیل کوتاه‌مدت و نتیجه‌ها</small></span><i>←</i></button>
    <button type="button" class="home-page-tile" data-home-tab="forecast"><span class="home-tile-icon">📊</span><span><b>پیش‌بینی آماری</b><small>چشم‌انداز چندافقی بازار</small></span><i>←</i></button>
    <button type="button" class="home-page-tile" data-home-tab="models"><span class="home-tile-icon">🧠</span><span><b>هوش پیش‌بینی</b><small>مدل‌ها و آمادگی هوش مصنوعی</small></span><i>←</i></button>
@@ -105,6 +107,19 @@
   <p class="muted">تمام نامزدهای پذیرفته‌شده، واچ‌لیست و ردشده مستقل از موتور تولید سیگنال ثبت و تا TP، SL یا پایان مهلت پیگیری می‌شوند. عملکرد هر موتور و تصمیم Meta جداگانه ارزیابی می‌شود؛ هیچ معامله یا تغییر حجمی اجرا نمی‌شود.</p><p class="small">هدف طراحی سامانه نزدیک ۷۰٪ است؛ این عدد تضمین یا دقت اثبات‌شده نیست و فقط پس از نمونه کافی و ارزیابی خارج‌ازنمونه می‌توان عملکرد واقعی را گزارش کرد.</p>
   <div class="row"><button id="refreshObserver" class="btn primary">به‌روزرسانی گزارش ممیزی</button><span id="observerSummary" class="small">در انتظار داده</span></div>
   <div id="observerOutput" class="empty">گزارش نامزدها، نتیجه‌های فرضی، کیفیت وتوها و وضعیت کالیبراسیون اینجا نمایش داده می‌شود.</div>
+ </div>
+</section>
+<section id="panel-workspace-agent" role="tabpanel" data-panel="workspace-agent" hidden>
+ <div class="panel">
+  <h2>🤖 ELIA WORKSPACE AGENT</h2>
+  <p class="muted">پایش مستقل ۲۴ساعته EUR/USD، GBP/USD و USD/JPY؛ چهار خروجی مجزای SCALP، SWING، MULTI-DAY و FUTURE / TURNING POINT. کارت‌های پژوهشی به‌تنهایی سیگنال ورود قطعی نیستند.</p>
+  <div id="workspaceAgentStatus" class="info" aria-live="polite">در انتظار دریافت وضعیت Worker…</div>
+  <div class="row"><button id="workspaceAgentRefresh" class="btn secondary" type="button">به‌روزرسانی وضعیت و کارت‌ها</button></div>
+  <h3>سیگنال‌های ACTIVE موتور اصلی ELIA QUANT</h3>
+  <div id="workspaceAgentSignalCards" class="empty">در انتظار چرخه تحلیل معتبر…</div>
+  <h3>چهار خروجی مستقل برای هر جفت‌ارز</h3>
+  <div id="workspaceAgentCards" class="grid two"><div class="empty">کارت‌های پژوهشی پس از اتصال Worker نمایش داده می‌شوند.</div></div>
+  <div class="info">حالت اجرا فقط تحلیل و هشدار است؛ معامله خودکار غیرفعال است. داده ناقص یا قدیمی با وضعیت WAIT / STALE نمایش داده می‌شود و هیچ قیمت یا کندل مصنوعی ساخته نمی‌شود.</div>
  </div>
 </section>
 <section id="panel-scan-history" role="tabpanel" data-panel="scan-history" hidden>
