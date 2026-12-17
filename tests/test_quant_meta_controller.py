@@ -47,12 +47,15 @@ def test_hidden_self_hedge_keeps_both_candidates_for_review_not_rejection():
         "EURUSD": {"bid": 1.07920, "ask": 1.07925}
     }}, 1000)
     assert result["summary"]["vetoed"] == 0
-    assert result["summary"]["review"] == 2
+    assert result["summary"]["review"] == 0
     assert len(symbols["EURUSD"]["signals"]) == 2
-    assert {x["meta_decision"]["state"] for x in symbols["EURUSD"]["signals"]} == {"REVIEW"}
+    assert {x["meta_decision"]["state"] for x in symbols["EURUSD"]["signals"]} == {"ACTIVE"}
     assert all("HIDDEN_SELF_HEDGE_WITHIN_SPREAD_REVIEW" in x["meta_decision"]["reason_codes"]
                for x in symbols["EURUSD"]["signals"])
-    assert result["summary"].get("active", 0) == 0
+    assert all(x["promotion"]["status"] == "ACTIVE" for x in symbols["EURUSD"]["signals"])
+    assert all(x["risk_governance"]["risk_budget_multiplier"] == 0.5
+               for x in symbols["EURUSD"]["signals"])
+    assert result["summary"].get("active", 0) == 2
 
 
 def test_signal_ledger_persists_vetoed_and_accepted_candidates(tmp_path):
@@ -324,3 +327,22 @@ def test_core_scalp_without_promotion_evidence_remains_visible_without_quarantin
     assert signal["promotion"]["status"] == "WATCHLIST"
     assert "score_ok" in signal["promotion"]["checks"]
 
+
+
+def test_d1_and_dxy_context_conflicts_are_advisory_not_vetoes(monkeypatch):
+    from app.quant_lab.quality_governance import VetoBalancer
+    monkeypatch.setattr(VetoBalancer, "check_veto_health", lambda self, now=None: {})
+    signal=_sig()
+    signal.update({"score":3.8,"uncertainty":0.1,"session_ok":True,
+                   "contributing_engines":["CORE-SWING","CORE-MULTI_DAY"],
+                   "motor_id":"CORE-SWING",
+                   "governance":{"warnings":["D1_STRONGLY_OPPOSED","DXY_CONTEXT_CONFLICT"]}})
+    symbols={"EURUSD":{"signals":[signal]}}
+    result=apply_meta_controller(symbols,{"quotes":{}},
+        int(__import__("time").time()*1000),prior_signals={})
+    kept=symbols["EURUSD"]["signals"][0]
+    assert kept["meta_decision"]["state"]=="ACTIVE"
+    assert result["summary"]["active"]==1
+    assert kept["risk_governance"]["risk_budget_multiplier"]==0.5
+    assert {"D1_STRONGLY_OPPOSED","DXY_CONTEXT_CONFLICT"}.issubset(
+        set(kept["risk_governance"]["soft_vetoes"]))
