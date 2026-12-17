@@ -84,7 +84,6 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
             if "HIGH_MODEL_UNCERTAINTY_REVIEW" in incomplete:
                 veto_balancer.apply_soft_mode("HIGH_MODEL_UNCERTAINTY", signal, multiplier=0.5)
                 soft_vetoes.append("HIGH_MODEL_UNCERTAINTY")
-                incomplete = [x for x in incomplete if x != "HIGH_MODEL_UNCERTAINTY_REVIEW"]
             for warning in warnings:
                 if str(warning) in HARD_VETOES:
                     if str(warning) not in hard:
