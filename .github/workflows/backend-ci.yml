@@ -5,6 +5,7 @@ on:
     branches: [main, "feature/online-cloud-deployment", "work/eu-gu-strengths-from-usdjpy-baseline"]
     paths:
       - "app/**"
+      - "biquote_fx_feed.py"
       - "tests/**"
       - "test_*.py"
       - "scripts/**"
