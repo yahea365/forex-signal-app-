@@ -60,6 +60,7 @@ from provider_control_plane_steps1111_1260 import ProviderControlPlane  # noqa: 
 from request_throttle import SlidingWindowLimiter  # noqa: E402
 from durable_request_throttle import SQLiteSlidingWindowLimiter  # noqa: E402
 from workspace_agent_store import save_workspace_agent_snapshot, get_workspace_agent_snapshot, get_workspace_agent_history  # noqa: E402
+from workspace_agent_signal_history import record_workspace_agent_signals, get_workspace_agent_signal_history  # noqa: E402
 
 app = FastAPI(title="FX Market Analyst API", version="0.1.0", docs_url="/api/docs")
 _MARKET_SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY")
@@ -2034,9 +2035,21 @@ def research_agent_ingest(payload: dict, request: Request):
         raise HTTPException(status_code=401, detail="Workspace Agent ingest authentication required.")
     try:
         result = save_workspace_agent_snapshot(payload)
+        history_result = record_workspace_agent_signals(payload)
     except (TypeError, ValueError, OverflowError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)[:180])
-    return {"ok": True, **result, "source": "ELIA_WORKSPACE_AGENT", "execution_enabled": False}
+    return {"ok": True, **result, "history": history_result, "source": "ELIA_WORKSPACE_AGENT", "execution_enabled": False}
+
+
+@app.get("/api/quant/research-agent/signal-history")
+def research_agent_signal_history(limit: int = 100, symbol: str | None = None):
+    """Durable signal ledger with validated TP/SL outcome reviews."""
+    if symbol is not None and symbol.upper() not in {"EURUSD", "GBPUSD", "USDJPY"}:
+        raise HTTPException(status_code=400, detail="Unsupported symbol.")
+    try:
+        return get_workspace_agent_signal_history(limit, symbol)
+    except (TypeError, ValueError, OverflowError):
+        raise HTTPException(status_code=400, detail="Invalid history parameters.")
 
 
 @app.get("/api/quant/research-agent/cards")
