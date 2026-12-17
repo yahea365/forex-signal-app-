@@ -85,7 +85,7 @@ def test_backtest_net_metrics_are_unavailable_when_broker_costs_are_missing():
     assert missing["mean_pnl_pips"] is None
     assert missing["expectancy_pips"] is None
     assert missing["net_metrics_state"] == "UNAVAILABLE_MISSING_COMMISSION_SLIPPAGE_OR_SWAP"
-    assert missing["trades"][0]["entry_price"] == 1.10054 if "trades" in missing else True
+    assert missing["trade_ledger"][0]["entry_price"] == 1.10054
 
     complete = backtest.run("EURUSD", m15, h1, probs,
                             commission_pips=0.2, slippage_pips=0.1, swap_pips=0.0)
@@ -541,7 +541,7 @@ def test_backtest_never_uses_probability_from_next_entry_bar():
             return ScalpDecision("BUY", "EURUSD", .7, target=ScalpTarget(
                 5., 5., entry, "BUY", entry + .0005, entry - .0005))
 
-    idx = pd.date_range("2026-01-05 08:00", periods=210, freq="15min", tz="UTC")
+    idx = pd.date_range("2026-01-05 08:00", periods=202, freq="15min", tz="UTC")
     close = np.full(len(idx), 1.1)
     m15 = pd.DataFrame({"open": close, "high": close + .0001,
                         "low": close - .0001, "close": close}, index=idx)
