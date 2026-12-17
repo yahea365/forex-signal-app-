@@ -5,7 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 from fastapi.testclient import TestClient
 import api_server
-from workspace_agent_store import get_workspace_agent_snapshot
+from workspace_agent_store import get_workspace_agent_snapshot, get_workspace_agent_history
 
 
 client = TestClient(
@@ -104,3 +104,31 @@ def test_public_app_route_exposes_only_readonly_workspace_cards(tmp_path, monkey
     assert response.status_code == 200
     assert response.json()["state"] == "WAIT"
     assert response.json()["execution_enabled"] is False
+
+
+def test_ingest_persists_active_signal_history_and_profit_protection_alerts(tmp_path, monkeypatch):
+    configure_ingest(tmp_path, monkeypatch)
+    now = int(time.time() * 1000)
+    signal = {"signal_id":"signal-swing-01","symbol":"EURUSD","horizon":"SWING",
+              "direction":"BUY","entry":1.0800,"stop_loss":1.0750,
+              "take_profits":[1.0850,1.0900,1.0950],"meta_state":"ACTIVE"}
+    alert = {"event_id":"protect-event-01","signal_id":"signal-swing-01",
+             "symbol":"EURUSD","direction":"BUY","horizon":"SWING",
+             "severity":"HIGH","action":"REVIEW_FULL_EXIT",
+             "recommendation":"بررسی بستن کامل و تثبیت سود",
+             "current_price":1.0870,"profit_pips":70,
+             "generated_at_ms":now,"execution_enabled":False}
+    payload = {"run_id":47,"generated_at_ms":now,"status":"COMPLETED",
+               "cards":cards_for(),"active_signals":[signal],
+               "protection_alerts":[alert],"signal_feed_available":True,
+               "execution_enabled":False}
+    response = client.post("/api/quant/research-agent/ingest",json=payload,
+        headers={"X-Elia-Research-Ingest":"workspace-ingest-secret"})
+    assert response.status_code == 200
+    history = get_workspace_agent_history(100)
+    assert len(history["signals"]) == 1
+    assert history["signals"][0]["signal_id"] == "signal-swing-01"
+    assert history["signals"][0]["status"] == "ACTIVE"
+    assert len(history["protection_alerts"]) == 1
+    assert history["protection_alerts"][0]["data"]["action"] == "REVIEW_FULL_EXIT"
+    assert history["execution_enabled"] is False
