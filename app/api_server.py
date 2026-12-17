@@ -32,7 +32,7 @@ from forecast_calibration import record_and_resolve  # noqa: E402
 from signal_engine_v2 import swing_risk_monitor  # noqa: E402
 from signal_engine_v1 import validate_bars, DataError  # noqa: E402
 from audit_store import record_scan, get_signal_history, get_scan_history, get_daily_signal_audit, get_recent_signal_events  # noqa: E402
-from workspace_agent_store import save_workspace_agent_snapshot, get_workspace_agent_snapshot  # noqa: E402
+from workspace_agent_store import save_workspace_agent_snapshot, get_workspace_agent_snapshot, get_workspace_agent_history  # noqa: E402
 from tiingo_fx_stream import TiingoFxStream  # noqa: E402
 from tiingo_fx_adapter import TiingoError  # noqa: E402
 from tiingo_candle_manager import TiingoCandleManager  # noqa: E402
@@ -1809,6 +1809,15 @@ def research_agent_cards(symbol: str | None = None):
     """Read the latest isolated research cards for the authenticated app user."""
     try:
         return get_workspace_agent_snapshot(symbol)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/quant/research-agent/history")
+def research_agent_history(limit: int = 100, symbol: str | None = None):
+    """Read the isolated Workspace Agent candidate ledger and closed-bar outcome reviews."""
+    try:
+        return get_workspace_agent_history(limit=limit, symbol=symbol)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
