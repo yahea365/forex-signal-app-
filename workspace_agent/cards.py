@@ -55,7 +55,45 @@ def _card(symbol: str, kind: str, status: str, facts: dict) -> dict:
     }
 
 
-def build_workspace_cards(symbol: str, bars: dict[str, list[dict]]) -> list[dict]:
+def _context_facts(context: dict[str, Any] | None) -> dict[str, Any]:
+    context = context if isinstance(context, dict) else {}
+    dxy = context.get("dxy") if isinstance(context.get("dxy"), dict) else {}
+    news = context.get("news") if isinstance(context.get("news"), dict) else {}
+    macro = context.get("economic_indicators") if isinstance(context.get("economic_indicators"), dict) else {}
+
+    def compact(source: dict[str, Any]) -> list[dict[str, Any]]:
+        events = source.get("events") if isinstance(source.get("events"), list) else []
+        result = []
+        for event in events[:3]:
+            if not isinstance(event, dict):
+                continue
+            impact = str(event.get("impact") or event.get("importance") or "").upper()
+            if impact != "HIGH":
+                continue
+            result.append({
+                "name": event.get("name") or event.get("eventName"),
+                "currency": event.get("currency"),
+                "impact": impact,
+                "event_at_ms": event.get("event_at_ms") or event.get("eventAtMs"),
+                "actual": event.get("actual"),
+                "forecast": event.get("forecast"),
+                "previous": event.get("previous"),
+                "unit": event.get("unit"),
+            })
+        return result
+
+    return {
+        "dxy_status": dxy.get("status", "unknown"),
+        "dxy_value": dxy.get("value") or dxy.get("price") or dxy.get("close"),
+        "dxy_source": dxy.get("source"),
+        "high_impact_news": compact(news),
+        "high_impact_indicators": compact(macro),
+        "news_status": news.get("status", "unknown"),
+        "economic_indicators_status": macro.get("status", "unknown"),
+    }
+
+
+def build_workspace_cards(symbol: str, bars: dict[str, list[dict]], context: dict[str, Any] | None = None) -> list[dict]:
     """Build four distinct, auditable observations from validated closed candles.
 
     These are deliberately not trade signals. They carry no executable entry,
@@ -67,6 +105,7 @@ def build_workspace_cards(symbol: str, bars: dict[str, list[dict]]) -> list[dict
     m5, m15 = bars.get("M5", []), bars.get("M15", [])
     h1, h4, d1 = bars.get("H1", []), bars.get("H4", []), bars.get("D1", [])
     cards = []
+    context_facts = _context_facts(context)
 
     scalp = m5 if len(m5) >= 30 else m15
     c = [x["close"] for x in scalp]
@@ -74,7 +113,7 @@ def build_workspace_cards(symbol: str, bars: dict[str, list[dict]]) -> list[dict
     rsi = _rsi(c)
     momentum = "UP" if e8 is not None and e21 is not None and e8 > e21 else (
         "DOWN" if e8 is not None and e21 is not None and e8 < e21 else "UNKNOWN")
-    cards.append(_card(symbol, "SCALP", "OBSERVATION_AVAILABLE" if e21 is not None and atr else "INSUFFICIENT_DATA", {
+    cards.append(_card(symbol, "SCALP", "OBSERVATION_AVAILABLE" if e21 is not None and atr else "INSUFFICIENT_DATA", {**context_facts, 
         "timeframe": "M5" if scalp is m5 else "M15",
         "last_close": c[-1] if c else None, "ema8": e8, "ema21": e21,
         "atr14": atr, "rsi14": rsi, "momentum": momentum,
@@ -86,7 +125,7 @@ def build_workspace_cards(symbol: str, bars: dict[str, list[dict]]) -> list[dict
     e9, e21 = _ema(c, 9), _ema(c, 21)
     swing_trend = "UP" if e9 is not None and e21 is not None and e9 > e21 else (
         "DOWN" if e9 is not None and e21 is not None and e9 < e21 else "UNKNOWN")
-    cards.append(_card(symbol, "SWING", "OBSERVATION_AVAILABLE" if e21 is not None else "INSUFFICIENT_DATA", {
+    cards.append(_card(symbol, "SWING", "OBSERVATION_AVAILABLE" if e21 is not None else "INSUFFICIENT_DATA", {**context_facts, 
         "timeframe": "M15" if swing is m15 else "H1",
         "last_close": c[-1] if c else None, "ema9": e9, "ema21": e21,
         "trend": swing_trend, "setup": "WAIT_FOR_PULLBACK_CONFIRMATION",
@@ -97,7 +136,7 @@ def build_workspace_cards(symbol: str, bars: dict[str, list[dict]]) -> list[dict
     e21, e55 = _ema(c, 21), _ema(c, 55)
     multi_trend = "UP" if e21 is not None and e55 is not None and e21 > e55 else (
         "DOWN" if e21 is not None and e55 is not None and e21 < e55 else "UNKNOWN")
-    cards.append(_card(symbol, "MULTI_DAY", "OBSERVATION_AVAILABLE" if e55 is not None else "INSUFFICIENT_DATA", {
+    cards.append(_card(symbol, "MULTI_DAY", "OBSERVATION_AVAILABLE" if e55 is not None else "INSUFFICIENT_DATA", {**context_facts, 
         "timeframe": "H4" if multi is h4 else "D1",
         "last_close": c[-1] if c else None, "ema21": e21, "ema55": e55,
         "trend": multi_trend, "setup": "WAIT_FOR_STRUCTURE_CONFIRMATION",
@@ -113,7 +152,7 @@ def build_workspace_cards(symbol: str, bars: dict[str, list[dict]]) -> list[dict
     # Extremes are zones for observation only; no reversal is asserted.
     low_watch = bool(rsi_turn is not None and rsi_turn <= 30 and last is not None and low is not None and last <= low + (last * 0.001))
     high_watch = bool(rsi_turn is not None and rsi_turn >= 70 and last is not None and high is not None and last >= high - (last * 0.001))
-    cards.append(_card(symbol, "FUTURE_TURNING_POINT", "OBSERVATION_AVAILABLE" if rsi_turn is not None else "INSUFFICIENT_DATA", {
+    cards.append(_card(symbol, "FUTURE_TURNING_POINT", "OBSERVATION_AVAILABLE" if rsi_turn is not None else "INSUFFICIENT_DATA", {**context_facts, 
         "timeframe": "H1" if turning is h1 else "M15",
         "last_close": last, "rsi14": rsi_turn,
         "recent_support_zone_low": low, "recent_resistance_zone_high": high,
