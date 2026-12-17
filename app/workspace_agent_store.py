@@ -38,6 +38,7 @@ def _connect():
         )
     """)
     conn.execute("CREATE INDEX IF NOT EXISTS idx_workspace_agent_latest ON workspace_agent_snapshots(id DESC)")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_workspace_agent_run_unique ON workspace_agent_snapshots(run_id)")
     return conn
 
 
@@ -90,7 +91,10 @@ def save_workspace_agent_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Workspace Agent payload exceeds 256 KB.")
     with _connect() as conn:
         conn.execute(
-            "INSERT INTO workspace_agent_snapshots(run_id,generated_at_ms,received_at_ms,status,cards_json,payload_json) VALUES(?,?,?,?,?,?)",
+            "INSERT INTO workspace_agent_snapshots(run_id,generated_at_ms,received_at_ms,status,cards_json,payload_json) VALUES(?,?,?,?,?,?) "
+            "ON CONFLICT(run_id) DO UPDATE SET generated_at_ms=excluded.generated_at_ms, "
+            "received_at_ms=excluded.received_at_ms,status=excluded.status, "
+            "cards_json=excluded.cards_json,payload_json=excluded.payload_json",
             (run_id, generated_at_ms, int(time.time() * 1000), status,
              json.dumps(clean, ensure_ascii=False), encoded),
         )
