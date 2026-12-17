@@ -132,7 +132,9 @@ class EliaQuantReadOnlyClient:
             and str(event.get("impact") or event.get("importance") or "").strip().upper() == "HIGH"
         ]
         news = {**news_source, "events": high_events, "filter": "HIGH_ONLY"}
-        macro_source = payload.get("economic_indicators") if isinstance(payload.get("economic_indicators"), dict) else {}
+        macro_source = payload.get("economic_indicators") if isinstance(payload.get("economic_indicators"), dict) else (
+            payload.get("forex_calendar") if isinstance(payload.get("forex_calendar"), dict) else {}
+        )
         macro_events = macro_source.get("events") if isinstance(macro_source.get("events"), list) else []
         high_macro = [
             event for event in macro_events
