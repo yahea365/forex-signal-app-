@@ -72,7 +72,7 @@ MAX_MARKET_SNAPSHOT_BYTES = 2 * 1024 * 1024
 # Local mode is loopback-only. Production mode permits remote access only after
 # explicit host/origin/TLS/auth configuration and bearer-token validation.
 _LOCAL_HOSTNAMES = {"localhost", "127.0.0.1", "::1", "testserver", "testclient"}
-_PUBLIC_API_PATHS = {"/api/app-contract", "/api/deployment/preflight", "/api/auth/login", "/api/auth/register", "/api/forecast/data-status"}
+_PUBLIC_API_PATHS = {"/api/app-contract", "/api/deployment/preflight", "/api/auth/login", "/api/auth/register", "/api/forecast/data-status", "/api/quant/research-agent/cards"}
 _login_attempts: dict[str, list[float]] = {}
 _login_attempts_lock = RLock()
 _throttle_db = __import__("os").environ.get("FX_THROTTLE_DB_PATH", "").strip()
