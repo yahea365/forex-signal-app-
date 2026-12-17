@@ -442,8 +442,9 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
 
         moe = enrich_fx_moe(market, result, snapshot, news_context)
         eu_gu_overlay = analyze_eu_gu_overlay(market, {**snapshot, "now_ms": now_ms}) if symbol in ("EURUSD", "GBPUSD") else None
-        if eu_gu_overlay:
-            result.setdefault("signals", []).extend(eu_gu_overlay.get("signals", []))
+        # Keep unvalidated pair-overlay candidates in a separate research
+        # diagnostic. They must not enter the operational signal lifecycle
+        # until OOS and after-cost economic gates are approved.
         usdjpy_motors = analyze_usdjpy(market, snapshot) if symbol == "USDJPY" else None
         if usdjpy_motors:
             result.setdefault("signals", []).extend(usdjpy_motors.get("signals", []))
