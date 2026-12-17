@@ -436,9 +436,9 @@ function renderWorkspaceAgentCards(payload,latest){
   signalHost.innerHTML='<div class="empty">در آخرین چرخه، سیگنال ACTIVE معتبر ثبت نشده است. وضعیت فعلی WAIT است.</div>';
  }else{
   signalHost.innerHTML=active.map(x=>{
-   const symbol=String(x.symbol||'—'),targets=(Array.isArray(x.take_profits)?x.take_profits:[]).slice(0,3);
+   const symbol=String(x.symbol||'—'),rawTargets=Array.isArray(x.take_profits)?x.take_profits:[],targets=rawTargets.slice(0,3);
    const targetRows=targets.map((v,i)=>'<span class="risk-item"><b>TP'+(i+1)+'</b><strong>'+esc(workspaceAgentPrice(v,symbol))+'</strong></span>').join('');
-   const targetCount=targets.length;
+   const targetCount=rawTargets.length;
    const levelCheck=targetCount>=1&&targetCount<=3&&Number.isFinite(Number(x.entry))&&Number.isFinite(Number(x.stop_loss));
    return '<article class="card" style="border-color:#4b9b7c;margin-bottom:9px"><div class="history-head"><b>'+esc(symbol)+' · '+esc(x.horizon||'—')+'</b><span class="signal">'+esc(String(x.direction).toUpperCase())+'</span></div><div class="detail">ورود: '+esc(workspaceAgentPrice(x.entry,symbol))+' · حد ضرر: '+esc(workspaceAgentPrice(x.stop_loss,symbol))+'</div><div class="risk-levels">'+targetRows+'</div><div class="reason">'+esc((x.reason_codes||[]).slice(0,4).join(' · ')||'تأیید ACTIVE توسط موتور اصلی')+'</div><div class="history-meta">'+(levelCheck?'سطوح ورود، حد ضرر و '+targetCount+' هدف دریافت شد.':'سطوح ناقص؛ این مورد نیازمند بررسی است.')+' · امتیاز فنی احتمال برد نیست · بدون اجرای خودکار</div></article>';
   }).join('');
