@@ -184,3 +184,55 @@ def test_main_signal_engine_keeps_valid_setup_during_news_and_high_spread_as_adv
         "UNRESOLVED_HIGH_IMPACT_RELEASE", "SPREAD_CONSUMES_RISK_BUDGET"}
     assert candidate.governance["risk_budget_multiplier"] == .5
     assert candidate.governance["execution_enabled"] is False
+
+
+
+def test_usdjpy_sell_scalp_inverted_stop_is_repaired_before_eligibility_guard():
+    from app.elia_v3_adapter import (
+        _repair_usdjpy_directional_levels, _apply_pair_eligibility_guard,
+    )
+    signal = {
+        "symbol": "USDJPY", "cycle": "SCALP", "direction": "SELL",
+        "entry": 155.123, "stop_loss": 155.100,
+        "take_profits": [155.150, 155.160],
+        "execution_enabled": False,
+    }
+    _repair_usdjpy_directional_levels(signal, "USDJPY")
+    assert signal["stop_loss"] > signal["entry"]
+    assert signal["take_profits"][0] < signal["entry"]
+    assert signal["take_profits"] == sorted(signal["take_profits"], reverse=True)
+    assert signal["directional_level_repair"]["state"] == "REPAIRED"
+    assert "USDJPY_DIRECTIONAL_LEVELS_REPAIRED" in signal["governance"]["warnings"]
+
+    now = 1_800_000_000_000
+    _apply_pair_eligibility_guard(signal, "USDJPY", {
+        "bid": 155.123, "ask": 155.133, "ts": now - 1_000,
+        "source": "validated-test-feed",
+    }, now)
+    assert signal["usd_jpy_calculation_audit"]["state"] == "PASSED"
+    assert signal["usd_jpy_eligibility"]["state"] == "ELIGIBLE_FOR_META_REVIEW"
+    assert signal["execution_enabled"] is False
+
+
+def test_usdjpy_buy_inverted_stop_is_repaired_without_changing_direction():
+    from app.elia_v3_adapter import _repair_usdjpy_directional_levels
+    signal = {
+        "cycle": "SCALP", "direction": "BUY", "entry": 155.123,
+        "stop_loss": 155.150, "take_profits": [155.100, 155.090],
+    }
+    _repair_usdjpy_directional_levels(signal, "USDJPY")
+    assert signal["direction"] == "BUY"
+    assert signal["stop_loss"] < signal["entry"] < signal["take_profits"][0]
+    assert signal["take_profits"] == sorted(signal["take_profits"])
+
+
+def test_usdjpy_valid_sell_levels_are_not_changed():
+    from app.elia_v3_adapter import _repair_usdjpy_directional_levels
+    signal = {
+        "cycle": "SCALP", "direction": "SELL", "entry": 155.123,
+        "stop_loss": 155.153, "take_profits": [155.093, 155.083],
+    }
+    before = (signal["stop_loss"], list(signal["take_profits"]))
+    _repair_usdjpy_directional_levels(signal, "USDJPY")
+    assert (signal["stop_loss"], signal["take_profits"]) == before
+    assert signal["directional_level_repair"]["state"] == "NOT_REQUIRED"
