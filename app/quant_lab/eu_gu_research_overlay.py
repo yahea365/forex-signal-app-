@@ -36,7 +36,7 @@ def _timestamp_ms(value: Any) -> int | None:
     return stamp * 1000 if stamp < 100_000_000_000 else stamp
 
 
-def _clean_bars(rows: Sequence[Any]) -> tuple[list[Any], dict[str, int]]:
+def _clean_bars(rows: Sequence[Any], interval_ms: int | None = None) -> tuple[list[Any], dict[str, int]]:
     valid = []
     invalid = duplicate = 0
     for row in rows or ():
@@ -59,7 +59,20 @@ def _clean_bars(rows: Sequence[Any]) -> tuple[list[Any], dict[str, int]]:
             continue
         seen.add(stamp)
         deduped.append(row)
-    return deduped, {"invalid_rows": invalid, "duplicate_timestamps": duplicate}
+    suspicious_gaps = 0
+    if interval_ms:
+        stamps = [_timestamp_ms(getattr(row, "time", None)) for row in deduped]
+        suspicious_gaps = sum(1 for left, right in zip(stamps, stamps[1:])
+                              if left and right and 1.5 * interval_ms < right - left < 12 * interval_ms)
+    return deduped, {"invalid_rows": invalid, "duplicate_timestamps": duplicate,
+                     "suspicious_gaps": suspicious_gaps}
+
+
+def _has_recent_gap(rows: Sequence[Any], interval_ms: int, lookback: int) -> bool:
+    recent = rows[-lookback:]
+    stamps = [_timestamp_ms(getattr(row, "time", None)) for row in recent]
+    return any(left and right and 1.5 * interval_ms < right - left < 12 * interval_ms
+               for left, right in zip(stamps, stamps[1:]))
 
 
 def _atr(rows: Sequence[Any], period: int = 14) -> float:
@@ -101,6 +114,10 @@ def _session_range(rows: Sequence[Any], now_ms: int, zones: Sequence[str]) -> di
     prior = selected[:-1]
     if len(prior) < 8:
         return {"available": False, "reason": "INSUFFICIENT_PRIOR_SESSION_RANGE"}
+    stamps = [_timestamp_ms(getattr(bar, "time", None)) for bar in selected]
+    if any(left and right and right - left > 22.5 * 60_000 for left, right in zip(stamps, stamps[1:])):
+        return {"available": False, "reason": "SESSION_DATA_GAP_DETECTED",
+                "session": zone_name, "bars": len(selected)}
     return {"available": True, "session": zone_name, "timezone": zone_name,
             "high": max(float(bar.high) for bar in prior),
             "low": min(float(bar.low) for bar in prior), "bars": len(prior),
@@ -108,7 +125,7 @@ def _session_range(rows: Sequence[Any], now_ms: int, zones: Sequence[str]) -> di
             "trigger_timestamp_ms": _timestamp_ms(getattr(selected[-1], "time", None))}
 
 
-def _carry(snapshot: dict[str, Any], symbol: str, now_ms: int) -> dict[str, Any]:
+def _carry(snapshot: dict[str, Any], symbol: str, now_ms: int, expected_formula: str) -> dict[str, Any]:
     rates = snapshot.get("rate_differentials")
     item = rates.get(symbol) if isinstance(rates, dict) else None
     if not isinstance(item, dict):
@@ -117,7 +134,7 @@ def _carry(snapshot: dict[str, Any], symbol: str, now_ms: int) -> dict[str, Any]
     stamp = _timestamp_ms(item.get("ts"))
     fresh = bool(stamp and 0 <= now_ms - stamp <= 24 * 60 * 60_000)
     if (differential is None or item.get("status") != "VALIDATED"
-            or not item.get("source") or not fresh):
+            or item.get("formula") != expected_formula or not item.get("source") or not fresh):
         return {"available": False, "score": None, "reason": "VALIDATED_PAIR_RATE_DIFFERENTIAL_UNAVAILABLE"}
     # Differential is base-currency policy rate minus USD policy rate.
     score = max(-0.35, min(0.35, differential / 5.0))
@@ -171,12 +188,13 @@ def analyze_eu_gu_overlay(market: Any, snapshot: dict[str, Any] | None = None) -
         return {"state": "WAIT", "reason": "FRESH_VALID_BID_ASK_REQUIRED", "motors": {},
                 "signals": [], "execution_enabled": False}
 
-    h1, h1_quality = _clean_bars(getattr(market, "h1", ()))
-    m15, m15_quality = _clean_bars(getattr(market, "m15", ()))
+    h1, h1_quality = _clean_bars(getattr(market, "h1", ()), 60 * 60_000)
+    m15, m15_quality = _clean_bars(getattr(market, "m15", ()), 15 * 60_000)
+    d1, d1_quality = _clean_bars(getattr(market, "d1", ()), 24 * 60 * 60_000)
     motors: dict[str, dict[str, Any]] = {}
 
     # Breakout: completed H1 close beyond the preceding 20 completed-bar range.
-    if len(h1) >= 21:
+    if len(h1) >= 21 and not _has_recent_gap(h1, 60 * 60_000, 21):
         prior, last = h1[-21:-1], h1[-1]
         close = float(last.close)
         high = max(float(row.high) for row in prior)
@@ -187,11 +205,13 @@ def analyze_eu_gu_overlay(market: Any, snapshot: dict[str, Any] | None = None) -
                               "prior_high": high, "prior_low": low}
     else:
         motors["BREAKOUT"] = {"available": False, "score": None,
-                              "reason": "H1_HISTORY_INSUFFICIENT"}
+                              "reason": "RECENT_H1_GAP_OR_HISTORY_INSUFFICIENT"}
 
     # Momentum: require a real positive ATR on BOTH timeframes; no epsilon fallback.
     atr_h1, atr_m15 = _atr(h1), _atr(m15)
-    if len(h1) >= 15 and len(m15) >= 15 and atr_h1 > 0 and atr_m15 > 0:
+    if (len(h1) >= 15 and len(m15) >= 15 and atr_h1 > 0 and atr_m15 > 0
+            and not _has_recent_gap(h1, 60 * 60_000, 5)
+            and not _has_recent_gap(m15, 15 * 60_000, 9)):
         h1_move = (float(h1[-1].close) - float(h1[-5].close)) / (2 * atr_h1)
         m15_move = (float(m15[-1].close) - float(m15[-9].close)) / (2 * atr_m15)
         score = max(-1.0, min(1.0, 0.45 * h1_move + 0.55 * m15_move))
@@ -221,7 +241,7 @@ def analyze_eu_gu_overlay(market: Any, snapshot: dict[str, Any] | None = None) -
                                       "reason": session.get("reason", "SESSION_RANGE_UNAVAILABLE"),
                                       "session": session}
 
-    carry = _carry(snapshot, symbol, int(now_ms)) if now_ms else {
+    carry = _carry(snapshot, symbol, int(now_ms), config["rate_formula"]) if now_ms else {
         "available": False, "score": None, "reason": "UTC_REFERENCE_TIME_UNAVAILABLE"}
     motors["CARRY"] = carry
 
@@ -233,7 +253,7 @@ def analyze_eu_gu_overlay(market: Any, snapshot: dict[str, Any] | None = None) -
         if abs(score) < config["activation"]:
             continue
         direction = "BUY" if score > 0 else "SELL"
-        source_bars = (getattr(market, "d1", ()) if motor == "CARRY"
+        source_bars = (d1 if motor == "CARRY"
                        else h1 if motor == "BREAKOUT" else m15)
         cycle = "MULTI_DAY" if motor == "CARRY" else "SWING" if motor == "BREAKOUT" else "SCALP"
         quote = ask if direction == "BUY" else bid
@@ -251,7 +271,7 @@ def analyze_eu_gu_overlay(market: Any, snapshot: dict[str, Any] | None = None) -
                         "threshold_status": "EXPLORATORY_NOT_OOS_OPTIMIZED"},
         "motors": motors, "signals": signals,
         "history": {"H1": len(h1), "M15": len(m15)},
-        "data_quality": {"H1": h1_quality, "M15": m15_quality},
+        "data_quality": {"H1": h1_quality, "M15": m15_quality, "D1": d1_quality},
         "carry_policy": "ECB_MINUS_FED_FOR_EURUSD; BOE_MINUS_FED_FOR_GBPUSD; unavailable unless source and freshness validated",
         "execution_enabled": False,
     }
