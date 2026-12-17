@@ -45,6 +45,6 @@ android {
 
     buildTypes {
         debug { applicationIdSuffix '.debug'; versionNameSuffix '-debug' }
-        release { minifyEnabled false }
+        release { minifyEnabled false; signingConfig signingConfigs.debug }
     }
 }
