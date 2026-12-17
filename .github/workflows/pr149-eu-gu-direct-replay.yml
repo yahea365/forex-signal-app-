@@ -1,0 +1,38 @@
+name: PR149 direct EU-GU historical replay
+
+on:
+  push:
+    branches:
+      - work/eu-gu-strengths-from-usdjpy-baseline
+    paths:
+      - "scripts/replay_eu_gu_overlay.py"
+      - "tests/test_eu_gu_direct_replay.py"
+      - "app/quant_lab/eu_gu_research_overlay.py"
+      - "history/eurusd-m15-*.csv"
+      - "history/gbpusd-m15-*.csv"
+      - ".github/workflows/pr149-eu-gu-direct-replay.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  direct-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install -r requirements-app.txt
+      - run: python -m compileall -q scripts/replay_eu_gu_overlay.py app/quant_lab/eu_gu_research_overlay.py
+      - run: python -m pytest -q tests/test_eu_gu_direct_replay.py tests/test_eu_gu_research_overlay.py
+      - name: Run direct replay on repository Bid/Ask history
+        run: python scripts/replay_eu_gu_overlay.py --output artifacts/pr149_eu_gu_direct_replay.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pr149-eu-gu-direct-replay
+          path: artifacts/pr149_eu_gu_direct_replay.json
+          if-no-files-found: error
