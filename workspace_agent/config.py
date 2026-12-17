@@ -12,6 +12,9 @@ class Settings:
     signal_sink_url: str = os.getenv("ELIA_QUANT_SIGNAL_SINK_URL", "").strip()
     signal_sink_token: str = os.getenv("ELIA_QUANT_SIGNAL_SINK_TOKEN", "").strip()
     signal_sink_enabled: bool = os.getenv("ELIA_AGENT_SIGNAL_SINK_ENABLED", "false").strip().lower() == "true"
+    card_sink_url: str = os.getenv("ELIA_QUANT_CARDS_SINK_URL", "").strip()
+    card_sink_token: str = os.getenv("ELIA_QUANT_CARDS_SINK_TOKEN", "").strip()
+    card_sink_enabled: bool = os.getenv("ELIA_AGENT_CARDS_SINK_ENABLED", "false").strip().lower() == "true"
     interval_seconds: int = max(60, int(os.getenv("ELIA_AGENT_INTERVAL_SECONDS", "300")))
     request_timeout_seconds: float = min(30.0, max(2.0, float(os.getenv("ELIA_AGENT_TIMEOUT_SECONDS", "10"))))
     telegram_enabled: bool = os.getenv("TELEGRAM_ENABLED", "").strip().lower() == "true"
@@ -40,4 +43,12 @@ class Settings:
                 raise ValueError("Signal sink must be the exact HTTPS ELIA QUANT research-agent scan route.")
             if not self.signal_sink_token:
                 raise ValueError("ELIA_QUANT_SIGNAL_SINK_TOKEN is required when the signal sink is enabled.")
+        if self.card_sink_enabled:
+            from urllib.parse import urlsplit
+            sink = urlsplit(self.card_sink_url)
+            if (sink.scheme != "https" or not sink.hostname or sink.username or sink.password
+                    or sink.path != "/api/quant/research-agent/ingest" or sink.query or sink.fragment):
+                raise ValueError("Card sink must be the exact HTTPS ELIA QUANT research-agent ingest route.")
+            if not self.card_sink_token:
+                raise ValueError("ELIA_QUANT_CARDS_SINK_TOKEN is required when the card sink is enabled.")
         Path(self.database_path).parent.mkdir(parents=True, exist_ok=True)
