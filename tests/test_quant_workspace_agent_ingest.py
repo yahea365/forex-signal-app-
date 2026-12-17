@@ -83,7 +83,6 @@ def test_workspace_agent_ingest_persists_all_three_signal_tiers_and_history(tmp_
          "entry":1.2700,"stop_loss":1.2750,"take_profits":[1.2650],
          "meta_state":"WATCHLIST","execution_enabled":False},
         {"signal_id":"forming-1","symbol":"USDJPY","horizon":"REVERSAL","direction":"BUY",
-         "entry":155.0,"stop_loss":154.8,"take_profits":[155.2],
          "meta_state":"RESEARCH_ONLY","execution_enabled":False},
     ]
     body=payload()
@@ -105,4 +104,6 @@ def test_workspace_agent_ingest_persists_all_three_signal_tiers_and_history(tmp_
     assert by_id["valid-1"]["data"]["tier_index"]==2
     assert by_id["forming-1"]["status"]=="RESEARCH_ONLY"
     assert by_id["forming-1"]["data"]["tier_index"]==3
+    assert by_id["forming-1"]["data"]["entry"] is None
+    assert by_id["forming-1"]["data"]["take_profits"]==[]
     assert history["execution_enabled"] is False
