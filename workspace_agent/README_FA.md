@@ -1,92 +1,79 @@
-# ELIA FOREX RESEARCH AGENT — اجرای مستقل
+# ELIA FOREX RESEARCH AGENT — اجرای مستقل و staging
 
-این Worker سرویس جدا و قابل حذف است. چرخه پژوهش، دفتر SQLite و گزارش‌ها در Worker اجرا می‌شوند. معماری هدف چهار خروجی مستقل در سند ARCHITECTURE_V2_FA.md تعریف شده است؛ وضعیت فعلی هنوز همه آن قابلیت‌ها را پیاده‌سازی نکرده است و نباید با نسخه کامل اشتباه گرفته شود.
+این Worker سرویس مستقل و قابل حذف است. سرویس اصلی ELIA QUANT فقط از مسیرهای محدود و مشخص به آن داده می‌دهد؛ هیچ تغییری در قواعد موتور اصلی، حساب‌ها، تنظیمات یا اجرای سفارش لازم نیست.
 
-## معماری هدف
-- قرارداد کامل چهار خروجی SCALP، SWING، MULTI_DAY و FUTURE_TURNING_POINT، تحلیل صرفاً اخبار HIGH-impact، معیارهای علمی و آزمون‌های پذیرش در `ARCHITECTURE_V2_FA.md` ثبت شده است.
-- وضعیت فعلی: صفحه مستقل Workspace Agent به رابط وب و Android اضافه شده و چهار کارت پژوهشی برای هر نماد ذخیره/نمایش داده می‌شوند. مدل AI پیش‌بینی‌کننده مستقل هنوز نسخه‌دار و اعتبارسنجی نشده است؛ ارسال واقعی تلگرام پس از فعال‌سازی تنظیمات staging و دریافت یک سیگنال ACTIVE جدید باید در لاگ چرخه end-to-end تأیید شود.
+## دامنه پایش
+- EURUSD، GBPUSD و USDJPY.
+- بازه‌های M5، M15، H1، H4 و D1؛ فقط کندل‌های بسته و معتبر.
+- هر چرخه به‌صورت پیش‌فرض هر ۶۰ ثانیه اجرا می‌شود.
+- داده قیمت از GET /api/market-candles و زمینه DXY/اخبار از GET /api/market-context سرویس staging ELIA QUANT خوانده می‌شود.
+- اخبار و شاخص‌های اقتصادی فقط با Impact=HIGH وارد تحلیل می‌شوند. داده ناقص یا قدیمی به WAIT/UNKNOWN تبدیل می‌شود؛ هیچ کندل یا قیمت مصنوعی ساخته نمی‌شود.
+- USDJPY با pip=0.01 و کنترل محدوده قیمت جداگانه بررسی می‌شود.
 
-## اجرای ۲۴/۷
-- Worker به‌صورت پیوسته اجرا می‌شود؛ فاصله پیش‌فرض چرخه‌ها ۶۰ ثانیه است؛ API اصلی ELIA QUANT نیز snapshot و تحلیل را به‌صورت خودکار و مستقل به‌روزرسانی می‌کند.
-- خطای یک چرخه (از جمله اختلال تلگرام یا منبع داده) نباید حلقه را متوقف کند؛ خطا ثبت و چرخه بعدی تکرار می‌شود.
-- SQLite روی Volume پایدار `/data` ذخیره می‌شود.
-- Worker هر ۶۰ ثانیه داده‌های واقعی و معتبر سه نماد را از مسیرهای GET محدود `/api/market-candles` و `/api/market-context` می‌خواند، سپس مسیر POST محدود `/api/research-agent/scan` را برای اجرای تحلیل V4 موجود فراخوانی می‌کند؛ هیچ سفارش معاملاتی ثبت نمی‌کند.
+## خروجی‌ها
+- چهار کارت مستقل: SCALP، SWING، MULTI_DAY و FUTURE_TURNING_POINT.
+- هشت slot موتور پژوهشی: چهار تحلیل تکنیکال، مدل آماری baseline، AI غیرفعال تا زمان ارائه مدل نسخه‌دار و اعتبارسنجی‌شده، DXY زمینه‌ای و اخبار/ماکرو زمینه‌ای.
+- کارت‌های پژوهشی همیشه RESEARCH_ONLY / OBSERVE_ONLY هستند و به‌تنهایی سیگنال ورود محسوب نمی‌شوند.
+- سیگنال‌های معاملاتی فقط از موتور موجود ELIA QUANT V4 دریافت می‌شوند؛ فقط وضعیت صریح ACTIVE با ورود، حد ضرر و هدف معتبر وارد صف اعلان می‌شود.
+- سیگنال‌های WATCHLIST، WAIT، REJECTED، داده ناقص و داده قدیمی هرگز به‌عنوان سیگنال قطعی ارسال نمی‌شوند.
+- امتیاز فنی، احتمال آماری برد نیست. هیچ درصد برد تضمین نمی‌شود.
 
-## اتصال به موتور و دفتر سیگنال ELIA QUANT
-- Worker مسیرهای GET محدود `/api/market-candles` و `/api/market-context` را با `X-Elia-Quant-Readonly` می‌خواند؛ مسیر POST `/api/research-agent/scan` با `X-Elia-Quant-Readonly` فقط تحلیل V4 موجود را اجرا و رویدادهای سیگنال را ثبت می‌کند؛ مسیر POST `/api/quant/research-agent/ingest` با `X-Elia-Quant-Readonly` فقط چهار کارت پژوهشی را ذخیره می‌کند. هیچ‌یک مجوز سفارش یا معامله ندارد.
-- Worker اسکن V4 موجود را هر چرخه فراخوانی می‌کند؛ منطق موتور و قواعد Meta-Controller تغییر نمی‌کنند و اجرای سفارش همچنان غیرفعال است.
-- مجوزها جدا هستند: read-only برای دو GET بازار، service-token فقط برای POST اسکن V4، و ingest-token فقط برای POST ذخیره کارت‌ها. هیچ endpoint حساب، MT4 یا سفارش در دسترس Worker نیست.
-- شناسه هر سیگنال در SQLite Outbox ذخیره می‌شود؛ ارسال ناموفق تا وقتی سیگنال در اسکن بعدی همچنان ACTIVE باشد تازه‌سازی می‌شود؛ اگر دیگر ACTIVE نباشد لغو می‌شود؛ رویداد تکراری پس از ارسال دوباره ارسال نمی‌شود.
-- رابط برنامه، USD/JPY را در کارت‌های موتور و تاریخچه نمایش می‌دهد؛ اگر feed معتبر موجود نباشد، وضعیت WAIT/DATA_UNAVAILABLE می‌ماند.
+## اتصال‌های محدود API
+1. GET /api/market-candles?symbol=...&timeframe=... با هدر X-Elia-Quant-Readonly؛ فقط EURUSD/GBPUSD/USDJPY و فقط M5/M15/H1/H4/D1.
+2. GET /api/market-context با همان توکن read-only؛ فقط زمینه DXY و خبر/تقویم.
+3. POST /api/research-agent/scan با هدر X-Elia-Research-Agent؛ تنها مجوز این توکن اجرای اسکن V4 موجود و ثبت رویداد سیگنال است. این مسیر هیچ مجوز حساب، بروکر یا سفارش ندارد.
+4. POST /api/quant/research-agent/ingest با هدر X-Elia-Research-Ingest؛ تنها مجوز این توکن ثبت کارت‌های پژوهشی در دفتر جداگانه است.
+5. رابط ELIA QUANT می‌تواند کارت‌های ذخیره‌شده را از GET /api/quant/research-agent/cards بخواند.
 
-## نمادها و محدودیت داده
-- EURUSD و GBPUSD: از snapshot معتبر و read-only سرویس اصلی ELIA QUANT.
-- USDJPY: در snapshot اصلی از مسیر مستقل قیمت/تاریخچه واقعی و با کنترل سه رقم اعشار و pip=0.01 دریافت می‌شود؛ اگر quote یا کندل معتبر نباشد، همان افق در WAIT می‌ماند. هیچ کندل مصنوعی یا قیمت حدسی مجاز نیست.
-- هیچ قیمت یا کندل مصنوعی، منبع جایگزین تأییدنشده یا مقدار حدسی ساخته نمی‌شود.
-- DXY و خبر فقط زمینه تحلیلی هستند؛ رأی مستقل یا veto سخت نیستند.
+هر توکن باید مستقل، محرمانه و فقط در Railway Variables تنظیم شود. توکن read-only نباید جای توکن اسکن یا ingest استفاده شود.
 
-## موتورهای پژوهشی
-- چهار slot تکنیکال: SCALP، SWING، MULTI_DAY و REVERSAL.
-- مدل آماری AR(1) با جداسازی زمانی ۷۰/۳۰ و مقایسه با baseline بازده صفر.
-- AI تا زمان وجود مدل نسخه‌دار و اعتبارسنجی مستقل غیرفعال است.
-- DXY و NEWS/MACRO زمینه‌ای‌اند.
-- خروجی این هشت slot در وضعیت RESEARCH_ONLY / OBSERVE_ONLY می‌ماند. این‌ها هشت مدل علمی تأییدشده یا تضمین نرخ برد نیستند.
-- بک‌تست فقط وقتی اجرا می‌شود که هزینه رفت‌وبرگشت و سوآپ معتبر برای نماد فراهم شده باشد.
+## Telegram و جلوگیری از پیام تکراری
+- ارسال تلگرام فقط برای سیگنال ACTIVE موتور اصلی ELIA QUANT انجام می‌شود، نه کارت‌های پژوهشی.
+- شناسه پایدار signal_id در SQLite Outbox ذخیره می‌شود؛ یک شناسه پس از ارسال دوباره ارسال نمی‌شود.
+- اگر ارسال موقتاً شکست بخورد، سیگنال تا زمانی که در اسکن بعدی ACTIVE بماند در صف retry می‌ماند؛ با خروج از ACTIVE صف لغو می‌شود.
+- ارسال تنها با TELEGRAM_ENABLED=true و ELIA_AGENT_DRY_RUN=false فعال می‌شود.
+- خطاهای Telegram بدون افشای token ثبت می‌شوند. نبود سیگنال تازه به معنی عدم ارسال پیام سیگنال است.
 
-## ارسال تلگرام
-- پیام تلگرام فقط برای رویداد سیگنال جدیدی که موتور موجود ELIA QUANT در دفتر برنامه ثبت کرده باشد ارسال می‌شود؛ گزارش تکراری یا WAIT پیام سیگنال تولید نمی‌کند.
-- ارسال فقط هنگام وجود سیگنال ACTIVE جدید انجام می‌شود؛ حداکثر یک بسته در هر چرخه ۶۰ثانیه‌ای ارسال می‌شود و هر بسته حداکثر سه سیگنال دارد.
-- خطای Telegram API به‌صورت خلاصه و بدون نمایش token ثبت می‌شود؛ خطای ارسال، چرخه پژوهش را از کار نمی‌اندازد.
-- پیام شامل نماد، افق/موتور، جهت، ورود، حد ضرر، اهداف و توضیح اعتبار است. امتیاز فنی، احتمال برد کالیبره‌شده نیست.
+## Railway
+- Project: passionate-serenity
+- Service: elia-forex-research-agent
+- Repository: yahea365/forex-signal-app-
+- Branch: feature/elia-forex-research-agent-staging-20261217
+- Dockerfile: /workspace_agent/Dockerfile
+- Volume: /data
+- Start command: python -m workspace_agent.cli run
+- SQLite پایدار: /data/elia_research.sqlite3
 
-## متغیرهای Railway
+## متغیرهای Worker
+- ELIA_QUANT_READONLY_BASE_URL: فقط origin دامنه HTTPS سرویس ELIA QUANT staging، بدون path.
+- ELIA_QUANT_READONLY_TOKEN: توکن GETهای read-only؛ متناظر با ELIA_QUANT_READONLY_TOKEN سرویس API.
+- ELIA_AGENT_DB_PATH=/data/elia_research.sqlite3
+- ELIA_AGENT_INTERVAL_SECONDS=60
+- ELIA_AGENT_SIGNAL_SINK_ENABLED=true
+- ELIA_QUANT_SIGNAL_SINK_URL=https://elia-quant-1-3-7-staging-production.up.railway.app/api/research-agent/scan
+- ELIA_QUANT_SIGNAL_SINK_TOKEN: متناظر با ELIA_RESEARCH_AGENT_TOKEN سرویس API؛ فقط POST اسکن.
+- ELIA_AGENT_CARDS_SINK_ENABLED=true
+- ELIA_QUANT_CARDS_SINK_URL=https://elia-quant-1-3-7-staging-production.up.railway.app/api/quant/research-agent/ingest
+- ELIA_QUANT_CARDS_SINK_TOKEN: متناظر با ELIA_RESEARCH_INGEST_TOKEN سرویس API؛ فقط POST کارت.
+- ELIA_AGENT_DRY_RUN=false فقط پس از تأیید end-to-end در staging.
+- TELEGRAM_ENABLED=true، TELEGRAM_BOT_TOKEN و TELEGRAM_CHAT_ID فقط در Railway Variables.
 
-Worker:
-- `ELIA_QUANT_READONLY_BASE_URL`: دامنه HTTPS سرویس ELIA QUANT staging که snapshot هر سه جفت‌ارز را ارائه می‌کند.
-- `ELIA_QUANT_READONLY_TOKEN`: secret فقط‌خواندنی برای endpointهای GET مجاز.
-- `ELIA_AGENT_DATABASE_PATH=/data/elia_research.sqlite3`
-- `ELIA_AGENT_INTERVAL_SECONDS=60`
-- `ELIA_AGENT_SIGNAL_SINK_ENABLED=true`
-- `ELIA_QUANT_SIGNAL_SINK_URL=https://elia-quant-1-3-7-staging-production.up.railway.app/api/research-agent/scan`
-- `ELIA_AGENT_CARDS_SINK_ENABLED=true`
-- `ELIA_QUANT_CARDS_SINK_URL=https://elia-quant-1-3-7-staging-production.up.railway.app/api/quant/research-agent/ingest`
-- `ELIA_QUANT_CARDS_SINK_TOKEN`: secret مستقل برای ارسال کارت‌های پژوهشی؛ در سرویس API با نام `ELIA_QUANT_READONLY_TOKEN` تنظیم شود.
-- `ELIA_QUANT_SIGNAL_SINK_TOKEN`: secret مستقل از token داده.
-- `ELIA_AGENT_DRY_RUN=false` فقط پس از آماده‌بودن مقصد staging و تنظیم Telegram.
-- `TELEGRAM_ENABLED=true`، `TELEGRAM_BOT_TOKEN` و `TELEGRAM_CHAT_ID` فقط در Railway Variables.
+## متغیرهای سرویس ELIA QUANT staging
+- ELIA_QUANT_READONLY_TOKEN: توکن GET بازار.
+- ELIA_RESEARCH_AGENT_TOKEN: توکن POST اسکن.
+- ELIA_RESEARCH_INGEST_TOKEN: توکن POST کارت.
+- FX_DEPLOYMENT_MODE=production و FX_ALLOWED_HOSTS/FX_ALLOWED_ORIGINS مطابق دامنه Railway.
 
-سرویس ELIA QUANT staging:
-- `ELIA_QUANT_READONLY_TOKEN`: همان secret مستقل که در Worker با نام `ELIA_QUANT_SIGNAL_SINK_TOKEN` تنظیم می‌شود.
-- `ELIA_RESEARCH_AGENT_TOKEN`: با `ELIA_QUANT_SIGNAL_SINK_TOKEN` در Worker یکسان باشد و فقط POST اسکن V4 را مجاز می‌کند.
-- `ELIA_RESEARCH_INGEST_TOKEN`: با `ELIA_QUANT_CARDS_SINK_TOKEN` در Worker یکسان باشد و فقط POST ذخیره کارت‌های پژوهشی را مجاز می‌کند.
-- `ELIA_QUANT_READONLY_TOKEN`: با `ELIA_QUANT_READONLY_TOKEN` در Worker یکسان باشد و فقط دو GET داده بازار را مجاز می‌کند.
-
-توکن ingest کارت و توکن read-only/agent باید مستقل و محرمانه بمانند؛ آن‌ها را در Git، APK، فایل نمونه یا چت قرار ندهید. در این گردش‌کار، فقط محیط staging هدف است و هسته/سرویس production اصلی ELIA QUANT نباید تغییر کند.
-
-## Railway Docker setup
-- Service: `elia-forex-research-agent`
-- Repository: `yahea365/forex-signal-app-`
-- Root Directory: ریشه repository
-- Builder: Dockerfile
-- Dockerfile Path: `/workspace_agent/Dockerfile`
-- Persistent Volume mount: `/data`
-- Start: `python -m workspace_agent.cli run`
+## محدودیت‌ها و پذیرش
+- معامله خودکار، broker API، MT4، VPS و order placement در این Worker وجود ندارد.
+- USDJPY در نبود quote یا کندل معتبر در وضعیت DATA_UNAVAILABLE/WAIT می‌ماند.
+- هیچ خبر یا پیش‌بینی به‌تنهایی hard veto برای موتور اصلی نیست؛ نقش آن زمینه‌ای است.
+- مدل AI تا زمان artifact نسخه‌دار، آزمون خارج از نمونه و کالیبراسیون معتبر غیرفعال است.
+- پذیرش هر روش پژوهشی به gateهای ریاضی، آماری، OOS، زمانی و اقتصادی پس از spread/commission/slippage/swap نیاز دارد.
+- METHOD-008 تا METHOD-012 حدس زده نمی‌شوند و روش نظری، پیاده‌سازی یا اثبات‌شده معرفی نمی‌شود.
+- اجرای خودکار معامله همیشه خاموش می‌ماند.
 
 ## اجرای دستی
-```bash
 python -m workspace_agent.cli once
 python -m workspace_agent.cli status
 python -m workspace_agent.cli run
-```
-
-## وضعیت علمی و مرزهای ایمنی
-هیچ اتصال broker، MT4، VPS یا order placement وجود ندارد. اجرای خودکار معامله غیرفعال می‌ماند. عنوان METHOD-008 تا METHOD-012 حدس زده نمی‌شود و روش‌های نظری اثبات‌شده معرفی نمی‌شوند. پذیرش علمی هر روش به پنج gate ریاضی، آماری، OOS، زمانی و اقتصادی پس از spread/commission/slippage/swap و تأیید انسانی نیاز دارد.
-
-
-## اتصال واقعی به ELIA QUANT staging (تغییر مسیر API)
-
-- داده و زمینه بازار از `GET /api/quant/research-agent/snapshot` دریافت می‌شود؛ Worker فقط از snapshot معتبر و cacheشده ELIA QUANT استفاده می‌کند.
-- وضعیت سیگنال‌های موتور اصلی از `GET /api/quant/research-agent/signals` خوانده می‌شود؛ Worker اسکن عملیاتی را از راه API تحریک نمی‌کند و فقط `meta_decision.state=ACTIVE` را می‌پذیرد.
-- هر دو مسیر با هدر محدود `X-Elia-Quant-Readonly` احراز هویت می‌شوند.
-- کارت‌های مشاهده‌ای مستقل از مسیر `POST /api/quant/research-agent/ingest` با هدر جداگانه `X-Elia-Quant-Readonly` ثبت می‌شوند و از `GET /api/quant/research-agent/cards` برای UI خوانده می‌شوند.
-- کارت‌های Worker همیشه `RESEARCH_ONLY` و `OBSERVE_ONLY` هستند؛ فقط سیگنال ACTIVE موتور اصلی می‌تواند به کانال اعلان برود. هیچ مسیر سفارش یا اجرای خودکار وجود ندارد.
