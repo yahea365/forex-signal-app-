@@ -66,7 +66,7 @@ class BiQuoteFxFeed:
     def refresh_candles(self,now_ms:int|None=None):
         now_ms=int(time.time()*1000) if now_ms is None else int(now_ms)
         result={}
-        for symbol in SYMBOLS:
+        for symbol in self.symbols:
             result[symbol]={}
             for tf,(interval,duration) in FRAMES.items():
                 body=self._get_json(f"{BASE}/api/{symbol}/ohlc",{"interval":interval,"limit":200})
