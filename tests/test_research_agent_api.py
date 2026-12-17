@@ -136,3 +136,43 @@ def test_workspace_agent_ingest_rejects_unknown_symbols_and_duplicate_card_slots
     response = client.post("/api/quant/research-agent/ingest", json=payload,
                            headers={"X-Elia-Research-Ingest": "ingest-secret"})
     assert response.status_code == 422
+
+
+def test_production_readonly_token_can_read_usdjpy_market_candles_but_not_write(monkeypatch):
+    monkeypatch.setenv("FX_DEPLOYMENT_MODE", "production")
+    monkeypatch.setenv("FX_ALLOWED_HOSTS", "agent.example.test")
+    monkeypatch.setenv("FX_ALLOWED_ORIGINS", "")
+    monkeypatch.setenv("FX_TRUST_PROXY_TLS", "false")
+    monkeypatch.setenv("ELIA_QUANT_READONLY_TOKEN", "market-read-secret")
+    remote = TestClient(api_server.app, base_url="https://agent.example.test",
+                        client=("192.0.2.11", 54321))
+    # Missing data remains a structured WAIT response, not an auth failure.
+    allowed = remote.get("/api/market-candles?symbol=USDJPY&timeframe=M15",
+                         headers={"X-Elia-Quant-Readonly": "market-read-secret"})
+    assert allowed.status_code == 200
+    assert allowed.json()["symbol"] == "USDJPY"
+    assert allowed.json()["valid"] is False
+    denied = remote.post("/api/scan/now",
+                         headers={"X-Elia-Quant-Readonly": "market-read-secret"})
+    assert denied.status_code == 401
+
+
+def test_research_agent_signal_events_expose_active_identity_and_timestamp(tmp_path, monkeypatch):
+    monkeypatch.setenv("FX_APP_DB_PATH", str(tmp_path / "signal-events.sqlite3"))
+    recorded_at = "2026-12-17T10:00:00+00:00"
+    result = {
+        "generated_at_ms": 1797501600000,
+        "summary": {"signals": 1, "waiting": 0},
+        "symbols": {"EURUSD": {"SCALP": {
+            "status": "SIGNAL", "side": "BUY", "score": 82,
+            "entry": 1.1, "stop_loss": 1.098, "take_profits": [1.102, 1.104],
+        }}},
+    }
+    api_server.record_scan(result, recorded_at)
+    response = client.get("/api/quant/research-agent/signals")
+    assert response.status_code == 200
+    event = response.json()["signal_lifecycle"]["created"][0]
+    assert event["meta_state"] == "ACTIVE"
+    assert event["created_ms"] == recorded_at
+    assert event["id"]
+    assert event["take_profits"] == [1.102, 1.104]
