@@ -42,7 +42,7 @@ def record_workspace_agent_signals(payload: dict[str,Any]) -> dict[str,int]:
             sid=str(item.get("signal_id") or item.get("event_id") or "").strip()
             symbol=str(item.get("symbol") or "").upper(); direction=str(item.get("direction") or "").upper()
             if not sid or symbol not in {"EURUSD","GBPUSD","USDJPY"} or direction not in {"BUY","SELL"}: continue
-            stamp=item.get("generated_at_ms") or item.get("created_ms") or item.get("signal_created_ms") or payload.get("generated_at_ms") or now
+            stamp=item.get("signal_created_ms") or item.get("source_candle_ts") or item.get("generated_at_ms") or item.get("created_ms") or payload.get("generated_at_ms") or now
             try: stamp=int(stamp)
             except (TypeError,ValueError,OverflowError): stamp=now
             if stamp<10**12: stamp*=1000
