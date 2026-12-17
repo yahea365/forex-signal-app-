@@ -687,7 +687,8 @@ class ScalpBacktest:
     def _valid_ohlc(frame: pd.DataFrame, columns: tuple[str, ...]) -> bool:
         if not isinstance(frame, pd.DataFrame) or not set(columns).issubset(frame.columns):
             return False
-        if not isinstance(frame.index, pd.DatetimeIndex) or not frame.index.is_monotonic_increasing or frame.index.has_duplicates:
+        if (not isinstance(frame.index, pd.DatetimeIndex) or frame.index.tz is None
+                or not frame.index.is_monotonic_increasing or frame.index.has_duplicates):
             return False
         values = frame[list(columns)].apply(pd.to_numeric, errors="coerce")
         if values.empty or not np.isfinite(values.to_numpy(dtype=float)).all() or (values <= 0).to_numpy().any():
@@ -786,7 +787,8 @@ class ScalpBacktest:
 
             signal_bar_open = m15.index[i]
             signal_close_time = signal_bar_open + pd.Timedelta(minutes=15)
-            now = signal_close_time.to_pydatetime().astimezone(UTC)
+            now_value = signal_close_time.to_pydatetime()
+            now = now_value.replace(tzinfo=UTC) if now_value.tzinfo is None else now_value.astimezone(UTC)
             closed_m15 = m15.iloc[:i+1]
             # H1 candles are eligible only after their full 60-minute interval ended.
             closed_h1 = h1.loc[(h1.index + pd.Timedelta(hours=1)) <= signal_close_time].tail(200)
