@@ -207,3 +207,18 @@ def test_telegram_signal_card_is_compact_and_formats_pair_prices():
     assert "1.06699999" not in card
     assert _telegram_price(155.12345,"USDJPY")=="155.123"
     assert _telegram_price(1.06815432,"EURUSD")=="1.06815"
+
+
+
+def test_telegram_signal_card_uses_real_line_breaks_and_reversal_label():
+    from workspace_agent.runner import _telegram_signal_card
+    card=_telegram_signal_card({
+        "alert_type":"TYPE4_RESEARCH_CANDIDATE","symbol":"EURUSD",
+        "direction":"BUY","horizon":"FUTURE_TURNING_POINT","tier":"FORMING",
+        "tier_index":3,"entry":1.06815,"stop_loss":1.06615,
+        "take_profits":[1.07015,1.07215,1.07415],
+    })
+    assert "\\n" in card
+    assert "\\\\n" not in card
+    assert "نامزد پژوهشی نوع چهارم" in card
+    assert "REVERSAL" in card
