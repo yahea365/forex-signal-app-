@@ -380,6 +380,16 @@ function renderWorkspaceAgent(payload){
  const state=String(payload?.state||'WAIT');
  const age=payload?.age_ms==null?'—':Math.round(Number(payload.age_ms)/1000)+' ثانیه';
  $('workspaceAgentStatus').textContent='وضعیت کارت‌ها: '+state+' · چرخه: '+(payload?.run_id??'—')+' · تازگی: '+age+' · زمان تولید: '+(payload?.generated_at_ms?new Date(payload.generated_at_ms).toLocaleString('fa-IR'):'—')+' · اجرای خودکار: غیرفعال';
+ const firstFacts=cards.find(x=>x&&x.facts&&typeof x.facts==='object')?.facts||{};
+ const dxyValue=firstFacts.dxy_value==null?'نامشخص':Number(firstFacts.dxy_value).toFixed(2);
+ const macroEvents=[...(firstFacts.high_impact_news||[]),...(firstFacts.high_impact_indicators||[])].slice(0,5);
+ const macroText=macroEvents.length?macroEvents.map(e=>{
+  const label=String(e.name||'رویداد مهم'),currency=String(e.currency||'');
+  const stamp=e.event_at_ms?new Date(Number(e.event_at_ms)).toLocaleString('fa-IR'):'زمان نامشخص';
+  const values=(e.actual!=null?'واقعی '+e.actual:'')+(e.forecast!=null?' · پیش‌بینی '+e.forecast:'')+(e.previous!=null?' · قبلی '+e.previous:'');
+  return escapeHtml(currency+' '+label+' · '+stamp+(values?' · '+values:''));
+ }).join('<br>'):'در حال حاضر رویداد HIGH با زمان/داده معتبر دریافت نشده است.';
+ $('workspaceAgentContext').innerHTML='<b>زمینه کلان فقط از داده‌های HIGH</b><div class="small">DXY: '+escapeHtml(dxyValue)+' · وضعیت: '+escapeHtml(firstFacts.dxy_status||'نامشخص')+' · منبع: '+escapeHtml(firstFacts.dxy_source||'—')+'</div><div class="small">'+macroText+'</div>';
  if(!cards.length){
   host.innerHTML='<div class="empty">هنوز کارت معتبر از Worker دریافت نشده است؛ اتصال یا تازگی داده باید بررسی شود.</div>';
  }else{
