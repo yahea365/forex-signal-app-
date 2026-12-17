@@ -326,7 +326,7 @@ body[data-screen-theme="light-premium"] .elia-card-size-actions button{backgroun
  <div class="info" id="workspaceAgentStatus" aria-live="polite">در انتظار دریافت وضعیت Worker…</div>
  <div class="info" id="workspaceAgentContext">زمینه DXY و رویدادهای اقتصادی بااهمیت پس از دریافت داده نمایش داده می‌شود.</div>
  <div class="actions"><button class="btn secondary" id="workspaceAgentRefresh" type="button">به‌روزرسانی وضعیت و کارت‌ها</button></div>
- <h3 class="section">سیگنال‌های ACTIVE موتور اصلی ELIA QUANT</h3>
+ <h3 class="section">همه سیگنال‌های موتور اصلی ELIA QUANT · رده ۱ قوی، ۲ معتبر، ۳ در حال شکل‌گیری</h3>
  <div id="workspaceAgentSignalCards"><div class="empty">در انتظار چرخه تحلیل معتبر…</div></div>
  <h3 class="section">چهار خروجی مستقل برای هر جفت‌ارز</h3>
  <div id="workspaceAgentCards" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px">
@@ -526,7 +526,7 @@ function renderWorkspaceAgentHistory(history){
   const macroSummary='DXY: '+(macro.dxy_value??'—')+' · خبر HIGH: '+(macroEvents.map(x=>x.currency+' '+x.name).join('، ')||'—');
   const isCandidate=d.alert_type==='TYPE4_RESEARCH_CANDIDATE';
   const targets=Array.isArray(d.take_profits)?d.take_profits.slice(0,3):[];
-  const candidateLevels=isCandidate?'<div class="detail">ورود فرضی: '+esc(workspaceAgentPrice(d.entry,item.symbol))+' · حد ضرر: '+esc(workspaceAgentPrice(d.stop_loss,item.symbol))+'</div><div class="risk-levels">'+targets.map((v,i)=>'<span class="risk-item"><b>TP'+(i+1)+'</b><strong>'+esc(workspaceAgentPrice(v,item.symbol))+'</strong></span>').join('')+'</div>':'';
+  const candidateLevels=isCandidate?'<div class="detail">رده '+Number(d.tier_index||3)+' · '+esc(d.tier||'FORMING')+' · امتیاز شواهد '+esc(d.score??'—')+'/100</div><div class="detail">ورود فرضی: '+esc(workspaceAgentPrice(d.entry,item.symbol))+' · حد ضرر: '+esc(workspaceAgentPrice(d.stop_loss,item.symbol))+'</div><div class="risk-levels">'+targets.map((v,i)=>'<span class="risk-item"><b>TP'+(i+1)+'</b><strong>'+esc(workspaceAgentPrice(v,item.symbol))+'</strong></span>').join('')+'</div>':'';
   const protectionTargets=Array.isArray(d.take_profits)?d.take_profits.slice(0,3):[];
   const protectionLevels=!isCandidate?'<div class="detail">ورود سیگنال: '+esc(workspaceAgentPrice(d.entry,item.symbol))+' · حد ضرر: '+esc(workspaceAgentPrice(d.stop_loss,item.symbol))+'</div><div class="risk-levels">'+protectionTargets.map((v,i)=>'<span class="risk-item"><b>TP'+(i+1)+'</b><strong>'+esc(workspaceAgentPrice(v,item.symbol))+'</strong></span>').join('')+'</div>':'';
   const priceDetails=isCandidate?'':('<div class="detail">آخرین بسته‌شدن معتبر: '+esc(workspaceAgentPrice(d.current_price,item.symbol))+' · سود تقریبی نسبت به ورود: '+esc(d.profit_pips??'—')+' pip</div>');
@@ -541,12 +541,11 @@ async function loadWorkspaceAgent(force=false){
  if(!force&&Date.now()-workspaceAgentLoadedAt<20000)return;
  workspaceAgentBusy=true;
  try{
-  const [cards,latest,history]=await Promise.all([
+  const [cards,history]=await Promise.all([
    api('/api/quant/research-agent/cards'),
-   api('/api/quant/signals/latest'),
    api('/api/quant/research-agent/history?limit=100')
   ]);
-  renderWorkspaceAgentCards(cards,latest);
+  renderWorkspaceAgentCards(cards,null);
   renderWorkspaceAgentHistory(history);
   workspaceAgentLoadedAt=Date.now();
  }catch(e){
