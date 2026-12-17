@@ -84,7 +84,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: elia-quant-ci-${{ github.event.pull_request.head.ref || github.ref_name }}
+  group: elia-quant-ci-${{ github.event_name }}-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 
 permissions:
