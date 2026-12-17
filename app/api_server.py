@@ -31,7 +31,9 @@ from forecast_recommendations import statistical_recommendation, ai_recommendati
 from forecast_calibration import record_and_resolve  # noqa: E402
 from signal_engine_v2 import swing_risk_monitor  # noqa: E402
 from signal_engine_v1 import validate_bars, DataError  # noqa: E402
-from audit_store import record_scan, get_signal_history, get_scan_history, get_daily_signal_audit  # noqa: E402
+from audit_store import record_scan, get_signal_history, get_scan_history, get_daily_signal_audit, get_recent_signal_events  # noqa: E402
+from workspace_agent_store import save_workspace_agent_snapshot, get_workspace_agent_snapshot  # noqa: E402
+from workspace_agent_signal_history import record_workspace_agent_signals, get_workspace_agent_signal_history  # noqa: E402
 from tiingo_fx_stream import TiingoFxStream  # noqa: E402
 from tiingo_fx_adapter import TiingoError  # noqa: E402
 from tiingo_candle_manager import TiingoCandleManager  # noqa: E402
@@ -214,7 +216,8 @@ async def secure_api_boundary(request: Request, call_next):
                 # A dedicated service token may read only the two explicitly
                 # approved market-context endpoints. It cannot reach POST routes,
                 # user/account APIs, scans, or execution controls.
-                readonly_paths = {"/api/candles", "/api/market-context"}
+                readonly_paths = {"/api/candles", "/api/market-candles", "/api/market-context"}
+                agent_paths = {"/api/quant/research-agent/snapshot", "/api/quant/research-agent/signals"}
                 expected_readonly = os.environ.get("ELIA_QUANT_READONLY_TOKEN", "")
                 supplied_readonly = request.headers.get("x-elia-quant-readonly", "")
                 readonly_ok = (
@@ -224,7 +227,34 @@ async def secure_api_boundary(request: Request, call_next):
                     and bool(supplied_readonly)
                     and __import__("hmac").compare_digest(expected_readonly, supplied_readonly)
                 )
-                if readonly_ok:
+                expected_agent = os.environ.get("ELIA_RESEARCH_AGENT_TOKEN", "")
+                supplied_agent = request.headers.get("x-elia-research-agent", "")
+                agent_ok = (
+                    request.method == "GET"
+                    and path in agent_paths
+                    and bool(expected_agent)
+                    and bool(supplied_agent)
+                    and __import__("hmac").compare_digest(expected_agent, supplied_agent)
+                )
+                ingest_ok = (
+                    request.method == "POST"
+                    and path == "/api/quant/research-agent/ingest"
+                    and bool(os.environ.get("ELIA_RESEARCH_INGEST_TOKEN", ""))
+                    and bool(request.headers.get("x-elia-research-ingest", ""))
+                    and __import__("hmac").compare_digest(
+                        os.environ.get("ELIA_RESEARCH_INGEST_TOKEN", ""),
+                        request.headers.get("x-elia-research-ingest", ""),
+                    )
+                )
+                if path == "/api/quant/research-agent/ingest":
+                    if not ingest_ok:
+                        return _api_reject(401, "توکن اختصاصی دریافت کارت پژوهشی معتبر نیست.")
+                    request.state.auth_user = "elia-workspace-agent-ingest"
+                    request.state.auth_role = "research_ingest_only"
+                elif agent_ok:
+                    request.state.auth_user = "elia-forex-research-agent"
+                    request.state.auth_role = "read_only"
+                elif readonly_ok:
                     request.state.auth_user = "elia-quant-readonly"
                     request.state.auth_role = "read_only"
                 else:
@@ -861,29 +891,38 @@ def _accept_tiingo_candles(candles: dict[str, dict[str, list[dict[str, Any]]]]) 
 
 def _start_tiingo_stream() -> str:
     global _tiingo_stream, _tiingo_candles, _biquote_fx_feed
-    if not __import__("os").environ.get("TIINGO_API_TOKEN", "").strip():
-        with _tiingo_guard:
-            if _biquote_fx_feed is None:
-                _biquote_fx_feed = BiQuoteFxFeed(on_quote=_accept_tiingo_quote, on_candles=_accept_tiingo_candles)
-            try:
-                _biquote_fx_feed.start()
-            except Exception as exc:
-                return f"جریان جایگزین قیمت شروع نشد: {type(exc).__name__}"
-        return "کلید Tiingo موجود نیست؛ جریان زنده و کندل‌های بسته از BiQuote بدون کلید فعال شد."
+    has_tiingo = bool(__import__("os").environ.get("TIINGO_API_TOKEN", "").strip())
     with _tiingo_guard:
+        if _biquote_fx_feed is None:
+            # BiQuote supplements USDJPY even when Tiingo supplies EURUSD/GBPUSD.
+            # Without Tiingo, the same validated feed supplies all three pairs.
+            symbols = ("USDJPY",) if has_tiingo else ("EURUSD", "GBPUSD", "USDJPY")
+            _biquote_fx_feed = BiQuoteFxFeed(
+                on_quote=_accept_tiingo_quote,
+                on_candles=_accept_tiingo_candles,
+                symbols=symbols,
+            )
+        try:
+            _biquote_fx_feed.start()
+        except Exception as exc:
+            biquote_message = f"BiQuote supplemental feed unavailable: {type(exc).__name__}"
+        else:
+            biquote_message = "BiQuote USDJPY feed started." if has_tiingo else "BiQuote three-pair feed started."
+        if not has_tiingo:
+            return "کلید Tiingo تنظیم نشده است؛ قیمت و کندل‌های واقعی سه جفت‌ارز از BiQuote دریافت می‌شوند. " + biquote_message
         if _tiingo_stream is None:
             _tiingo_stream = TiingoFxStream(on_quote=_accept_tiingo_quote)
         try:
             _tiingo_stream.start()
         except TiingoError as exc:
-            return f"اتصال قیمت شروع نشد: {exc}"
+            return f"اتصال قیمت Tiingo شروع نشد؛ BiQuote همچنان مستقل اجرا می‌شود: {type(exc).__name__}. {biquote_message}"
         if _tiingo_candles is None:
             _tiingo_candles = TiingoCandleManager(on_candles=_accept_tiingo_candles)
         try:
             _tiingo_candles.start()
         except TiingoError as exc:
-            return f"جریان قیمت درخواست شد؛ دریافت کندل شروع نشد: {exc}"
-    return "درخواست WebSocket قیمت و دریافت دوره‌ای کندل‌ها ارسال شد؛ تا تأیید همه ورودی‌ها وضعیت WAIT حفظ می‌شود."
+            return f"جریان Tiingo برقرار شد؛ دریافت کندل Tiingo شروع نشد: {type(exc).__name__}. {biquote_message}"
+    return "Tiingo برای EURUSD/GBPUSD و BiQuote برای USDJPY فعال شدند؛ هر سری داده جداگانه اعتبارسنجی می‌شود. " + biquote_message
 
 
 def _stop_tiingo_stream() -> None:
@@ -1421,7 +1460,7 @@ def market_candles_data(symbol: str = "EURUSD", timeframe: str = "M15"):
     """Return validated closed candles for one independently selected chart."""
     symbol = symbol.upper().replace("/", "")
     timeframe = timeframe.upper()
-    if symbol not in ("EURUSD", "GBPUSD"):
+    if symbol not in ("EURUSD", "GBPUSD", "USDJPY"):
         raise HTTPException(status_code=400, detail="نماد پشتیبانی نمی‌شود.")
     if timeframe not in ("M5", "M15", "H1", "H4", "D1"):
         raise HTTPException(status_code=400, detail="بازه زمانی پشتیبانی نمی‌شود.")
@@ -1664,6 +1703,127 @@ def stop_scan():
     if worker and worker.is_alive() and worker is not __import__('threading').current_thread():
         worker.join(timeout=1.0)
     return {"active": False, "message": "اسکن متوقف شد. تاریخچه حفظ شده است."}
+
+@app.get("/api/quant/research-agent/snapshot")
+def research_agent_snapshot():
+    """Versioned, GET-only snapshot contract for the isolated research worker."""
+    with _lock:
+        snapshot = copy.deepcopy(_state.get("snapshot"))
+    if not isinstance(snapshot, dict):
+        snapshot = {"bars": {}, "quotes": {}, "news": {"status": "unknown"}}
+    bars = snapshot.get("bars") if isinstance(snapshot.get("bars"), dict) else {}
+    allowed_symbols = ("EURUSD", "GBPUSD", "USDJPY")
+    allowed_timeframes = ("M5", "M15", "H1", "H4", "D1")
+    clean_bars = {}
+    for symbol in allowed_symbols:
+        source_rows = bars.get(symbol) if isinstance(bars.get(symbol), dict) else {}
+        clean_bars[symbol] = {
+            timeframe: source_rows.get(timeframe, [])
+            for timeframe in allowed_timeframes
+            if isinstance(source_rows.get(timeframe, []), list)
+        }
+    context = {}
+    with _market_context_lock:
+        context = copy.deepcopy(_market_context_cache)
+    news_source = snapshot.get("news") if isinstance(snapshot.get("news"), dict) else {}
+    events = news_source.get("events") if isinstance(news_source.get("events"), list) else []
+    high_events = [
+        item for item in events
+        if isinstance(item, dict) and str(item.get("impact") or item.get("importance") or "").strip().upper() == "HIGH"
+    ]
+    news = {**news_source, "events": high_events, "filter": "HIGH_ONLY"}
+    dxy = snapshot.get("dxy") if isinstance(snapshot.get("dxy"), dict) else context.get("dxy")
+    return {
+        "contract_version": "elia-workspace-snapshot.v1",
+        "state": "AVAILABLE" if any(rows for per_symbol in clean_bars.values() for rows in per_symbol.values()) else "WAIT",
+        "snapshot": {
+            **snapshot, "bars": clean_bars, "dxy": dxy or {},
+            "news": news, "source": snapshot.get("source") or "ELIA_QUANT_READ_ONLY_SNAPSHOT",
+            "generated_at_ms": int(time.time() * 1000),
+        },
+        "execution_enabled": False,
+    }
+
+
+@app.get("/api/quant/research-agent/signals")
+def research_agent_signal_events(limit: int = 50):
+    """Expose durable signal events without triggering scans or enabling execution."""
+    try:
+        events = get_recent_signal_events(limit)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="تعداد رویداد نامعتبر است.")
+    items = events.get("items") or []
+    created = []
+    tier_map = {
+        "ACTIVE": ("STRONG", 1),
+        "READY_FOR_TEAM_REVIEW": ("VALID", 2),
+        "WATCHLIST": ("VALID", 2),
+        "RESEARCH_ONLY": ("FORMING", 3),
+        "OBSERVE_ONLY": ("FORMING", 3),
+    }
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        meta_state = str((item.get("payload") or {}).get("meta_state") or "ACTIVE").upper()
+        tier, tier_index = tier_map.get(meta_state, ("FORMING", 3))
+        created.append({
+            "id": item.get("id"), "symbol": item.get("symbol"),
+            "engine": item.get("mode"), "cycle": item.get("mode"),
+            "direction": item.get("direction"), "entry": item.get("entry"),
+            "stop_loss": item.get("stop_loss"), "take_profits": item.get("take_profits") or [],
+            "score": item.get("score"), "created_ms": item.get("recorded_at"),
+            "meta_state": meta_state, "tier": tier, "tier_index": tier_index,
+            "reason_codes": (item.get("payload") or {}).get("reason_codes") or [],
+            "execution_enabled": False,
+        })
+    with _lock:
+        last_updated = _state.get("updated_at")
+    return {
+        "contract_version": "elia-workspace-signals.v1",
+        "state": "AVAILABLE" if created else "NO_NEW_EVENTS",
+        "updated_at_ms": int(time.time() * 1000),
+        "summary": {"signals": len(created), "waiting": 0},
+        "signal_lifecycle": {"created": created},
+        "source": "ELIA_QUANT_DURABLE_SIGNAL_AUDIT",
+        "last_scan_at": last_updated,
+        "execution_enabled": False,
+    }
+
+
+@app.post("/api/quant/research-agent/ingest")
+def research_agent_ingest(payload: dict, request: Request):
+    """Persist only bounded research cards; this endpoint cannot write core signals."""
+    expected = __import__("os").environ.get("ELIA_RESEARCH_INGEST_TOKEN", "")
+    supplied = request.headers.get("x-elia-research-ingest", "")
+    if (not expected or not supplied
+            or not __import__("hmac").compare_digest(expected, supplied)):
+        raise HTTPException(status_code=401, detail="توکن دریافت کارت پژوهشی معتبر نیست.")
+    try:
+        result = save_workspace_agent_snapshot(payload)
+        history_result = record_workspace_agent_signals(payload)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)[:180])
+    return {"ok": True, **result, "history": history_result, "source": "ELIA_WORKSPACE_AGENT", "execution_enabled": False}
+
+
+@app.get("/api/quant/research-agent/cards")
+def research_agent_cards(symbol: str | None = None):
+    """Read the latest isolated research cards for the authenticated app user."""
+    try:
+        return get_workspace_agent_snapshot(symbol)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+@app.get("/api/quant/research-agent/history")
+def research_agent_signal_history(limit: int = 100, symbol: str | None = None):
+    """Return durable Workspace Agent signal cards and their TP/SL outcome reviews."""
+    if symbol is not None and symbol.upper() not in {"EURUSD", "GBPUSD", "USDJPY"}:
+        raise HTTPException(status_code=400, detail="نماد پشتیبانی نمی‌شود.")
+    try:
+        return get_workspace_agent_signal_history(limit, symbol)
+    except (TypeError, ValueError, OverflowError):
+        raise HTTPException(status_code=400, detail="پارامترهای تاریخچه نامعتبر است.")
+
 
 @app.get("/api/candles")
 def market_candles(symbol: str = "EURUSD", timeframe: str = "M15", limit: int = 100):
