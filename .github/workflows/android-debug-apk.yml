@@ -3,7 +3,7 @@ name: Build ELIA QUANT Online Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [main, feature/elia-forex-research-agent-staging-20261217]
+    branches: [main, feature/elia-forex-research-agent-staging-20261217, feature/elia-agent-cards-history-final-20261217]
     paths:
       - 'android-offline-shell/**'
       - 'app/static/**'
