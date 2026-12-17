@@ -141,7 +141,9 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                             reasons.append("ANTI_CHASING_ENTRY")
                             state = "WATCHLIST"
                         break
-            prepared.append({"symbol": symbol, "index": index, "signal": signal, "reasons": reasons, "decision": state})
+            prepared.append({"symbol": symbol, "index": index, "signal": signal, "reasons": reasons,
+                             "decision": state, "incomplete": list(incomplete),
+                             "effective_warnings": list(effective_warnings)})
         for i, left in enumerate(prepared):
             if left["decision"] == "REJECTED": continue
             a, ea = left["signal"], _number(left["signal"].get("entry"))
@@ -157,6 +159,8 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
         active = []
         for candidate in prepared:
             signal, state = candidate["signal"], candidate["decision"]
+            incomplete = list(candidate.get("incomplete") or [])
+            effective_warnings = list(candidate.get("effective_warnings") or [])
             reasons = list(dict.fromkeys(candidate["reasons"]))
             beta = _number(signal.get("beta"))
             if beta is None: beta = _number((signal.get("governance") or {}).get("beta"))
@@ -207,7 +211,7 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
             # remain visible and reduce the research risk budget; they do not prevent
             # promotion once the explicit quality checks pass.
             news_only_review = (
-                state == "REVIEW" and not incomplete
+                state == "REVIEW" and not incomplete and bool(effective_warnings)
                 and set(effective_warnings).issubset({"UNRESOLVED_HIGH_IMPACT_RELEASE"})
             )
             if state in ("ACCEPTED", "WATCHLIST") or news_only_review:
