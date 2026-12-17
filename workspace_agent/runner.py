@@ -7,7 +7,7 @@ from .data_provider import EliaQuantReadOnlyClient, DataProviderError
 from .engines import run_engines
 from .report import build_report
 from .store import ResearchStore
-from .telegram_delivery import send_research_report
+from .telegram_delivery import send_research_report, TelegramDeliveryError
 from .signal_sink import trigger_elia_quant_scan
 
 log=logging.getLogger("elia.workspace_agent")
@@ -108,7 +108,7 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                 delivery=sender(report)
             except Exception as exc:
                 errors.append(f"telegram_delivery:{type(exc).__name__}")
-                delivery={"status":"failed","error":type(exc).__name__}
+                delivery={"status":"failed","error":str(exc)[:180] if isinstance(exc,TelegramDeliveryError) else type(exc).__name__}
         else:
             delivery={"status":"suppressed_unchanged_or_rate_limited","new_signal_events":new_signal_events}
         store.save_report(run_id,delivery.get("status","unknown"),report,report_digest)
