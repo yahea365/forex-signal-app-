@@ -708,15 +708,19 @@ class ScalpBacktest:
             max_bars = max(1, self.cfg.timeout_minutes // 15)
             end = min(i+1+max_bars, len(m15))
             for j in range(i+1, end):
+                opn = float(m15["open"].iloc[j])
                 hi, lo = float(m15["high"].iloc[j]), float(m15["low"].iloc[j])
-                bid_high, bid_low = hi-half, lo-half
-                ask_high, ask_low = hi+half, lo+half
+                bid_open, bid_high, bid_low = opn-half, hi-half, lo-half
+                ask_open, ask_high, ask_low = opn+half, hi+half, lo+half
                 hit_sl = bid_low <= target.sl_price if buy else ask_high >= target.sl_price
                 hit_tp = bid_high >= target.tp_price if buy else ask_low <= target.tp_price
+                # A stop gapped through at the bar open is filled at the worse
+                # executable open, not optimistically at the requested stop.
+                stop_fill = min(target.sl_price, bid_open) if buy else max(target.sl_price, ask_open)
                 if hit_sl and hit_tp:
-                    outcome, exit_price = "SL", target.sl_price
+                    outcome, exit_price = "SL", stop_fill
                 elif hit_sl:
-                    outcome, exit_price = "SL", target.sl_price
+                    outcome, exit_price = "SL", stop_fill
                 elif hit_tp:
                     outcome, exit_price = "TP", target.tp_price
                 else:
