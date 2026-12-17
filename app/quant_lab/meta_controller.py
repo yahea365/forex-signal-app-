@@ -157,8 +157,11 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                             reasons.append("ANTI_CHASING_ENTRY_" + anti_health.get("status"))
                             signal.setdefault("soft_vetoes", []).append("ANTI_CHASING_ENTRY")
                         else:
-                            reasons.append("ANTI_CHASING_ENTRY")
-                            state = "WATCHLIST"
+                            # Late entry is an advisory risk condition, not a reason
+                            # to hide a potentially valid continuation candidate.
+                            veto_balancer.apply_soft_mode("ANTI_CHASING_ENTRY", signal, multiplier=0.5)
+                            reasons.append("ANTI_CHASING_ENTRY_REVIEW")
+                            signal.setdefault("soft_vetoes", []).append("ANTI_CHASING_ENTRY")
                         break
             prepared.append({"symbol": symbol, "index": index, "signal": signal, "reasons": reasons,
                              "decision": state, "incomplete": list(incomplete),
