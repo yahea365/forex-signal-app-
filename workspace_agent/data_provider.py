@@ -4,7 +4,7 @@ import json
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import Request, urlopen, build_opener, HTTPRedirectHandler
 from typing import Callable, Any
 
 class DataProviderError(RuntimeError):
@@ -12,7 +12,7 @@ class DataProviderError(RuntimeError):
 
 class EliaQuantReadOnlyClient:
     def __init__(self, base_url: str, token: str, timeout: float = 10.0,
-                 opener: Callable = urlopen, now_ms: Callable[[], int] | None = None):
+                 opener: Callable | None = None, now_ms: Callable[[], int] | None = None):
         self.base_url = base_url.rstrip("/")
         self.token = token
         self.timeout = timeout
