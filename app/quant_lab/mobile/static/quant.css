@@ -846,3 +846,5 @@ body[data-theme="light-premium"] .home-page-tile small{color:#60748d}
 .signal-card{border-radius:16px!important;padding:15px!important}
 .signal-card .signal-head strong{font-size:18px!important;font-weight:900!important}
 .signal-card .signal-grid span{font-size:14px!important;padding:8px!important;border-radius:9px!important;background:rgba(4,17,31,.45)!important}
+
+/* ELIA QUANT 1.4.1 signal-card and TP/SL history release build marker */
