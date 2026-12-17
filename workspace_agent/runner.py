@@ -126,7 +126,7 @@ def run_forever(settings: Settings | None=None) -> None:
     while True:
         try:
             result=run_once(settings)
-            log.info("Research run %s status=%s results=%s backtests=%s delivery=%s journal=%s",result["run_id"],result["status"],result["result_count"],result["backtest_count"],result["delivery"]["status"],result["journal"])
+            log.info("Research run %s status=%s results=%s backtests=%s delivery=%s errors=%s journal=%s",result["run_id"],result["status"],result["result_count"],result["backtest_count"],result["delivery"]["status"],result["errors"],result["journal"])
         except Exception:
             log.exception("Research cycle failed")
         time.sleep(settings.interval_seconds)
