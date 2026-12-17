@@ -7,51 +7,61 @@ from workspace_agent.signal_sink import SignalSinkError, fetch_elia_quant_signal
 
 class Response:
     status = 200
-    def __init__(self, payload): self.payload = payload
-    def __enter__(self): return self
-    def __exit__(self, *args): return False
-    def read(self, n=-1): return json.dumps(self.payload).encode("utf-8")
+    def __init__(self, payload):
+        self.payload = payload
+    def __enter__(self):
+        return self
+    def __exit__(self, *args):
+        return False
+    def read(self, n=-1):
+        return json.dumps(self.payload).encode("utf-8")
 
 
 def payload():
     return {
-        "state": "READY", "updated_at_ms": int(time.time() * 1000),
-        "summary": {"signals": 1, "waiting": 8},
-        "symbols": {"EURUSD": {"signals": []}},
-        "signal_lifecycle": {"created": [{
-            "id": "signal-001", "symbol": "EURUSD", "cycle": "SCALP",
-            "engine": "SCALP", "direction": "BUY", "entry": 1.08,
-            "stop_loss": 1.079, "take_profits": [1.082, 1.084],
-            "created_ms": int(time.time() * 1000),
-        }]},
+        "generated_at_ms": int(time.time() * 1000),
+        "strategy_version": "signal-engine-v4.0",
+        "source": "ELIA QUANT V4 + Meta-Controller",
+        "summary": {"signals": 1, "waiting": 11},
+        "signal_cards": [{
+            "symbol": "USDJPY", "horizon": "SCALP", "direction": "BUY",
+            "entry": 155.0, "stop_loss": 154.8, "take_profits": [155.2, 155.4],
+            "score": 88, "signal_id": "v4:usdjpy-scalp-001",
+            "meta_state": "ACTIVE", "execution_enabled": False,
+            "signal_candle_ts": int(time.time() * 1000) - 300000,
+        }],
+        "audit": {"new_signal_events": 1},
+        "ui_result": {"status": "SIGNALS"},
         "execution_enabled": False,
     }
 
 
-def test_signal_reader_uses_exact_authenticated_get_route():
+def test_signal_reader_uses_service_only_post_route_and_returns_active_signal_card():
     seen = []
     def opener(req, timeout):
-        seen.append((req.full_url, req.get_method(), req.get_header("X-elia-research-agent"), req.data))
+        seen.append((req.full_url, req.get_method(),
+                     req.get_header("X-elia-research-agent"), req.data))
         return Response(payload())
     result = fetch_elia_quant_signals(
-        "https://elia-quant.example/api/quant/research-agent/signals",
+        "https://elia-quant.example/api/research-agent/scan",
         "scoped-secret", opener=opener,
     )
     assert result["execution_enabled"] is False
+    assert result["summary"]["signals"] == 1
     assert result["audit"]["new_signal_events"] == 1
-    assert result["audit"]["created_signals"][0]["signal_id"] == "signal-001"
-    assert result["signal_cards"][0]["signal_id"] == "signal-001"
+    assert result["signal_cards"][0]["signal_id"] == "v4:usdjpy-scalp-001"
+    assert result["signal_cards"][0]["horizon"] == "SCALP"
     assert seen == [(
-        "https://elia-quant.example/api/quant/research-agent/signals",
-        "GET", "scoped-secret", None,
+        "https://elia-quant.example/api/research-agent/scan",
+        "POST", "scoped-secret", b"",
     )]
 
 
 @pytest.mark.parametrize("url", [
-    "http://elia-quant.example/api/quant/research-agent/signals",
-    "https://elia-quant.example/api/quant/signals/latest",
-    "https://elia-quant.example/api/quant/research-agent/signals?admin=true",
-    "https://user:pass@elia-quant.example/api/quant/research-agent/signals",
+    "http://elia-quant.example/api/research-agent/scan",
+    "https://elia-quant.example/api/quant/research-agent/signals",
+    "https://elia-quant.example/api/research-agent/scan?admin=true",
+    "https://user:pass@elia-quant.example/api/research-agent/scan",
 ])
 def test_signal_reader_rejects_non_exact_or_unsafe_urls(url):
     with pytest.raises(ValueError):
@@ -63,35 +73,30 @@ def test_signal_reader_rejects_response_that_claims_execution_enabled():
     data["execution_enabled"] = True
     with pytest.raises(SignalSinkError):
         fetch_elia_quant_signals(
-            "https://elia-quant.example/api/quant/research-agent/signals",
+            "https://elia-quant.example/api/research-agent/scan",
             "secret", opener=lambda *a, **k: Response(data),
         )
 
 
-def test_signal_reader_rejects_missing_lifecycle_contract():
+def test_signal_reader_rejects_missing_signal_card_contract():
     with pytest.raises(SignalSinkError):
         fetch_elia_quant_signals(
-            "https://elia-quant.example/api/quant/research-agent/signals",
+            "https://elia-quant.example/api/research-agent/scan",
             "secret", opener=lambda *a, **k: Response({"execution_enabled": False, "summary": {}}),
         )
 
 
-def test_signal_reader_drops_stale_or_incomplete_events():
+def test_signal_reader_drops_non_active_and_bad_price_geometry_cards():
     data = payload()
-    data["signal_lifecycle"]["created"][0]["created_ms"] = int(time.time() * 1000) - 600_000
+    data["signal_cards"].append({
+        **data["signal_cards"][0], "signal_id": "watch-only", "meta_state": "WATCHLIST"
+    })
+    data["signal_cards"].append({
+        **data["signal_cards"][0], "signal_id": "bad-geometry", "take_profits": [154.9]
+    })
     result = fetch_elia_quant_signals(
-        "https://elia-quant.example/api/quant/research-agent/signals",
+        "https://elia-quant.example/api/research-agent/scan",
         "secret", opener=lambda *a, **k: Response(data),
     )
-    assert result["audit"]["new_signal_events"] == 0
-    assert result["signal_cards"] == []
-
-
-def test_signal_reader_rejects_wrong_side_target_geometry():
-    data = payload()
-    data["signal_lifecycle"]["created"][0]["take_profits"] = [1.07]
-    result = fetch_elia_quant_signals(
-        "https://elia-quant.example/api/quant/research-agent/signals",
-        "secret", opener=lambda *a, **k: Response(data),
-    )
-    assert result["audit"]["new_signal_events"] == 0
+    assert len(result["signal_cards"]) == 1
+    assert result["signal_cards"][0]["signal_id"] == "v4:usdjpy-scalp-001"
