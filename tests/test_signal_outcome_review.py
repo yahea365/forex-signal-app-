@@ -49,3 +49,34 @@ def test_missing_historical_coverage_is_not_guessed():
 def test_no_post_signal_candles_remains_pending():
     result = review_signal_outcome(signal(), [candle(BASE, 1.1050, 1.1005)], "H1")
     assert result["status"] == "PENDING"
+
+def test_sell_signal_target_touch_is_reviewed():
+    sell = signal()
+    sell["side"] = "SELL"
+    sell["stop_loss"] = 1.1100
+    sell["result"]["take_profits"] = [1.0900, 1.0800, 1.0700]
+    result = review_signal_outcome(sell, [candle(BASE + 3_600_000, 1.0990, 1.0890)], "H1")
+    assert result["status"] == "TP1_HIT"
+
+
+def test_history_review_api_returns_outcome_contract(monkeypatch):
+    import sys
+    from pathlib import Path
+    from fastapi.testclient import TestClient
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+    import api_server
+
+    recorded = signal()
+    monkeypatch.setattr(api_server, "get_signal_history",
+                        lambda limit: {"items": [recorded], "count": 1, "persistent": True})
+    bars = [candle(BASE + 3_600_000, 1.1110, 1.1005)]
+    monkeypatch.setattr(api_server, "validate_bars", lambda raw, timeframe, now: bars)
+    monkeypatch.setattr(api_server, "_state", {"snapshot": {"bars": {"EURUSD": {"H1": []}}}})
+    monkeypatch.setenv("FX_ALLOWED_HOSTS", "agent.example.test")
+    client = TestClient(api_server.app, base_url="https://agent.example.test")
+    response = client.get("/api/history/review?limit=10")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["items"][0]["review"]["status"] == "TP1_HIT"
+    assert payload["execution_result_confirmed"] is False
