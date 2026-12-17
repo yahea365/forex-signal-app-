@@ -1362,7 +1362,8 @@ def providers_status():
             "source": quote.get("source") if isinstance(quote.get("source"), str) else None,
         }
     fresh_symbols = [symbol for symbol, item in quote_checks.items() if item["fresh_and_valid"]]
-    quote_data_state = ("both_pairs_fresh" if len(fresh_symbols) == 2 else
+    quote_data_state = ("all_three_pairs_fresh" if len(fresh_symbols) == 3 else
+                        "two_pairs_fresh" if len(fresh_symbols) == 2 else
                         "one_pair_fresh" if len(fresh_symbols) == 1 else "no_fresh_quotes")
     providers = {"prices": tiingo, "dxy": dxy, "news": news}
     configured_count = sum(bool(x["configured"]) for x in providers.values())
