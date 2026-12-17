@@ -31,7 +31,7 @@ class EliaQuantReadOnlyClient:
         self.token = token
         self.timeout = timeout
         self.opener = opener or _safe_open
-        self.now_ms = now_ms or (lambda: int(time.time() * 1000))
+        self.now_ms = now_ms or (lambda: int(time.time() * 1000))\n        self._snapshot_cache: dict | None = None
         parsed = urlsplit(self.base_url)
         if parsed.scheme != "https" and parsed.hostname not in {"localhost", "127.0.0.1"}:
             raise ValueError("HTTPS is required for the ELIA QUANT read-only API.")
@@ -41,13 +41,13 @@ class EliaQuantReadOnlyClient:
             raise ValueError("ELIA QUANT read-only service token is required.")
 
     def _get(self, path: str, params: dict[str, Any] | None = None) -> dict:
-        if path not in {"/api/market-candles", "/api/market-context"}:
+        if path not in {"/api/quant/research-agent/snapshot", "/api/quant/research-agent/signals"}:
             raise ValueError("Endpoint is not on the ELIA QUANT read-only allowlist.")
         query = urlencode(params or {})
         url = self.base_url + path + (("?" + query) if query else "")
         req = Request(
             url,
-            headers={"Accept": "application/json", "X-Elia-Quant-Readonly": self.token},
+            headers={"Accept": "application/json", "X-Elia-Research-Agent": self.token},
             method="GET",
         )
         try:
@@ -69,6 +69,18 @@ class EliaQuantReadOnlyClient:
             raise DataProviderError("ELIA QUANT read-only response unexpectedly enabled execution.")
         return data
 
+    def _snapshot(self) -> dict:
+        if self._snapshot_cache is None:
+            payload = self._get("/api/quant/research-agent/snapshot")
+            snapshot = payload.get("snapshot")
+            if not isinstance(snapshot, dict) or not isinstance(snapshot.get("bars"), dict):
+                raise DataProviderError("ELIA QUANT did not return a validated market snapshot.")
+            if payload.get("execution_enabled") is True or snapshot.get("execution_enabled") is True:
+                raise DataProviderError("ELIA QUANT snapshot unexpectedly enabled execution.")
+            self._snapshot_cache = {**snapshot, "updated_at_ms": payload.get("updated_at_ms"),
+                                    "source": payload.get("source") or snapshot.get("source")}
+        return self._snapshot_cache
+
     def candles(self, symbol: str, timeframe: str, limit: int = 300) -> dict:
         symbol = symbol.upper()
         timeframe = timeframe.upper()
@@ -78,18 +90,11 @@ class EliaQuantReadOnlyClient:
             raise DataProviderError(f"{symbol} is not in the supported three-pair universe.")
         if timeframe not in {"M5", "M15", "H1", "H4", "D1"}:
             raise ValueError("Unsupported timeframe.")
-        payload = self._get("/api/market-candles", {
-            "symbol": symbol, "timeframe": timeframe,
-            "limit": max(30, min(500, int(limit))),
-        })
-        if payload.get("valid") is not True or str(payload.get("symbol") or "").upper() != symbol:
-            message = str(payload.get("message") or "No validated candle series was returned.")
-            raise DataProviderError(message[:180])
-        if str(payload.get("timeframe") or timeframe).upper() != timeframe:
-            raise DataProviderError("ELIA QUANT returned a different timeframe.")
-        rows = payload.get("candles")
+        snapshot = self._snapshot()
+        frames = snapshot.get("bars", {}).get(symbol)
+        rows = frames.get(timeframe) if isinstance(frames, dict) else None
         if not isinstance(rows, list) or len(rows) < 30:
-            raise DataProviderError(f"Insufficient validated {symbol} {timeframe} candles.")
+            raise DataProviderError(f"Insufficient validated {symbol} {timeframe} candles in ELIA QUANT snapshot.")
         clean = []
         previous = 0
         for row in rows[-max(30, min(500, int(limit))):]:
@@ -115,16 +120,14 @@ class EliaQuantReadOnlyClient:
             raise DataProviderError("Insufficient closed candles after validation.")
         return {
             "symbol": symbol, "timeframe": timeframe, "candles": clean,
-            "source": str(payload.get("source") or "ELIA_QUANT_VALIDATED_CANDLES"),
+            "source": str(snapshot.get("source") or "ELIA_QUANT_VALIDATED_CANDLES"),
             "pip_size": pip_size, "last_candle_at": clean[-1]["ts"],
         }
 
     def market_context(self) -> dict:
-        payload = self._get("/api/market-context")
-        if payload.get("read_only") is not True:
-            raise DataProviderError("ELIA QUANT market context did not confirm read-only mode.")
-        dxy = payload.get("dxy") if isinstance(payload.get("dxy"), dict) else {}
-        news_source = payload.get("news") if isinstance(payload.get("news"), dict) else {}
+        snapshot = self._snapshot()
+        dxy = snapshot.get("dxy") if isinstance(snapshot.get("dxy"), dict) else {}
+        news_source = snapshot.get("news") if isinstance(snapshot.get("news"), dict) else {}
         events = news_source.get("events") if isinstance(news_source.get("events"), list) else []
         high_events = [
             event for event in events
@@ -132,9 +135,7 @@ class EliaQuantReadOnlyClient:
             and str(event.get("impact") or event.get("importance") or "").strip().upper() == "HIGH"
         ]
         news = {**news_source, "events": high_events, "filter": "HIGH_ONLY"}
-        macro_source = payload.get("economic_indicators") if isinstance(payload.get("economic_indicators"), dict) else (
-            payload.get("forex_calendar") if isinstance(payload.get("forex_calendar"), dict) else {}
-        )
+        macro_source = snapshot.get("economic_indicators") if isinstance(snapshot.get("economic_indicators"), dict) else news_source
         macro_events = macro_source.get("events") if isinstance(macro_source.get("events"), list) else []
         high_macro = [
             event for event in macro_events
@@ -144,6 +145,6 @@ class EliaQuantReadOnlyClient:
         economic_indicators = {**macro_source, "events": high_macro, "filter": "HIGH_ONLY"}
         return {
             "dxy": dxy, "news": news, "economic_indicators": economic_indicators,
-            "source": payload.get("source") or "ELIA_QUANT_MARKET_CONTEXT",
+            "source": snapshot.get("source") or "ELIA_QUANT_VALIDATED_MARKET_SNAPSHOT",
             "read_only": True, "execution_enabled": False,
         }
