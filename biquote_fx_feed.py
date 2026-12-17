@@ -10,7 +10,7 @@ BASE = "https://biquote.io"
 SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY")
 PIP_SIZE = {"EURUSD": 0.0001, "GBPUSD": 0.0001, "USDJPY": 0.01}
 PRICE_BOUNDS = {"EURUSD": (0.5, 2.0), "GBPUSD": (0.5, 3.0), "USDJPY": (50.0, 300.0)}
-MAX_SPREAD_PIPS = {"EURUSD": 2.0, "GBPUSD": 2.5, "USDJPY": 3.0}
+MAX_SPREAD_PIPS = {"EURUSD": 0.8, "GBPUSD": 1.2, "USDJPY": 2.0}
 FRAMES = {"M5": ("5m", 300_000), "M15": ("15m", 900_000),
           "H1": ("1h", 3_600_000), "H4": ("4h", 14_400_000),
           "D1": ("1d", 86_400_000)}
