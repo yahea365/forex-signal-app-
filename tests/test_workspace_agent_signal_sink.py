@@ -30,6 +30,8 @@ def payload():
              "execution_enabled":False},
             {"signal_id":"missing-meta","engine":"SCALP","direction":"BUY","entry":155.0,
              "stop_loss":154.8,"take_profits":[155.2],"execution_enabled":False},
+            {"signal_id":"forming-no-levels","engine":"REVERSAL","direction":"BUY",
+             "meta_decision":{"state":"RESEARCH_ONLY"},"execution_enabled":False},
         ]}}}
 
 
@@ -42,7 +44,7 @@ def test_signal_reader_uses_scoped_get_route_and_returns_demo_tiers():
         "scoped-secret",opener=opener)
     assert result["execution_enabled"] is False
     assert result["summary"]["signals"]==1
-    assert result["audit"]["new_signal_events"]==2
+    assert result["audit"]["new_signal_events"]==3
     assert result["signal_cards"][0]["signal_id"]=="v4:usdjpy-scalp-001"
     assert result["signal_cards"][0]["horizon"]=="SCALP"
     assert result["signal_cards"][0]["tier"]=="STRONG"
@@ -50,6 +52,9 @@ def test_signal_reader_uses_scoped_get_route_and_returns_demo_tiers():
     assert result["signal_cards"][1]["signal_id"]=="watch-only"
     assert result["signal_cards"][1]["tier"]=="VALID"
     assert result["signal_cards"][1]["tier_index"]==2
+    assert result["signal_cards"][2]["signal_id"]=="forming-no-levels"
+    assert result["signal_cards"][2]["tier"]=="FORMING"
+    assert result["signal_cards"][2]["entry"] is None
     assert seen==[("https://elia-quant.example/api/quant/research-agent/signals","GET","scoped-secret",None)]
 
 
@@ -80,8 +85,8 @@ def test_signal_reader_rejects_missing_signal_contract():
 def test_signal_reader_keeps_watchlist_but_drops_bad_geometry_and_missing_meta():
     result=fetch_elia_quant_signals("https://elia-quant.example/api/quant/research-agent/signals",
         "secret",opener=lambda *a,**k:Response(payload()))
-    assert len(result["signal_cards"])==2
-    assert {x["signal_id"] for x in result["signal_cards"]}=={"v4:usdjpy-scalp-001","watch-only"}
+    assert len(result["signal_cards"])==3
+    assert {x["signal_id"] for x in result["signal_cards"]}=={"v4:usdjpy-scalp-001","watch-only","forming-no-levels"}
 
 
 def test_signal_reader_accepts_at_most_three_targets():
@@ -89,7 +94,7 @@ def test_signal_reader_accepts_at_most_three_targets():
     data["symbols"]["USDJPY"]["signals"][0]["take_profits"]=[155.2,155.4,155.6]
     result=fetch_elia_quant_signals("https://elia-quant.example/api/quant/research-agent/signals",
         "secret",opener=lambda *a,**k:Response(data))
-    assert len(result["signal_cards"])==2
+    assert len(result["signal_cards"])==3
     active=next(x for x in result["signal_cards"] if x["signal_id"]=="v4:usdjpy-scalp-001")
     assert len(active["take_profits"])==3
 
@@ -97,7 +102,7 @@ def test_signal_reader_accepts_at_most_three_targets():
     data["symbols"]["USDJPY"]["signals"][0]["take_profits"]=[155.2,155.4,155.6,155.8]
     result=fetch_elia_quant_signals("https://elia-quant.example/api/quant/research-agent/signals",
         "secret",opener=lambda *a,**k:Response(data))
-    assert [x["signal_id"] for x in result["signal_cards"]]==["watch-only"]
+    assert {x["signal_id"] for x in result["signal_cards"]}=={"watch-only","forming-no-levels"}
 
 
 def test_signal_reader_rejects_stale_or_future_result():
