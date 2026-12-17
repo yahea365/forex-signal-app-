@@ -52,7 +52,7 @@
 - ELIA_AGENT_INTERVAL_SECONDS=60
 - ELIA_AGENT_SIGNAL_SINK_ENABLED=true
 - ELIA_QUANT_SIGNAL_SINK_URL=https://elia-quant-1-3-7-staging-production.up.railway.app/api/quant/research-agent/signals
-- ELIA_QUANT_SIGNAL_SINK_TOKEN: متناظر با ELIA_RESEARCH_AGENT_TOKEN سرویس API؛ فقط GET سیگنال.
+- ELIA_QUANT_SIGNAL_SINK_TOKEN دیگر مصرف نمی‌شود؛ دریافت سیگنال از همان ELIA_QUANT_READONLY_TOKEN استفاده می‌کند، چون API این توکن را فقط برای GET snapshot و GET signals می‌پذیرد.
 - ELIA_AGENT_CARDS_SINK_ENABLED=true
 - ELIA_QUANT_CARDS_SINK_URL=https://elia-quant-1-3-7-staging-production.up.railway.app/api/quant/research-agent/ingest
 - ELIA_QUANT_CARDS_SINK_TOKEN: متناظر با ELIA_RESEARCH_INGEST_TOKEN سرویس API؛ فقط POST کارت.
@@ -61,7 +61,7 @@
 
 ## متغیرهای سرویس ELIA QUANT staging
 - ELIA_QUANT_READONLY_TOKEN: توکن GET snapshot.
-- ELIA_RESEARCH_AGENT_TOKEN: توکن اختصاصی GET سیگنال.
+- ELIA_QUANT_READONLY_TOKEN: توکن مشترک دو مسیر GET snapshot و GET signals؛ هیچ مجوز POST یا سفارش ندارد.
 - ELIA_RESEARCH_INGEST_TOKEN: توکن اختصاصی POST کارت.
 - FX_DEPLOYMENT_MODE و host/origin allowlist مطابق تنظیمات staging حفظ می‌شوند.
 
