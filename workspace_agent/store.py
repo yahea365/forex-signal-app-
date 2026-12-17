@@ -182,7 +182,7 @@ class ResearchStore:
             rows=db.execute(
                 "SELECT signal_id,payload_json FROM signal_delivery_outbox "
                 "WHERE status='PENDING' AND created_at_ms>=? ORDER BY created_at_ms,signal_id LIMIT ?",
-                (now-300_000,max(1,min(10,int(limit)))),
+                (now-300_000,max(1,min(36,int(limit)))),
             ).fetchall()
         cards=[]
         for signal_id,payload in rows:
