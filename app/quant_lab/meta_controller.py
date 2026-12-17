@@ -8,6 +8,7 @@ from typing import Any
 from .quality_governance import VetoBalancer, PromotionRule
 HARD_VETOES = {"INVALID_DIRECTION", "INVALID_ENTRY", "INVALID_STOP", "INVALID_TARGETS", "INVALID_PRICE_DATA", "USDJPY_CALCULATION_QUARANTINE"}
 COUNTERFACTUAL_ONLY_VETOES = {"REGIME_ENGINE_MISMATCH"}
+ADVISORY_WARNINGS = {"LOW_LIQUIDITY_SESSION", "STRONG_MTF_OPPOSITION", "UNRESOLVED_HIGH_IMPACT_RELEASE", "SPREAD_CONSUMES_RISK_BUDGET"}
 def _number(value: Any) -> float | None:
     try:
         result = float(value)
@@ -80,6 +81,10 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
             effective_warnings = []
             soft_vetoes = list(signal.get("soft_vetoes") or [])
             reasons = list(hard) + list(incomplete)
+            if "HIGH_MODEL_UNCERTAINTY_REVIEW" in incomplete:
+                veto_balancer.apply_soft_mode("HIGH_MODEL_UNCERTAINTY", signal, multiplier=0.5)
+                soft_vetoes.append("HIGH_MODEL_UNCERTAINTY")
+                incomplete = [x for x in incomplete if x != "HIGH_MODEL_UNCERTAINTY_REVIEW"]
             for warning in warnings:
                 if str(warning) in HARD_VETOES:
                     if str(warning) not in hard:
@@ -91,6 +96,12 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                     if str(warning) not in diagnostic:
                         diagnostic.append(str(warning))
                     reasons.append(str(warning) + "_COUNTERFACTUAL_ONLY")
+                    continue
+                if str(warning) in ADVISORY_WARNINGS:
+                    veto_balancer.apply_soft_mode(str(warning), signal, multiplier=0.5)
+                    if str(warning) not in soft_vetoes:
+                        soft_vetoes.append(str(warning))
+                    reasons.append(str(warning))
                     continue
                 health = veto_health.get(str(warning), {})
                 veto_status = str(health.get("status") or "OK").upper()
