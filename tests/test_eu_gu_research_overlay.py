@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from app.quant_lab.eu_gu_research_overlay import analyze_eu_gu_overlay
 
 
-def _bars(count=100, start=1.0800, step=0.00012, frame_ms=3_600_000, start_ms=1_800_000_000_000):
+def _bars(count=100, start=1.0800, step=0.00012, frame_ms=3_600_000, start_ms=1_799_000_000_000):
     rows = []
     price = start
     for i in range(count):
@@ -89,3 +89,49 @@ def test_invalid_quote_returns_wait_without_signals():
     result = analyze_eu_gu_overlay(market, {})
     assert result["state"] == "WAIT"
     assert result["signals"] == []
+
+
+
+def test_session_breakout_uses_closed_local_session_bars_with_dst_timezone():
+    london = ZoneInfo("Europe/London")
+    now = datetime(2026, 7, 1, 10, 30, tzinfo=london)
+    market = _market("EURUSD")
+    rows = []
+    first = datetime(2026, 7, 1, 8, 0, tzinfo=london)
+    price = 1.09
+    for i in range(10):
+        stamp = first + timedelta(minutes=15 * i)
+        close = price + 0.0001
+        rows.append(SimpleNamespace(
+            time=str(int(stamp.timestamp() * 1000)), open=price,
+            high=max(price, close) + 0.00005,
+            low=min(price, close) - 0.00005, close=close, volume=None,
+        ))
+        price = close
+    rows[-1].close = max(row.high for row in rows[:-1]) + 0.0002
+    rows[-1].high = rows[-1].close + 0.00005
+    market.m15 = rows
+    result = analyze_eu_gu_overlay(market, {"now_ms": int(now.timestamp() * 1000)})
+    session = result["motors"]["SESSION_BREAKOUT"]
+    assert session["available"] is True
+    assert session["score"] == 0.75
+    assert session["session"]["timezone"] == "Europe/London"
+
+
+def test_generated_pair_candidate_has_directionally_valid_stops_and_targets():
+    market = _market("EURUSD")
+    rows = _bars(40)
+    rows[-1].close = max(x.high for x in rows[-21:-1]) + 0.0002
+    rows[-1].high = rows[-1].close + 0.0001
+    market.h1 = rows
+    result = analyze_eu_gu_overlay(market, {"now_ms": 1_800_000_000_000})
+    candidates = [x for x in result["signals"] if x["motor_id"] == "EURUSD-BREAKOUT"]
+    assert candidates
+    signal = candidates[0]
+    assert signal["price_decimals"] == 5
+    assert signal["pip_size"] == 0.0001
+    if signal["direction"] == "BUY":
+        assert signal["stop_loss"] < signal["entry"] < signal["take_profits"][0]
+    else:
+        assert signal["take_profits"][0] < signal["entry"] < signal["stop_loss"]
+    assert signal["execution_enabled"] is False
