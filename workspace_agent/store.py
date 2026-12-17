@@ -21,7 +21,7 @@ class ResearchStore:
             CREATE TABLE IF NOT EXISTS candles(symbol TEXT NOT NULL,timeframe TEXT NOT NULL,ts INTEGER NOT NULL,source TEXT NOT NULL,ohlc_json TEXT NOT NULL,PRIMARY KEY(symbol,timeframe,ts));
             CREATE TABLE IF NOT EXISTS engine_results(id INTEGER PRIMARY KEY AUTOINCREMENT,run_id INTEGER NOT NULL REFERENCES runs(id),engine_id TEXT NOT NULL,symbol TEXT NOT NULL,horizon TEXT NOT NULL,status TEXT NOT NULL,evidence_state TEXT NOT NULL,result_json TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS idx_engine_symbol ON engine_results(symbol,engine_id,id);
-            CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY AUTOINCREMENT,run_id INTEGER NOT NULL REFERENCES runs(id),created_at_ms INTEGER NOT NULL,delivery_status TEXT NOT NULL,message TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY AUTOINCREMENT,run_id INTEGER NOT NULL REFERENCES runs(id),created_at_ms INTEGER NOT NULL,delivery_status TEXT NOT NULL,message TEXT NOT NULL);\n            CREATE TABLE IF NOT EXISTS backtests(id INTEGER PRIMARY KEY AUTOINCREMENT,run_id INTEGER NOT NULL REFERENCES runs(id),symbol TEXT NOT NULL,timeframe TEXT NOT NULL,result_json TEXT NOT NULL);
             """)
     def start_run(self, details: dict) -> int:
         with self._connect() as db:
@@ -35,7 +35,7 @@ class ResearchStore:
         with self._connect() as db:
             db.executemany("INSERT INTO engine_results(run_id,engine_id,symbol,horizon,status,evidence_state,result_json) VALUES(?,?,?,?,?,?,?)",
                 [(run_id,r["engine_id"],r["symbol"],r["horizon"],r["status"],r["evidence_state"],json.dumps(r,ensure_ascii=False,separators=(",",":"))) for r in results])
-    def finish_run(self, run_id: int, status: str, details: dict) -> None:
+    def save_backtests(self, run_id: int, results: list[dict]) -> None:\n        with self._connect() as db:\n            db.executemany("INSERT INTO backtests(run_id,symbol,timeframe,result_json) VALUES(?,?,?,?)",\n                [(run_id,r["symbol"],r["timeframe"],json.dumps(r,ensure_ascii=False,separators=(",",":"))) for r in results])\n    def finish_run(self, run_id: int, status: str, details: dict) -> None:
         with self._connect() as db:
             db.execute("UPDATE runs SET finished_at_ms=?,status=?,details_json=? WHERE id=?",
                 (int(time.time()*1000),status,json.dumps(details,ensure_ascii=False),run_id))
@@ -47,5 +47,5 @@ class ResearchStore:
         with self._connect() as db:
             return {"runs":db.execute("SELECT COUNT(*) FROM runs").fetchone()[0],
                     "candles":db.execute("SELECT COUNT(*) FROM candles").fetchone()[0],
-                    "engine_results":db.execute("SELECT COUNT(*) FROM engine_results").fetchone()[0],
+                    "engine_results":db.execute("SELECT COUNT(*) FROM engine_results").fetchone()[0],\n                    "backtests":db.execute("SELECT COUNT(*) FROM backtests").fetchone()[0],
                     "last_run":db.execute("SELECT id,status,finished_at_ms FROM runs ORDER BY id DESC LIMIT 1").fetchone()}
