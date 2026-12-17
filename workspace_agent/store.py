@@ -226,7 +226,31 @@ class ResearchStore:
         frame_by_horizon={"SCALP":"M5","SWING":"H1","MULTI_DAY":"H4","REVERSAL":"H1"}
         active_ids=set()
         with self._connection() as db:
-            for signal in active_signals or []:
+            signals_to_review = list(active_signals or [])
+            supplied_ids = {str(x.get("signal_id") or "").strip() for x in signals_to_review if isinstance(x,dict)}
+            # Continue tracking earlier Workspace Agent candidates after they leave the latest candidate list.
+            pending_rows = db.execute(
+                "SELECT review_json FROM signal_outcome_reviews WHERE terminal=0 ORDER BY updated_at_ms DESC LIMIT 1000"
+            ).fetchall()
+            for (raw_pending,) in pending_rows:
+                try:
+                    pending = json.loads(raw_pending)
+                except (TypeError, ValueError):
+                    continue
+                pending_id = str(pending.get("signal_id") or "").strip()
+                if (not pending_id or pending_id in supplied_ids
+                        or not pending_id.startswith(("demo:", "type4:"))
+                        or not pending.get("signal_created_ms")):
+                    continue
+                signals_to_review.append({
+                    "signal_id": pending_id, "symbol": pending.get("symbol"),
+                    "direction": pending.get("direction"), "horizon": pending.get("horizon"),
+                    "entry": pending.get("entry"), "stop_loss": pending.get("stop_loss"),
+                    "take_profits": pending.get("take_profits") or [],
+                    "signal_created_ms": pending.get("signal_created_ms"),
+                })
+                supplied_ids.add(pending_id)
+            for signal in signals_to_review:
                 if not isinstance(signal,dict):
                     continue
                 signal_id=str(signal.get("signal_id") or "").strip()
@@ -347,7 +371,7 @@ class ResearchStore:
                 review.update({"signal_id":signal_id,"symbol":symbol,"direction":side,
                     "horizon":horizon,"entry":entry,"stop_loss":stop,"take_profits":targets,
                     "highest_target_reached":int(highest or 0),"terminal":bool(terminal),
-                    "updated_at_ms":now,"execution_enabled":False})
+                    "updated_at_ms":now,"signal_created_ms":created or None,"execution_enabled":False})
                 db.execute("""
                     INSERT INTO signal_outcome_reviews(signal_id,symbol,timeframe,status,highest_target,
                         last_checked_bar_ts,terminal,review_json,updated_at_ms)
