@@ -890,29 +890,38 @@ def _accept_tiingo_candles(candles: dict[str, dict[str, list[dict[str, Any]]]]) 
 
 def _start_tiingo_stream() -> str:
     global _tiingo_stream, _tiingo_candles, _biquote_fx_feed
-    if not __import__("os").environ.get("TIINGO_API_TOKEN", "").strip():
-        with _tiingo_guard:
-            if _biquote_fx_feed is None:
-                _biquote_fx_feed = BiQuoteFxFeed(on_quote=_accept_tiingo_quote, on_candles=_accept_tiingo_candles)
-            try:
-                _biquote_fx_feed.start()
-            except Exception as exc:
-                return f"جریان جایگزین قیمت شروع نشد: {type(exc).__name__}"
-        return "کلید Tiingo موجود نیست؛ جریان زنده و کندل‌های بسته از BiQuote بدون کلید فعال شد."
+    has_tiingo = bool(__import__("os").environ.get("TIINGO_API_TOKEN", "").strip())
     with _tiingo_guard:
+        if _biquote_fx_feed is None:
+            # BiQuote supplements USDJPY even when Tiingo supplies EURUSD/GBPUSD.
+            # Without Tiingo, the same validated feed supplies all three pairs.
+            symbols = ("USDJPY",) if has_tiingo else ("EURUSD", "GBPUSD", "USDJPY")
+            _biquote_fx_feed = BiQuoteFxFeed(
+                on_quote=_accept_tiingo_quote,
+                on_candles=_accept_tiingo_candles,
+                symbols=symbols,
+            )
+        try:
+            _biquote_fx_feed.start()
+        except Exception as exc:
+            biquote_message = f"BiQuote supplemental feed unavailable: {type(exc).__name__}"
+        else:
+            biquote_message = "BiQuote USDJPY feed started." if has_tiingo else "BiQuote three-pair feed started."
+        if not has_tiingo:
+            return "کلید Tiingo تنظیم نشده است؛ قیمت و کندل‌های واقعی سه جفت‌ارز از BiQuote دریافت می‌شوند. " + biquote_message
         if _tiingo_stream is None:
             _tiingo_stream = TiingoFxStream(on_quote=_accept_tiingo_quote)
         try:
             _tiingo_stream.start()
         except TiingoError as exc:
-            return f"اتصال قیمت شروع نشد: {exc}"
+            return f"اتصال قیمت Tiingo شروع نشد؛ BiQuote همچنان مستقل اجرا می‌شود: {type(exc).__name__}. {biquote_message}"
         if _tiingo_candles is None:
             _tiingo_candles = TiingoCandleManager(on_candles=_accept_tiingo_candles)
         try:
             _tiingo_candles.start()
         except TiingoError as exc:
-            return f"جریان قیمت درخواست شد؛ دریافت کندل شروع نشد: {exc}"
-    return "درخواست WebSocket قیمت و دریافت دوره‌ای کندل‌ها ارسال شد؛ تا تأیید همه ورودی‌ها وضعیت WAIT حفظ می‌شود."
+            return f"جریان Tiingo برقرار شد؛ دریافت کندل Tiingo شروع نشد: {type(exc).__name__}. {biquote_message}"
+    return "Tiingo برای EURUSD/GBPUSD و BiQuote برای USDJPY فعال شدند؛ هر سری داده جداگانه اعتبارسنجی می‌شود. " + biquote_message
 
 
 def _stop_tiingo_stream() -> None:
