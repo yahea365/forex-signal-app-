@@ -17,9 +17,12 @@ def _analysis(decision="REJECTED"):
 
 def test_single_quote_above_target_is_mark_only_not_a_proven_tp(tmp_path):
     db=str(tmp_path/"observer.sqlite3")
-    result=record_candidates(_analysis("REJECTED"),"scan-a",db)
+    analysis=_analysis("REJECTED")
+    created=1_700_000_000_000
+    analysis["meta_governance"]["decisions"][0]["created_ms"]=created
+    result=record_candidates(analysis,"scan-a",db)
     assert result["recorded"]==1
-    now=1_100_060
+    now=created+60_000
     update=update_counterfactuals({"now_ms":now,"quotes":{"EURUSD":{
         "bid":1.1021,"ask":1.1022,"ts":now-1000,"source":"TEST_BID_ASK"
     }}},db)
@@ -35,8 +38,11 @@ def test_single_quote_above_target_is_mark_only_not_a_proven_tp(tmp_path):
 
 def test_single_quote_below_stop_is_mark_only_not_a_proven_sl(tmp_path):
     db=str(tmp_path/"observer.sqlite3")
-    record_candidates(_analysis("WATCHLIST"),"scan-b",db)
-    now=1_100_060
+    analysis=_analysis("WATCHLIST")
+    created=1_700_000_000_000
+    analysis["meta_governance"]["decisions"][0]["created_ms"]=created
+    record_candidates(analysis,"scan-b",db)
+    now=created+60_000
     update=update_counterfactuals({"now_ms":now,"quotes":{"EURUSD":{
         "bid":1.0979,"ask":1.0980,"ts":now-1000,"source":"TEST_BID_ASK"
     }}},db)
