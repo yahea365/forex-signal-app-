@@ -182,6 +182,10 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                     right["effective_warnings"].append(hedge_warning)
                     veto_balancer.apply_soft_mode(hedge_warning, a, multiplier=0.5)
                     veto_balancer.apply_soft_mode(hedge_warning, b, multiplier=0.5)
+                    for candidate_signal in (a, b):
+                        markers=candidate_signal.setdefault("soft_vetoes", [])
+                        if hedge_warning not in markers:
+                            markers.append(hedge_warning)
                     left["decision"] = right["decision"] = "REVIEW"
         active = []
         for candidate in prepared:
