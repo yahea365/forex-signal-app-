@@ -386,12 +386,14 @@ class ScalpDecisionEngine:
                             confidence=max(down, flat, up),
                             snapshot={"probabilities": distribution, "probability_is_signal": False})
         diagnostic = {"probabilities": distribution, "probability_is_signal": False}
-        ok, why = gate_trend_alignment(direction, ctx.h1)
-        if not ok:
-            return no_trade(why, confidence=confidence, snapshot=diagnostic)
+        # H1 alignment is retained as context, not a hard veto. A validated
+        # directional model plus independent M15/base/volume confirmation may
+        # still produce a shadow candidate during an H1 pullback or transition.
+        h1_aligned, h1_reason = gate_trend_alignment(direction, ctx.h1)
         last = ctx.m15.iloc[-1]
         e20, e50 = ema(ctx.m15["close"], 20).iloc[-1], ema(ctx.m15["close"], 50).iloc[-1]
         confirmations, notes = 0, []
+        notes.append("H1_TREND_ALIGNED" if h1_aligned else "H1_TREND_OPPOSITION_REVIEW")
         if direction == "BUY" and last["close"] > e20 > e50:
             confirmations += 1; notes.append("M15_TREND_UP")
         if direction == "SELL" and last["close"] < e20 < e50:
@@ -418,6 +420,7 @@ class ScalpDecisionEngine:
                     "atr_m15_pips": round(atr_value / pip_size(pair), 2),
                     "atr_percentile": round(atr_percentile(ctx.m15, 14, cfg.atr_lookback), 1),
                     "probabilities": distribution, "confirmations": confirmations,
+                    "h1_alignment": bool(h1_aligned), "h1_alignment_reason": h1_reason,
                     "confirmation_notes": notes}
         return ScalpDecision(direction, pair, confidence, [], notes, target, snapshot)
 
