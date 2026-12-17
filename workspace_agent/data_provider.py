@@ -34,7 +34,7 @@ class EliaQuantReadOnlyClient:
             raise ValueError("Read-only token is required.")
 
     def _get(self, path: str, params: dict[str, Any] | None = None) -> dict:
-        if path not in {"/api/candles", "/api/market-context"}:
+        if path not in {"/api/market-candles", "/api/market-context"}:
             raise ValueError("Endpoint is not on the read-only allowlist.")
         url = self.base_url + path
         if params:
@@ -62,7 +62,7 @@ class EliaQuantReadOnlyClient:
             raise DataProviderError(f"{symbol} is not available from the verified read-only API.")
         if timeframe not in {"M5", "M15", "H1", "H4", "D1"}:
             raise ValueError("Unsupported timeframe.")
-        data = self._get("/api/candles", {"symbol":symbol, "timeframe":timeframe, "limit":min(300,max(20,int(limit)))})
+        data = self._get("/api/market-candles", {"symbol":symbol, "timeframe":timeframe})
         if data.get("symbol") != symbol or data.get("timeframe") != timeframe or data.get("valid") is not True:
             raise DataProviderError(f"Invalid or unavailable {symbol} {timeframe} candles.")
         rows = data.get("candles")
