@@ -75,3 +75,21 @@
 - Railway، سرور اصلی، APK و order routing دست‌نخورده‌اند.
 - هیچ ادعای نرخ برد/سودآوری یا تأیید علمی بدون داده و آزمون مستقل منتشر نمی‌شود.
 - پیچیدگی جدید فقط در صورت داشتن فرضیه، معیار ابطال و آزمون مستقل پذیرفته می‌شود.
+
+
+## 7. اصلاح تکمیلی در معنای خروجی ScalpModelGate
+
+در `app/quant_lab/scalping.py`:
+- نرخ `positives / n` دیگر با نام `win_rate` منتشر نمی‌شود؛ این مقدار شیوع کلاس مثبت در برچسب‌های OOS است و به‌تنهایی نرخ برد معاملات را نشان نمی‌دهد.
+- خروجی اکنون `positive_class_rate`, `positive_class_count`, و `negative_class_count` دارد.
+- علت رد مربوط به این معیار `POSITIVE_CLASS_RATE_LOW` است.
+- تنظیم جدید `model_min_positive_class_rate` اضافه شد.
+- نام قدیمی `model_min_win_rate` به‌عنوان alias سازگاری پذیرفته می‌شود، اما در خروجی دیگر win_rate جعلی وجود ندارد.
+- دو آزمون regression برای قرارداد جدید و سازگاری alias افزوده شد.
+
+## 8. وضعیت آزمون‌ها و CI در آخرین بازبینی
+
+- فایل workflow فعال `.github/workflows/elia-quant-ci.yml` شامل `app/quant_lab/**` و `tests/test_quant_scalping.py` در فهرست مسیرهای trigger است و آزمون‌های Meta Controller، Portfolio Intelligence، Scalp و Overlay را در job خود اجرا می‌کند.
+- workflow دارای `workflow_dispatch` نیز هست.
+- در زمان ثبت این گزارش، برای آخرین head از طریق API قابل دسترسی، run قابل انتساب به commit برنگشت؛ بنابراین وضعیت تست‌های commit نهایی **NOT VERIFIED** است، نه PASS.
+- اجرای CI باید پیش از هر ادغام یا promotion بررسی شود.
