@@ -1830,8 +1830,8 @@ def reviewed_history(limit: int = 200):
         timeframe = timeframe_by_mode.get(str(item.get("mode") or "").upper(), "M15")
         cache_key = (symbol, timeframe)
         if cache_key not in validated_cache:
-            raw = ((bars_root.get(symbol) or {}).get(timeframe)
-                   if isinstance(bars_root, dict) else None)
+            symbol_bars = bars_root.get(symbol) if isinstance(bars_root, dict) else None
+            raw = symbol_bars.get(timeframe) if isinstance(symbol_bars, dict) else None
             try:
                 validated_cache[cache_key] = validate_bars(raw, timeframe, now_ms)
             except (DataError, TypeError, ValueError):
