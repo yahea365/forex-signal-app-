@@ -84,9 +84,37 @@ def run_engines(symbol: str, bars: dict[str,list[dict]], context: dict | None=No
     # 7. DXY is contextual only and never hard-vetoes pair research.
     dxy=context.get("dxy") if isinstance(context,dict) else None
     outputs.append(_result("CONTEXT_DXY",symbol,"ALL","AVAILABLE" if isinstance(dxy,dict) and dxy.get("valid") else "UNKNOWN",
-        {"valid":bool(isinstance(dxy,dict) and dxy.get("valid")),"source":dxy.get("source") if isinstance(dxy,dict) else None,"role":"context_only_no_hard_veto"}))
-    # 8. News/macro is context only; absent/unknown is explicit.
+        {"valid":bool(isinstance(dxy,dict) and dxy.get("valid")),
+         "value":(dxy.get("value") or dxy.get("price") or dxy.get("close")) if isinstance(dxy,dict) else None,
+         "source":dxy.get("source") if isinstance(dxy,dict) else None,
+         "role":"context_only_no_hard_veto"}))
+    # 8. Only high-impact news and macro releases enter this research context.
     news=context.get("news") if isinstance(context,dict) else None
-    outputs.append(_result("CONTEXT_NEWS_MACRO",symbol,"ALL","AVAILABLE" if isinstance(news,dict) and news.get("status") not in {"unknown","error",None} else "UNKNOWN",
-        {"status":news.get("status") if isinstance(news,dict) else "unknown","role":"context_only_no_hard_vote"}))
+    macro=context.get("economic_indicators") if isinstance(context,dict) else None
+    news_events=(news.get("events") or []) if isinstance(news,dict) else []
+    macro_events=(macro.get("events") or []) if isinstance(macro,dict) else []
+    def compact(events):
+        result=[]
+        for event in events[:5] if isinstance(events,list) else []:
+            if not isinstance(event,dict):
+                continue
+            result.append({
+                "name":event.get("name") or event.get("eventName"),
+                "currency":event.get("currency"),
+                "impact":str(event.get("impact") or event.get("importance") or "").upper(),
+                "event_at_ms":event.get("event_at_ms") or event.get("eventAtMs"),
+                "actual":event.get("actual"),"forecast":event.get("forecast"),
+                "previous":event.get("previous"),"unit":event.get("unit"),
+            })
+        return result
+    news_known=isinstance(news,dict) and news.get("status") not in {"unknown","error",None}
+    macro_known=isinstance(macro,dict) and macro.get("status") not in {"unknown","error",None}
+    outputs.append(_result("CONTEXT_NEWS_MACRO",symbol,"ALL","AVAILABLE" if news_known or macro_known else "UNKNOWN",
+        {"news_status":news.get("status") if isinstance(news,dict) else "unknown",
+         "economic_indicators_status":macro.get("status") if isinstance(macro,dict) else "unknown",
+         "high_impact_news_count":len(news_events) if isinstance(news_events,list) else 0,
+         "high_impact_indicator_count":len(macro_events) if isinstance(macro_events,list) else 0,
+         "high_impact_news":compact(news_events),
+         "high_impact_indicators":compact(macro_events),
+         "role":"context_only_no_hard_vote"}))
     return outputs
