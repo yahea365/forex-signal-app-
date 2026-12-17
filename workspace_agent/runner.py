@@ -44,7 +44,7 @@ def _telegram_signal_card(item: dict) -> str:
         shade = ("🟩", "🟢", "💚")[index - 1]
         lines.append(f"{shade} <b>TP{index}</b>  <b>{html.escape(_telegram_price(value, raw_symbol))}</b>")
     lines.extend([f"🔴 <b>STOP LOSS</b>  <b>{stop}</b>", "<i>RESEARCH_ONLY · آزمایشی · بدون اجرای خودکار</i>"])
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 log=logging.getLogger("elia.workspace_agent")
 
@@ -216,7 +216,7 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                     backtest_results.append({"symbol":symbol,"timeframe":timeframe,"status":"INVALID_COST_CONFIGURATION","evidence_state":"RESEARCH_ONLY"})
         store.save_backtests(run_id,backtest_results)
         report=build_report(run_id,all_results,context,backtest_results,app_scan_result=app_scan_result,workspace_cards=workspace_cards)
-        stable_report="\\n".join(report.splitlines()[1:])
+        stable_report="\n".join(report.splitlines()[1:])
         report_digest=hashlib.sha256(stable_report.encode("utf-8")).hexdigest()
         new_signal_events=int(((app_scan_result or {}).get("audit") or {}).get("new_signal_events") or 0)
         active_signals=int(((app_scan_result or {}).get("summary") or {}).get("signals") or 0)
@@ -246,10 +246,10 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                         macro_line,
                         "این هشدار دستور بستن معامله نیست؛ تصمیم نهایی با کاربر است.",
                     ]
-                    alert_blocks.append(html.escape("\\n".join(plain_lines)))
-            alert_text="\\n\\n".join(alert_blocks)
+                    alert_blocks.append(html.escape("\n".join(plain_lines)))
+            alert_text="\n\n".join(alert_blocks)
             if alert_text:
-                message=alert_text + ("\\n\\n"+html.escape(report) if report else "")
+                message=alert_text + ("\n\n"+html.escape(report) if report else "")
             else:
                 message=html.escape(report[:3900])
             try:
