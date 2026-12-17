@@ -34,3 +34,18 @@ def test_signal_outbox_expires_pending_event_after_five_minutes(tmp_path):
             "SELECT status FROM signal_delivery_outbox WHERE signal_id='old-pending'"
         ).fetchone()[0]
     assert state == "EXPIRED"
+
+
+def test_outbox_cancels_pending_signal_when_core_no_longer_reports_active(tmp_path):
+    store = ResearchStore(str(tmp_path / "outbox-cancel.sqlite3"))
+    now = int(time.time() * 1000)
+    assert store.enqueue_signal_cards([
+        {"signal_id": "signal-1", "created_ms": now, "symbol": "EURUSD"}
+    ]) == 1
+    assert store.reconcile_pending_signal_cards([]) == 1
+    assert store.pending_signal_cards() == []
+    with store._connect() as db:
+        state = db.execute(
+            "SELECT status FROM signal_delivery_outbox WHERE signal_id='signal-1'"
+        ).fetchone()[0]
+    assert state == "CANCELLED"
