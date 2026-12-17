@@ -59,7 +59,13 @@ def test_backtest_net_metrics_are_unavailable_when_broker_costs_are_missing():
     from app.quant_lab.scalping import ScalpDecision, ScalpTarget
 
     class AlwaysBuy:
+        def __init__(self):
+            self.used = False
+
         def decide(self, ctx):
+            if self.used:
+                return ScalpDecision("NO_TRADE", "EURUSD", 0.0)
+            self.used = True
             entry = ctx.ask
             target = ScalpTarget(5.0, 5.0, entry, "BUY",
                                  entry + 0.0005, entry - 0.0005)
@@ -87,6 +93,7 @@ def test_backtest_net_metrics_are_unavailable_when_broker_costs_are_missing():
     assert missing["net_metrics_state"] == "UNAVAILABLE_MISSING_COMMISSION_SLIPPAGE_OR_SWAP"
     assert missing["trade_ledger"][0]["entry_price"] == 1.10054
 
+    backtest.engine = AlwaysBuy()
     complete = backtest.run("EURUSD", m15, h1, probs,
                             commission_pips=0.2, slippage_pips=0.1, swap_pips=0.0)
     assert complete["net_metrics_state"] == "AVAILABLE"
@@ -478,20 +485,26 @@ def test_backtest_stop_gap_uses_worse_executable_open_fill():
     from app.quant_lab.scalping import ScalpDecision, ScalpTarget
 
     class AlwaysBuy:
+        def __init__(self):
+            self.used = False
+
         def decide(self, ctx):
+            if self.used:
+                return ScalpDecision("NO_TRADE", "EURUSD", 0.0)
+            self.used = True
             entry = ctx.ask
             target = ScalpTarget(5.0, 5.0, entry, "BUY",
                                  entry + 0.0005, entry - 0.0005)
             return ScalpDecision("BUY", "EURUSD", 0.7, target=target)
 
-    idx = pd.date_range("2026-01-05 08:00", periods=202, freq="15min", tz="UTC")
+    idx = pd.date_range("2026-01-05 08:00", periods=207, freq="15min", tz="UTC")
     close = np.full(len(idx), 1.1000)
     m15 = pd.DataFrame({"open": close, "high": close + 0.0001,
                         "low": close - 0.0001, "close": close}, index=idx)
-    m15.iloc[201, m15.columns.get_loc("open")] = 1.0990
-    m15.iloc[201, m15.columns.get_loc("high")] = 1.1002
-    m15.iloc[201, m15.columns.get_loc("low")] = 1.0988
-    m15.iloc[201, m15.columns.get_loc("close")] = 1.0992
+    m15.iloc[202, m15.columns.get_loc("open")] = 1.0990
+    m15.iloc[202, m15.columns.get_loc("high")] = 1.1002
+    m15.iloc[202, m15.columns.get_loc("low")] = 1.0988
+    m15.iloc[202, m15.columns.get_loc("close")] = 1.0992
     hidx = pd.date_range("2026-01-01", periods=120, freq="1h", tz="UTC")
     hclose = np.full(len(hidx), 1.1000)
     h1 = pd.DataFrame({"open": hclose, "high": hclose + 0.0002,
@@ -561,7 +574,13 @@ def test_backtest_accepts_real_bid_ask_ohlc_and_uses_executable_sides():
     from app.quant_lab.scalping import ScalpDecision, ScalpTarget
 
     class AlwaysBuy:
+        def __init__(self):
+            self.used = False
+
         def decide(self, ctx):
+            if self.used:
+                return ScalpDecision("NO_TRADE", "EURUSD", 0.0)
+            self.used = True
             entry = ctx.ask
             return ScalpDecision("BUY", "EURUSD", .7, target=ScalpTarget(
                 5., 5., entry, "BUY", entry + .0005, entry - .0005))
