@@ -465,7 +465,7 @@ async function loadWorkspaceAgent(force=false){
  try{
   const [payload,history]=await Promise.all([
    api('/api/quant/research-agent/cards'),
-   api('/api/quant/research-agent/signal-history?limit=100')
+   api('/api/quant/research-agent/history?limit=100')
   ]);
   renderWorkspaceAgent(payload);
   renderWorkspaceAgentHistory(history);
