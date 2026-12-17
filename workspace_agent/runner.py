@@ -105,7 +105,10 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                 "signal_id": str(candidate["candidate_id"]),
                 "alert_type": "TYPE4_RESEARCH_CANDIDATE",
                 "symbol": card["symbol"], "horizon": "REVERSAL",
-                "direction": candidate["direction"], "severity": "RESEARCH",
+                "direction": candidate["direction"], "severity": str(candidate.get("tier") or "FORMING"),
+                "tier": str(candidate.get("tier") or "FORMING"),
+                "tier_index": int(candidate.get("tier_index") or 3),
+                "score": candidate.get("score"),
                 "action": "TYPE4_RESEARCH_CANDIDATE",
                 "recommendation": "نامزد پژوهشی خرید در کف احتمالی / فروش در سقف احتمالی؛ هنوز تأیید عملیاتی نشده است.",
                 "current_price": candidate["entry"], "entry": candidate["entry"],
@@ -190,9 +193,10 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                     targets=" / ".join(str(x) for x in item.get("take_profits", []))
                     alert_lines.extend([
                         "",
-                        f"🔎 نامزد پژوهشی نوع چهارم | {item.get('symbol')} | {item.get('direction')}",
+                        f"🔎 Workspace Agent | نوع ۴ برگشت احتمالی | {item.get('symbol')} | {item.get('direction')}",
+                        f"رده {item.get('tier_index', 3)}: {item.get('tier', 'FORMING')} | امتیاز شواهد: {item.get('score', '—')}/100",
                         f"ورود فرضی: {item.get('entry')} | حدضرر: {item.get('stop_loss')} | اهداف: {targets}",
-                        "برچسب: RESEARCH_ONLY؛ این مورد سیگنال ACTIVE نیست و قبل از هر استفاده نیازمند اعتبارسنجی مستقل است.",
+                        "وضعیت: سیگنال آزمایشی/RESEARCH_ONLY؛ امتیاز احتمال برد نیست و هیچ سفارشی اجرا نمی‌شود.",
                     ])
                 else:
                     macro=item.get("macro_context") if isinstance(item.get("macro_context"),dict) else {}
