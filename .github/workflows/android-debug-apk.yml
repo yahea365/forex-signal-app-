@@ -83,14 +83,14 @@ jobs:
         run: |
           python scripts/audit_android_apk.py \
             android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk \
-            --app-id app.elia.quant --sdk "$ANDROID_SDK_ROOT" --require-internet
+            --app-id app.forex.signal.analyst --sdk "$ANDROID_SDK_ROOT"
           sha256sum android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk \
             > android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk.sha256
 
       - name: Upload offline preview APK
         uses: actions/upload-artifact@v4
         with:
-          name: elia-trade-offline-preview-apk
+          name: elia-quant-offline-preview-apk
           path: |
             android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk
             android-offline-shell/app/build/outputs/apk/offline/debug/app-offline-debug.apk.sha256
@@ -151,8 +151,8 @@ jobs:
           python scripts/audit_android_apk.py \
             android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk \
             --app-id app.elia.quant --sdk "$ANDROID_SDK_ROOT"
-          sha256sum android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk \
-            > android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk.sha256
+          sha256sum android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk \
+            > android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
 
       - name: Upload online APK
         if: ${{ env.FX_ANDROID_API_BASE_URL != '' }}
@@ -160,7 +160,7 @@ jobs:
         with:
           name: elia-quant-1.4.2-online-apk
           path: |
-            android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk
+            android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk
             android-offline-shell/app/build/outputs/apk/online/debug/app-online-debug.apk.sha256
           if-no-files-found: error
           retention-days: 14
