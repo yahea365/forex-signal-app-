@@ -1193,15 +1193,18 @@ $('eliaEightCoreRefresh')?.addEventListener('click',()=>{const b=$('eliaV3Run');
  const outcome=(x)=>{
   const r=x?.result||{},v=x?.review||r.review||r.outcome_review||{};
   const state=String(v.status||v.outcome||r.outcome_status||'').toUpperCase();
+  const stopped=state.match(/^STOP_AFTER_TP(\\d+)/);
+  if(stopped)return ['sl','حد ضرر پس از لمس هدف '+stopped[1]+' لمس شد'];
   if(/TP3|TAKE_PROFIT_3|TARGET_3/.test(state))return ['tp','هدف سوم لمس شد'];
   if(/TP2|TAKE_PROFIT_2|TARGET_2/.test(state))return ['tp','هدف دوم لمس شد'];
   if(/TP1|TAKE_PROFIT_1|TARGET_1/.test(state))return ['tp','هدف اول لمس شد'];
-  if(/STOP_LOSS|\bSL_HIT\b/.test(state))return ['sl','حد ضرر لمس شد'];
+  if(/STOP_LOSS|\\bSL_HIT\\b/.test(state))return ['sl','حد ضرر لمس شد'];
   if(/AMBIGUOUS|SAME_CANDLE/.test(state))return ['ambiguous','ابهام: TP و SL در یک کندل'];
-  if(/PENDING|WAIT|INSUFFICIENT|STALE/.test(state))return ['pending','در انتظار داده معتبر برای بررسی'];
+  if(/INSUFFICIENT_HISTORY/.test(state))return ['pending','تاریخچه کافی برای بررسی در دسترس نیست'];
+  if(/PENDING|WAIT|INSUFFICIENT|STALE|NO_SIGNAL_TIMESTAMP|INVALID_LEVELS/.test(state))return ['pending','در انتظار داده معتبر برای بررسی'];
   return ['pending','در انتظار بررسی کندل‌های بسته پس از ثبت سیگنال'];
  };
- window.eliaSignalOutcomeBadge=(x)=>{const [state,label]=outcome(x);return '<div class="history-outcome" data-state="'+state+'"><strong>بررسی TP/SL:</strong> '+label+' <span>· نتیجه اجرای بروکر نیست</span></div>'};
+ window.eliaSignalOutcomeBadge=(x)=>{const [state,label]=outcome(x),v=x?.review||{};const checked=Number(v.checked_candles||0),timeframe=String(v.timeframe||'');const progress=Number(v.highest_target_hit||0)>0?' · بیشترین هدف: TP'+Number(v.highest_target_hit):'';const detail=checked?' · بررسی '+checked+' کندل '+esc(timeframe):'';return '<div class="history-outcome" data-state="'+state+'"><strong>بررسی TP/SL:</strong> '+label+progress+detail+' <span>· نتیجه اجرای بروکر نیست</span></div>'};
  const history=document.getElementById('signalHistory');
  if(history){
   const observer=new MutationObserver(()=>{
