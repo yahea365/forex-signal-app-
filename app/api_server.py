@@ -35,6 +35,7 @@ from forecast_calibration import record_and_resolve  # noqa: E402
 from signal_engine_v2 import swing_risk_monitor  # noqa: E402
 from signal_engine_v1 import validate_bars, DataError  # noqa: E402
 from audit_store import record_scan, get_signal_history, get_scan_history, get_daily_signal_audit  # noqa: E402
+from signal_outcome_review import review_signal_outcome  # noqa: E402
 from tiingo_fx_stream import TiingoFxStream  # noqa: E402
 from tiingo_fx_adapter import TiingoError  # noqa: E402
 from tiingo_candle_manager import TiingoCandleManager  # noqa: E402
@@ -1812,6 +1813,34 @@ def latest():
 @app.get("/api/history")
 def history(limit: int = 200):
     return get_signal_history(limit)
+
+@app.get("/api/history/review")
+def reviewed_history(limit: int = 200):
+    """Return signal history with conservative, read-only TP/SL candle reviews."""
+    payload = get_signal_history(limit)
+    with _lock:
+        snapshot = _state.get("snapshot")
+    bars_root = snapshot.get("bars", {}) if isinstance(snapshot, dict) else {}
+    now_ms = int(time.time() * 1000)
+    validated_cache = {}
+    timeframe_by_mode = {"SCALP": "M5", "SWING": "H1",
+                         "MULTI_DAY": "H4", "REVERSAL": "M15"}
+    for item in payload.get("items", []):
+        symbol = str(item.get("symbol") or "").upper()
+        timeframe = timeframe_by_mode.get(str(item.get("mode") or "").upper(), "M15")
+        cache_key = (symbol, timeframe)
+        if cache_key not in validated_cache:
+            raw = ((bars_root.get(symbol) or {}).get(timeframe)
+                   if isinstance(bars_root, dict) else None)
+            try:
+                validated_cache[cache_key] = validate_bars(raw, timeframe, now_ms)
+            except (DataError, TypeError, ValueError):
+                validated_cache[cache_key] = []
+        item["review"] = review_signal_outcome(item, validated_cache[cache_key], timeframe)
+    payload["review_method"] = "CLOSED_OHLC_PROXY"
+    payload["execution_result_confirmed"] = False
+    return payload
+
 
 @app.get("/api/scans")
 def scans(limit: int = 100):
