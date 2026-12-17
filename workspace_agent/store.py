@@ -54,6 +54,15 @@ class ResearchStore:
             );
             CREATE INDEX IF NOT EXISTS idx_protection_outbox_pending
                 ON protection_alert_outbox(status, created_at_ms);
+            CREATE TABLE IF NOT EXISTS signal_outcome_reviews(
+                signal_id TEXT PRIMARY KEY, symbol TEXT NOT NULL, timeframe TEXT NOT NULL,
+                status TEXT NOT NULL, highest_target INTEGER NOT NULL DEFAULT 0,
+                last_checked_bar_ts INTEGER NOT NULL DEFAULT 0,
+                terminal INTEGER NOT NULL DEFAULT 0, review_json TEXT NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_signal_outcome_recent
+                ON signal_outcome_reviews(updated_at_ms DESC);
             """)
             columns={row[1] for row in db.execute("PRAGMA table_info(reports)")}
             if "report_digest" not in columns:
@@ -202,6 +211,163 @@ class ResearchStore:
                 "UPDATE signal_delivery_outbox SET attempts=attempts+1,last_error=? WHERE signal_id=? AND status='PENDING'",
                 [(safe_error,signal_id) for signal_id in ids],
             )
+
+    def review_signal_outcomes(self, active_signals: list[dict],
+                               bars_by_symbol: dict[str, dict[str, list[dict]]],
+                               *, signal_feed_available: bool = True,
+                               now_ms: int | None = None) -> list[dict]:
+        """Review closed-candle TP/SL first passage as OHLC proxy; ambiguous bars stay ambiguous."""
+        now=int(time.time()*1000) if now_ms is None else int(now_ms)
+        frame_by_horizon={"SCALP":"M5","SWING":"H1","MULTI_DAY":"H4","REVERSAL":"H1"}
+        active_ids=set()
+        with self._connection() as db:
+            for signal in active_signals or []:
+                if not isinstance(signal,dict):
+                    continue
+                signal_id=str(signal.get("signal_id") or "").strip()
+                symbol=str(signal.get("symbol") or "").upper()
+                side=str(signal.get("direction") or "").upper()
+                horizon=str(signal.get("horizon") or signal.get("cycle") or "").upper()
+                if not signal_id or symbol not in {"EURUSD","GBPUSD","USDJPY"} or side not in {"BUY","SELL"}:
+                    continue
+                active_ids.add(signal_id)
+                timeframe=frame_by_horizon.get(horizon,"H1")
+                try:
+                    entry=float(signal["entry"]); stop=float(signal["stop_loss"])
+                    targets=[float(x) for x in signal.get("take_profits",[])]
+                except (KeyError,TypeError,ValueError,OverflowError):
+                    continue
+                if not (entry>0 and stop>0 and 1<=len(targets)<=3):
+                    continue
+                if not ((side=="BUY" and stop<entry and all(x>entry for x in targets))
+                        or (side=="SELL" and stop>entry and all(x<entry for x in targets))):
+                    continue
+                existing=db.execute("SELECT status,highest_target,last_checked_bar_ts,terminal,review_json "
+                                    "FROM signal_outcome_reviews WHERE signal_id=?",(signal_id,)).fetchone()
+                if existing:
+                    status,highest,last_checked,terminal,raw=existing
+                    try: review=json.loads(raw)
+                    except (TypeError,ValueError): review={}
+                else:
+                    status="WAITING_FOR_SOURCE_TIMESTAMP"
+                    highest=0;last_checked=0;terminal=0;review={}
+                raw_created=signal.get("signal_created_ms")
+                try: created=int(raw_created) if raw_created is not None else 0
+                except (TypeError,ValueError,OverflowError): created=0
+                if created>10**12: pass
+                elif created>0: created*=1000
+                if not created or created>now+60_000:
+                    status="UNVERIFIED_MISSING_OR_INVALID_SIGNAL_TIMESTAMP"
+                    review={"method":"CLOSED_OHLC_PROXY","status":status,
+                            "note":"زمان واقعی ایجاد سیگنال در منبع موجود نیست؛ نتیجه TP/SL حدس زده نمی‌شود.",
+                            "execution_result_confirmed":False}
+                elif not terminal:
+                    rows=(bars_by_symbol.get(symbol,{}) or {}).get(timeframe,[])
+                    clean=[]
+                    for row in rows if isinstance(rows,list) else []:
+                        if not isinstance(row,dict) or row.get("complete") is False:
+                            continue
+                        try:
+                            stamp=int(row.get("ts"))
+                            if stamp<10**12: stamp*=1000
+                            o,h,lo,c=(float(row[k]) for k in ("open","high","low","close"))
+                        except (TypeError,ValueError,KeyError,OverflowError):
+                            continue
+                        if stamp<=0 or min(o,h,lo,c)<=0:
+                            continue
+                        clean.append((stamp,h,lo))
+                    clean.sort(key=lambda x:x[0])
+                    if not clean:
+                        status="INSUFFICIENT_VALIDATED_CANDLES"
+                        review={"method":"CLOSED_OHLC_PROXY","status":status,
+                                "timeframe":timeframe,"execution_result_confirmed":False}
+                    elif created<clean[0][0]:
+                        status="LEFT_CENSORED_INSUFFICIENT_HISTORY"
+                        review={"method":"CLOSED_OHLC_PROXY","status":status,
+                                "timeframe":timeframe,"first_available_bar_ms":clean[0][0],
+                                "signal_created_ms":created,
+                                "note":"کندل‌های موجود از زمان ایجاد سیگنال شروع نمی‌شوند؛ نتیجه قابل اثبات نیست.",
+                                "execution_result_confirmed":False}
+                    else:
+                        new_rows=[x for x in clean if x[0]>=created and x[0]>last_checked]
+                        for stamp,high_price,low_price in new_rows:
+                            stop_hit=(low_price<=stop if side=="BUY" else high_price>=stop)
+                            hit_indices=[i+1 for i,target in enumerate(targets)
+                                if (high_price>=target if side=="BUY" else low_price<=target)]
+                            if stop_hit and hit_indices:
+                                status="AMBIGUOUS_SAME_CANDLE"
+                                terminal=1
+                                review={"method":"CLOSED_OHLC_PROXY","status":status,
+                                    "timeframe":timeframe,"ambiguous":True,
+                                    "bar_ts":stamp,"stop_touched":True,
+                                    "targets_touched":hit_indices,
+                                    "note":"در یک کندل هم حدضرر و هم حداقل یک هدف لمس شده؛ ترتیب برخورد معلوم نیست.",
+                                    "execution_result_confirmed":False}
+                                last_checked=stamp
+                                break
+                            if stop_hit:
+                                status=("STOP_LOSS" if highest==0 else f"STOP_AFTER_TP{highest}")
+                                terminal=1
+                                review={"method":"CLOSED_OHLC_PROXY","status":status,
+                                    "timeframe":timeframe,"bar_ts":stamp,
+                                    "highest_target_before_stop":highest,
+                                    "execution_result_confirmed":False,
+                                    "note":"برخورد بر اساس OHLC؛ قیمت اجرای Bid/Ask یا هزینه بروکر تأیید نشده است."}
+                                last_checked=stamp
+                                break
+                            if hit_indices:
+                                highest=max(highest,max(hit_indices))
+                                status=f"TP{highest}_REACHED"
+                                if highest>=3:
+                                    terminal=1
+                            else:
+                                status="OPEN" if highest==0 else f"TP{highest}_REACHED"
+                            last_checked=stamp
+                            review={"method":"CLOSED_OHLC_PROXY","status":status,
+                                "timeframe":timeframe,"last_checked_bar_ts":last_checked,
+                                "highest_target_reached":highest,"terminal":bool(terminal),
+                                "execution_result_confirmed":False,
+                                "note":"ردیابی کندل بسته‌شده؛ نتیجه اجرایی واقعی پس از اسپرد/لغزش/کمیسیون اثبات نشده است."}
+                            if terminal: break
+                        if not new_rows and status in {"WAITING_FOR_SOURCE_TIMESTAMP","INSUFFICIENT_VALIDATED_CANDLES"}:
+                            status="WAITING_FOR_CLOSED_BAR"
+                            review={"method":"CLOSED_OHLC_PROXY","status":status,
+                                    "timeframe":timeframe,"execution_result_confirmed":False}
+                review.update({"signal_id":signal_id,"symbol":symbol,"direction":side,
+                    "horizon":horizon,"entry":entry,"stop_loss":stop,"take_profits":targets,
+                    "highest_target_reached":int(highest or 0),"terminal":bool(terminal),
+                    "updated_at_ms":now,"execution_enabled":False})
+                db.execute("""
+                    INSERT INTO signal_outcome_reviews(signal_id,symbol,timeframe,status,highest_target,
+                        last_checked_bar_ts,terminal,review_json,updated_at_ms)
+                    VALUES(?,?,?,?,?,?,?,?,?)
+                    ON CONFLICT(signal_id) DO UPDATE SET symbol=excluded.symbol,timeframe=excluded.timeframe,
+                        status=excluded.status,highest_target=excluded.highest_target,
+                        last_checked_bar_ts=excluded.last_checked_bar_ts,terminal=excluded.terminal,
+                        review_json=excluded.review_json,updated_at_ms=excluded.updated_at_ms
+                """,(signal_id,symbol,timeframe,status,int(highest or 0),int(last_checked or 0),
+                     int(terminal),json.dumps(review,ensure_ascii=False,separators=(",",":")),now))
+            if signal_feed_available:
+                rows=db.execute("SELECT signal_id,status,highest_target,terminal,review_json FROM signal_outcome_reviews WHERE terminal=0").fetchall()
+                for signal_id,status,highest,terminal,raw in rows:
+                    if signal_id in active_ids:
+                        continue
+                    try: review=json.loads(raw)
+                    except (TypeError,ValueError): review={}
+                    status="CORE_NO_LONGER_ACTIVE_NO_TP_SL_CONFIRMATION" if not terminal else status
+                    review.update({"status":status,"terminal":bool(terminal),"highest_target_reached":int(highest or 0),
+                        "note":"سیگنال دیگر ACTIVE نیست؛ بدون برخورد تأییدشده TP/SL، نتیجه برد/باخت اعلام نمی‌شود.",
+                        "updated_at_ms":now,"execution_enabled":False})
+                    db.execute("UPDATE signal_outcome_reviews SET status=?,review_json=?,updated_at_ms=? WHERE signal_id=?",
+                        (status,json.dumps(review,ensure_ascii=False,separators=(",",":")),now,signal_id))
+            rows=db.execute("SELECT signal_id,review_json FROM signal_outcome_reviews ORDER BY updated_at_ms DESC LIMIT 100").fetchall()
+        output=[]
+        for signal_id,raw in rows:
+            try:item=json.loads(raw)
+            except (TypeError,ValueError):item={}
+            item["signal_id"]=signal_id
+            output.append(item)
+        return output
 
     def enqueue_protection_alerts(self, alerts: list[dict]) -> int:
         """Queue a unique alert only when its signal/action/evidence fingerprint is new."""
