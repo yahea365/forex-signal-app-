@@ -253,9 +253,10 @@ def _fit_platt(rows:list[tuple[float,int]])->tuple[float,float,float]|None:
 def recalibrate(path:str|None=None)->dict[str,Any]:
     con=_connect(path)
     try:
+        # Include engines with proxy-only outcomes so the report explicitly says
+        # NOT_CALIBRATED instead of silently omitting them.
         engines=con.execute("""SELECT DISTINCT engine FROM observer_candidates
-          WHERE outcome IN ('TP1','TP2','TP3','SL') AND score IS NOT NULL
-          AND json_extract(raw_json,'$.counterfactual_quality')='EXECUTABLE_BID_ASK'""").fetchall()
+          WHERE outcome IN ('TP1','TP2','TP3','SL') AND score IS NOT NULL""").fetchall()
         results=[]
         for item in engines:
             engine=str(item['engine'])
