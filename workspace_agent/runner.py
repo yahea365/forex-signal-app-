@@ -87,6 +87,7 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                 )
             except Exception as exc:
                 errors.append(f"elia_quant_scan:{type(exc).__name__}")
+                log.warning("ELIA QUANT signal feed unavailable: %s", str(exc)[:180] if type(exc).__name__ == "SignalSinkError" else type(exc).__name__)
         pending_signal_cards = []
         if app_scan_result:
             discovered = ((app_scan_result.get("audit") or {}).get("created_signals") or [])
