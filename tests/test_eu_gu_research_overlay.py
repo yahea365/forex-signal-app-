@@ -138,6 +138,8 @@ def test_generated_pair_candidate_has_directionally_valid_stops_and_targets():
     else:
         assert signal["take_profits"][0] < signal["entry"] < signal["stop_loss"]
     assert signal["execution_enabled"] is False
+    assert signal["status"] == "RESEARCH_ONLY"
+    assert signal["operational_eligibility"] == "NOT_APPROVED_PENDING_OOS_AND_ECONOMIC_VALIDATION"
 
 
 
