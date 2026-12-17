@@ -6,7 +6,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 from .quality_governance import VetoBalancer, PromotionRule
-HARD_VETOES = {"INVALID_DIRECTION", "INVALID_ENTRY", "INVALID_STOP", "INVALID_TARGETS", "HIDDEN_SELF_HEDGE_WITHIN_SPREAD", "INVALID_PRICE_DATA", "HIGH_MODEL_UNCERTAINTY", "USDJPY_CALCULATION_QUARANTINE"}
+HARD_VETOES = {"INVALID_DIRECTION", "INVALID_ENTRY", "INVALID_STOP", "INVALID_TARGETS", "INVALID_PRICE_DATA", "USDJPY_CALCULATION_QUARANTINE"}
 COUNTERFACTUAL_ONLY_VETOES = {"REGIME_ENGINE_MISMATCH"}
 def _number(value: Any) -> float | None:
     try:
@@ -31,7 +31,7 @@ def _validate_candidate(signal: dict[str, Any]) -> tuple[list[str], list[str]]:
         elif entry is not None and direction == "BUY" and (any(x <= entry for x in parsed) or parsed != sorted(parsed)): hard.append("INVALID_TARGETS")
         elif entry is not None and direction == "SELL" and (any(x >= entry for x in parsed) or parsed != sorted(parsed, reverse=True)): hard.append("INVALID_TARGETS")
     uncertainty = _number(signal.get("uncertainty"))
-    if uncertainty is not None and uncertainty > 0.60: hard.append("HIGH_MODEL_UNCERTAINTY")
+    if uncertainty is not None and uncertainty > 0.60: soft.append("HIGH_MODEL_UNCERTAINTY_REVIEW")
     return hard, soft
 def _active_entries() -> dict[str, list[dict[str, Any]]]:
     try:
@@ -148,9 +148,12 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
             for right in prepared[i+1:]:
                 b, eb = right["signal"], _number(right["signal"].get("entry"))
                 if tolerance > 0 and right["decision"] != "REJECTED" and a.get("direction") != b.get("direction") and ea is not None and eb is not None and abs(ea-eb) <= tolerance + 1e-12:
-                    left["reasons"].append("HIDDEN_SELF_HEDGE_WITHIN_SPREAD")
-                    right["reasons"].append("HIDDEN_SELF_HEDGE_WITHIN_SPREAD")
-                    left["decision"] = right["decision"] = "REJECTED"
+                    # Opposing candidates at effectively the same executable price
+                    # are a conflict to review, not proof that both theses are invalid.
+                    # Keep both visible to the Observer; neither can be promoted from REVIEW.
+                    left["reasons"].append("HIDDEN_SELF_HEDGE_WITHIN_SPREAD_REVIEW")
+                    right["reasons"].append("HIDDEN_SELF_HEDGE_WITHIN_SPREAD_REVIEW")
+                    left["decision"] = right["decision"] = "REVIEW"
         active = []
         for candidate in prepared:
             signal, state = candidate["signal"], candidate["decision"]
