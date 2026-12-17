@@ -58,6 +58,7 @@ from candle_integrity_bridge_steps641_680 import audit_snapshot_candles  # noqa:
 from provider_control_plane_steps1111_1260 import ProviderControlPlane  # noqa: E402
 from request_throttle import SlidingWindowLimiter  # noqa: E402
 from durable_request_throttle import SQLiteSlidingWindowLimiter  # noqa: E402
+from workspace_agent_store import save_workspace_agent_snapshot, get_workspace_agent_snapshot  # noqa: E402
 
 app = FastAPI(title="FX Market Analyst API", version="0.1.0", docs_url="/api/docs")
 _MARKET_SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY")
@@ -164,6 +165,16 @@ def _research_agent_readonly_token_valid(path: str, method: str, supplied: str,
                 and hmac.compare_digest(expected, str(supplied).strip()))
 
 
+def _research_agent_ingest_token_valid(path: str, method: str, supplied: str,
+                                       env: dict[str, str] | None = None) -> bool:
+    """A separate ingest credential can write only isolated research-card snapshots."""
+    source = os.environ if env is None else env
+    expected = str(source.get("ELIA_RESEARCH_INGEST_TOKEN", "")).strip()
+    return bool(path == "/api/quant/research-agent/ingest" and method.upper() == "POST"
+                and expected and supplied
+                and hmac.compare_digest(expected, str(supplied).strip()))
+
+
 @app.middleware("http")
 async def secure_api_boundary(request: Request, call_next):
     path = request.url.path
@@ -242,12 +253,18 @@ async def secure_api_boundary(request: Request, call_next):
                 readonly_authorized = _research_agent_readonly_token_valid(
                     path, request.method, request.headers.get("X-Elia-Quant-Readonly", "")
                 )
+                ingest_authorized = _research_agent_ingest_token_valid(
+                    path, request.method, request.headers.get("X-Elia-Research-Ingest", "")
+                )
                 if agent_authorized:
                     request.state.auth_user = "elia-forex-research-agent"
                     request.state.auth_role = "service"
                 elif readonly_authorized:
                     request.state.auth_user = "elia-forex-research-agent"
                     request.state.auth_role = "read_only"
+                elif ingest_authorized:
+                    request.state.auth_user = "elia-workspace-agent-ingest"
+                    request.state.auth_role = "research_ingest_only"
                 else:
                     auth_header = request.headers.get("authorization", "")
                     scheme, _, token = auth_header.partition(" ")
@@ -1978,6 +1995,28 @@ def research_agent_scan(request: Request):
     if getattr(request.state, "auth_role", None) != "service":
         raise HTTPException(status_code=401, detail="Research-agent service authentication required.")
     return scan_v3_now()
+
+
+
+@app.post("/api/quant/research-agent/ingest")
+def research_agent_ingest(payload: dict, request: Request):
+    """Persist only bounded research cards; this route cannot write core signal events."""
+    if getattr(request.state, "auth_role", None) != "research_ingest_only":
+        raise HTTPException(status_code=401, detail="Workspace Agent ingest authentication required.")
+    try:
+        result = save_workspace_agent_snapshot(payload)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)[:180])
+    return {"ok": True, **result, "source": "ELIA_WORKSPACE_AGENT", "execution_enabled": False}
+
+
+@app.get("/api/quant/research-agent/cards")
+def research_agent_cards(symbol: str | None = None):
+    """Return the latest isolated research cards to the authenticated ELIA QUANT UI."""
+    try:
+        return get_workspace_agent_snapshot(symbol)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 if __name__ == "__main__":
     import uvicorn
