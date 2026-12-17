@@ -215,7 +215,7 @@ async def secure_api_boundary(request: Request, call_next):
                 # A dedicated service token may read only the two explicitly
                 # approved market-context endpoints. It cannot reach POST routes,
                 # user/account APIs, scans, or execution controls.
-                readonly_paths = {"/api/candles", "/api/market-context"}
+                readonly_paths = {"/api/candles", "/api/market-candles", "/api/market-context"}
                 agent_paths = {"/api/quant/research-agent/snapshot", "/api/quant/research-agent/signals"}
                 expected_readonly = os.environ.get("ELIA_QUANT_READONLY_TOKEN", "")
                 supplied_readonly = request.headers.get("x-elia-quant-readonly", "")
@@ -1459,7 +1459,7 @@ def market_candles_data(symbol: str = "EURUSD", timeframe: str = "M15"):
     """Return validated closed candles for one independently selected chart."""
     symbol = symbol.upper().replace("/", "")
     timeframe = timeframe.upper()
-    if symbol not in ("EURUSD", "GBPUSD"):
+    if symbol not in ("EURUSD", "GBPUSD", "USDJPY"):
         raise HTTPException(status_code=400, detail="نماد پشتیبانی نمی‌شود.")
     if timeframe not in ("M5", "M15", "H1", "H4", "D1"):
         raise HTTPException(status_code=400, detail="بازه زمانی پشتیبانی نمی‌شود.")
@@ -1758,6 +1758,8 @@ def research_agent_signal_events(limit: int = 50):
         "direction": item.get("direction"), "entry": item.get("entry"),
         "stop_loss": item.get("stop_loss"), "take_profits": item.get("take_profits") or [],
         "score": item.get("score"), "created_ms": item.get("recorded_at"),
+        "meta_state": str((item.get("payload") or {}).get("meta_state") or "ACTIVE").upper(),
+        "reason_codes": (item.get("payload") or {}).get("reason_codes") or [],
     } for item in items if isinstance(item, dict)]
     with _lock:
         last_updated = _state.get("updated_at")
