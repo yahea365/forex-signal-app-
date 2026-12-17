@@ -2,7 +2,7 @@ name: Verify online backend and Docker image
 
 on:
   push:
-    branches: [main, "feature/online-cloud-deployment"]
+    branches: [main, "feature/online-cloud-deployment", "feature/elia-agent-cards-history-final-20261217"]
     paths:
       - "app/**"
       - "tests/**"
