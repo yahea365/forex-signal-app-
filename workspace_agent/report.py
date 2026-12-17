@@ -80,6 +80,14 @@ def build_report(run_id: int, results: list[dict], context: dict | None=None, ba
                 lines.append(f"  RSI14: {facts.get('rsi14')}")
             if facts.get("last_close") is not None:
                 lines.append(f"  آخرین قیمت بسته‌شدن: {facts.get('last_close')}")
+            candidate=facts.get("candidate") if isinstance(facts.get("candidate"),dict) else None
+            if candidate:
+                lines.append(
+                    f"  نامزد نوع چهارم RESEARCH ONLY: {candidate.get('direction')} "
+                    f"entry={candidate.get('entry')} SL={candidate.get('stop_loss')} "
+                    f"TP={candidate.get('take_profits')}"
+                )
+                lines.append("  این نامزد تأییدشده یا مجاز برای معامله نیست؛ اجرای خودکار غیرفعال است.")
         lines.append("این کارت‌ها هنوز مجوز ارسال سیگنال معاملاتی یا ورود تأییدشده ندارند.")
 
     if backtests:
