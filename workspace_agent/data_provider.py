@@ -79,8 +79,9 @@ class EliaQuantReadOnlyClient:
     def candles(self, symbol: str, timeframe: str, limit: int = 300) -> dict:
         symbol = symbol.upper()
         timeframe = timeframe.upper()
-        precision = {"EURUSD": 5, "GBPUSD": 5, "USDJPY": 3}.get(symbol)
-        if precision is None:
+        price_bounds = {"EURUSD": (0.5, 2.0), "GBPUSD": (0.5, 3.0), "USDJPY": (50.0, 300.0)}
+        pip_size = {"EURUSD": 0.0001, "GBPUSD": 0.0001, "USDJPY": 0.01}.get(symbol)
+        if pip_size is None:
             raise DataProviderError(f"{symbol} is not in the supported three-pair universe.")
         if timeframe not in {"M5", "M15", "H1", "H4", "D1"}:
             raise ValueError("Unsupported timeframe.")
@@ -101,8 +102,9 @@ class EliaQuantReadOnlyClient:
             if (ts <= previous or ts <= 0 or min(o, h, low, close) <= 0
                     or h < max(o, low, close) or low > min(o, h, close)):
                 raise DataProviderError("Candle chronology or OHLC integrity check failed.")
-            if any(abs(value - round(value, precision)) > 1e-8 for value in (o, h, low, close)):
-                raise DataProviderError(f"{symbol} price precision does not match verified pip convention.")
+            lower, upper = price_bounds[symbol]
+            if any(not lower <= value <= upper for value in (o, h, low, close)):
+                raise DataProviderError(f"{symbol} price scale is outside its verified pip convention.")
             if row.get("complete") is False:
                 continue
             clean.append({"ts": ts, "open": o, "high": h, "low": low, "close": close, "complete": True})
@@ -111,7 +113,8 @@ class EliaQuantReadOnlyClient:
             raise DataProviderError("Insufficient closed candles after validation.")
         return {
             "symbol": symbol, "timeframe": timeframe, "candles": clean,
-            "source": str(snapshot.get("source") or "ELIA_QUANT_VALIDATED_SNAPSHOT"),
+            "            "source": str(snapshot.get("source") or "ELIA_QUANT_VALIDATED_SNAPSHOT"),
+            "pip_size": pip_size,
             "last_candle_at": clean[-1]["ts"],
         }
 
