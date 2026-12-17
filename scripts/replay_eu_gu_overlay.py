@@ -177,11 +177,12 @@ def evaluate_trade(signal: dict, bid_future: list[Bar], ask_future: list[Bar], p
             break
         last_exit = (b, a)
     if exit_price is None:
-        if last_exit is None:
+        # The available history must cover the entire declared holding horizon.
+        # Otherwise this trade is right-censored, not a TIME_EXIT at the data/fold edge.
+        if last_exit is None or last_exit[0].time < end_ts:
             return None
         b, a = last_exit
         exit_price = b.close if is_buy else a.close
-        exit_ts = b.time
     gross_pips = (exit_price - entry) / pip * (1 if is_buy else -1)
     return {
         "motor": signal["engine"], "cycle": signal["cycle"], "direction": direction,
@@ -292,7 +293,7 @@ def replay(symbol: str, bid_path: Path, ask_path: Path) -> dict:
     return {
         "symbol": symbol, "data_quality": quality, "usable_m15_rows": n,
         "fold_method": "SIX_CHRONOLOGICAL_FIXED_PARAMETER_EVALUATION_BLOCKS",
-        "fold_embargo": "96 M15 bars (24h warm-up) after each fold start; trades truncated before fold end",
+        "fold_policy": "24h causal warm-up at each fold start; only trades with complete declared holding horizon contained within the same fold are evaluated; incomplete horizon is right-censored and excluded",
         "folds": folds, "by_motor": by_motor, "aggregate_gross": summarize(all_trades),
         "cost_policy": "Spread embedded in BID/ASK fills; commission/slippage/swap unavailable; net metrics withheld",
         "validation_status": "RESEARCH_ONLY_NOT_SCIENTIFICALLY_APPROVED",
