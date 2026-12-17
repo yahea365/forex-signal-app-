@@ -128,8 +128,17 @@ def fetch_elia_quant_signals(
             signal_id = str(item.get("signal_id") or ("v4:" + hashlib.sha256(
                 json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
             ).hexdigest()))
+            raw_created = (item.get("signal_created_at_ms") or item.get("created_at_ms")
+                           or item.get("signal_candle_ts") or item.get("trigger_candle_ts"))
+            try:
+                signal_created_ms = int(raw_created) if raw_created is not None else None
+                if signal_created_ms is not None and signal_created_ms < 10**12:
+                    signal_created_ms *= 1000
+            except (TypeError, ValueError, OverflowError):
+                signal_created_ms = None
             card = {
                 "signal_id": signal_id, "symbol": symbol, "engine": "ELIA QUANT V4",
+                "signal_created_ms": signal_created_ms,
                 "cycle": horizon, "horizon": horizon, "direction": side,
                 "entry": entry, "stop_loss": stop, "take_profits": targets,
                 "score": item.get("score"), "meta_state": meta_state,
