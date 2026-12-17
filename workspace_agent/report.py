@@ -47,7 +47,7 @@ def build_report(run_id: int, results: list[dict], context: dict | None=None, ba
             lines.append("- هشدار: وضعیت اجرای خودکار در پاسخ اسکن به‌طور صریح غیرفعال تأیید نشد.")
 
     if workspace_cards:
-        lines.append("\\nچهار خروجی مستقل ELIA WORKSPACE AGENT (پژوهشی؛ نه سیگنال ورود):")
+        lines.append("\nچهار خروجی مستقل ELIA WORKSPACE AGENT (پژوهشی؛ نه سیگنال ورود):")
         for card in workspace_cards:
             facts = card.get("facts") or {}
             lines.append(
