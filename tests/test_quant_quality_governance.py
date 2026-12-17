@@ -215,8 +215,9 @@ def test_context_conflicts_are_not_classified_as_hard_vetoes(tmp_path):
     rows = [(i, "REVIEW", ["HIDDEN_SELF_HEDGE_WITHIN_SPREAD"], "BUY", "CORE") for i in range(20)]
     rows += [(i + 20, "REVIEW", ["HIGH_MODEL_UNCERTAINTY"], "SELL", "CORE") for i in range(20)]
     rows += [(i + 40, "ACCEPTED", [], "BUY", "CORE") for i in range(10)]
+    rows += [(i + 50, "REJECTED", ["INVALID_PRICE_DATA"], "BUY", "CORE") for i in range(2)]
     _observer_db(db, rows)
     health = VetoBalancer(path=db).check_veto_health()
     assert health["HIDDEN_SELF_HEDGE_WITHIN_SPREAD"]["status"] == "DISABLED"
     assert health["HIGH_MODEL_UNCERTAINTY"]["status"] == "DISABLED"
-    assert health["INVALID_PRICE_DATA"]["status"] != "DISABLED"
+    assert health["INVALID_PRICE_DATA"]["status"] == "HARD_VETO"
