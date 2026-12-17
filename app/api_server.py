@@ -1752,15 +1752,29 @@ def research_agent_signal_events(limit: int = 50):
     except (TypeError, ValueError):
         raise HTTPException(status_code=400, detail="تعداد رویداد نامعتبر است.")
     items = events.get("items") or []
-    created = [{
-        "id": item.get("id"), "symbol": item.get("symbol"),
-        "engine": item.get("mode"), "cycle": item.get("mode"),
-        "direction": item.get("direction"), "entry": item.get("entry"),
-        "stop_loss": item.get("stop_loss"), "take_profits": item.get("take_profits") or [],
-        "score": item.get("score"), "created_ms": item.get("recorded_at"),
-        "meta_state": str((item.get("payload") or {}).get("meta_state") or "ACTIVE").upper(),
-        "reason_codes": (item.get("payload") or {}).get("reason_codes") or [],
-    } for item in items if isinstance(item, dict)]
+    created = []
+    tier_map = {
+        "ACTIVE": ("STRONG", 1),
+        "READY_FOR_TEAM_REVIEW": ("VALID", 2),
+        "WATCHLIST": ("VALID", 2),
+        "RESEARCH_ONLY": ("FORMING", 3),
+        "OBSERVE_ONLY": ("FORMING", 3),
+    }
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        meta_state = str((item.get("payload") or {}).get("meta_state") or "ACTIVE").upper()
+        tier, tier_index = tier_map.get(meta_state, ("FORMING", 3))
+        created.append({
+            "id": item.get("id"), "symbol": item.get("symbol"),
+            "engine": item.get("mode"), "cycle": item.get("mode"),
+            "direction": item.get("direction"), "entry": item.get("entry"),
+            "stop_loss": item.get("stop_loss"), "take_profits": item.get("take_profits") or [],
+            "score": item.get("score"), "created_ms": item.get("recorded_at"),
+            "meta_state": meta_state, "tier": tier, "tier_index": tier_index,
+            "reason_codes": (item.get("payload") or {}).get("reason_codes") or [],
+            "execution_enabled": False,
+        })
     with _lock:
         last_updated = _state.get("updated_at")
     return {
