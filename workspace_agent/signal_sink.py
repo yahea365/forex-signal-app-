@@ -1,6 +1,9 @@
 """Authenticated GET-only reader for ELIA QUANT's persisted new signal events."""
 from __future__ import annotations
 import json
+import math
+import time
+from datetime import datetime
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, HTTPRedirectHandler, build_opener
@@ -62,6 +65,7 @@ def fetch_elia_quant_signals(
         raise SignalSinkError("ELIA QUANT signal lifecycle is missing.")
     symbols: dict[str, dict] = {}
     created = []
+    now_ms = int(time.time() * 1000)
     for item in lifecycle.get("created") or []:
         if not isinstance(item, dict):
             continue
@@ -70,18 +74,50 @@ def fetch_elia_quant_signals(
         side = str(item.get("direction") or "").upper()
         if not signal_id or symbol not in {"EURUSD", "GBPUSD", "USDJPY"} or side not in {"BUY", "SELL"}:
             continue
+        raw_created = item.get("created_ms")
+        try:
+            if isinstance(raw_created, (int, float)):
+                created_ms = int(raw_created)
+            else:
+                parsed = datetime.fromisoformat(str(raw_created).replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    continue
+                created_ms = int(parsed.timestamp() * 1000)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        age_ms = now_ms - created_ms
+        if age_ms < -60_000 or age_ms > 300_000:
+            continue
+        try:
+            entry = float(item.get("entry"))
+            stop = float(item.get("stop_loss"))
+            targets = [float(value) for value in (item.get("take_profits") or [])]
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if (not math.isfinite(entry) or not math.isfinite(stop) or not targets
+                or any(not math.isfinite(value) for value in targets)):
+            continue
+        bounds = {"EURUSD": (0.5, 2.0), "GBPUSD": (0.5, 3.0), "USDJPY": (50.0, 300.0)}[symbol]
+        if any(value < bounds[0] or value > bounds[1] for value in [entry, stop, *targets]):
+            continue
+        if side == "BUY" and not (stop < entry and all(value > entry for value in targets)):
+            continue
+        if side == "SELL" and not (stop > entry and all(value < entry for value in targets)):
+            continue
         card = {
             "signal_id": signal_id,
             "symbol": symbol,
             "engine": str(item.get("engine") or item.get("cycle") or "ELIA QUANT"),
             "cycle": str(item.get("cycle") or "SCALP"),
+            "horizon": str(item.get("horizon") or item.get("cycle") or item.get("engine") or "SCALP"),
             "direction": side,
-            "entry": item.get("entry"),
-            "stop_loss": item.get("stop_loss"),
-            "take_profits": item.get("take_profits") or [],
+            "entry": entry,
+            "stop_loss": stop,
+            "take_profits": targets,
             "score": item.get("score"),
+            "meta_state": str(item.get("meta_state") or "ACTIVE"),
             "confidence_label": "سیگنال تأییدشده موتور اصلی؛ امتیاز فنی احتمال برد نیست",
-            "created_ms": item.get("created_ms"),
+            "created_ms": created_ms,
             "execution_enabled": False,
         }
         created.append(card)
