@@ -73,8 +73,8 @@ def test_history_review_api_returns_outcome_contract(monkeypatch):
     bars = [candle(BASE + 3_600_000, 1.1110, 1.1005)]
     monkeypatch.setattr(api_server, "validate_bars", lambda raw, timeframe, now: bars)
     monkeypatch.setitem(api_server._state, "snapshot", {"bars": {"EURUSD": {"H1": []}}})
-    monkeypatch.setenv("FX_ALLOWED_HOSTS", "agent.example.test")
-    client = TestClient(api_server.app, base_url="https://agent.example.test")
+    monkeypatch.setenv("FX_DEPLOYMENT_MODE", "local")
+    client = TestClient(api_server.app, base_url="http://localhost")
     response = client.get("/api/history/review?limit=10")
     assert response.status_code == 200
     payload = response.json()
