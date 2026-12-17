@@ -41,6 +41,22 @@ def _connect():
     """)
     conn.execute("CREATE INDEX IF NOT EXISTS idx_workspace_agent_latest ON workspace_agent_snapshots(id DESC)")
     conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_workspace_agent_run_unique ON workspace_agent_snapshots(run_id)")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS workspace_agent_signals (
+            signal_id TEXT PRIMARY KEY, symbol TEXT NOT NULL, direction TEXT NOT NULL,
+            horizon TEXT NOT NULL, status TEXT NOT NULL, first_seen_ms INTEGER NOT NULL,
+            last_seen_ms INTEGER NOT NULL, payload_json TEXT NOT NULL
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_workspace_agent_signals_recent ON workspace_agent_signals(last_seen_ms DESC)")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS workspace_agent_protection_events (
+            event_id TEXT PRIMARY KEY, signal_id TEXT NOT NULL, symbol TEXT NOT NULL,
+            severity TEXT NOT NULL, action TEXT NOT NULL, first_seen_ms INTEGER NOT NULL,
+            last_seen_ms INTEGER NOT NULL, payload_json TEXT NOT NULL
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_workspace_agent_protection_recent ON workspace_agent_protection_events(last_seen_ms DESC)")
     return conn
 
 
@@ -63,6 +79,12 @@ def save_workspace_agent_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
     cards = payload.get("cards")
     if not isinstance(cards, list) or len(cards) > 24:
         raise ValueError("Workspace Agent cards must be a bounded list.")
+    protection_alerts = payload.get("protection_alerts", [])
+    active_signals = payload.get("active_signals", [])
+    if not isinstance(protection_alerts, list) or len(protection_alerts) > 36:
+        raise ValueError("Workspace Agent protection alerts must be a bounded list.")
+    if not isinstance(active_signals, list) or len(active_signals) > 36:
+        raise ValueError("Workspace Agent active signals must be a bounded list.")
     clean = []
     seen = set()
     for card in cards:
@@ -105,6 +127,9 @@ def save_workspace_agent_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
         "generated_at_ms": generated_at_ms,
         "status": status,
         "cards": clean,
+        "protection_alerts": protection_alerts,
+        "active_signals": active_signals,
+        "signal_feed_available": payload.get("signal_feed_available") is True,
         "execution_enabled": False,
     }
     encoded = json.dumps(normalized, ensure_ascii=False, separators=(",", ":"))
@@ -123,7 +148,65 @@ def save_workspace_agent_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
             DELETE FROM workspace_agent_snapshots
             WHERE id NOT IN (SELECT id FROM workspace_agent_snapshots ORDER BY id DESC LIMIT 200)
         """)
-    return {"stored": len(clean), "run_id": run_id, "execution_enabled": False}
+        if normalized["signal_feed_available"]:
+            conn.execute("UPDATE workspace_agent_signals SET status='NO_LONGER_ACTIVE' WHERE status='ACTIVE'")
+            seen = set()
+            for item in active_signals:
+                if not isinstance(item, dict):
+                    continue
+                signal_id = str(item.get("signal_id") or "").strip()
+                symbol = str(item.get("symbol") or "").upper()
+                direction = str(item.get("direction") or "").upper()
+                horizon = str(item.get("horizon") or item.get("cycle") or "").upper()
+                if (not signal_id or symbol not in ALLOWED_SYMBOLS or direction not in {"BUY","SELL"}
+                        or horizon not in {"SCALP","SWING","MULTI_DAY","REVERSAL"}):
+                    continue
+                try:
+                    entry = float(item["entry"]); stop = float(item["stop_loss"])
+                    targets = [float(x) for x in item.get("take_profits", [])]
+                except (KeyError, TypeError, ValueError, OverflowError):
+                    continue
+                if not (entry > 0 and stop > 0 and 1 <= len(targets) <= 3
+                        and all(x > 0 for x in targets)
+                        and ((direction == "BUY" and stop < entry and all(x > entry for x in targets))
+                             or (direction == "SELL" and stop > entry and all(x < entry for x in targets)))):
+                    continue
+                seen.add(signal_id)
+                encoded_signal = json.dumps(item, ensure_ascii=False, separators=(",",":"))
+                conn.execute("""
+                    INSERT INTO workspace_agent_signals(signal_id,symbol,direction,horizon,status,first_seen_ms,last_seen_ms,payload_json)
+                    VALUES(?,?,?,?, 'ACTIVE', ?, ?, ?)
+                    ON CONFLICT(signal_id) DO UPDATE SET
+                    symbol=excluded.symbol,direction=excluded.direction,horizon=excluded.horizon,
+                    status='ACTIVE',last_seen_ms=excluded.last_seen_ms,payload_json=excluded.payload_json
+                """,(signal_id,symbol,direction,horizon,generated_at_ms,generated_at_ms,encoded_signal))
+        for alert in protection_alerts:
+            if not isinstance(alert, dict):
+                continue
+            event_id = str(alert.get("event_id") or "").strip()
+            signal_id = str(alert.get("signal_id") or "").strip()
+            symbol = str(alert.get("symbol") or "").upper()
+            severity = str(alert.get("severity") or "").upper()
+            action = str(alert.get("action") or "").upper()
+            if (not event_id or not signal_id or symbol not in ALLOWED_SYMBOLS
+                    or severity not in {"WARNING","HIGH"}
+                    or action not in {"PROTECT_PARTIAL_PROFIT","REVIEW_FULL_EXIT","REVERSAL_RISK_WARNING"}):
+                continue
+            encoded_alert = json.dumps(alert, ensure_ascii=False, separators=(",",":"))
+            conn.execute("""
+                INSERT INTO workspace_agent_protection_events(event_id,signal_id,symbol,severity,action,first_seen_ms,last_seen_ms,payload_json)
+                VALUES(?,?,?,?,?,?,?,?)
+                ON CONFLICT(event_id) DO UPDATE SET last_seen_ms=excluded.last_seen_ms,payload_json=excluded.payload_json
+            """,(event_id,signal_id,symbol,severity,action,generated_at_ms,generated_at_ms,encoded_alert))
+        conn.execute("""
+            DELETE FROM workspace_agent_signals
+            WHERE signal_id NOT IN (SELECT signal_id FROM workspace_agent_signals ORDER BY last_seen_ms DESC LIMIT 500)
+        """)
+        conn.execute("""
+            DELETE FROM workspace_agent_protection_events
+            WHERE event_id NOT IN (SELECT event_id FROM workspace_agent_protection_events ORDER BY last_seen_ms DESC LIMIT 500)
+        """)
+    return {"stored": len(clean), "stored_signals": len(active_signals), "stored_protection_alerts": len(protection_alerts), "run_id": run_id, "execution_enabled": False}
 
 
 def get_workspace_agent_snapshot(symbol: str | None = None) -> dict[str, Any]:
@@ -166,5 +249,32 @@ def get_workspace_agent_snapshot(symbol: str | None = None) -> dict[str, Any]:
         "age_ms": age_ms,
         "status": str(row["status"]),
         "cards": cards,
+        "execution_enabled": False,
+    }
+
+
+def get_workspace_agent_history(limit: int = 100) -> dict[str, Any]:
+    """Return isolated Workspace Agent signal history and reversal/profit-protection events."""
+    bounded = max(1, min(200, int(limit)))
+    with _connection() as conn:
+        signal_rows = conn.execute(
+            "SELECT signal_id,symbol,direction,horizon,status,first_seen_ms,last_seen_ms,payload_json "
+            "FROM workspace_agent_signals ORDER BY last_seen_ms DESC LIMIT ?", (bounded,)
+        ).fetchall()
+        alert_rows = conn.execute(
+            "SELECT event_id,signal_id,symbol,severity,action,first_seen_ms,last_seen_ms,payload_json "
+            "FROM workspace_agent_protection_events ORDER BY last_seen_ms DESC LIMIT ?", (bounded,)
+        ).fetchall()
+    def unpack(rows, fields):
+        result=[]
+        for row in rows:
+            item={name:row[name] for name in fields}
+            try:item["data"]=json.loads(row["payload_json"])
+            except (TypeError,ValueError):item["data"]={}
+            result.append(item)
+        return result
+    return {
+        "signals": unpack(signal_rows, ("signal_id","symbol","direction","horizon","status","first_seen_ms","last_seen_ms")),
+        "protection_alerts": unpack(alert_rows, ("event_id","signal_id","symbol","severity","action","first_seen_ms","last_seen_ms")),
         "execution_enabled": False,
     }
