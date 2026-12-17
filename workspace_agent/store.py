@@ -288,7 +288,7 @@ class ResearchStore:
                                 "signal_created_ms":created,
                                 "note":"کندل‌های موجود از زمان ایجاد سیگنال شروع نمی‌شوند؛ نتیجه قابل اثبات نیست.",
                                 "execution_result_confirmed":False}
-                    elif now-clean[-1][0] > {"M5":15,"H1":3,"H4":12,"D1":72}.get(timeframe,3)*60*60_000:
+                    elif now-clean[-1][0] > {"M5":15*60_000,"H1":3*60*60_000,"H4":12*60*60_000,"D1":72*60*60_000}.get(timeframe,3*60*60_000):
                         status="STALE_CANDLES_NO_REVIEW"
                         review={"method":"CLOSED_OHLC_PROXY","status":status,
                                 "timeframe":timeframe,"last_available_bar_ms":clean[-1][0],
