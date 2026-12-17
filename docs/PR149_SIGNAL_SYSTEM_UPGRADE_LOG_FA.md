@@ -133,3 +133,14 @@
 - هم‌راستایی H1 در موتور سایه اسکالپ از veto سخت به context تبدیل شد. مخالفت H1 ثبت می‌شود و نامزد فقط در صورت عبور از احتمال سه‌کلاسه، کیفیت داده، سشن، خبر، spread، volatility، و حداقل یک تأیید مستقل M15/base/volume حفظ می‌شود.
 - کنترل‌های تمامیت (جهت، قیمت، حدضرر نامعتبر، اهداف نامعتبر، داده قیمت نامعتبر) و قرنطینه محاسباتی USDJPY دست‌نخورده ماندند. فیلتر خبر High-impact با پنجره 30 دقیقه، سقف spread و نسبت حداقل TP به spread نیز حذف نشدند.
 - این تغییرات فقط برای نمایش/ممیزی research-shadow هستند؛ هیچ سیگنال عملیاتی، سفارش، baseline، Railway یا APK تغییر نکرده است. تا پایان CI و بررسی خروجی Observer هیچ ادعای بهبود نرخ برد یا سودآوری مطرح نیست.
+
+
+## ادامه ارتقای مرحله‌ای طبق طرح سیگنال — 2026-12-17
+
+- ScalpModelGate دیگر برای ROC-AUC به نصب اختیاری scikit-learn وابسته نیست؛ AUC با تعریف رتبه‌ای Mann–Whitney و میانگین رتبه در tieها محاسبه می‌شود. در محیط سبک CI، fallback ثابت 0.5 حذف شد؛ این fallback قبلاً مدل‌های دارای جداسازی عالی را اشتباهاً رد می‌کرد.
+- هشدارهای LOW_LIQUIDITY_SESSION، STRONG_MTF_OPPOSITION، UNRESOLVED_HIGH_IMPACT_RELEASE و SPREAD_CONSUMES_RISK_BUDGET در Meta Controller به risk annotation با ضریب پژوهشی 0.5 تبدیل شدند؛ هر هشدار جدا ثبت می‌شود، اما یک هشدار زمینه‌ای به‌تنهایی نامزد را حذف نمی‌کند. اگر veto-health آن هشدار DISABLED/SOFT_MODE تشخیص دهد، همین وضعیت در reason code و risk governance حفظ می‌شود.
+- HIGH_MODEL_UNCERTAINTY همچنان REVIEW می‌ماند و promotion آن تابع شرط عدم‌قطعیت است؛ از فهرست Hard Veto در VetoBalancer حذف شد. HIDDEN_SELF_HEDGE نیز همچنان REVIEW است و از Hard Veto طبقه‌بندی‌شده خارج شد.
+- تأیید برگشت SWING اکنون بر H1/H4 و شکست ساختار تکمیل‌شده H1 تکیه دارد؛ مخالفت D1 در advisory_warnings ثبت می‌شود و veto نیست.
+- ScalpDecisionEngine کلاسیک از پنجره ثابت پیش‌فرض UTC به سشن‌های محلی لندن/نیویورک با DST تغییر کرد؛ blackout رول‌اور حفظ شد. override صریح FIXED_UTC و پنجره‌های سفارشی برای سازگاری موجودند.
+- Observer اکنون افت نرخ TP-first هر ترکیب engine/symbol/cycle را در دو پنجره زمانی متوالی 50تایی اندازه می‌گیرد. افت حداقل 15 واحد درصد، recommended_state=WATCHLIST می‌دهد؛ این توصیه صرفاً گزارش است و موتور را خودکار خاموش یا به سفارش متصل نمی‌کند.
+- موارد باز: بک‌تست کلاسیک با Bid/Ask تاریخی و هزینه‌های واقعی بروکر، اثبات closed-candle contract در caller، ارزش پولی pip/contract USDJPY، و تست‌های قدیمی UI که با baseline 1.4.1 هم‌نسخه نیستند. هیچ‌یک با داده ساختگی پر نشده‌اند.
