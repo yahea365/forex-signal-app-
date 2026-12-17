@@ -36,6 +36,7 @@ function activeTab(name){
   panel.setAttribute('aria-hidden',selected?'false':'true');
  });
  document.body.dataset.activeTab=name;
+ if(name==='workspace-agent')loadWorkspaceAgent(true).catch(()=>{});
  return true;
 }
 window.eliaQuantNavigate=activeTab;
@@ -362,8 +363,79 @@ setInterval(loadLatestMarketData,20000);
 setInterval(loadLatestAutomaticSignals,20000);
 setInterval(loadSignalHistory,20000);
 setInterval(loadScanHistory,60000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){loadLatestMarketData();loadLatestAutomaticSignals();loadSignalHistory();loadScanHistory();}});
+setInterval(()=>{if(!document.hidden&&document.body.dataset.activeTab==='workspace-agent')loadWorkspaceAgent()},30000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){loadLatestMarketData();loadLatestAutomaticSignals();loadSignalHistory();loadScanHistory();if(document.body.dataset.activeTab==='workspace-agent')loadWorkspaceAgent(true);}});
 
+
+
+let workspaceAgentBusy=false,workspaceAgentLoadedAt=0;
+function workspaceAgentPrice(value,symbol){
+ if(value===null||value===undefined||value==='')return '—';
+ const n=Number(value);
+ return Number.isFinite(n)?fmtPrice(symbol,n):'—';
+}
+function renderWorkspaceAgent(payload){
+ const host=$('workspaceAgentCards'),signalHost=$('workspaceAgentSignalCards');
+ const cards=Array.isArray(payload?.cards)?payload.cards:[];
+ const state=String(payload?.state||'WAIT');
+ const age=payload?.age_ms==null?'—':Math.round(Number(payload.age_ms)/1000)+' ثانیه';
+ $('workspaceAgentStatus').textContent='وضعیت کارت‌ها: '+state+' · چرخه: '+(payload?.run_id??'—')+' · تازگی: '+age+' · زمان تولید: '+(payload?.generated_at_ms?new Date(payload.generated_at_ms).toLocaleString('fa-IR'):'—')+' · اجرای خودکار: غیرفعال';
+ if(!cards.length){
+  host.innerHTML='<div class="empty">هنوز کارت معتبر از Worker دریافت نشده است؛ اتصال یا تازگی داده باید بررسی شود.</div>';
+ }else{
+  host.innerHTML=cards.map(card=>{
+   const f=card.facts&&typeof card.facts==='object'?card.facts:{};
+   const symbol=String(card.symbol||'—'),kind=String(card.card_type||'—');
+   const trend=f.trend||f.momentum||f.setup||'نامشخص';
+   const timeframe=f.timeframe||'—';
+   const last=workspaceAgentPrice(f.last_close,symbol);
+   const rsi=f.rsi14==null?'RSI14 —':'RSI14 '+Number(f.rsi14).toFixed(1);
+   const ema=f.ema21==null?'':'EMA21 '+workspaceAgentPrice(f.ema21,symbol);
+   const atr=f.atr14==null?'':'ATR14 '+workspaceAgentPrice(f.atr14,symbol);
+   const zones=kind==='FUTURE_TURNING_POINT'
+    ?'حمایت تاریخی: '+workspaceAgentPrice(f.recent_support_zone_low,symbol)+' · مقاومت تاریخی: '+workspaceAgentPrice(f.recent_resistance_zone_high,symbol)
+    :'';
+   const macro=(Array.isArray(f.high_impact_news)?f.high_impact_news.length:0)+(Array.isArray(f.high_impact_indicators)?f.high_impact_indicators.length:0);
+   return '<article class="card"><div class="signal-head"><strong>'+escapeHtml(symbol)+' · '+escapeHtml(kind)+'</strong><b class="wait">'+escapeHtml(card.status||'WAIT')+'</b></div><div class="signal">'+escapeHtml(trend)+'</div><div class="small">بازه: '+escapeHtml(timeframe)+' · آخرین بسته‌شدن: '+escapeHtml(last)+'</div><div class="small">'+escapeHtml([rsi,ema,atr].filter(Boolean).join(' · '))+'</div>'+(zones?'<div class="small">'+escapeHtml(zones)+'</div>':'')+'<div class="small">DXY: '+escapeHtml(f.dxy_status||'نامشخص')+' · رویدادهای HIGH: '+macro+'</div><div class="small">RESEARCH_ONLY · OBSERVE_ONLY · بدون ورود اجرایی</div></article>';
+  }).join('');
+ }
+ const ageMs=lastAnalysisAtMs==null?Infinity:Date.now()-lastAnalysisAtMs;
+ const fresh=lastAnalysis&&ageMs>=-60000&&ageMs<=300000;
+ if(!fresh){
+  signalHost.innerHTML='<div class="empty">آخرین اسکن موتور اصلی تازه نیست؛ سیگنال قدیمی به‌عنوان فرصت جاری نمایش داده نمی‌شود.</div>';
+  return;
+ }
+ const signals=[];
+ for(const [symbol,item] of Object.entries(lastAnalysis.symbols||{})){
+  for(const signal of (item.signals||[])){
+   const meta=signal.meta_decision||{};
+   if(meta.state==='ACTIVE'&&['BUY','SELL'].includes(String(signal.direction||'').toUpperCase()))signals.push({symbol,signal});
+  }
+ }
+ if(!signals.length){
+  signalHost.innerHTML='<div class="empty">در آخرین چرخه، سیگنال ACTIVE معتبر ثبت نشده است. وضعیت فعلی WAIT است.</div>';
+  return;
+ }
+ signalHost.innerHTML=signals.map(({symbol,signal})=>{
+  const targets=(Array.isArray(signal.take_profits)?signal.take_profits:[]).map(v=>workspaceAgentPrice(v,symbol)).join(' / ');
+  const reasons=Array.isArray(signal.rationale)?signal.rationale.slice(0,3).join(' · '):'تأیید ACTIVE توسط موتور اصلی';
+  return '<article class="signal-card"><div class="signal-head"><strong>'+escapeHtml(symbol)+' · '+escapeHtml(signal.cycle||signal.engine||'—')+'</strong><b class="goodText">'+escapeHtml(String(signal.direction).toUpperCase())+' · ACTIVE</b></div><div class="signal-grid"><span>ورود: '+escapeHtml(workspaceAgentPrice(signal.entry,symbol))+'</span><span>حدضرر: '+escapeHtml(workspaceAgentPrice(signal.stop_loss,symbol))+'</span><span>اهداف: '+escapeHtml(targets||'—')+'</span><span>اعتبار: '+escapeHtml(signal.expires_minutes||'—')+' دقیقه</span></div><div class="small">'+escapeHtml(reasons)+'</div><div class="small">سیگنال موتور اصلی ELIA QUANT · بدون اجرای خودکار</div></article>';
+ }).join('');
+}
+async function loadWorkspaceAgent(force=false){
+ if(workspaceAgentBusy||document.hidden)return;
+ if(!force&&Date.now()-workspaceAgentLoadedAt<15000)return;
+ workspaceAgentBusy=true;
+ try{
+  const payload=await api('/api/quant/research-agent/cards');
+  renderWorkspaceAgent(payload);
+  workspaceAgentLoadedAt=Date.now();
+ }catch(e){
+  $('workspaceAgentStatus').textContent='دریافت اطلاعات Agent ناموفق بود: '+e.message;
+  $('workspaceAgentCards').innerHTML='<div class="empty">اتصال Worker یا API هنوز کامل نشده است.</div>';
+ }finally{workspaceAgentBusy=false}
+}
+$('workspaceAgentRefresh')?.addEventListener('click',()=>loadWorkspaceAgent(true));
 
 function renderAnalysis(r){for(const [sym,prefix] of [['EURUSD','eur'],['GBPUSD','gbp'],['USDJPY','jpy']]){const item=((r.symbols||{})[sym]||{});const signals=item.signals||[];const decisions=((r.meta_governance||{}).decisions||[]).filter(d=>d.symbol===sym);const vetoes=decisions.filter(d=>d.decision==='VETOED');$(prefix+'State').textContent=signals.length?signals.map(s=>s.direction+' · '+(s.cycle||s.engine||'SETUP')).join(' | '):'WAIT · سیگنال تأییدشده‌ای وجود ندارد';const metaNote=vetoes.length?' · وتو: '+vetoes.length+' ('+vetoes.map(v=>(v.reason_codes||[]).join('/')).join('، ')+')':'';const motorSummary=sym==='USDJPY'?' · موتورها: '+Object.entries((item.usd_jpy_engines||{}).motors||{}).map(([id,m])=>id.replace('USDJPY-','')+': '+(m.available?'فعال':'داده ناکافی')).join(' | '):'';$(prefix+'Detail').textContent=((item.blocked_reasons||[]).join(' | ')||'وضعیت: '+(item.market_status||item.status||'نامشخص')+' · تعداد سیگنال: '+signals.length)+metaNote+motorSummary;}renderSignalPage(r,lastAnalysisAtMs);}
 function formatSignalDateTime(value){
