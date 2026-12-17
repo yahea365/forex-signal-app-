@@ -176,13 +176,13 @@ def test_future_quote_timestamp_fails_closed():
 
 
 def test_london_new_york_overlap_is_explicit_and_uses_intersection_window():
-    # 2026-07-01 13:30 UTC is inside both local 08:00-17:00 windows.
-    now = datetime(2026, 7, 1, 13, 30, tzinfo=ZoneInfo("UTC"))
+    # 2026-07-01 15:00 UTC is inside both local 08:00-17:00 windows.
+    now = datetime(2026, 7, 1, 15, 0, tzinfo=ZoneInfo("UTC"))
     market = _market("EURUSD")
     rows = []
-    first = datetime(2026, 7, 1, 12, 0, tzinfo=ZoneInfo("UTC"))
+    first = datetime(2026, 7, 1, 12, 30, tzinfo=ZoneInfo("UTC"))
     price = 1.09
-    for i in range(7):
+    for i in range(10):
         stamp = first + timedelta(minutes=15 * i)
         close = price + 0.0001
         rows.append(SimpleNamespace(
