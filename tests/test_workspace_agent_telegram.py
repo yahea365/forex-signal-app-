@@ -79,7 +79,7 @@ def test_telegram_rejection_is_reported_without_response_details():
         )
 
 
-def test_empty_or_oversized_reports_are_rejected_before_network():
+def test_empty_reports_are_rejected_and_oversized_reports_are_split():
     env = {
         "TELEGRAM_ENABLED": "true",
         "TELEGRAM_BOT_TOKEN": "test-secret-token",
@@ -91,5 +91,14 @@ def test_empty_or_oversized_reports_are_rejected_before_network():
 
     with pytest.raises(ValueError, match="non-empty"):
         send_research_report(" ", environ=env, opener=no_network)
-    with pytest.raises(ValueError, match="4096"):
-        send_research_report("x" * 4097, environ=env, opener=no_network)
+
+    sent=[]
+    def capture(request, timeout):
+        sent.append(json.loads(request.data.decode("utf-8"))["text"])
+        assert len(sent[-1]) <= 4096
+        return FakeResponse({"ok": True, "result": {"message_id": len(sent)}})
+
+    long_message="x" * 9000
+    assert send_research_report(long_message, environ=env, opener=capture)=={"status":"sent"}
+    assert len(sent)>=3
+    assert "".join(sent)==long_message
