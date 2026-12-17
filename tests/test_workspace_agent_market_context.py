@@ -40,7 +40,7 @@ def snapshot_payload(bars=None):
 def test_market_context_uses_high_impact_news_and_calendar_from_snapshot():
     seen=[]
     def opener(request, timeout):
-        seen.append((request.get_method(),request.full_url,request.get_header("X-elia-research-agent")))
+        seen.append((request.get_method(),request.full_url,request.get_header("X-elia-quant-readonly")))
         return Response(snapshot_payload())
     client=EliaQuantReadOnlyClient("https://elia-quant.example","agent-secret",opener=opener)
     result=client.market_context()
@@ -56,7 +56,7 @@ def test_usdjpy_candles_are_read_from_validated_snapshot_with_three_decimal_pip(
     body=snapshot_payload()
     seen=[]
     def opener(request,timeout):
-        seen.append((request.get_method(),request.full_url,request.get_header("X-elia-research-agent")))
+        seen.append((request.get_method(),request.full_url,request.get_header("X-elia-quant-readonly")))
         return Response(body)
     client=EliaQuantReadOnlyClient("https://elia-quant.example","agent-secret",opener=opener)
     result=client.candles("USDJPY","M5")
