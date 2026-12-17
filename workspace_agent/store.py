@@ -288,8 +288,14 @@ class ResearchStore:
                                 "signal_created_ms":created,
                                 "note":"کندل‌های موجود از زمان ایجاد سیگنال شروع نمی‌شوند؛ نتیجه قابل اثبات نیست.",
                                 "execution_result_confirmed":False}
+                    elif now-clean[-1][0] > {"M5":15,"H1":3,"H4":12,"D1":72}.get(timeframe,3)*60*60_000:
+                        status="STALE_CANDLES_NO_REVIEW"
+                        review={"method":"CLOSED_OHLC_PROXY","status":status,
+                                "timeframe":timeframe,"last_available_bar_ms":clean[-1][0],
+                                "execution_result_confirmed":False}
                     else:
-                        new_rows=[x for x in clean if x[0]>=created and x[0]>last_checked]
+                        # The signal candle itself is not used to score its own outcome.
+                        new_rows=[x for x in clean if x[0]>created and x[0]>last_checked]
                         for stamp,high_price,low_price in new_rows:
                             stop_hit=(low_price<=stop if side=="BUY" else high_price>=stop)
                             hit_indices=[i+1 for i,target in enumerate(targets)
@@ -329,7 +335,7 @@ class ResearchStore:
                                 "execution_result_confirmed":False,
                                 "note":"ردیابی کندل بسته‌شده؛ نتیجه اجرایی واقعی پس از اسپرد/لغزش/کمیسیون اثبات نشده است."}
                             if terminal: break
-                        if not new_rows and status in {"WAITING_FOR_SOURCE_TIMESTAMP","INSUFFICIENT_VALIDATED_CANDLES"}:
+                        if not new_rows and status in {"WAITING_FOR_SOURCE_TIMESTAMP","INSUFFICIENT_VALIDATED_CANDLES","STALE_CANDLES_NO_REVIEW"}:
                             status="WAITING_FOR_CLOSED_BAR"
                             review={"method":"CLOSED_OHLC_PROXY","status":status,
                                     "timeframe":timeframe,"execution_result_confirmed":False}
