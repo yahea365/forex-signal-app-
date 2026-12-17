@@ -240,7 +240,7 @@ def save_workspace_agent_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
             encoded_candidate = json.dumps(candidate_record, ensure_ascii=False, separators=(",", ":"))
             conn.execute("""
                 INSERT INTO workspace_agent_signals(signal_id,symbol,direction,horizon,status,first_seen_ms,last_seen_ms,payload_json)
-                VALUES(?,?,?,?,?,?,?,?,?)
+                VALUES(?,?,?,?,?,?,?,?)
                 ON CONFLICT(signal_id) DO UPDATE SET
                 symbol=excluded.symbol,direction=excluded.direction,horizon=excluded.horizon,
                 status=excluded.status,last_seen_ms=excluded.last_seen_ms,payload_json=excluded.payload_json
