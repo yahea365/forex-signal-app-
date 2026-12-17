@@ -1,0 +1,77 @@
+# برنامه و ثبت تغییرات ارتقای سیستم سیگنال‌دهی ELIA QUANT — PR #149
+
+تاریخ: 2026-12-17  
+شاخه: `work/eu-gu-strengths-from-usdjpy-baseline`  
+مبنای تغییر: `baseline/elia-quant-1.4.1-approved-20261213`  
+سیاست: Draft / unmerged / no deployment / no APK.
+
+## 1. تغییرات کد انجام‌شده در این مرحله
+
+### 1.1 اصلاح timestamp خبرهای High Impact در موتور اسکالپ
+در `app/quant_lab/scalping.py`:
+- فیلد صریح `event_at_ms` اکنون به‌عنوان epoch milliseconds تفسیر می‌شود.
+- فیلدهای عددی عمومی `timestamp/ts/time` با تشخیص مقیاس epoch seconds یا milliseconds تفسیر می‌شوند.
+- timestampهای ISO-8601 همچنان پشتیبانی می‌شوند.
+- رویدادهای نامعتبر بدون ایجاد blackout ساختگی نادیده گرفته می‌شوند؛ رویداد معتبر آینده در پنجره blackout طبق سیاست قبلی کنترل می‌شود.
+
+### 1.2 جلوگیری از گزارش سود خالص جعلی در Backtest
+در `ScalpBacktest`:
+- اگر commission یا slippage ارائه نشده باشد، هزینه گمشده دیگر در خروجی به‌عنوان صفرِ قطعی جا زده نمی‌شود.
+- gross metrics همچنان قابل گزارش‌اند.
+- `mean_pnl_pips`, `sum_pnl_pips`, و `expectancy_pips` در نبود هر یک از هزینه‌های لازم برابر null هستند.
+- وضعیت صریح `net_metrics_state=UNAVAILABLE_MISSING_COMMISSION_OR_SLIPPAGE` اضافه شده است.
+- وقتی هر دو هزینه موجود و معتبر باشند، net metrics محاسبه می‌شوند.
+- spread همچنان از مسیر bid/ask شبیه‌سازی‌شده همین backtest لحاظ می‌شود و نباید دوباره از نتیجه کم شود.
+
+### 1.3 Regression tests
+در `tests/test_quant_scalping.py` دو آزمون اضافه شد:
+- تشخیص درست epoch milliseconds برای خبر High Impact.
+- عدم تولید net expectancy در صورت فقدان commission/slippage و فعال‌شدن محاسبه پس از تکمیل هزینه‌ها.
+
+## 2. کنترل‌هایی که بررسی شدند و نباید حذف شوند
+
+این کنترل‌ها در head فعلی از قبل وجود دارند؛ بنابراین دوباره‌نویسی یا حذف آن‌ها لازم نیست:
+- `REGIME_ENGINE_MISMATCH` در Meta Controller در مجموعه hard vetoها نیست و فقط counterfactual/audit reason ثبت می‌شود.
+- DXY به‌عنوان زمینه تحلیلی استفاده می‌شود، نه وتوی مستقل جهت معامله.
+- اخبار در Adapter زمینه/ریسک‌اند و رأی‌دهنده سخت جهت سیگنال نیستند.
+- سیگنال‌های پژوهشی Overlay به `result.signals` عملیاتی تزریق نمی‌شوند.
+- Carry فقط context غیرجهت‌دار است و بدون منبع رسمی timestamped unavailable می‌ماند.
+- USDJPY در صورت خطای محاسبه/quote به quarantine می‌رود؛ تا تأیید مستقل pip-value و قرارداد بروکر، این حفاظت حذف نمی‌شود.
+- CORE-SCALP در Meta Controller در WATCHLIST quarantine باقی می‌ماند تا بررسی شواهد نامطلوب تکمیل شود.
+- مدیریت همبستگی و بودجه ریسک صرفاً توصیه‌ای است و اجرای بروکری ندارد.
+
+## 3. مواردی که عمداً هنوز به‌عنوان «حل‌شده» معرفی نمی‌شوند
+
+1. قرارداد بسته‌بودن آخرین کندل در مسیر مستقیم `evaluate_scalp_snapshot` باید با semantics timestamp منبع داده اثبات و سپس تست شود.
+2. Backtest کلاسیک اسکالپ هنوز replay واقعی کامل روی BID/ASK تاریخی متغیر و هزینه‌های واقعی بروکر نیست.
+3. هزینه‌های واقعی commission، slippage، swap و ارزش pip به ازای حجم/ارز حساب برای هر نماد باید از مشخصات حساب/بروکر اخذ شوند.
+4. `ScalpModelGate` نسبت کلاس مثبت را با نام قدیمی `win_rate` گزارش می‌کند؛ این نرخ برد معاملاتی نیست و باید در تغییر مستقل، با سازگاری API اصلاح شود.
+5. `max_probability` در config فعلی استفاده نمی‌شود؛ پیش از حذف باید مصرف‌کنندگان و قرارداد تنظیمات بررسی شوند.
+6. پنجره سشن اسکالپ کلاسیک ثابت UTC است؛ جایگزینی با زمان محلی DST-aware نیازمند تعریف دقیق سیاست بازار و آزمون تاریخی است.
+7. همزمانی چند worker در `ScalpTracker` و قفل/اتمیک‌بودن state هنوز باید با آزمون چندپردازه اثبات شود.
+
+## 4. تصمیم موتورهای جدید EURUSD/GBPUSD
+
+نتیجه replay مستقیم ثبت‌شده در `PR149_EU_GU_DIRECT_WALKFORWARD_AUDIT_FA.md` برای BREAKOUT، MOMENTUM و SESSION_BREAKOUT در شش بلوک زمانی expectancy ناخالص منفی و PF زیر 1 نشان داده است. بنابراین:
+- هر سه موتور در `RESEARCH_ONLY` باقی می‌مانند.
+- آستانه‌ها با همان test folds تنظیم نمی‌شوند.
+- Carry بدون feed رسمی معتبر فقط `UNAVAILABLE` است.
+- هیچ موتور جدیدی به مسیر سفارش یا سیگنال عملیاتی ارتقا داده نمی‌شود.
+
+## 5. برنامه تکمیل ممیزی
+
+1. اجرای CI اختصاصی و broad regression روی commit نهایی این شاخه.
+2. بررسی قرارداد timestamp و بسته‌بودن کندل در adapter و مسیر scalp shadow.
+3. طراحی replay اختصاصی ScalpDecisionEngine کلاسیک با BID/ASK واقعی، ورود بعد از close کندل، هزینه کامل و chronological OOS.
+4. اصلاح نام/معنای معیارهای ScalpModelGate بدون شکستن مصرف‌کنندگان فعلی.
+5. آزمون DST و session boundaries.
+6. آزمون restart، corrupt state و multi-process tracker.
+7. گزارش per-pair / per-engine / per-fold با confidence interval و برچسب صریح GROSS، NET یا UNAVAILABLE.
+8. حفظ همه تغییرات در همین PR Draft تا پاس‌شدن آزمون‌ها و تأیید صریح صاحب پروژه.
+
+## 6. مرزهای غیرقابل‌تغییر
+
+- نسخه پایه و کد عملیاتی آن تغییر نمی‌کند.
+- Railway، سرور اصلی، APK و order routing دست‌نخورده‌اند.
+- هیچ ادعای نرخ برد/سودآوری یا تأیید علمی بدون داده و آزمون مستقل منتشر نمی‌شود.
+- پیچیدگی جدید فقط در صورت داشتن فرضیه، معیار ابطال و آزمون مستقل پذیرفته می‌شود.
