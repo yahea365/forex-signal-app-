@@ -22,6 +22,7 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
     backtest_results=[]
     bars_by_symbol={}
     errors=[]
+    warnings=[]
     try:
         try:
             context=client.market_context()
@@ -36,6 +37,12 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                     payload=client.candles(symbol,timeframe)
                     bars[timeframe]=payload["candles"]
                     store.save_candles(symbol,timeframe,payload["source"],payload["candles"])
+                except DataProviderError as exc:
+                    message = str(exc)
+                    if "Insufficient validated" in message or "Insufficient closed candles" in message:
+                        warnings.append(f"{symbol}_{timeframe}:INSUFFICIENT_CANDLES")
+                    else:
+                        errors.append(f"{symbol}_{timeframe}:{type(exc).__name__}")
                 except Exception as exc:
                     errors.append(f"{symbol}_{timeframe}:{type(exc).__name__}")
             if bars:
@@ -110,10 +117,10 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                 errors.append(f"telegram_delivery:{type(exc).__name__}")
                 delivery={"status":"failed","error":error,"pending_signal_events":len(signal_ids)}
         store.save_report(run_id,delivery.get("status","unknown"),report,report_digest)
-        status="PARTIAL" if errors else "COMPLETED"
-        store.finish_run(run_id,status,{"errors":errors,"result_count":len(all_results),"backtest_count":len(backtest_results),"app_scan":app_scan_result,"delivery":delivery})
+        status="PARTIAL" if errors or warnings else "COMPLETED"
+        store.finish_run(run_id,status,{"errors":errors,"warnings":warnings,"result_count":len(all_results),"backtest_count":len(backtest_results),"app_scan":app_scan_result,"delivery":delivery})
         journal=store.summary()
-        return {"run_id":run_id,"status":status,"errors":errors,"result_count":len(all_results),"backtest_count":len(backtest_results),"app_scan":app_scan_result,"delivery":delivery,"journal":journal,"report":report}
+        return {"run_id":run_id,"status":status,"errors":errors,"warnings":warnings,"result_count":len(all_results),"backtest_count":len(backtest_results),"app_scan":app_scan_result,"delivery":delivery,"journal":journal,"report":report}
     except Exception as exc:
         store.finish_run(run_id,"FAILED",{"error":type(exc).__name__})
         raise
@@ -126,7 +133,7 @@ def run_forever(settings: Settings | None=None) -> None:
     while True:
         try:
             result=run_once(settings)
-            log.info("Research run %s status=%s results=%s backtests=%s delivery=%s errors=%s journal=%s",result["run_id"],result["status"],result["result_count"],result["backtest_count"],result["delivery"]["status"],result["errors"],result["journal"])
+            log.info("Research run %s status=%s results=%s backtests=%s delivery=%s errors=%s warnings=%s journal=%s",result["run_id"],result["status"],result["result_count"],result["backtest_count"],result["delivery"]["status"],result["errors"],result.get("warnings",[]),result["journal"])
         except Exception:
             log.exception("Research cycle failed")
         time.sleep(settings.interval_seconds)
