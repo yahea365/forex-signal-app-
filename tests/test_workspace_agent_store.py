@@ -134,3 +134,34 @@ def test_signal_outcome_review_never_guesses_when_creation_time_missing_or_histo
     by_id={x["signal_id"]:x for x in results}
     assert by_id["missing-time"]["status"]=="UNVERIFIED_MISSING_OR_INVALID_SIGNAL_TIMESTAMP"
     assert by_id["left-censored"]["status"]=="LEFT_CENSORED_INSUFFICIENT_HISTORY"
+
+
+
+def test_expired_signal_can_be_requeued_when_it_reappears(tmp_path):
+    store = ResearchStore(str(tmp_path / "outbox-retry.sqlite3"))
+    now = int(time.time() * 1000)
+    signal = {"signal_id": "retry-signal", "created_ms": now, "symbol": "EURUSD"}
+    assert store.enqueue_signal_cards([signal]) == 1
+    with store._connect() as db:
+        db.execute(
+            "UPDATE signal_delivery_outbox SET created_at_ms=? WHERE signal_id=?",
+            (now - 600_000, "retry-signal"),
+        )
+    assert store.pending_signal_cards() == []
+    assert store.enqueue_signal_cards([{**signal, "created_ms": now + 1}]) == 1
+    assert [x["signal_id"] for x in store.pending_signal_cards()] == ["retry-signal"]
+
+
+def test_expired_protection_alert_can_be_requeued_when_it_reappears(tmp_path):
+    store = ResearchStore(str(tmp_path / "protection-retry.sqlite3"))
+    now = int(time.time() * 1000)
+    alert = {"event_id": "retry-alert", "generated_at_ms": now, "symbol": "EURUSD"}
+    assert store.enqueue_protection_alerts([alert]) == 1
+    with store._connect() as db:
+        db.execute(
+            "UPDATE protection_alert_outbox SET created_at_ms=? WHERE event_id=?",
+            (now - 600_000, "retry-alert"),
+        )
+    assert store.pending_protection_alerts() == []
+    assert store.enqueue_protection_alerts([{**alert, "generated_at_ms": now + 1}]) == 1
+    assert [x["event_id"] for x in store.pending_protection_alerts()] == ["retry-alert"]
