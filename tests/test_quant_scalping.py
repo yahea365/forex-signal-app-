@@ -48,6 +48,49 @@ def test_scalp_snapshot_emits_usdjpy_shadow_state(tmp_path):
     assert result["execution_enabled"] is False
 
 
+def test_news_gate_parses_epoch_milliseconds_without_false_non_block():
+    cfg = ScalpConfig(news_blackout_minutes=30)
+    now = datetime.fromtimestamp(1760000000, tz=timezone.utc)
+    event = {"impact": "high", "event_at_ms": 1760000600000}
+    assert gate_news(cfg, now, [event]) == (False, "NEWS_BLACKOUT")
+
+
+def test_backtest_net_metrics_are_unavailable_when_broker_costs_are_missing():
+    from app.quant_lab.scalping import ScalpDecision, ScalpTarget
+
+    class AlwaysBuy:
+        def decide(self, ctx):
+            entry = ctx.ask
+            target = ScalpTarget(5.0, 5.0, entry, "BUY",
+                                 entry + 0.0005, entry - 0.0005)
+            return ScalpDecision("BUY", "EURUSD", 0.7, target=target)
+
+    idx = pd.date_range("2026-01-05 08:00", periods=202, freq="15min", tz="UTC")
+    close = np.full(len(idx), 1.1000)
+    m15 = pd.DataFrame({"open": close, "high": close + 0.0001,
+                        "low": close - 0.0001, "close": close}, index=idx)
+    m15.iloc[201, m15.columns.get_loc("high")] = 1.1010
+    hidx = pd.date_range("2026-01-01", periods=120, freq="1h", tz="UTC")
+    hclose = np.full(len(hidx), 1.1000)
+    h1 = pd.DataFrame({"open": hclose, "high": hclose + 0.0002,
+                       "low": hclose - 0.0002, "close": hclose}, index=hidx)
+    probs = pd.DataFrame({"DOWN": 0.2, "FLAT": 0.2, "UP": 0.6}, index=idx)
+
+    backtest = ScalpBacktest(ScalpConfig())
+    backtest.engine = AlwaysBuy()
+    missing = backtest.run("EURUSD", m15, h1, probs)
+    assert missing["n"] == 1
+    assert missing["mean_gross_pnl_pips"] is not None
+    assert missing["mean_pnl_pips"] is None
+    assert missing["expectancy_pips"] is None
+    assert missing["net_metrics_state"] == "UNAVAILABLE_MISSING_COMMISSION_OR_SLIPPAGE"
+
+    complete = backtest.run("EURUSD", m15, h1, probs,
+                            commission_pips=0.2, slippage_pips=0.1)
+    assert complete["net_metrics_state"] == "AVAILABLE"
+    assert complete["expectancy_pips"] is not None
+
+
 def test_news_gate_only_blocks_upcoming_high_impact():
     cfg = ScalpConfig(news_blackout_minutes=30)
     now = datetime(2026,1,1,10,tzinfo=timezone.utc)
