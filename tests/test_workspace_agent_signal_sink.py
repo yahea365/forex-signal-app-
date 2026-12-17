@@ -79,6 +79,21 @@ def test_signal_reader_drops_watchlist_bad_geometry_and_missing_meta():
     assert result["signal_cards"][0]["signal_id"]=="v4:usdjpy-scalp-001"
 
 
+def test_signal_reader_accepts_at_most_three_targets():
+    data=payload()
+    data["symbols"]["USDJPY"]["signals"][0]["take_profits"]=[155.2,155.4,155.6]
+    result=fetch_elia_quant_signals("https://elia-quant.example/api/quant/research-agent/signals",
+        "secret",opener=lambda *a,**k:Response(data))
+    assert len(result["signal_cards"])==1
+    assert len(result["signal_cards"][0]["take_profits"])==3
+
+    data=payload()
+    data["symbols"]["USDJPY"]["signals"][0]["take_profits"]=[155.2,155.4,155.6,155.8]
+    result=fetch_elia_quant_signals("https://elia-quant.example/api/quant/research-agent/signals",
+        "secret",opener=lambda *a,**k:Response(data))
+    assert result["signal_cards"]==[]
+
+
 def test_signal_reader_rejects_stale_or_future_result():
     data=payload(); data["updated_at_ms"]=int(time.time()*1000)-600_000
     with pytest.raises(SignalSinkError):
