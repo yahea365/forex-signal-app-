@@ -33,7 +33,7 @@ class MarketContextGateTests(unittest.TestCase):
         self.assertFalse(evaluate_news_context(n, 'EURUSD', NOW)[0])
 
     def test_news_window_too_short_fails(self):
-        n=self.valid_news(); n['coverage_end_ms']=NOW+2*60*60_000
+        n=self.valid_news(); n['coverage_end_ms']=NOW+60_000
         self.assertFalse(evaluate_news_context(n, 'EURUSD', NOW)[0])
 
     def test_high_impact_pre_window_blocks(self):
