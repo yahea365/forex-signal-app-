@@ -35,7 +35,7 @@ def test_news_context_does_not_create_blanket_veto(tmp_path):
     assert any(event["event"] == "META_REVIEW" for event in events)
 
 
-def test_hidden_self_hedge_vetoes_both_candidates():
+def test_hidden_self_hedge_keeps_both_candidates_for_review_not_rejection():
     symbols = {"EURUSD": {"signals": [
         _sig("BUY", 1.07929, 1.0780, [1.0810, 1.0820, 1.0830]),
         _sig("SELL", 1.07924, 1.0800, [1.0780, 1.0770, 1.0760]),
@@ -43,8 +43,12 @@ def test_hidden_self_hedge_vetoes_both_candidates():
     result = apply_meta_controller(symbols, {"quotes": {
         "EURUSD": {"bid": 1.07920, "ask": 1.07925}
     }}, 1000)
-    assert result["summary"]["vetoed"] == 2
-    assert symbols["EURUSD"]["signals"] == []
+    assert result["summary"]["vetoed"] == 0
+    assert result["summary"]["review"] == 2
+    assert len(symbols["EURUSD"]["signals"]) == 2
+    assert {x["meta_decision"]["state"] for x in symbols["EURUSD"]["signals"]} == {"REVIEW"}
+    assert all("HIDDEN_SELF_HEDGE_WITHIN_SPREAD_REVIEW" in x["meta_decision"]["reason_codes"]
+               for x in symbols["EURUSD"]["signals"])
 
 
 def test_signal_ledger_persists_vetoed_and_accepted_candidates(tmp_path):
@@ -66,15 +70,17 @@ def test_signal_ledger_persists_vetoed_and_accepted_candidates(tmp_path):
     assert {event["event"] for event in history["events"]} == {"VETOED", "META_ACCEPTED", "ENGINE_BLOCKED"}
 
 
-def test_uncertainty_above_point_six_is_rejected():
+def test_uncertainty_above_point_six_is_retained_for_review_not_discarded():
     signal = _sig()
     signal["uncertainty"] = 0.63
     symbols = {"EURUSD": {"signals": [signal]}}
     result = apply_meta_controller(symbols, {"quotes": {}}, 1000, prior_signals={})
-    assert result["summary"]["vetoed"] == 1
-    assert symbols["EURUSD"]["signals"] == []
-    assert result["decisions"][0]["decision"] == "REJECTED"
-    assert "HIGH_MODEL_UNCERTAINTY" in result["decisions"][0]["reason_codes"]
+    assert result["summary"]["vetoed"] == 0
+    assert result["summary"]["review"] == 1
+    assert len(symbols["EURUSD"]["signals"]) == 1
+    assert result["decisions"][0]["decision"] == "REVIEW"
+    assert "HIGH_MODEL_UNCERTAINTY_REVIEW" in result["decisions"][0]["reason_codes"]
+    assert result["execution_enabled"] is False
 
 
 def test_news_pending_and_anti_chasing_go_to_watchlist():
