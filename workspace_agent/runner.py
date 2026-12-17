@@ -8,7 +8,7 @@ from .engines import run_engines
 from .cards import build_workspace_cards
 from .report import build_report
 from .store import ResearchStore
-from .telegram_delivery import send_research_report, TelegramDeliveryError
+from .telegram_delivery import send_research_report, verify_telegram_destination, TelegramDeliveryError
 from .signal_sink import fetch_elia_quant_signals
 from .protection import evaluate_protection_alerts
 from .card_sink import publish_workspace_cards
@@ -198,6 +198,8 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                     signal_reviews=signal_reviews,
                     status="PARTIAL" if warnings or errors else "COMPLETED",
                 )
+                log.info("Workspace Agent card publication status=%s stored=%s run_id=%s",
+                    card_publication.get("status"), card_publication.get("stored"), run_id)
             except Exception as exc:
                 warnings.append(f"card_publication:{type(exc).__name__}")
                 card_publication={"status":"failed","error":type(exc).__name__}
@@ -303,6 +305,12 @@ def run_forever(settings: Settings | None=None) -> None:
     settings=settings or Settings()
     settings.validate()
     log.info("Starting ELIA research worker; dry_run=%s interval=%ss",settings.dry_run,settings.interval_seconds)
+    if settings.telegram_enabled and not settings.dry_run:
+        try:
+            destination = verify_telegram_destination()
+            log.info("Telegram destination preflight status=%s", destination.get("status"))
+        except TelegramDeliveryError as exc:
+            log.warning("Telegram destination preflight failed: %s", str(exc)[:180])
     while True:
         try:
             result=run_once(settings)
