@@ -286,15 +286,25 @@ def recalibrate(path:str|None=None)->dict[str,Any]:
 def observer_report(path:str|None=None)->dict[str,Any]:
     con=_connect(path)
     try:
-        rows=con.execute("""SELECT decision,outcome,COUNT(*) n,AVG(mfe_pips) mfe,AVG(mae_pips) mae,
-          AVG(elapsed_minutes) elapsed FROM observer_candidates GROUP BY decision,outcome""").fetchall()
+        rows=con.execute("""SELECT decision,outcome,json_extract(raw_json,'$.counterfactual_quality') quality,
+          COUNT(*) n,AVG(mfe_pips) mfe,AVG(mae_pips) mae,AVG(elapsed_minutes) elapsed
+          FROM observer_candidates GROUP BY decision,outcome,quality""").fetchall()
         totals=con.execute("SELECT COUNT(*),SUM(outcome IS NOT NULL) FROM observer_candidates").fetchone()
         cal=con.execute("SELECT engine,intercept,slope,sample_count,brier,fitted_ms FROM observer_calibrator ORDER BY engine").fetchall()
-        engines=con.execute("""SELECT engine,cycle,decision,COUNT(*) n,
-          SUM(outcome IN ('TP1','TP2','TP3')) wins,SUM(outcome='SL') losses,
+        engines=con.execute("""SELECT engine,cycle,decision,
+          json_extract(raw_json,'$.counterfactual_quality') quality,COUNT(*) n,
+          SUM(CASE WHEN json_extract(raw_json,'$.counterfactual_quality')='EXECUTABLE_BID_ASK'
+                   AND outcome IN ('TP1','TP2','TP3') THEN 1 ELSE 0 END) wins,
+          SUM(CASE WHEN json_extract(raw_json,'$.counterfactual_quality')='EXECUTABLE_BID_ASK'
+                   AND outcome='SL' THEN 1 ELSE 0 END) losses,
+          SUM(CASE WHEN json_extract(raw_json,'$.counterfactual_quality')!='EXECUTABLE_BID_ASK'
+                   AND outcome IN ('TP1','TP2','TP3') THEN 1 ELSE 0 END) proxy_wins,
+          SUM(CASE WHEN json_extract(raw_json,'$.counterfactual_quality')!='EXECUTABLE_BID_ASK'
+                   AND outcome='SL' THEN 1 ELSE 0 END) proxy_losses,
           SUM(outcome='TIMEOUT') timeouts,SUM(outcome='EXPIRED') expired,
           AVG(mfe_pips) mfe,AVG(mae_pips) mae
-          FROM observer_candidates GROUP BY engine,cycle,decision ORDER BY engine,cycle,decision""").fetchall()
+          FROM observer_candidates GROUP BY engine,cycle,decision,quality
+          ORDER BY engine,cycle,decision,quality""").fetchall()
         recent=con.execute("""SELECT candidate_id,created_ms,symbol,cycle,engine,direction,entry,decision,
           reason_codes_json,score,outcome FROM observer_candidates ORDER BY created_ms DESC LIMIT 50""").fetchall()
         veto_rows=con.execute("""SELECT reason_codes_json,outcome,mfe_pips,mae_pips,raw_json FROM observer_candidates
@@ -308,13 +318,16 @@ def observer_report(path:str|None=None)->dict[str,Any]:
     finally: con.close()
     groups=[]
     for r in rows:
-        n=int(r["n"]); groups.append({"decision":r["decision"],"outcome":r["outcome"],"count":n,
+        n=int(r["n"]); groups.append({"decision":r["decision"],"outcome":r["outcome"],
+          "counterfactual_quality":r["quality"] or "UNSPECIFIED","count":n,
           "avg_mfe_pips":round(r["mfe"],2) if r["mfe"] is not None else None,
           "avg_mae_pips":round(r["mae"],2) if r["mae"] is not None else None,
           "avg_minutes":round(r["elapsed"],1) if r["elapsed"] is not None else None})
-    by_engine=[{"engine":r["engine"],"cycle":r["cycle"],"decision":r["decision"],"count":r["n"],
-      "tp_first":r["wins"] or 0,"sl_first":r["losses"] or 0,"timeouts":r["timeouts"] or 0,
-      "expired":r["expired"] or 0,
+    by_engine=[{"engine":r["engine"],"cycle":r["cycle"],"decision":r["decision"],
+      "counterfactual_quality":r["quality"] or "UNSPECIFIED","count":r["n"],
+      "executable_tp_first":r["wins"] or 0,"executable_sl_first":r["losses"] or 0,
+      "proxy_tp_first":r["proxy_wins"] or 0,"proxy_sl_first":r["proxy_losses"] or 0,
+      "timeouts":r["timeouts"] or 0,"expired":r["expired"] or 0,
       "avg_mfe_pips":round(r["mfe"],2) if r["mfe"] is not None else None,
       "avg_mae_pips":round(r["mae"],2) if r["mae"] is not None else None} for r in engines]
     calibration={"state":"CALIBRATED_MONITORING_ONLY" if cal else "NOT_CALIBRATED",
@@ -353,9 +366,10 @@ def observer_report(path:str|None=None)->dict[str,Any]:
     calibrators={r["engine"]:(float(r["intercept"]),float(r["slope"])) for r in cal}
     meta_summary = {}
     for r in rows:
-        item = meta_summary.setdefault(str(r["decision"]), {
-            "decision": str(r["decision"]), "candidates": 0, "resolved": 0,
-            "tp_first": 0, "sl_first": 0, "timeouts": 0,
+        summary_key=(str(r["decision"]),str(r["quality"] or "UNSPECIFIED"))
+        item = meta_summary.setdefault(summary_key, {
+            "decision": str(r["decision"]), "counterfactual_quality":str(r["quality"] or "UNSPECIFIED"),
+            "candidates": 0, "resolved": 0, "tp_first": 0, "sl_first": 0, "timeouts": 0,
         })
         item["candidates"] += int(r["n"])
         if r["outcome"] is not None:
@@ -422,15 +436,23 @@ def feedback_for_engine(engine:str, score:Any=None, path:str|None=None)->dict[st
     try:
         cal=con.execute("SELECT intercept,slope,sample_count,brier FROM observer_calibrator WHERE engine=?",(str(engine),)).fetchone()
         rows=con.execute("""SELECT decision,COUNT(*) n,
-          SUM(outcome IN ('TP1','TP2','TP3')) wins,SUM(outcome='SL') losses,
+          SUM(CASE WHEN json_extract(raw_json,'$.counterfactual_quality')='EXECUTABLE_BID_ASK'
+                   AND outcome IN ('TP1','TP2','TP3') THEN 1 ELSE 0 END) wins,
+          SUM(CASE WHEN json_extract(raw_json,'$.counterfactual_quality')='EXECUTABLE_BID_ASK'
+                   AND outcome='SL' THEN 1 ELSE 0 END) losses,
+          SUM(CASE WHEN json_extract(raw_json,'$.counterfactual_quality')!='EXECUTABLE_BID_ASK'
+                   AND outcome IN ('TP1','TP2','TP3') THEN 1 ELSE 0 END) proxy_wins,
+          SUM(CASE WHEN json_extract(raw_json,'$.counterfactual_quality')!='EXECUTABLE_BID_ASK'
+                   AND outcome='SL' THEN 1 ELSE 0 END) proxy_losses,
           SUM(outcome='TIMEOUT') timeouts FROM observer_candidates
           WHERE engine=? GROUP BY decision""",(str(engine),)).fetchall()
         veto_rows=con.execute("""SELECT reason_codes_json,outcome,raw_json FROM observer_candidates
           WHERE engine=? AND decision IN ('REJECTED','BLOCKED','WATCHLIST')""",(str(engine),)).fetchall()
     finally: con.close()
-    by_decision=[{"decision":r["decision"],"resolved_tp_first":r["wins"] or 0,
-      "resolved_sl_first":r["losses"] or 0,"timeouts":r["timeouts"] or 0,
-      "total":r["n"]} for r in rows]
+    by_decision=[{"decision":r["decision"],"resolved_executable_tp_first":r["wins"] or 0,
+      "resolved_executable_sl_first":r["losses"] or 0,
+      "proxy_tp_first":r["proxy_wins"] or 0,"proxy_sl_first":r["proxy_losses"] or 0,
+      "timeouts":r["timeouts"] or 0,"total":r["n"]} for r in rows]
     veto_feedback={}
     for row in veto_rows:
         try: reasons=json.loads(row["reason_codes_json"])
