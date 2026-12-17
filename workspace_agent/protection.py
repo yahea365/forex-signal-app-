@@ -104,7 +104,9 @@ def evaluate_protection_alerts(active_signals: list[dict],
         symbol = str(signal.get("symbol") or "").upper()
         horizon = str(signal.get("horizon") or signal.get("cycle") or "").upper()
         side = str(signal.get("direction") or "").upper()
-        if symbol not in PIPS or horizon not in {"SWING", "MULTI_DAY"} or side not in {"BUY", "SELL"}:
+        meta_state = str(signal.get("meta_state") or signal.get("meta_decision", {}).get("state") or "").upper()
+        if (symbol not in PIPS or horizon not in {"SWING", "MULTI_DAY"}
+                or side not in {"BUY", "SELL"} or meta_state != "ACTIVE"):
             continue
         try:
             entry = float(signal["entry"])
