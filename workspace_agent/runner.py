@@ -10,6 +10,7 @@ from .report import build_report
 from .store import ResearchStore
 from .telegram_delivery import send_research_report, TelegramDeliveryError
 from .signal_sink import fetch_elia_quant_signals
+from .protection import evaluate_protection_alerts
 from .card_sink import publish_workspace_cards
 
 log=logging.getLogger("elia.workspace_agent")
@@ -27,6 +28,8 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
     errors=[]
     warnings=[]
     card_publication={"status":"disabled"}
+    protection_alerts=[]
+    pending_protection_alerts=[]
     try:
         try:
             context=client.market_context()
@@ -74,6 +77,7 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                 card_publication = publish_workspace_cards(
                     settings.card_sink_url, settings.card_sink_token,
                     run_id=run_id, cards=workspace_cards,
+                    protection_alerts=protection_alerts,
                     status="PARTIAL" if warnings or errors else "COMPLETED",
                 )
             except Exception as exc:
@@ -92,6 +96,11 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
         if app_scan_result:
             log.info("ELIA QUANT signal feed OK: state=%s active=%s new_events=%s", app_scan_result.get("status"), (app_scan_result.get("summary") or {}).get("signals", 0), (app_scan_result.get("audit") or {}).get("new_signal_events", 0))
         pending_signal_cards = []
+        active_signal_cards = list((app_scan_result or {}).get("signal_cards") or [])
+        if active_signal_cards:
+            protection_alerts = evaluate_protection_alerts(active_signal_cards, bars_by_symbol)
+            store.enqueue_protection_alerts(protection_alerts)
+            pending_protection_alerts = store.pending_protection_alerts(limit=5)
         if app_scan_result:
             discovered = ((app_scan_result.get("audit") or {}).get("created_signals") or [])
             store.enqueue_signal_cards(discovered)
@@ -134,27 +143,45 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
         new_signal_events=int(((app_scan_result or {}).get("audit") or {}).get("new_signal_events") or 0)
         active_signals=int(((app_scan_result or {}).get("summary") or {}).get("signals") or 0)
         signal_ids=[str(card.get("signal_id")) for card in pending_signal_cards if card.get("signal_id")]
+        protection_ids=[str(item.get("event_id")) for item in pending_protection_alerts if item.get("event_id")]
         if settings.dry_run:
-            delivery={"status":"dry_run","pending_signal_events":len(pending_signal_cards)}
+            delivery={"status":"dry_run","pending_signal_events":len(pending_signal_cards),"pending_protection_alerts":len(pending_protection_alerts)}
         elif not settings.telegram_enabled:
-            delivery={"status":"disabled","pending_signal_events":len(pending_signal_cards)}
-        elif not pending_signal_cards:
+            delivery={"status":"disabled","pending_signal_events":len(pending_signal_cards),"pending_protection_alerts":len(pending_protection_alerts)}
+        elif not pending_signal_cards and not pending_protection_alerts:
             delivery={"status":"no_new_signal","active_signals":active_signals}
         else:
+            alert_lines=[]
+            for item in pending_protection_alerts:
+                alert_lines.extend([
+                    "",
+                    f"⚠️ حفاظت سود | {item.get('severity')} | {item.get('symbol')} {item.get('direction')} ({item.get('horizon')})",
+                    f"اقدام پیشنهادی: {item.get('recommendation')}",
+                    f"قیمت: {item.get('current_price')} | سود شناور تقریبی: {item.get('profit_pips')} pip",
+                    f"امتیاز شواهد: {item.get('score')}/{item.get('max_score')} | بازه‌ها: {', '.join(item.get('timeframes_seen', []))}",
+                    "این هشدار دستور بستن معامله نیست؛ تصمیم نهایی با کاربر است.",
+                ])
+            message=report + ("\n".join(alert_lines) if alert_lines else "")
+            if len(message)>3900:
+                message=message[:3850]+"\n…"
             try:
-                delivery=sender(report)
+                delivery=sender(message)
                 store.mark_signal_cards_delivered(signal_ids)
-                delivery={**(delivery if isinstance(delivery,dict) else {}),"status":"sent","signal_count":len(signal_ids)}
+                store.mark_protection_alerts_delivered(protection_ids)
+                delivery={**(delivery if isinstance(delivery,dict) else {}),"status":"sent",
+                    "signal_count":len(signal_ids),"protection_alert_count":len(protection_ids)}
             except Exception as exc:
                 error=str(exc)[:180] if isinstance(exc,TelegramDeliveryError) else type(exc).__name__
                 store.record_signal_delivery_failure(signal_ids,error)
+                store.record_protection_alert_failure(protection_ids,error)
                 errors.append(f"telegram_delivery:{type(exc).__name__}")
-                delivery={"status":"failed","error":error,"pending_signal_events":len(signal_ids)}
+                delivery={"status":"failed","error":error,"pending_signal_events":len(signal_ids),
+                    "pending_protection_alerts":len(protection_ids)}
         store.save_report(run_id,delivery.get("status","unknown"),report,report_digest)
         status="PARTIAL" if errors or warnings else "COMPLETED"
-        store.finish_run(run_id,status,{"errors":errors,"warnings":warnings,"result_count":len(all_results),"backtest_count":len(backtest_results),"workspace_card_count":len(workspace_cards),"card_publication":card_publication,"app_scan":app_scan_result,"delivery":delivery})
+        store.finish_run(run_id,status,{"errors":errors,"warnings":warnings,"result_count":len(all_results),"backtest_count":len(backtest_results),"workspace_card_count":len(workspace_cards),"card_publication":card_publication,"app_scan":app_scan_result,"protection_alerts":protection_alerts,"delivery":delivery})
         journal=store.summary()
-        return {"run_id":run_id,"status":status,"errors":errors,"warnings":warnings,"result_count":len(all_results),"backtest_count":len(backtest_results),"workspace_card_count":len(workspace_cards),"workspace_cards":workspace_cards,"card_publication":card_publication,"app_scan":app_scan_result,"delivery":delivery,"journal":journal,"report":report}
+        return {"run_id":run_id,"status":status,"errors":errors,"warnings":warnings,"result_count":len(all_results),"backtest_count":len(backtest_results),"workspace_card_count":len(workspace_cards),"workspace_cards":workspace_cards,"card_publication":card_publication,"app_scan":app_scan_result,"protection_alerts":protection_alerts,"delivery":delivery,"journal":journal,"report":report}
     except Exception as exc:
         store.finish_run(run_id,"FAILED",{"error":type(exc).__name__})
         raise
