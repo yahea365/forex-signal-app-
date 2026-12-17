@@ -600,10 +600,25 @@ class ScalpModelGate:
         y = y_numeric.astype(int)
         brier = float(np.mean((p-y)**2))
         positives, negatives = int((y == 1).sum()), int((y == 0).sum())
-        try:
-            from sklearn.metrics import roc_auc_score
-            auc = float(roc_auc_score(y, p))
-        except Exception:
+        # Compute ROC-AUC with the rank/Mann–Whitney definition so the
+        # model gate has identical behavior when scikit-learn is not installed
+        # in the lightweight Railway/CI runtime. Average ranks are assigned to ties.
+        positives = int((y == 1).sum())
+        negatives = int((y == 0).sum())
+        if positives and negatives:
+            order = np.argsort(p, kind="mergesort")
+            sorted_p = p[order]
+            ranks = np.empty(len(p), dtype=float)
+            start = 0
+            while start < len(p):
+                end = start + 1
+                while end < len(p) and sorted_p[end] == sorted_p[start]:
+                    end += 1
+                ranks[order[start:end]] = (start + 1 + end) / 2.0
+                start = end
+            auc = float((ranks[y == 1].sum() - positives * (positives + 1) / 2.0)
+                        / (positives * negatives))
+        else:
             auc = 0.5
         positive_class_rate = positives / len(y)
         # Keep old configuration callers working, but never mislabel prevalence
