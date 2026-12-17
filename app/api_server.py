@@ -1922,6 +1922,7 @@ def _build_v3_signal_views(result: dict[str, Any]) -> tuple[dict[str, Any], list
                     "symbol": symbol, "horizon": horizon, "direction": side,
                     "entry": entry, "stop_loss": stop, "take_profits": targets,
                     "score": signal.get("score"), "signal_id": signal_id,
+                    "signal_candle_ts": source_bar,
                     "meta_state": meta_state, "reason_codes": reasons,
                     "warnings": warnings, "execution_enabled": False,
                 })
@@ -2006,24 +2007,50 @@ def research_agent_cards(symbol: str | None = None):
 
 @app.get("/api/quant/research-agent/signals")
 def research_agent_signal_events(limit: int = 20):
-    """Expose durable core signal events; the request never triggers a scan."""
-    events = get_recent_signal_events(limit)
-    items = events.get("items") or []
-    created = [{
-        "id": item.get("id"), "symbol": item.get("symbol"),
-        "engine": item.get("mode"), "cycle": item.get("mode"),
-        "horizon": item.get("mode"), "direction": item.get("direction"),
-        "entry": item.get("entry"), "stop_loss": item.get("stop_loss"),
-        "take_profits": item.get("take_profits") or [], "score": item.get("score"),
-        "created_ms": item.get("recorded_at"), "meta_state": "ACTIVE",
-    } for item in items if isinstance(item, dict)]
+    """Expose the current ACTIVE core signals; this GET never triggers a scan."""
+    with _lock:
+        latest = copy.deepcopy(_state.get("last_v3_scan"))
+    created = []
+    updated_at = int(time.time() * 1000)
+    if isinstance(latest, dict):
+        updated_at = int(latest.get("generated_at_ms") or updated_at)
+        for symbol, modes in (latest.get("symbols") or {}).items():
+            if not isinstance(modes, dict):
+                continue
+            for horizon, item in modes.items():
+                if not isinstance(item, dict) or item.get("status") != "SIGNAL":
+                    continue
+                if str(item.get("meta_state") or "").upper() != "ACTIVE":
+                    continue
+                created.append({
+                    "id": item.get("signal_id"), "symbol": symbol,
+                    "engine": "ELIA QUANT V4", "cycle": horizon, "horizon": horizon,
+                    "direction": item.get("side"), "entry": item.get("entry"),
+                    "stop_loss": item.get("stop_loss"),
+                    "take_profits": item.get("take_profits") or [],
+                    "score": item.get("score"), "created_ms": updated_at,
+                    "meta_state": "ACTIVE",
+                })
+    if not created:
+        events = get_recent_signal_events(limit)
+        for item in events.get("items") or []:
+            if not isinstance(item, dict):
+                continue
+            created.append({
+                "id": item.get("id"), "symbol": item.get("symbol"),
+                "engine": item.get("mode"), "cycle": item.get("mode"),
+                "horizon": item.get("mode"), "direction": item.get("direction"),
+                "entry": item.get("entry"), "stop_loss": item.get("stop_loss"),
+                "take_profits": item.get("take_profits") or [], "score": item.get("score"),
+                "created_ms": item.get("recorded_at"), "meta_state": "ACTIVE",
+            })
     return {
         "contract_version": "elia-workspace-signals.v1",
         "state": "AVAILABLE" if created else "NO_NEW_EVENTS",
-        "updated_at_ms": int(time.time() * 1000),
+        "updated_at_ms": updated_at,
         "summary": {"signals": len(created), "waiting": 0},
         "signal_lifecycle": {"created": created},
-        "source": "ELIA_QUANT_DURABLE_SIGNAL_AUDIT",
+        "source": "ELIA_QUANT_ACTIVE_V4_SIGNALS",
         "execution_enabled": False,
     }
 
