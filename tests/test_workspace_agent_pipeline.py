@@ -80,7 +80,7 @@ def test_client_only_calls_exact_authenticated_get_snapshot_route():
 
 def test_client_accepts_usdjpy_with_verified_jpy_pip_convention():
     client = EliaQuantReadOnlyClient("https://example.test", "secret",
-        opener=lambda req, timeout: Response(candle_payload("USDJPY", "M15")))
+        opener=lambda req, timeout: Response(snapshot_payload()))
     got = client.candles("USDJPY", "M15")
     assert len(got["candles"]) == 80
     assert got["candles"][-1]["close"] == 155.3
