@@ -36,7 +36,7 @@ def payload():
 def test_signal_reader_uses_scoped_get_route_and_returns_only_explicit_active_card():
     seen=[]
     def opener(req,timeout):
-        seen.append((req.full_url,req.get_method(),req.get_header("X-elia-quant-readonly"),req.data))
+        seen.append((req.full_url,req.get_method(),req.get_header("X-elia-research-agent"),req.data))
         return Response(payload())
     result=fetch_elia_quant_signals("https://elia-quant.example/api/quant/research-agent/signals",
         "scoped-secret",opener=opener)
