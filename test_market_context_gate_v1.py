@@ -1,7 +1,10 @@
 import unittest
+from datetime import datetime, timezone
+
 from market_context_gate_v1 import validate_dxy_context, evaluate_news_context
 
 NOW = 2_000_000_000_000
+
 
 class MarketContextGateTests(unittest.TestCase):
     def valid_dxy(self):
@@ -30,25 +33,24 @@ class MarketContextGateTests(unittest.TestCase):
 
     def test_news_stale_fails(self):
         n=self.valid_news(); n['checked_at']=NOW-6*60_000
-        ok, _reason, state=evaluate_news_context(n, 'EURUSD', NOW)
-        self.assertTrue(ok); self.assertEqual(state['status'], 'post_release_observation')
+        self.assertFalse(evaluate_news_context(n, 'EURUSD', NOW)[0])
 
     def test_news_window_too_short_fails(self):
         n=self.valid_news(); n['coverage_end_ms']=NOW+60_000
-        ok, _reason, state=evaluate_news_context(n, 'EURUSD', NOW)
-        self.assertTrue(ok); self.assertEqual(state['status'], 'high_impact_time_unknown_watch')
+        self.assertFalse(evaluate_news_context(n, 'EURUSD', NOW)[0])
 
     def test_high_impact_pre_window_is_watch_only(self):
         n=self.valid_news(); n['events']=[{"currency":"USD", "impact":"high",
             "event_at_ms":NOW+20*60_000, "name":"NFP"}]
-        ok, reason, state=evaluate_news_context(n, 'GBPUSD', NOW)
+        ok, _reason, state=evaluate_news_context(n, 'GBPUSD', NOW)
         self.assertTrue(ok); self.assertEqual(state['status'], 'pre_release_watch')
         self.assertFalse(state['pre_release_block_enabled'])
 
     def test_high_impact_post_window_is_observation_only(self):
         n=self.valid_news(); n['events']=[{"currency":"EUR", "impact":"high",
             "event_at_ms":NOW-10*60_000, "name":"ECB"}]
-        self.assertFalse(evaluate_news_context(n, 'EURUSD', NOW)[0])
+        ok, _reason, state=evaluate_news_context(n, 'EURUSD', NOW)
+        self.assertTrue(ok); self.assertEqual(state['status'], 'post_release_observation')
 
     def test_old_high_impact_event_does_not_block(self):
         n=self.valid_news(); n['events']=[{"currency":"USD", "impact":"high",
@@ -66,15 +68,16 @@ class MarketContextGateTests(unittest.TestCase):
         self.assertFalse(evaluate_news_context(n, 'EURUSD', NOW)[0])
 
     def test_date_only_high_impact_today_is_watch_only(self):
-        from datetime import datetime, timezone
         today=datetime.fromtimestamp(NOW/1000, tz=timezone.utc).date().isoformat()
         n=self.valid_news(); n['events']=[{"currency":"USD", "impact":"high",
             "event_at_ms":None, "all_day":True, "date_utc":today, "name":"All day release"}]
-        self.assertFalse(evaluate_news_context(n, 'EURUSD', NOW)[0])
+        ok, _reason, state=evaluate_news_context(n, 'EURUSD', NOW)
+        self.assertTrue(ok); self.assertEqual(state['status'], 'high_impact_time_unknown_watch')
 
     def test_truncated_calendar_fails_closed(self):
         n=self.valid_news(); n['truncated']=True
         self.assertFalse(evaluate_news_context(n, 'EURUSD', NOW)[0])
+
 
 if __name__ == '__main__':
     unittest.main()
