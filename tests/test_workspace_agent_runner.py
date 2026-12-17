@@ -4,6 +4,7 @@ from workspace_agent.store import ResearchStore
 from workspace_agent.telegram_delivery import TelegramDeliveryError
 from unittest import mock
 import sqlite3
+import time
 
 
 def bars(n=120):
@@ -44,7 +45,7 @@ def test_runner_persists_results_and_only_sends_new_core_signals(tmp_path):
         "stop_loss":1.079,"take_profits":[1.082,1.083],"score":4.2,
         "confidence_label":"technical score only"}]}},
         "signal_cards":[{"symbol":"EURUSD","horizon":"SCALP","direction":"BUY","entry":1.08,"stop_loss":1.079,"take_profits":[1.082,1.083],"score":4.2,"meta_state":"ACTIVE"}],
-        "audit":{"new_signal_events":1,"created_signals":[{"signal_id":"signal-001","symbol":"EURUSD","engine":"SCALP","cycle":"SCALP","direction":"BUY","entry":1.08,"stop_loss":1.079,"take_profits":[1.082,1.083]}]},"execution_enabled":False}
+        "audit":{"new_signal_events":1,"created_signals":[{"signal_id":"signal-001","symbol":"EURUSD","engine":"SCALP","cycle":"SCALP","direction":"BUY","entry":1.08,"stop_loss":1.079,"take_profits":[1.082,1.083],"created_ms":int(time.time()*1000)}]},"execution_enabled":False}
     with mock.patch("workspace_agent.runner.fetch_elia_quant_signals",return_value=app_scan):
         result=run_once(settings,client=FakeClient(),store=store,
             sender=lambda message:(sent.append(message) or {"status":"sent"}))
@@ -75,7 +76,7 @@ def test_telegram_failure_does_not_abort_or_mark_scan_failed(tmp_path):
         signal_sink_enabled=True,signal_sink_url="https://app.example/api/quant/research-agent/signals",
         signal_sink_token="separate-token",symbols=("EURUSD",),timeframes=("M15",))
     app_scan={"summary":{"signals":1},"symbols":{"EURUSD":{"signals":[]}},
-        "audit":{"new_signal_events":1,"created_signals":[{"signal_id":"signal-fail","symbol":"EURUSD","engine":"SCALP","cycle":"SCALP","direction":"BUY","entry":1.08,"stop_loss":1.079,"take_profits":[1.082,1.083]}]},"execution_enabled":False}
+        "audit":{"new_signal_events":1,"created_signals":[{"signal_id":"signal-fail","symbol":"EURUSD","engine":"SCALP","cycle":"SCALP","direction":"BUY","entry":1.08,"stop_loss":1.079,"take_profits":[1.082,1.083],"created_ms":int(time.time()*1000)}]},"execution_enabled":False}
     with mock.patch("workspace_agent.runner.fetch_elia_quant_signals",return_value=app_scan):
         result=run_once(settings,client=FakeClient(),
             sender=lambda _:(_ for _ in ()).throw(TelegramDeliveryError("Telegram API rejected report (HTTP 400): chat not found")))
