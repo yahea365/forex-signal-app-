@@ -31,20 +31,6 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
         for symbol in settings.symbols:
             bars={}
             bars_by_symbol[symbol]=bars
-            if symbol == "USDJPY":
-                errors.append("USDJPY:ELIA98_READONLY_CANDLE_ENDPOINT_NOT_SUPPORTED")
-                all_results.extend([{
-                    "engine_id":name,"symbol":symbol,"horizon":horizon,
-                    "status":"DATA_UNAVAILABLE","evidence_state":"RESEARCH_ONLY",
-                    "decision":"OBSERVE_ONLY",
-                    "facts":{"reason":"The configured ELIA 98 read-only candle API does not expose USDJPY. No substitute or synthetic price is used; ELIA QUANT core may independently report WAIT until its own verified JPY feed is available."}
-                } for name,horizon in (
-                    ("TECH_SCALP","SCALP"),("TECH_SWING","SWING"),
-                    ("TECH_MULTI_DAY","MULTI_DAY"),("TECH_REVERSAL","SCALP"),
-                    ("FORECAST_STATISTICAL","SWING"),("FORECAST_AI","MULTI_DAY"),
-                    ("CONTEXT_DXY","ALL"),("CONTEXT_NEWS_MACRO","ALL")
-                )])
-                continue
             for timeframe in settings.timeframes:
                 try:
                     payload=client.candles(symbol,timeframe)
