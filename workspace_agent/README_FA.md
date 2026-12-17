@@ -1,6 +1,10 @@
 # ELIA FOREX RESEARCH AGENT — اجرای مستقل
 
-این Worker سرویس جدا و قابل حذف است. چرخه پژوهش، دفتر SQLite و گزارش‌ها در Worker اجرا می‌شوند. برای نمایش سیگنال در ELIA QUANT، یک مسیر اختصاصی به API برنامه اضافه شده که فقط اسکن موتورهای موجود را اجرا می‌کند؛ منطق تولید سیگنال یا سفارش‌گذاری جدیدی در Worker ساخته نمی‌شود.
+این Worker سرویس جدا و قابل حذف است. چرخه پژوهش، دفتر SQLite و گزارش‌ها در Worker اجرا می‌شوند. معماری هدف چهار خروجی مستقل در سند ARCHITECTURE_V2_FA.md تعریف شده است؛ وضعیت فعلی هنوز همه آن قابلیت‌ها را پیاده‌سازی نکرده است و نباید با نسخه کامل اشتباه گرفته شود.
+
+## معماری هدف
+- قرارداد کامل چهار خروجی SCALP، SWING، MULTI_DAY و FUTURE_TURNING_POINT، تحلیل صرفاً اخبار HIGH-impact، معیارهای علمی و آزمون‌های پذیرش در `ARCHITECTURE_V2_FA.md` ثبت شده است.
+- وضعیت فعلی: مدل AI مستقل و صفحه اختصاصی Workspace Agent هنوز تکمیل نشده‌اند؛ ارسال واقعی تلگرام نیز تا دریافت یک رویداد جدید end-to-end اثبات نشده است.
 
 ## اجرای ۲۴/۷
 - Worker به‌صورت پیوسته اجرا می‌شود؛ فاصله پیش‌فرض چرخه‌ها ۶۰ ثانیه است؛ API اصلی ELIA QUANT نیز snapshot و تحلیل را به‌صورت خودکار و مستقل به‌روزرسانی می‌کند.
@@ -41,7 +45,7 @@ Worker:
 - `ELIA_QUANT_READONLY_BASE_URL`: دامنه HTTPS سرویس ELIA QUANT staging که snapshot هر سه جفت‌ارز را ارائه می‌کند.
 - `ELIA_QUANT_READONLY_TOKEN`: secret فقط‌خواندنی برای endpointهای GET مجاز.
 - `ELIA_AGENT_DB_PATH=/data/elia_research.sqlite3`
-- `ELIA_AGENT_INTERVAL_SECONDS=300`
+- `ELIA_AGENT_INTERVAL_SECONDS=60`
 - `ELIA_AGENT_REPORT_MIN_INTERVAL_SECONDS=900`
 - `ELIA_AGENT_SIGNAL_SINK_ENABLED=true`
 - `ELIA_QUANT_SIGNAL_SINK_URL=https://elia-quant-1-3-7-staging-production.up.railway.app/api/quant/research-agent/signals`
