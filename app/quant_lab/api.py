@@ -739,20 +739,24 @@ def quant_latest_automatic_signals() -> dict[str, Any]:
     return {**_auto_signal_cache, "execution_enabled": False}
 
 
-def _require_research_agent(token: str | None) -> None:
+def _require_research_agent(token: str | None, readonly_token: str | None = None) -> None:
     expected = os.environ.get("ELIA_RESEARCH_AGENT_TOKEN", "").strip()
-    if not expected:
+    readonly_expected = os.environ.get("ELIA_QUANT_READONLY_TOKEN", "").strip()
+    if not expected and not readonly_expected:
         raise HTTPException(status_code=503, detail="Research-agent service token is not configured.")
-    if not token or not secrets.compare_digest(expected, token.strip()):
+    agent_ok = bool(expected and token and secrets.compare_digest(expected, token.strip()))
+    readonly_ok = bool(readonly_expected and readonly_token and secrets.compare_digest(readonly_expected, readonly_token.strip()))
+    if not (agent_ok or readonly_ok):
         raise HTTPException(status_code=401, detail="Research-agent service authentication required.")
 
 
 @app.get("/api/quant/research-agent/snapshot")
 def quant_research_agent_snapshot(
     service_token: str | None = Header(default=None, alias="X-Elia-Research-Agent"),
+    readonly_token: str | None = Header(default=None, alias="X-Elia-Quant-Readonly"),
 ) -> dict[str, Any]:
     """Narrow authenticated GET mirror for the separate research worker."""
-    _require_research_agent(service_token)
+    _require_research_agent(service_token, readonly_token)
     snapshot = _market_cache.get("snapshot")
     if not isinstance(snapshot, dict) or not isinstance(snapshot.get("bars"), dict):
         raise HTTPException(status_code=503, detail="Validated market snapshot is not ready.")
@@ -785,9 +789,10 @@ def quant_research_agent_snapshot(
 @app.get("/api/quant/research-agent/signals")
 def quant_research_agent_signals(
     service_token: str | None = Header(default=None, alias="X-Elia-Research-Agent"),
+    readonly_token: str | None = Header(default=None, alias="X-Elia-Quant-Readonly"),
 ) -> dict[str, Any]:
     """Read newly persisted ELIA QUANT signal lifecycle events; no scan or order action."""
-    _require_research_agent(service_token)
+    _require_research_agent(service_token, readonly_token)
     analysis = _auto_signal_cache.get("analysis")
     if not isinstance(analysis, dict):
         raise HTTPException(status_code=503, detail="Automatic ELIA QUANT analysis is not ready.")
@@ -1005,11 +1010,14 @@ _WORKSPACE_AGENT_CARDS_PATH = Path(os.environ.get(
 ))
 
 
-def _workspace_agent_ingest_auth(token: str | None) -> None:
+def _workspace_agent_ingest_auth(token: str | None, readonly_token: str | None = None) -> None:
     expected = os.environ.get("ELIA_RESEARCH_INGEST_TOKEN", "").strip()
-    if not expected:
+    readonly_expected = os.environ.get("ELIA_QUANT_READONLY_TOKEN", "").strip()
+    if not expected and not readonly_expected:
         raise HTTPException(status_code=503, detail="Workspace Agent ingest credential is not configured.")
-    if not token or not secrets.compare_digest(expected, token.strip()):
+    ingest_ok = bool(expected and token and secrets.compare_digest(expected, token.strip()))
+    readonly_ok = bool(readonly_expected and readonly_token and secrets.compare_digest(readonly_expected, readonly_token.strip()))
+    if not (ingest_ok or readonly_ok):
         raise HTTPException(status_code=401, detail="Workspace Agent ingest authentication required.")
 
 
@@ -1017,9 +1025,10 @@ def _workspace_agent_ingest_auth(token: str | None) -> None:
 def quant_workspace_agent_ingest(
     payload: dict[str, Any],
     service_token: str | None = Header(default=None, alias="X-Elia-Research-Ingest"),
+    readonly_token: str | None = Header(default=None, alias="X-Elia-Quant-Readonly"),
 ) -> dict[str, Any]:
     """Persist isolated research-only observations; this cannot create operational signals."""
-    _workspace_agent_ingest_auth(service_token)
+    _workspace_agent_ingest_auth(service_token, readonly_token)
     try:
         run_id = int(payload.get("run_id"))
         generated_at_ms = int(payload.get("generated_at_ms"))
