@@ -26,7 +26,7 @@ def test_card_sink_posts_research_only_payload_to_exact_ingest_route():
         seen["headers"] = dict(request.header_items())
         seen["payload"] = json.loads(request.data.decode("utf-8"))
         seen["timeout"] = timeout
-        return FakeResponse({"ok": True, "stored": 4, "run_id": 7, "execution_enabled": False})
+        return FakeResponse({"ok": True, "stored": 1, "run_id": 7, "execution_enabled": False})
 
     cards = [{"symbol": "EURUSD", "card_type": "SCALP",
               "evidence_state": "RESEARCH_ONLY", "decision": "OBSERVE_ONLY",
@@ -35,7 +35,7 @@ def test_card_sink_posts_research_only_payload_to_exact_ingest_route():
         "https://api.example.test/api/quant/research-agent/ingest",
         "secret", run_id=7, cards=cards, opener=opener,
     )
-    assert result == {"status": "published", "stored": 4, "run_id": 7}
+    assert result == {"status": "published", "stored": 1, "run_id": 7}
     assert seen["method"] == "POST"
     assert seen["headers"]["X-elia-research-ingest"] == "secret"
     assert seen["payload"]["execution_enabled"] is False
