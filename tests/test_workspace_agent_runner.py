@@ -21,6 +21,14 @@ class FakeClient:
         return {"dxy":{"valid":False},"news":{"status":"unknown"}}
     def candles(self,symbol,timeframe):
         self.requested.append((symbol,timeframe))
+        if symbol == "USDJPY":
+            rows=[]
+            price=155.300
+            for i in range(120):
+                price += 0.001 if i%7<4 else -0.001
+                rows.append({"ts":(i+1)*900000,"open":price,"high":price+0.010,
+                    "low":price-0.010,"close":price,"complete":True})
+            return {"candles":rows,"source":"fixture-readonly-jpy"}
         return {"candles":bars(),"source":"fixture-readonly"}
 
 
@@ -75,15 +83,15 @@ def test_telegram_failure_does_not_abort_or_mark_scan_failed(tmp_path):
     assert "chat not found" in result["delivery"]["error"]
 
 
-def test_usdjpy_is_recorded_as_unavailable_not_synthetic(tmp_path):
+def test_usdjpy_research_uses_verified_three_decimal_closed_candles(tmp_path):
     settings=Settings(readonly_base_url="https://example.test",readonly_token="test-token",
         database_path=str(tmp_path/"agent.sqlite3"),dry_run=True,signal_sink_enabled=False,
         symbols=("USDJPY",),timeframes=("M15",))
     client=FakeClient()
     result=run_once(settings,client=client)
-    assert client.requested==[]
-    assert result["status"]=="PARTIAL"
-    assert any("USDJPY:ELIA98_READONLY_CANDLE_ENDPOINT_NOT_SUPPORTED" in x for x in result["errors"])
+    assert client.requested==[("USDJPY","M15")]
+    assert result["status"]=="COMPLETED"
+    assert result["errors"]==[]
     assert result["result_count"]==8
 
 
