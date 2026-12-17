@@ -1,0 +1,65 @@
+name: ELIA Research Agent Signal Bridge CI
+
+on:
+  push:
+    branches: [feature/elia-workspace-agent-signal-bridge-20261217]
+    paths:
+      - "app/api_server.py"
+      - "app/static/index.html"
+      - "test_research_agent_scan_bridge.py"
+      - ".github/workflows/research-agent-bridge-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: research-agent-bridge-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-app.txt
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && python -m pip install -r requirements-app.txt Pillow
+      - name: Compile API
+        run: python -m compileall -q app
+      - name: Run full regression suite
+        run: python -m pytest -q --disable-warnings --maxfail=1
+      - name: Check inline browser JavaScript
+        run: |
+          python - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          class Scripts(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.inline = False
+                  self.parts = []
+                  self.current = []
+              def handle_starttag(self, tag, attrs):
+                  if tag.lower() == "script" and not any(k.lower() == "src" for k, _ in attrs):
+                      self.inline = True
+                      self.current = []
+              def handle_data(self, data):
+                  if self.inline:
+                      self.current.append(data)
+              def handle_endtag(self, tag):
+                  if tag.lower() == "script" and self.inline:
+                      self.parts.append("".join(self.current))
+                      self.inline = False
+          parser = Scripts()
+          parser.feed(Path("app/static/index.html").read_text(encoding="utf-8"))
+          Path("/tmp/elia-inline.js").write_text("\n".join(parser.parts), encoding="utf-8")
+          if not parser.parts:
+              raise SystemExit("No inline application script found")
+          PY
+          node --check /tmp/elia-inline.js
