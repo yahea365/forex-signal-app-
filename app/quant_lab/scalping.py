@@ -570,11 +570,23 @@ class ScalpModelGate:
         self.cfg = cfg or ScalpConfig()
 
     def check(self, y_true: np.ndarray, p_pred: np.ndarray) -> dict:
-        y = np.asarray(y_true).astype(int); p = np.asarray(p_pred).astype(float)
-        if len(y) != len(p) or len(y) < self.cfg.model_min_oos:
-            return {"approved": False, "reason": "OOS_SAMPLE_COUNT_INVALID", "n": int(len(y))}
-        if not np.isfinite(p).all() or ((p < 0) | (p > 1)).any() or not set(np.unique(y)).issubset({0,1}):
+        try:
+            raw_y = np.asarray(y_true)
+            p = np.asarray(p_pred, dtype=float)
+            y_numeric = np.asarray(raw_y, dtype=float)
+        except (TypeError, ValueError, OverflowError):
             return {"approved": False, "reason": "INVALID_LABELS_OR_PROBABILITIES"}
+        if (y_numeric.ndim != 1 or p.ndim != 1 or len(y_numeric) != len(p)
+                or len(y_numeric) < self.cfg.model_min_oos):
+            return {"approved": False, "reason": "OOS_SAMPLE_COUNT_INVALID", "n": int(len(y_numeric))}
+        # Validate original labels before integer conversion: astype(int) silently
+        # truncates fractional labels (e.g. 0.9 -> 0), corrupting prevalence/Brier/AUC.
+        if (not np.isfinite(y_numeric).all()
+                or not np.isin(y_numeric, (0.0, 1.0)).all()
+                or not np.isfinite(p).all()
+                or ((p < 0) | (p > 1)).any()):
+            return {"approved": False, "reason": "INVALID_LABELS_OR_PROBABILITIES"}
+        y = y_numeric.astype(int)
         brier = float(np.mean((p-y)**2))
         positives, negatives = int((y == 1).sum()), int((y == 0).sum())
         try:
