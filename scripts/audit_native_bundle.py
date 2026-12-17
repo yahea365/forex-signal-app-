@@ -65,6 +65,9 @@ def audit_bundle(web_dir: Path, manifest_path: Path | None = None) -> dict:
             except ValueError:
                 errors.append(f"ارجاع خارج از webDir: {ref}")
                 continue
+            # Capacitor directory routes resolve through their index.html entrypoint.
+            if candidate.is_dir():
+                candidate = candidate / "index.html"
             if not candidate.is_file():
                 errors.append(f"فایل محلی ارجاع‌شده موجود نیست: {ref}")
     if runtime.is_file():
