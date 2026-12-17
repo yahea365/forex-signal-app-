@@ -1468,10 +1468,11 @@ def research_agent_market_context():
 
 
 @app.get("/api/market-candles")
-def market_candles_data(symbol: str = "EURUSD", timeframe: str = "M15"):
+def market_candles_data(symbol: str = "EURUSD", timeframe: str = "M15", limit: int = 120):
     """Return validated closed candles for one independently selected chart."""
     symbol = symbol.upper().replace("/", "")
     timeframe = timeframe.upper()
+    limit = max(30, min(500, int(limit)))
     if symbol not in _MARKET_SYMBOLS:
         raise HTTPException(status_code=400, detail="نماد پشتیبانی نمی‌شود.")
     if timeframe not in ("M5", "M15", "H1", "H4", "D1"):
@@ -1485,7 +1486,7 @@ def market_candles_data(symbol: str = "EURUSD", timeframe: str = "M15"):
             return {"valid": False, "symbol": symbol, "timeframe": timeframe,
                     "candles": [], "message": "کندل بسته و معتبر کافی دریافت نشده است."}
         return {"valid": True, "symbol": symbol, "timeframe": timeframe,
-                "candles": validated[-120:], "count": min(120, len(validated)),
+                "candles": validated[-limit:], "count": min(limit, len(validated)),
                 "source": (((snapshot or {}).get("quotes") or {}).get(symbol) or {}).get("source")}
     except (DataError, TypeError, ValueError, KeyError) as exc:
         return {"valid": False, "symbol": symbol, "timeframe": timeframe,
