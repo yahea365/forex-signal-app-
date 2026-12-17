@@ -127,7 +127,6 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
         report=build_report(run_id,all_results,context,backtest_results,app_scan_result=app_scan_result,workspace_cards=workspace_cards)
         stable_report="\\n".join(report.splitlines()[1:])
         report_digest=hashlib.sha256(stable_report.encode("utf-8")).hexdigest()
-        min_interval=max(60,int(os.getenv("ELIA_AGENT_REPORT_MIN_INTERVAL_SECONDS","900")))
         new_signal_events=int(((app_scan_result or {}).get("audit") or {}).get("new_signal_events") or 0)
         active_signals=int(((app_scan_result or {}).get("summary") or {}).get("signals") or 0)
         signal_ids=[str(card.get("signal_id")) for card in pending_signal_cards if card.get("signal_id")]
