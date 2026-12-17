@@ -156,3 +156,31 @@ def test_type_four_research_candidate_is_sent_once_with_explicit_non_trade_label
         result2=run_once(settings,client=FakeClient(),
             sender=lambda message:(_ for _ in ()).throw(AssertionError("duplicate candidate must not resend")))
         assert result2["delivery"]["status"]=="no_new_signal"
+
+
+
+def test_all_horizon_candidates_are_included_in_one_demo_delivery_batch(tmp_path):
+    settings=Settings(readonly_base_url="https://example.test",readonly_token="test-token",
+        database_path=str(tmp_path/"all-horizons.sqlite3"),dry_run=False,telegram_enabled=True,
+        signal_sink_enabled=False,symbols=("EURUSD",),timeframes=("M15",))
+    cards=[]
+    for kind,horizon in (("SCALP","SCALP"),("SWING","SWING"),("MULTI_DAY","MULTI_DAY"),
+                         ("FUTURE_TURNING_POINT","REVERSAL")):
+        candidate={"candidate_id":f"demo-{horizon.lower()}","horizon":horizon,
+            "direction":"BUY","entry":1.0800,"stop_loss":1.0780,
+            "take_profits":[1.0820,1.0840,1.0860],"tier":"VALID","tier_index":2,
+            "score":70,"execution_enabled":False,"warning":"demo only"}
+        cards.append({"symbol":"EURUSD","card_type":kind,"status":"DEMO_CANDIDATE_AVAILABLE",
+            "evidence_state":"RESEARCH_ONLY","decision":"OBSERVE_ONLY",
+            "execution_enabled":False,"facts":{"candidate":candidate,"timeframe":horizon}})
+    sent=[]
+    with mock.patch("workspace_agent.runner.build_workspace_cards",return_value=cards), \\
+         mock.patch("workspace_agent.runner.build_report",return_value="research report"):
+        result=run_once(settings,client=FakeClient(),
+            sender=lambda message:(sent.append(message) or {"status":"sent"}))
+    assert result["delivery"]["status"]=="sent"
+    assert len(sent)==1
+    for horizon in ("SCALP","SWING","MULTI_DAY","REVERSAL"):
+        assert horizon in sent[0]
+    assert sent[0].count("رده 2: VALID") == 4
+    assert "RESEARCH_ONLY" in sent[0]
