@@ -1,7 +1,8 @@
 """One-cycle orchestration for the isolated research agent."""
 from __future__ import annotations
-import logging
+import logging, json, os
 from .config import Settings
+from .backtest import evaluate_ema_baseline
 from .data_provider import EliaQuantReadOnlyClient, DataProviderError
 from .engines import run_engines
 from .report import build_report
@@ -17,6 +18,8 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
     store=store or ResearchStore(settings.database_path)
     run_id=store.start_run({"symbols":list(settings.symbols),"timeframes":list(settings.timeframes),"dry_run":settings.dry_run})
     all_results=[]
+    backtest_results=[]
+    bars_by_symbol={}
     errors=[]
     try:
         try:
@@ -26,6 +29,7 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
             errors.append(f"market_context:{type(exc).__name__}")
         for symbol in settings.symbols:
             bars={}
+            bars_by_symbol[symbol]=bars
             for timeframe in settings.timeframes:
                 try:
                     payload=client.candles(symbol,timeframe)
@@ -40,14 +44,37 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                     "evidence_state":"RESEARCH_ONLY","decision":"OBSERVE_ONLY","facts":{"reason":"No valid read-only candles were received."}}
                     for name,horizon in (("TECH_SCALP","SCALP"),("TECH_SWING","SWING"),("TECH_MULTI_DAY","MULTI_DAY"),("TECH_REVERSAL","SCALP"),("FORECAST_STATISTICAL","SWING"),("FORECAST_AI","MULTI_DAY"),("CONTEXT_DXY","ALL"),("CONTEXT_NEWS_MACRO","ALL"))])
         store.save_engine_results(run_id,all_results)
-        report=build_report(run_id,all_results,context)
+        try:
+            configured_costs=json.loads(os.getenv("ELIA_BACKTEST_COSTS_JSON","{}"))
+            if not isinstance(configured_costs,dict):
+                configured_costs={}
+        except (TypeError,ValueError):
+            configured_costs={}
+            errors.append("backtest_costs:invalid_json")
+        for symbol in settings.symbols:
+            costs=configured_costs.get(symbol,{})
+            if not isinstance(costs,dict): costs={}
+            for timeframe in ("M15","H1"):
+                if timeframe not in bars_by_symbol.get(symbol,{}):
+                    continue
+                try:
+                    result=evaluate_ema_baseline(
+                        bars_by_symbol[symbol][timeframe],
+                        round_trip_cost_pips=costs.get("round_trip_cost_pips"),
+                        swap_pips_per_bar=costs.get("swap_pips_per_bar"),
+                    )
+                    backtest_results.append({"symbol":symbol,"timeframe":timeframe,**result})
+                except (TypeError,ValueError):
+                    backtest_results.append({"symbol":symbol,"timeframe":timeframe,"status":"INVALID_COST_CONFIGURATION","evidence_state":"RESEARCH_ONLY"})
+        store.save_backtests(run_id,backtest_results)
+        report=build_report(run_id,all_results,context,backtest_results)
         delivery={"status":"dry_run" if settings.dry_run else "not_attempted"}
         if not settings.dry_run:
             delivery=sender(report)
         store.save_report(run_id,delivery.get("status","unknown"),report)
         status="PARTIAL" if errors else "COMPLETED"
-        store.finish_run(run_id,status,{"errors":errors,"result_count":len(all_results),"delivery":delivery})
-        return {"run_id":run_id,"status":status,"errors":errors,"result_count":len(all_results),"delivery":delivery,"report":report}
+        store.finish_run(run_id,status,{"errors":errors,"result_count":len(all_results),"backtest_count":len(backtest_results),"delivery":delivery})
+        return {"run_id":run_id,"status":status,"errors":errors,"result_count":len(all_results),"backtest_count":len(backtest_results),"delivery":delivery,"report":report}
     except Exception as exc:
         store.finish_run(run_id,"FAILED",{"error":type(exc).__name__})
         raise
