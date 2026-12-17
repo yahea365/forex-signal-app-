@@ -112,11 +112,13 @@ def evaluate_protection_alerts(active_signals: list[dict],
             continue
         try:
             entry = float(signal["entry"])
+            stop = float(signal["stop_loss"])
             signal_id = str(signal["signal_id"]).strip()
             targets = [float(x) for x in signal.get("take_profits", [])]
         except (KeyError, TypeError, ValueError, OverflowError):
             continue
-        if not signal_id or not entry > 0 or not 1 <= len(targets) <= 3:
+        if (not signal_id or not entry > 0 or not stop > 0 or not 1 <= len(targets) <= 3
+                or (side == "BUY" and stop >= entry) or (side == "SELL" and stop <= entry)):
             continue
         symbol_bars = bars_by_symbol.get(symbol, {})
         timeframes = ("H1", "H4", "D1") if horizon == "MULTI_DAY" else ("M15", "H1", "H4")
@@ -186,7 +188,8 @@ def evaluate_protection_alerts(active_signals: list[dict],
             "horizon": horizon, "direction": side, "severity": severity,
             "action": action, "recommendation": recommendation,
             "current_price": price, "price_basis": "LAST_VALIDATED_CLOSED_CANDLE",
-            "entry": entry, "profit_pips": round(profit, 1),
+            "entry": entry, "stop_loss": stop, "take_profits": targets,
+            "profit_pips": round(profit, 1),
             "targets_touched": touched, "score": score, "max_score": len(evidence) * 7,
             "reason_codes": reason_codes, "timeframes": evidence,
             "macro_context":{"dxy_valid":bool(dxy.get("valid")),"dxy_value":dxy.get("value") or dxy.get("price") or dxy.get("close"),
