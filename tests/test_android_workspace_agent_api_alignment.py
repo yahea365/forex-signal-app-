@@ -1,0 +1,16 @@
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_android_workspace_agent_uses_existing_history_api_route():
+    source = (ROOT / "app" / "quant_lab" / "mobile" / "static" / "quant.js").read_text(encoding="utf-8")
+    assert "/api/quant/research-agent/history?limit=100" in source
+    assert "/api/quant/research-agent/signal-history?limit=100" not in source
+
+
+def test_android_bundle_displays_the_packaged_release_version():
+    source = (ROOT / "app" / "quant_lab" / "mobile" / "index.html").read_text(encoding="utf-8")
+    assert "نسخه 1.4.2 · تحلیل" in source
+    assert "نسخه 1.4.1 · تحلیل" not in source
+    assert "quant.js?v=1.4.2" in source
