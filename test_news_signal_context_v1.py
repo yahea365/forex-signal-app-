@@ -81,7 +81,7 @@ class NewsSignalContextTests(unittest.TestCase):
         self.assertIsNone(result["events"][0]["raw_surprise"])
 
     def test_invalid_pair_fails_closed(self):
-        result = build_news_signal_context({"events": []}, "USDJPY", {}, NOW)
+        result = build_news_signal_context({"events": []}, "XAUUSD", {}, NOW)
         self.assertEqual(result["state"], "UNAVAILABLE")
 
 
