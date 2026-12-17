@@ -184,7 +184,7 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                         "",
                         f"🔎 نامزد پژوهشی نوع چهارم | {item.get('symbol')} | {item.get('direction')}",
                         f"ورود فرضی: {item.get('entry')} | حدضرر: {item.get('stop_loss')} | اهداف: {targets}",
-                        "این فقط نامزد RESEARCH است، نه سیگنال ACTIVE؛ قبل از هر استفاده نیازمند اعتبارسنجی مستقل است.",
+                        "برچسب: RESEARCH_ONLY؛ این مورد سیگنال ACTIVE نیست و قبل از هر استفاده نیازمند اعتبارسنجی مستقل است.",
                     ])
                 else:
                     macro=item.get("macro_context") if isinstance(item.get("macro_context"),dict) else {}
