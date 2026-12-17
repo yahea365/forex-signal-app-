@@ -342,6 +342,7 @@ def gate_trend_alignment(direction: str, h1: pd.DataFrame) -> tuple[bool, str]:
 def compute_targets(cfg: ScalpConfig, pair: str, entry: float, direction: str,
                     atr_m15: float, spread_pips: float) -> Optional[ScalpTarget]:
     ps = pip_size(pair)
+    direction = str(direction).upper()
     try:
         entry, atr_m15, spread_pips = float(entry), float(atr_m15), float(spread_pips)
     except (TypeError, ValueError, OverflowError):
@@ -824,7 +825,8 @@ class ScalpBacktest:
         if not isinstance(proba_series, pd.DataFrame) or not required.issubset(proba_series.columns):
             return {"n": 0, "reason": "THREE_CLASS_PROBABILITY_FRAME_REQUIRED",
                     "execution_enabled": False}
-        if not isinstance(proba_series.index, pd.DatetimeIndex) or not proba_series.index.is_monotonic_increasing or proba_series.index.has_duplicates:
+        if (not isinstance(proba_series.index, pd.DatetimeIndex) or proba_series.index.tz is None
+                or not proba_series.index.is_monotonic_increasing or proba_series.index.has_duplicates):
             return {"n": 0, "reason": "INVALID_PROBABILITY_TIMESTAMPS", "execution_enabled": False}
 
         costs_complete = all(value is not None for value in (commission_pips, slippage_pips, swap_pips))
