@@ -252,6 +252,11 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
             delivery={"status":"no_new_signal","active_signals":active_signals}
         else:
             alert_blocks=[]
+            # ELIA QUANT core signal events are independently queued in the durable
+            # outbox; include them in the same Telegram delivery batch as protection
+            # and research-candidate alerts, then acknowledge only after send succeeds.
+            for item in pending_signal_cards:
+                alert_blocks.append(_telegram_signal_card(item))
             for item in pending_protection_alerts:
                 if item.get("alert_type") in {"TYPE4_RESEARCH_CANDIDATE", "DEMO_SIGNAL_CANDIDATE"}:
                     alert_blocks.append(_telegram_signal_card(item))
