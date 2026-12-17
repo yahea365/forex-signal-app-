@@ -174,10 +174,10 @@ def test_all_horizon_candidates_are_included_in_one_demo_delivery_batch(tmp_path
             "evidence_state":"RESEARCH_ONLY","decision":"OBSERVE_ONLY",
             "execution_enabled":False,"facts":{"candidate":candidate,"timeframe":horizon}})
     sent=[]
-    with mock.patch("workspace_agent.runner.build_workspace_cards",return_value=cards), \\
-         mock.patch("workspace_agent.runner.build_report",return_value="research report"):
-        result=run_once(settings,client=FakeClient(),
-            sender=lambda message:(sent.append(message) or {"status":"sent"}))
+    with mock.patch("workspace_agent.runner.build_workspace_cards",return_value=cards):
+        with mock.patch("workspace_agent.runner.build_report",return_value="research report"):
+            result=run_once(settings,client=FakeClient(),
+                sender=lambda message:(sent.append(message) or {"status":"sent"}))
     assert result["delivery"]["status"]=="sent"
     assert len(sent)==1
     for horizon in ("SCALP","SWING","MULTI_DAY","REVERSAL"):
