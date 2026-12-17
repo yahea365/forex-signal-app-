@@ -98,3 +98,41 @@ def test_swing_pullback_does_not_accept_breakout_without_retracement():
     ok, detail = _pullback_reclaim(bars, 1)
     assert ok is False
     assert detail["reason"] == "WAIT_FOR_PULLBACK_RECLAIM"
+
+
+
+def test_eu_gu_overlay_is_exposed_as_research_only_without_operational_signal_injection():
+    import time
+
+    now = int(time.time() * 1000)
+    intervals = {"M5": 300_000, "M15": 900_000, "H1": 3_600_000,
+                 "H4": 14_400_000, "D1": 86_400_000}
+    bars = {}
+    for symbol, start in (("EURUSD", 1.08), ("GBPUSD", 1.26), ("USDJPY", 150.0)):
+        bars[symbol] = {}
+        for tf, interval in intervals.items():
+            rows = []
+            price = start
+            for i in range(100):
+                ts = now - (100 - i) * interval
+                close = price + (0.00012 if not symbol.endswith("JPY") else 0.012)
+                rows.append({"ts": ts, "open": price,
+                             "high": max(price, close) + (0.00008 if not symbol.endswith("JPY") else 0.008),
+                             "low": min(price, close) - (0.00008 if not symbol.endswith("JPY") else 0.008),
+                             "close": close, "complete": True, "volume": 100 + i})
+                price = close
+            bars[symbol][tf] = rows
+    quotes = {
+        "EURUSD": {"bid": 1.0919, "ask": 1.0920, "ts": now - 1000, "source": "test-feed"},
+        "GBPUSD": {"bid": 1.2719, "ask": 1.2720, "ts": now - 1000, "source": "test-feed"},
+        "USDJPY": {"bid": 150.1, "ask": 150.11, "ts": now - 1000, "source": "test-feed"},
+    }
+    result = run_v3({"quotes": quotes, "bars": bars, "dxy": {}, "news": {}})
+    for symbol in ("EURUSD", "GBPUSD"):
+        analysis = result["symbols"][symbol]
+        assert "eu_gu_research_overlay" in analysis
+        overlay = analysis["eu_gu_research_overlay"]
+        assert overlay["execution_enabled"] is False
+        assert all(candidate["status"] == "RESEARCH_ONLY" for candidate in overlay["signals"])
+        assert not any(candidate.get("source") == "FX_PAIR_RESEARCH_OVERLAY"
+                       for candidate in analysis["signals"])
