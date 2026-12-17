@@ -889,7 +889,7 @@ class ScalpBacktest:
         net_mean = round(float(frame.pnl_pips.mean()), 3) if costs_complete else None
         net_sum = round(float(frame.pnl_pips.sum()), 2) if costs_complete else None
         return {
-            "n": len(frame), "censored_candidates": censored,
+            "n": len(frame), "censored_candidates": censored, "trade_ledger": trades,
             "tp_rate": round(float((frame.outcome == "TP").mean()), 4),
             "sl_rate": round(float((frame.outcome == "SL").mean()), 4),
             "timeout_rate": round(float((frame.outcome == "TIMEOUT").mean()), 4),
