@@ -279,8 +279,8 @@ def save_workspace_agent_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
             severity = str(alert.get("severity") or "").upper()
             action = str(alert.get("action") or "").upper()
             if (not event_id or not signal_id or symbol not in ALLOWED_SYMBOLS
-                    or severity not in {"WARNING","HIGH","RESEARCH"}
-                    or action not in {"PROTECT_PARTIAL_PROFIT","REVIEW_FULL_EXIT","REVERSAL_RISK_WARNING","TYPE4_RESEARCH_CANDIDATE"}):
+                    or severity not in {"WARNING","HIGH","RESEARCH","FORMING","VALID","STRONG"}
+                    or action not in {"PROTECT_PARTIAL_PROFIT","REVIEW_FULL_EXIT","REVERSAL_RISK_WARNING","TYPE4_RESEARCH_CANDIDATE","DEMO_SIGNAL_CANDIDATE"}):
                 continue
             encoded_alert = json.dumps(alert, ensure_ascii=False, separators=(",",":"))
             conn.execute("""
