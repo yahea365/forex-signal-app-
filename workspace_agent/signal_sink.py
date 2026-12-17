@@ -1,6 +1,7 @@
-"""Authenticated, bounded bridge to the existing ELIA QUANT V4 scan route."""
+"""Authenticated, bounded read-only bridge to ELIA QUANT's current signal analysis."""
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import time
@@ -32,111 +33,123 @@ def fetch_elia_quant_signals(
     now_ms: int | None = None,
     max_age_ms: int = 300_000,
 ) -> dict:
-    """Trigger the existing gated V4 analysis and return only ACTIVE signal cards.
+    """Read the current automatic ELIA QUANT analysis; never trigger scans or orders.
 
-    This endpoint is a narrowly scoped service POST. It runs analysis and persists
-    the existing core audit; it has no order-placement or execution capability.
+    Only explicitly ACTIVE Meta-Controller cards with valid levels are promoted.
+    Research, WAIT, WATCHLIST, rejected, missing-meta and stale cards stay hidden
+    from the operational signal queue.
     """
     parsed = urlsplit(str(url or "").strip())
     if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
-            or parsed.path != "/api/research-agent/scan" or parsed.query or parsed.fragment):
-        raise ValueError("Signal sink URL must be the exact HTTPS ELIA QUANT research-agent scan route.")
+            or parsed.path != "/api/quant/research-agent/signals" or parsed.query or parsed.fragment):
+        raise ValueError("Signal sink URL must be the exact HTTPS ELIA QUANT research-agent signals route.")
     if not token or not str(token).strip():
         raise ValueError("ELIA QUANT research-agent service token is required.")
-    request = Request(url, data=b"", headers={
+    request = Request(url, headers={
         "Accept": "application/json",
         "X-Elia-Research-Agent": str(token).strip(),
-    }, method="POST")
+    }, method="GET")
     try:
         with (opener or _safe_open)(request, timeout=timeout) as response:
             status = getattr(response, "status", 200)
             raw = response.read(2_000_001)
             if len(raw) > 2_000_000:
-                raise SignalSinkError("ELIA QUANT scan response exceeded the size limit.")
+                raise SignalSinkError("ELIA QUANT signal response exceeded the size limit.")
             if status != 200:
-                raise SignalSinkError(f"ELIA QUANT scan returned HTTP {status}.")
+                raise SignalSinkError(f"ELIA QUANT signals returned HTTP {status}.")
             payload = json.loads(raw.decode("utf-8"))
     except HTTPError as exc:
-        raise SignalSinkError(f"ELIA QUANT scan rejected the request (HTTP {exc.code}).") from None
+        raise SignalSinkError(f"ELIA QUANT signals rejected the request (HTTP {exc.code}).") from None
     except (URLError, TimeoutError, OSError, UnicodeError, json.JSONDecodeError) as exc:
-        raise SignalSinkError(f"ELIA QUANT scan request failed ({type(exc).__name__}).") from None
+        raise SignalSinkError(f"ELIA QUANT signals request failed ({type(exc).__name__}).") from None
 
     if not isinstance(payload, dict) or not isinstance(payload.get("summary"), dict):
-        raise SignalSinkError("ELIA QUANT V4 scan response contract is incomplete.")
+        raise SignalSinkError("ELIA QUANT automatic-signal response contract is incomplete.")
     if payload.get("execution_enabled") is not False:
         raise SignalSinkError("ELIA QUANT did not explicitly confirm that execution is disabled.")
-    raw_cards = payload.get("signal_cards")
-    if not isinstance(raw_cards, list):
-        raise SignalSinkError("ELIA QUANT V4 signal-card list is missing.")
+    raw_symbols = payload.get("symbols")
+    if not isinstance(raw_symbols, dict):
+        raise SignalSinkError("ELIA QUANT automatic-signal symbol map is missing.")
 
     now = int(time.time() * 1000) if now_ms is None else int(now_ms)
     max_age = max(60_000, min(int(max_age_ms), 900_000))
-    generated = payload.get("generated_at_ms")
+    generated = payload.get("updated_at_ms")
     try:
         generated_ms = int(generated)
     except (TypeError, ValueError, OverflowError):
         generated_ms = 0
     if generated_ms <= 0 or generated_ms > now + 60_000 or now - generated_ms > max_age:
-        raise SignalSinkError("ELIA QUANT scan result is stale or has an invalid timestamp.")
+        raise SignalSinkError("ELIA QUANT signal result is stale or has an invalid timestamp.")
 
-    symbols: dict[str, dict] = {}
     created = []
-    for item in raw_cards:
-        if not isinstance(item, dict) or item.get("execution_enabled") is not False:
+    symbols: dict[str, dict] = {}
+    for symbol_key, analysis in raw_symbols.items():
+        symbol = str(symbol_key).upper()
+        if symbol not in {"EURUSD", "GBPUSD", "USDJPY"} or not isinstance(analysis, dict):
             continue
-        signal_id = str(item.get("signal_id") or "").strip()
-        symbol = str(item.get("symbol") or "").upper()
-        side = str(item.get("direction") or "").upper()
-        meta_state = str(item.get("meta_state") or "").upper()
-        if (not signal_id or symbol not in {"EURUSD", "GBPUSD", "USDJPY"}
-                or side not in {"BUY", "SELL"} or meta_state != "ACTIVE"):
+        signals = analysis.get("signals")
+        if not isinstance(signals, list):
             continue
-        try:
-            entry = float(item.get("entry"))
-            stop = float(item.get("stop_loss"))
-            targets = [float(value) for value in (item.get("take_profits") or [])]
-        except (TypeError, ValueError, OverflowError):
-            continue
-        if not math.isfinite(entry) or not math.isfinite(stop) or not targets:
-            continue
-        if any(not math.isfinite(value) for value in targets):
-            continue
-        bounds = {"EURUSD": (0.5, 2.0), "GBPUSD": (0.5, 3.0), "USDJPY": (50.0, 300.0)}[symbol]
-        if any(value < bounds[0] or value > bounds[1] for value in [entry, stop, *targets]):
-            continue
-        if side == "BUY" and not (stop < entry and all(value > entry for value in targets)):
-            continue
-        if side == "SELL" and not (stop > entry and all(value < entry for value in targets)):
-            continue
-        card = {
-            "signal_id": signal_id,
-            "symbol": symbol,
-            "engine": "ELIA QUANT V4",
-            "cycle": str(item.get("horizon") or "SCALP"),
-            "horizon": str(item.get("horizon") or "SCALP"),
-            "direction": side,
-            "entry": entry,
-            "stop_loss": stop,
-            "take_profits": targets,
-            "score": item.get("score"),
-            "meta_state": meta_state,
-            "reason_codes": item.get("reason_codes") or [],
-            "warnings": item.get("warnings") or [],
-            "created_ms": generated_ms,
-            "confidence_label": "سیگنال ACTIVE موتور اصلی ELIA QUANT؛ امتیاز فنی احتمال برد نیست",
-            "execution_enabled": False,
-        }
-        created.append(card)
-        symbols.setdefault(symbol, {"signals": []})["signals"].append(card)
+        for item in signals:
+            if not isinstance(item, dict) or item.get("execution_enabled") is not False:
+                continue
+            embedded = item.get("meta_decision") if isinstance(item.get("meta_decision"), dict) else {}
+            meta_state = str(embedded.get("state") or item.get("meta_state") or "").upper()
+            if meta_state != "ACTIVE":
+                continue
+            side = str(item.get("direction") or "").upper()
+            horizon = str(item.get("horizon") or item.get("cycle") or item.get("engine") or "SCALP").upper()
+            if horizon not in {"SCALP", "SWING", "MULTI_DAY", "REVERSAL"}:
+                horizon = "SCALP"
+            if side not in {"BUY", "SELL"}:
+                continue
+            try:
+                entry = float(item.get("entry"))
+                stop = float(item.get("stop_loss"))
+                targets = [float(value) for value in (item.get("take_profits") or [])]
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if not math.isfinite(entry) or not math.isfinite(stop) or not targets:
+                continue
+            if any(not math.isfinite(value) for value in targets):
+                continue
+            bounds = {"EURUSD": (0.5, 2.0), "GBPUSD": (0.5, 3.0), "USDJPY": (50.0, 300.0)}[symbol]
+            if any(value < bounds[0] or value > bounds[1] for value in [entry, stop, *targets]):
+                continue
+            if side == "BUY" and not (stop < entry and all(value > entry for value in targets)):
+                continue
+            if side == "SELL" and not (stop > entry and all(value < entry for value in targets)):
+                continue
+            identity = {
+                "symbol": symbol, "horizon": horizon, "direction": side,
+                "source_bar": item.get("signal_candle_ts") or item.get("trigger_candle_ts"),
+                "entry": entry, "stop_loss": stop, "take_profits": targets,
+            }
+            signal_id = str(item.get("signal_id") or ("v4:" + hashlib.sha256(
+                json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            ).hexdigest()))
+            card = {
+                "signal_id": signal_id, "symbol": symbol, "engine": "ELIA QUANT V4",
+                "cycle": horizon, "horizon": horizon, "direction": side,
+                "entry": entry, "stop_loss": stop, "take_profits": targets,
+                "score": item.get("score"), "meta_state": meta_state,
+                "reason_codes": embedded.get("reason_codes") or item.get("reason_codes") or [],
+                "warnings": item.get("warnings") or [],
+                "created_ms": generated_ms,
+                "confidence_label": "سیگنال ACTIVE موتور اصلی ELIA QUANT؛ امتیاز فنی احتمال برد نیست",
+                "execution_enabled": False,
+            }
+            created.append(card)
+            symbols.setdefault(symbol, {"signals": []})["signals"].append(card)
 
     return {
-        "status": str((payload.get("ui_result") or {}).get("status") or payload.get("status") or ("SIGNALS" if created else "WAIT")),
-        "engine_version": str(payload.get("strategy_version") or "ELIA QUANT V4"),
+        "status": str(payload.get("state") or ("SIGNALS" if created else "WAIT")),
+        "engine_version": "ELIA QUANT automatic analysis",
         "generated_at": generated_ms,
         "summary": payload["summary"],
         "symbols": symbols,
         "signal_cards": created,
         "audit": {"new_signal_events": len(created), "created_signals": created},
         "execution_enabled": False,
-        "source": payload.get("source") or "ELIA QUANT V4 + Meta-Controller",
+        "source": payload.get("source") or "ELIA QUANT automatic eight-core analysis",
     }
