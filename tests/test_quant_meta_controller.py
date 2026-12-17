@@ -216,7 +216,7 @@ def test_excessive_non_hard_veto_becomes_soft_annotation(monkeypatch):
     assert result["execution_enabled"] is False
 
 
-def test_quarantined_core_scalp_cannot_promote_swing_candidate(monkeypatch):
+def test_core_scalp_is_not_a_blanket_quarantine_and_counts_as_corroboration(monkeypatch):
     from app.quant_lab.quality_governance import VetoBalancer
     monkeypatch.setattr(VetoBalancer, "check_veto_health", lambda self, now=None: {})
     now_ms = int(__import__("time").time() * 1000)
@@ -228,12 +228,12 @@ def test_quarantined_core_scalp_cannot_promote_swing_candidate(monkeypatch):
                        "motor_id": engine})
     symbols = {"EURUSD": {"signals": [scalp, swing]}}
     result = apply_meta_controller(symbols, {"quotes": {}}, now_ms, prior_signals={})
-    assert result["summary"].get("active", 0) == 0
+    assert result["summary"].get("active", 0) == 2
     by_motor = {x["motor_id"]: x for x in result["decisions"]}
-    assert by_motor["CORE-SCALP"]["decision"] == "WATCHLIST"
-    assert by_motor["CORE-SWING"]["decision"] == "ACCEPTED"
+    assert by_motor["CORE-SCALP"]["decision"] == "ACTIVE"
+    assert by_motor["CORE-SWING"]["decision"] == "ACTIVE"
     kept_swing = next(x for x in symbols["EURUSD"]["signals"] if x["motor_id"] == "CORE-SWING")
-    assert "CORE-SCALP" not in kept_swing["promotion"]["confirmed_engines"]
+    assert "CORE-SCALP" in kept_swing["promotion"]["confirmed_engines"]
     assert result["execution_enabled"] is False
 
 
@@ -294,14 +294,14 @@ def test_regime_engine_mismatch_is_counterfactual_only_not_a_gate(monkeypatch):
     assert signal["risk_governance"]["risk_budget_multiplier"] == 1.0
 
 
-def test_core_scalp_is_quarantined_as_watchlist_and_never_promoted():
+def test_core_scalp_without_promotion_evidence_remains_visible_without_quarantine():
     signal = _sig()
     signal["motor_id"] = "CORE-SCALP"
     symbols = {"EURUSD": {"signals": [signal]}}
     result = apply_meta_controller(symbols, {"quotes": {}}, 1000, prior_signals={})
     decision = result["decisions"][0]
-    assert decision["decision"] == "WATCHLIST"
-    assert "CORE_SCALP_QUARANTINE" in decision["reason_codes"]
-    assert decision["decision"] != "ACTIVE"
-    assert signal["promotion"]["status"] == "QUARANTINED"
+    assert decision["decision"] == "ACCEPTED"
+    assert "CORE_SCALP_QUARANTINE" not in decision["reason_codes"]
+    assert signal["promotion"]["status"] == "WATCHLIST"
+    assert "score_ok" in signal["promotion"]["checks"]
 
