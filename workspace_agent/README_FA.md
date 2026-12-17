@@ -22,7 +22,7 @@
 
 ## اتصال‌های محدود API فعال quant_lab
 1. GET /api/quant/research-agent/snapshot با هدر X-Elia-Quant-Readonly؛ snapshot شامل کندل‌های تأییدشده سه نماد، DXY و اخبار است.
-2. GET /api/quant/research-agent/signals با هدر X-Elia-Research-Agent؛ فقط تحلیل خودکار و سیگنال‌های فعلی ELIA QUANT را می‌خواند.
+2. GET /api/quant/research-agent/signals با هدر X-Elia-Research-Agent؛ توکن اختصاصی ELIA_QUANT_SIGNAL_SINK_TOKEN باید با ELIA_RESEARCH_AGENT_TOKEN سرویس API یکسان باشد. این مسیر فقط تحلیل خودکار و سیگنال‌های فعلی ELIA QUANT را می‌خواند.
 3. POST /api/quant/research-agent/ingest با هدر X-Elia-Research-Ingest؛ فقط ۱۲ کارت پژوهشی را در فایل مستقل ثبت می‌کند.
 4. GET /api/quant/research-agent/cards برای نمایش کارت‌های ذخیره‌شده در نرم‌افزار.
 
