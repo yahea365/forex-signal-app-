@@ -35,9 +35,11 @@ def _telegram_signal_card(item: dict) -> str:
     entry = html.escape(_telegram_price(item.get("entry"), raw_symbol))
     stop = html.escape(_telegram_price(item.get("stop_loss"), raw_symbol))
     targets = item.get("take_profits") if isinstance(item.get("take_profits"), list) else []
+    is_reversal = item.get("alert_type") == "TYPE4_RESEARCH_CANDIDATE" or "REVERSAL" in str(item.get("horizon") or "").upper()
+    label = "نامزد پژوهشی نوع چهارم / برگشت احتمالی" if is_reversal else "فرصت آزمایشی"
     lines = ["━━━━━━━━━━━━━━━━━━", f"<b>{symbol}</b>  <b>{direction}</b>",
-        f"<code>{horizon}</code>  ·  رده {tier_index} {tier}",
-        f"⚪ <b>ENTRY</b>  <b>{entry}</b>"]
+        f"<code>{'REVERSAL' if is_reversal else horizon}</code>  ·  رده {tier_index} {tier}",
+        f"<i>{label}</i>", f"⚪ <b>ENTRY</b>  <b>{entry}</b>"]
     for index, value in enumerate(targets[:3], start=1):
         shade = ("🟩", "🟢", "💚")[index - 1]
         lines.append(f"{shade} <b>TP{index}</b>  <b>{html.escape(_telegram_price(value, raw_symbol))}</b>")
