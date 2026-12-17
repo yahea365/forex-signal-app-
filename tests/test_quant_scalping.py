@@ -312,12 +312,19 @@ def test_scalp_gates_are_balanced_without_weakening_data_integrity():
     assert cfg.max_nan_ratio == 0.01
 
 
-def test_scalp_session_covers_london_and_new_york_overlap_without_overnight():
+def test_scalp_session_tracks_dst_aware_london_and_new_york_hours():
     cfg = ScalpConfig()
     assert gate_session(cfg, datetime(2026, 1, 7, 18, 0, tzinfo=timezone.utc)) == (True, "")
-    allowed, reason = gate_session(cfg, datetime(2026, 1, 7, 20, 0, tzinfo=timezone.utc))
+    assert gate_session(cfg, datetime(2026, 1, 7, 20, 0, tzinfo=timezone.utc)) == (True, "")
+    allowed, reason = gate_session(cfg, datetime(2026, 1, 7, 22, 0, tzinfo=timezone.utc))
     assert allowed is False
     assert reason == "OUT_OF_SESSION"
+
+
+def test_scalp_session_keeps_explicit_fixed_utc_override_compatible():
+    cfg = ScalpConfig(session_policy="FIXED_UTC")
+    assert gate_session(cfg, datetime(2026, 1, 7, 19, 59, tzinfo=timezone.utc)) == (True, "")
+    assert gate_session(cfg, datetime(2026, 1, 7, 20, 0, tzinfo=timezone.utc)) == (False, "OUT_OF_SESSION")
 
 
 def test_low_confidence_wait_keeps_actual_probability_visible():
