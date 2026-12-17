@@ -739,6 +739,75 @@ def quant_latest_automatic_signals() -> dict[str, Any]:
     return {**_auto_signal_cache, "execution_enabled": False}
 
 
+def _require_research_agent(token: str | None) -> None:
+    expected = os.environ.get("ELIA_RESEARCH_AGENT_TOKEN", "").strip()
+    if not expected:
+        raise HTTPException(status_code=503, detail="Research-agent service token is not configured.")
+    if not token or not secrets.compare_digest(expected, token.strip()):
+        raise HTTPException(status_code=401, detail="Research-agent service authentication required.")
+
+
+@app.get("/api/quant/research-agent/snapshot")
+def quant_research_agent_snapshot(
+    service_token: str | None = Header(default=None, alias="X-Elia-Research-Agent"),
+) -> dict[str, Any]:
+    """Narrow authenticated GET mirror for the separate research worker."""
+    _require_research_agent(service_token)
+    snapshot = _market_cache.get("snapshot")
+    if not isinstance(snapshot, dict) or not isinstance(snapshot.get("bars"), dict):
+        raise HTTPException(status_code=503, detail="Validated market snapshot is not ready.")
+    bars = {
+        symbol: {
+            timeframe: rows[-300:]
+            for timeframe, rows in (frames or {}).items()
+            if isinstance(rows, list)
+        }
+        for symbol, frames in snapshot.get("bars", {}).items()
+        if isinstance(frames, dict)
+    }
+    safe_snapshot = {
+        "bars": bars,
+        "quotes": snapshot.get("quotes") if isinstance(snapshot.get("quotes"), dict) else {},
+        "dxy": snapshot.get("dxy") if isinstance(snapshot.get("dxy"), dict) else {},
+        "news": snapshot.get("news") if isinstance(snapshot.get("news"), dict) else {},
+        "now_ms": int(snapshot.get("now_ms") or time.time() * 1000),
+        "source": "ELIA QUANT validated market snapshot",
+    }
+    return {
+        "snapshot": safe_snapshot,
+        "report": _market_cache.get("report") if isinstance(_market_cache.get("report"), dict) else {},
+        "updated_at_ms": int(_market_cache.get("updated_at_ms") or 0),
+        "poll_interval_seconds": MARKET_POLL_SECONDS,
+        "execution_enabled": False,
+    }
+
+
+@app.get("/api/quant/research-agent/signals")
+def quant_research_agent_signals(
+    service_token: str | None = Header(default=None, alias="X-Elia-Research-Agent"),
+) -> dict[str, Any]:
+    """Read newly persisted ELIA QUANT signal lifecycle events; no scan or order action."""
+    _require_research_agent(service_token)
+    analysis = _auto_signal_cache.get("analysis")
+    if not isinstance(analysis, dict):
+        raise HTTPException(status_code=503, detail="Automatic ELIA QUANT analysis is not ready.")
+    symbols = {}
+    for symbol, item in (analysis.get("symbols") or {}).items():
+        if isinstance(item, dict):
+            symbols[symbol] = {"signals": [
+                signal for signal in (item.get("signals") or []) if isinstance(signal, dict)
+            ]}
+    return {
+        "state": _auto_signal_cache.get("state", "WAITING"),
+        "updated_at_ms": _auto_signal_cache.get("updated_at_ms"),
+        "summary": analysis.get("summary") if isinstance(analysis.get("summary"), dict) else {},
+        "symbols": symbols,
+        "signal_lifecycle": _auto_signal_cache.get("signal_lifecycle") if isinstance(_auto_signal_cache.get("signal_lifecycle"), dict) else {},
+        "execution_enabled": False,
+        "source": "ELIA QUANT automatic eight-core analysis",
+    }
+
+
 @app.get("/health")
 def health() -> dict[str, Any]:
     return {"status": "ok", "service": "elia-quant", "model_version": MODEL_VERSION,
