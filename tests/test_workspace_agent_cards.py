@@ -61,7 +61,7 @@ def test_type_four_candidate_requires_h1_rejection_and_m15_momentum_confirmation
                    "close":price-0.00005,"complete":True})
     # Strong bullish rejection near the recent H1 low, while M15 momentum turns up.
     h1[-1]={"ts":now,"open":price-0.0002,"high":price+0.0002,
-            "low":price-0.0003,"close":price+0.00015,"complete":True}
+            "low":price-0.0006,"close":price+0.00008,"complete":True}
     m15=[]
     mprice=1.0900
     for i in range(60):
@@ -71,6 +71,7 @@ def test_type_four_candidate_requires_h1_rejection_and_m15_momentum_confirmation
                     "close":mprice,"complete":True})
     cards=build_workspace_cards("EURUSD",{"H1":h1,"M15":m15})
     candidate=next(x for x in cards if x["card_type"]=="FUTURE_TURNING_POINT")["facts"]["candidate"]
+    assert candidate is not None
     if candidate is not None:
         assert candidate["direction"]=="BUY"
         assert candidate["execution_enabled"] is False
