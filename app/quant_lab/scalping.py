@@ -935,7 +935,7 @@ class ScalpBacktest:
             entry_spread_pips = ((ask_open-bid_open)/ps)
             trades.append({
                 "symbol": pair, "direction": decision.action,
-                "score": round(float(decision.score), 4),
+                "decision_confidence_heuristic": round(float(decision.confidence), 4),
                 "model_probabilities": {"DOWN": down, "FLAT": flat, "UP": up},
                 "stop_price": round(float(target.sl_price), 8),
                 "target_price": round(float(target.tp_price), 8),
