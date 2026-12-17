@@ -5,6 +5,7 @@ from .config import Settings
 from .backtest import evaluate_ema_baseline
 from .data_provider import EliaQuantReadOnlyClient, DataProviderError
 from .engines import run_engines
+from .cards import build_workspace_cards
 from .report import build_report
 from .store import ResearchStore
 from .telegram_delivery import send_research_report, TelegramDeliveryError
@@ -19,6 +20,7 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
     store=store or ResearchStore(settings.database_path)
     run_id=store.start_run({"symbols":list(settings.symbols),"timeframes":list(settings.timeframes),"dry_run":settings.dry_run})
     all_results=[]
+    workspace_cards=[]
     backtest_results=[]
     bars_by_symbol={}
     errors=[]
@@ -47,6 +49,18 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                     errors.append(f"{symbol}_{timeframe}:{type(exc).__name__}")
             if bars:
                 all_results.extend(run_engines(symbol,bars,context))
+                symbol_cards=build_workspace_cards(symbol,bars)
+                workspace_cards.extend(symbol_cards)
+                store.save_engine_results(run_id,[{
+                    "engine_id":"WORKSPACE_CARD_"+card["card_type"],
+                    "symbol":symbol,
+                    "horizon":card["card_type"],
+                    "status":card["status"],
+                    "evidence_state":card["evidence_state"],
+                    "decision":card["decision"],
+                    "facts":card["facts"],
+                    "card":card,
+                } for card in symbol_cards])
             else:
                 all_results.extend([{"engine_id":name,"symbol":symbol,"horizon":horizon,"status":"NO_VERIFIED_DATA",
                     "evidence_state":"RESEARCH_ONLY","decision":"OBSERVE_ONLY","facts":{"reason":"No valid read-only candles were received."}}
@@ -93,7 +107,7 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                 except (TypeError,ValueError):
                     backtest_results.append({"symbol":symbol,"timeframe":timeframe,"status":"INVALID_COST_CONFIGURATION","evidence_state":"RESEARCH_ONLY"})
         store.save_backtests(run_id,backtest_results)
-        report=build_report(run_id,all_results,context,backtest_results,app_scan_result=app_scan_result)
+        report=build_report(run_id,all_results,context,backtest_results,app_scan_result=app_scan_result,workspace_cards=workspace_cards)
         stable_report="\\n".join(report.splitlines()[1:])
         report_digest=hashlib.sha256(stable_report.encode("utf-8")).hexdigest()
         min_interval=max(60,int(os.getenv("ELIA_AGENT_REPORT_MIN_INTERVAL_SECONDS","900")))
@@ -118,9 +132,9 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                 delivery={"status":"failed","error":error,"pending_signal_events":len(signal_ids)}
         store.save_report(run_id,delivery.get("status","unknown"),report,report_digest)
         status="PARTIAL" if errors or warnings else "COMPLETED"
-        store.finish_run(run_id,status,{"errors":errors,"warnings":warnings,"result_count":len(all_results),"backtest_count":len(backtest_results),"app_scan":app_scan_result,"delivery":delivery})
+        store.finish_run(run_id,status,{"errors":errors,"warnings":warnings,"result_count":len(all_results),"backtest_count":len(backtest_results),"workspace_card_count":len(workspace_cards),"app_scan":app_scan_result,"delivery":delivery})
         journal=store.summary()
-        return {"run_id":run_id,"status":status,"errors":errors,"warnings":warnings,"result_count":len(all_results),"backtest_count":len(backtest_results),"app_scan":app_scan_result,"delivery":delivery,"journal":journal,"report":report}
+        return {"run_id":run_id,"status":status,"errors":errors,"warnings":warnings,"result_count":len(all_results),"backtest_count":len(backtest_results),"workspace_card_count":len(workspace_cards),"workspace_cards":workspace_cards,"app_scan":app_scan_result,"delivery":delivery,"journal":journal,"report":report}
     except Exception as exc:
         store.finish_run(run_id,"FAILED",{"error":type(exc).__name__})
         raise
