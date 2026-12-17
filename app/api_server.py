@@ -1835,6 +1835,10 @@ def _build_v3_signal_views(result: dict[str, Any]) -> tuple[dict[str, Any], list
                 if engine != horizon:
                     continue
                 decision = decision_map.get((str(symbol), index), {})
+                embedded_meta = signal.get("meta_decision") if isinstance(signal.get("meta_decision"), dict) else {}
+                if embedded_meta:
+                    decision = {**decision, "decision": embedded_meta.get("state") or decision.get("decision"),
+                                "reason_codes": embedded_meta.get("reason_codes") or decision.get("reason_codes")}
                 candidates.append((index, signal, decision))
             active = next((item for item in candidates
                            if str(item[2].get("decision") or "").upper() == "ACTIVE"), None)
@@ -1848,7 +1852,7 @@ def _build_v3_signal_views(result: dict[str, Any]) -> tuple[dict[str, Any], list
                 audit_modes[horizon] = {"status": "WAIT", "side": "WAIT"}
                 continue
             index, signal, decision = selected
-            meta_state = str(decision.get("decision") or "REVIEW").upper()
+            meta_state = str(decision.get("decision") or decision.get("state") or "REVIEW").upper()
             is_active = meta_state == "ACTIVE"
             precision = 3 if str(symbol).endswith("JPY") else 5
             def normalized_price(value):
