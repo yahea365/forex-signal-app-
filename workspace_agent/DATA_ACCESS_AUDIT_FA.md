@@ -20,3 +20,11 @@
 
 ## وضعیت مقصد گزارش
 مالک حساب Microsoft Teams ندارد و مقصد گزارش به تلگرام تغییر کرده است. آداپتور تلگرام در این شاخه وجود دارد، اما هنوز به runner/گزارش‌ساز متصل نشده و ارسال واقعی از Railway اثبات نشده است. وجود متغیرهای محیطی توکن و Chat ID به‌تنهایی تحویل پیام را ثابت نمی‌کند.
+
+
+## تکمیل مرحله‌ای Worker مستقل (شاخه staging)
+در شاخه آزمایشی، یک Worker مستقل به پوشه `workspace_agent/` افزوده شده است. این Worker از `GET /api/candles` برای EURUSD/GBPUSD و `GET /api/market-context` برای context استفاده می‌کند. middleware تولیدی ELIA QUANT از قبل فقط همین دو مسیر GET را برای header اختصاصی `X-Elia-Quant-Readonly` می‌پذیرد، مشروط به تعریف `ELIA_QUANT_READONLY_TOKEN` در سرویس اصلی.
+
+Worker عمداً از `POST /api/market-snapshot`، scan routes، account routes و هر مسیر order استفاده نمی‌کند. دریافت `/api/market-context` ممکن است cache داخلی providerهای زمینه‌ای را refresh کند؛ این درخواست GET هیچ دستور معاملاتی یا نوشتن داده بازار از سوی Agent انجام نمی‌دهد.
+
+USDJPY همچنان خارج از feed تأییدشده است و Worker آن را درخواست نمی‌کند. آداپتور Telegram فقط در صورت `TELEGRAM_ENABLED=true` و خاموش‌بودن حالت dry-run فراخوانی می‌شود. اجرای زنده، تحویل Telegram و دوام Volume تا زمان پیکربندی سرویس Worker و بررسی در Railway اثبات نشده‌اند.
