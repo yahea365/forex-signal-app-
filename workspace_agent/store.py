@@ -47,6 +47,13 @@ class ResearchStore:
             );
             CREATE INDEX IF NOT EXISTS idx_signal_outbox_pending
                 ON signal_delivery_outbox(status, created_at_ms);
+            CREATE TABLE IF NOT EXISTS protection_alert_outbox(
+                event_id TEXT PRIMARY KEY, created_at_ms INTEGER NOT NULL,
+                payload_json TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'PENDING',
+                attempts INTEGER NOT NULL DEFAULT 0, delivered_at_ms INTEGER, last_error TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_protection_outbox_pending
+                ON protection_alert_outbox(status, created_at_ms);
             """)
             columns={row[1] for row in db.execute("PRAGMA table_info(reports)")}
             if "report_digest" not in columns:
@@ -196,6 +203,55 @@ class ResearchStore:
                 [(safe_error,signal_id) for signal_id in ids],
             )
 
+    def enqueue_protection_alerts(self, alerts: list[dict]) -> int:
+        """Queue a unique alert only when its signal/action/evidence fingerprint is new."""
+        rows=[]
+        now=int(time.time()*1000)
+        for alert in alerts or []:
+            if not isinstance(alert,dict):
+                continue
+            event_id=str(alert.get("event_id") or "").strip()
+            created=int(alert.get("generated_at_ms") or 0)
+            if not event_id or created<=0 or created>now+60_000 or now-created>300_000:
+                continue
+            rows.append((event_id,created,json.dumps(alert,ensure_ascii=False,separators=(",",":"))))
+        if not rows:
+            return 0
+        with self._connection() as db:
+            before=db.total_changes
+            db.executemany("INSERT OR IGNORE INTO protection_alert_outbox(event_id,created_at_ms,payload_json,status) VALUES(?,?,?,'PENDING')",rows)
+            return db.total_changes-before
+
+    def pending_protection_alerts(self, limit: int=5) -> list[dict]:
+        now=int(time.time()*1000)
+        with self._connection() as db:
+            db.execute("UPDATE protection_alert_outbox SET status='EXPIRED',last_error='alert expired before delivery' WHERE status='PENDING' AND created_at_ms<?",(now-300_000,))
+            rows=db.execute("SELECT event_id,payload_json FROM protection_alert_outbox WHERE status='PENDING' AND created_at_ms>=? ORDER BY created_at_ms,event_id LIMIT ?",(now-300_000,max(1,min(10,int(limit))))).fetchall()
+        output=[]
+        for event_id,payload in rows:
+            try:
+                item=json.loads(payload)
+                if isinstance(item,dict):
+                    item["event_id"]=event_id
+                    output.append(item)
+            except (TypeError,ValueError):
+                continue
+        return output
+
+    def mark_protection_alerts_delivered(self, event_ids: list[str]) -> None:
+        ids=[str(x) for x in event_ids if str(x)]
+        if not ids:return
+        now=int(time.time()*1000)
+        with self._connection() as db:
+            db.executemany("UPDATE protection_alert_outbox SET status='SENT',attempts=attempts+1,delivered_at_ms=?,last_error=NULL WHERE event_id=? AND status='PENDING'",[(now,x) for x in ids])
+
+    def record_protection_alert_failure(self, event_ids: list[str], error: str) -> None:
+        ids=[str(x) for x in event_ids if str(x)]
+        if not ids:return
+        safe=str(error or "delivery failed")[:180]
+        with self._connection() as db:
+            db.executemany("UPDATE protection_alert_outbox SET attempts=attempts+1,last_error=? WHERE event_id=? AND status='PENDING'",[(safe,x) for x in ids])
+
     def summary(self) -> dict[str,Any]:
         with self._connection() as db:
             return {"runs":db.execute("SELECT COUNT(*) FROM runs").fetchone()[0],
@@ -206,4 +262,6 @@ class ResearchStore:
                     "sent_reports":db.execute("SELECT COUNT(*) FROM reports WHERE delivery_status='sent'").fetchone()[0],
                     "pending_signal_deliveries":db.execute("SELECT COUNT(*) FROM signal_delivery_outbox WHERE status='PENDING'").fetchone()[0],
                     "sent_signal_deliveries":db.execute("SELECT COUNT(*) FROM signal_delivery_outbox WHERE status='SENT'").fetchone()[0],
+                    "pending_protection_alerts":db.execute("SELECT COUNT(*) FROM protection_alert_outbox WHERE status='PENDING'").fetchone()[0],
+                    "sent_protection_alerts":db.execute("SELECT COUNT(*) FROM protection_alert_outbox WHERE status='SENT'").fetchone()[0],
                     "last_run":db.execute("SELECT id,status,finished_at_ms FROM runs ORDER BY id DESC LIMIT 1").fetchone()}
