@@ -57,6 +57,13 @@ def record_workspace_agent_signals(payload: dict[str,Any]) -> dict[str,int]:
               (sid,symbol,direction,stamp,json.dumps(item,ensure_ascii=False,separators=(",",":")),
                json.dumps(review if isinstance(review,dict) else {},ensure_ascii=False,separators=(",",":")),now))
             count+=1
+        # A signal may leave the active feed after TP/SL/expiry. Persist its
+        # later review independently so closed signals keep their final outcome.
+        for sid, review in reviews.items():
+            db.execute(
+                "UPDATE workspace_agent_signal_history SET review_json=?, updated_at_ms=? WHERE signal_id=?",
+                (json.dumps(review,ensure_ascii=False,separators=(",",":")),now,sid),
+            )
         db.execute("DELETE FROM workspace_agent_signal_history WHERE signal_id NOT IN (SELECT signal_id FROM workspace_agent_signal_history ORDER BY generated_at_ms DESC LIMIT 1000)")
         db.commit()
     finally: db.close()
