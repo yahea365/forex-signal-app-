@@ -210,11 +210,15 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                     _oc = _observer_connect()
                     try:
                         _tp_n = _oc.execute(
-                            "SELECT COUNT(*) FROM observer_candidates WHERE engine LIKE ? AND outcome IN ('TP1','TP2','TP3')",
+                            """SELECT COUNT(*) FROM observer_candidates WHERE engine LIKE ?
+                               AND outcome IN ('TP1','TP2','TP3')
+                               AND json_extract(raw_json,'$.counterfactual_quality')='EXECUTABLE_BID_ASK'""",
                             (f"%{engine_name}%",)
                         ).fetchone()[0]
                         _resolved_n = _oc.execute(
-                            "SELECT COUNT(*) FROM observer_candidates WHERE engine LIKE ? AND outcome IN ('TP1','TP2','TP3','SL')",
+                            """SELECT COUNT(*) FROM observer_candidates WHERE engine LIKE ?
+                               AND outcome IN ('TP1','TP2','TP3','SL')
+                               AND json_extract(raw_json,'$.counterfactual_quality')='EXECUTABLE_BID_ASK'""",
                             (f"%{engine_name}%",)
                         ).fetchone()[0]
                     finally:
