@@ -33,7 +33,7 @@ def payload():
         ]}}}
 
 
-def test_signal_reader_uses_scoped_get_route_and_returns_only_explicit_active_card():
+def test_signal_reader_uses_scoped_get_route_and_returns_demo_tiers():
     seen=[]
     def opener(req,timeout):
         seen.append((req.full_url,req.get_method(),req.get_header("X-elia-research-agent"),req.data))
@@ -42,9 +42,14 @@ def test_signal_reader_uses_scoped_get_route_and_returns_only_explicit_active_ca
         "scoped-secret",opener=opener)
     assert result["execution_enabled"] is False
     assert result["summary"]["signals"]==1
-    assert result["audit"]["new_signal_events"]==1
+    assert result["audit"]["new_signal_events"]==2
     assert result["signal_cards"][0]["signal_id"]=="v4:usdjpy-scalp-001"
     assert result["signal_cards"][0]["horizon"]=="SCALP"
+    assert result["signal_cards"][0]["tier"]=="STRONG"
+    assert result["signal_cards"][0]["tier_index"]==1
+    assert result["signal_cards"][1]["signal_id"]=="watch-only"
+    assert result["signal_cards"][1]["tier"]=="VALID"
+    assert result["signal_cards"][1]["tier_index"]==2
     assert seen==[("https://elia-quant.example/api/quant/research-agent/signals","GET","scoped-secret",None)]
 
 
@@ -72,11 +77,11 @@ def test_signal_reader_rejects_missing_signal_contract():
             "secret",opener=lambda *a,**k:Response({"execution_enabled":False,"summary":{}}))
 
 
-def test_signal_reader_drops_watchlist_bad_geometry_and_missing_meta():
+def test_signal_reader_keeps_watchlist_but_drops_bad_geometry_and_missing_meta():
     result=fetch_elia_quant_signals("https://elia-quant.example/api/quant/research-agent/signals",
         "secret",opener=lambda *a,**k:Response(payload()))
-    assert len(result["signal_cards"])==1
-    assert result["signal_cards"][0]["signal_id"]=="v4:usdjpy-scalp-001"
+    assert len(result["signal_cards"])==2
+    assert {x["signal_id"] for x in result["signal_cards"]}=={"v4:usdjpy-scalp-001","watch-only"}
 
 
 def test_signal_reader_accepts_at_most_three_targets():
