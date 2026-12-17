@@ -6,7 +6,10 @@ from pathlib import Path
 from threading import RLock, Thread, Event
 from typing import Any
 import copy
+import hashlib
+import hmac
 import json
+import os
 import sys
 import time
 
@@ -57,6 +60,7 @@ from request_throttle import SlidingWindowLimiter  # noqa: E402
 from durable_request_throttle import SQLiteSlidingWindowLimiter  # noqa: E402
 
 app = FastAPI(title="FX Market Analyst API", version="0.1.0", docs_url="/api/docs")
+_MARKET_SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY")
 _integration_runtime = IntegrationRuntime()
 _provider_control_plane = ProviderControlPlane(env=__import__("os").environ)
 
@@ -72,7 +76,7 @@ _login_attempts: dict[str, list[float]] = {}
 _login_attempts_lock = RLock()
 _throttle_db = __import__("os").environ.get("FX_THROTTLE_DB_PATH", "").strip()
 _action_limiter = (SQLiteSlidingWindowLimiter(_throttle_db) if _throttle_db else SlidingWindowLimiter(max_keys=4096))
-_ACTION_LIMITS = {"/api/scan/now": (30, 60), "/api/scan/start": (6, 60), "/api/market-snapshot": (60, 60)}
+_ACTION_LIMITS = {"/api/scan/now": (30, 60), "/api/scan/start": (6, 60), "/api/market-snapshot": (60, 60), "/api/research-agent/scan": (6, 60)}
 
 def _api_reject(status: int, detail: str, headers: dict[str, str] | None = None):
     response = JSONResponse(status_code=status, content={"detail": detail}, headers=headers or {})
@@ -138,6 +142,16 @@ def _csp_connect_sources(env: dict[str, str] | None = None) -> str:
         except (ValueError, UnicodeError):
             continue
     return " ".join(sorted(approved))
+
+def _research_agent_token_valid(path: str, method: str, supplied: str,
+                                env: dict[str, str] | None = None) -> bool:
+    """A dedicated service credential is valid for one exact POST route only."""
+    source = os.environ if env is None else env
+    expected = str(source.get("ELIA_RESEARCH_AGENT_TOKEN", "")).strip()
+    return bool(path == "/api/research-agent/scan" and method.upper() == "POST"
+                and expected and supplied
+                and hmac.compare_digest(expected, str(supplied).strip()))
+
 
 @app.middleware("http")
 async def secure_api_boundary(request: Request, call_next):
@@ -211,13 +225,20 @@ async def secure_api_boundary(request: Request, call_next):
                     response.headers["Vary"] = "Origin"
                 return response
             if path not in _PUBLIC_API_PATHS:
-                auth_header = request.headers.get("authorization", "")
-                scheme, _, token = auth_header.partition(" ")
-                claims = verify_token(token) if scheme.lower() == "bearer" and token else None
-                if not claims:
-                    return _api_reject(401, "ورود معتبر لازم است یا نشست منقضی شده است.", {"WWW-Authenticate": "Bearer"})
-                request.state.auth_user = claims.get("sub")
-                request.state.auth_role = claims.get("role", "user")
+                agent_authorized = _research_agent_token_valid(
+                    path, request.method, request.headers.get("X-Elia-Research-Agent", "")
+                )
+                if agent_authorized:
+                    request.state.auth_user = "elia-forex-research-agent"
+                    request.state.auth_role = "service"
+                else:
+                    auth_header = request.headers.get("authorization", "")
+                    scheme, _, token = auth_header.partition(" ")
+                    claims = verify_token(token) if scheme.lower() == "bearer" and token else None
+                    if not claims:
+                        return _api_reject(401, "ورود معتبر لازم است یا نشست منقضی شده است.", {"WWW-Authenticate": "Bearer"})
+                    request.state.auth_user = claims.get("sub")
+                    request.state.auth_role = claims.get("role", "user")
         else:
             return _api_reject(503, "حالت استقرار نامعتبر است؛ API مسدود شد.")
 
@@ -1196,7 +1217,7 @@ def market_status():
     quotes = snapshot.get("quotes") if isinstance(snapshot.get("quotes"), dict) else {}
     bars_root = snapshot.get("bars") if isinstance(snapshot.get("bars"), dict) else {}
     quote_status = {}
-    for symbol in ("EURUSD", "GBPUSD"):
+    for symbol in _MARKET_SYMBOLS:
         q = quotes.get(symbol) if isinstance(quotes.get(symbol), dict) else {}
         try:
             age = now_ms - int(q.get("ts"))
@@ -1290,7 +1311,7 @@ def providers_status():
     quotes = snapshot.get("quotes", {}) if isinstance(snapshot, dict) else {}
     now_ms = int(time.time() * 1000)
     quote_checks = {}
-    for symbol, spread_cap in (("EURUSD", 0.8), ("GBPUSD", 1.2)):
+    for symbol, spread_cap in (("EURUSD", 0.8), ("GBPUSD", 1.2), ("USDJPY", 2.0)):
         quote = quotes.get(symbol) if isinstance(quotes, dict) else None
         quote = quote if isinstance(quote, dict) else {}
         try:
@@ -1299,7 +1320,7 @@ def providers_status():
             if isinstance(ts, bool) or not isinstance(ts, int):
                 raise ValueError("timestamp")
             age_ms = now_ms - ts
-            spread_pips = round((ask - bid) / 0.0001, 2)
+            spread_pips = round((ask - bid) / (0.01 if symbol.endswith("JPY") else 0.0001), 2)
             valid = (bid > 0 and ask >= bid and age_ms >= 0 and age_ms <= 30_000
                      and isinstance(quote.get("source"), str) and bool(quote["source"].strip())
                      and spread_pips <= spread_cap)
@@ -1404,7 +1425,7 @@ def market_candles_data(symbol: str = "EURUSD", timeframe: str = "M15"):
     """Return validated closed candles for one independently selected chart."""
     symbol = symbol.upper().replace("/", "")
     timeframe = timeframe.upper()
-    if symbol not in ("EURUSD", "GBPUSD"):
+    if symbol not in _MARKET_SYMBOLS:
         raise HTTPException(status_code=400, detail="نماد پشتیبانی نمی‌شود.")
     if timeframe not in ("M5", "M15", "H1", "H4", "D1"):
         raise HTTPException(status_code=400, detail="بازه زمانی پشتیبانی نمی‌شود.")
@@ -1494,8 +1515,8 @@ def readiness():
                 quote_blockers.append("قیمت بیش از ۳۰ ثانیه قدیمی است")
             if not isinstance(quote.get("source"), str) or not quote["source"].strip():
                 quote_blockers.append("منبع قیمت مشخص نیست")
-            spread = round((ask-bid)/0.0001, 2) if bid > 0 and ask >= bid else None
-            spread_cap = {"EURUSD": 0.8, "GBPUSD": 1.2}[symbol]
+            spread = round((ask-bid)/(0.01 if symbol.endswith("JPY") else 0.0001), 2) if bid > 0 and ask >= bid else None
+            spread_cap = {"EURUSD": 0.8, "GBPUSD": 1.2, "USDJPY": 2.0}[symbol]
             if spread is not None and spread > spread_cap:
                 quote_blockers.append(f"اسپرد {spread:.2f} پیپ از سقف {spread_cap:.1f} بیشتر است")
             quote_ok = not quote_blockers
@@ -1775,6 +1796,13 @@ def scan_v3_now():
     saved = record_scan(audit_payload, recorded_at)
     result["audit"] = {**saved, "strategy_version": "signal-engine-v4.0"}
     return result
+
+@app.post("/api/research-agent/scan")
+def research_agent_scan(request: Request):
+    """Run existing ELIA QUANT V4 analysis and persist signal events; never executes orders."""
+    if getattr(request.state, "auth_role", None) != "service":
+        raise HTTPException(status_code=401, detail="Research-agent service authentication required.")
+    return scan_v3_now()
 
 if __name__ == "__main__":
     import uvicorn
