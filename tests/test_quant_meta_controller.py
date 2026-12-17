@@ -36,10 +36,13 @@ def test_news_context_does_not_create_blanket_veto(tmp_path):
 
 
 def test_hidden_self_hedge_keeps_both_candidates_for_review_not_rejection():
-    symbols = {"EURUSD": {"signals": [
-        _sig("BUY", 1.07929, 1.0780, [1.0810, 1.0820, 1.0830]),
-        _sig("SELL", 1.07924, 1.0800, [1.0780, 1.0770, 1.0760]),
-    ]}}
+    buy = _sig("BUY", 1.07929, 1.0780, [1.0810, 1.0820, 1.0830])
+    sell = _sig("SELL", 1.07924, 1.0800, [1.0780, 1.0770, 1.0760])
+    for signal, motor in ((buy, "CORE-SWING"), (sell, "CORE-MULTI_DAY")):
+        signal.update({"score": 3.9, "uncertainty": 0.1, "session_ok": True,
+                       "contributing_engines": ["CORE-SWING", "CORE-MULTI_DAY"],
+                       "motor_id": motor})
+    symbols = {"EURUSD": {"signals": [buy, sell]}}
     result = apply_meta_controller(symbols, {"quotes": {
         "EURUSD": {"bid": 1.07920, "ask": 1.07925}
     }}, 1000)
@@ -49,6 +52,7 @@ def test_hidden_self_hedge_keeps_both_candidates_for_review_not_rejection():
     assert {x["meta_decision"]["state"] for x in symbols["EURUSD"]["signals"]} == {"REVIEW"}
     assert all("HIDDEN_SELF_HEDGE_WITHIN_SPREAD_REVIEW" in x["meta_decision"]["reason_codes"]
                for x in symbols["EURUSD"]["signals"])
+    assert result["summary"].get("active", 0) == 0
 
 
 def test_signal_ledger_persists_vetoed_and_accepted_candidates(tmp_path):
