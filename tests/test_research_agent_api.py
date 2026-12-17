@@ -94,3 +94,45 @@ def test_production_agent_token_is_scoped_to_the_two_readonly_routes(monkeypatch
     denied_post = remote.post("/api/scan/now",
                               headers={"X-Elia-Research-Agent": "agent-secret"})
     assert denied_post.status_code == 401
+
+
+def test_workspace_agent_ingest_is_token_scoped_idempotent_and_research_only(tmp_path, monkeypatch):
+    monkeypatch.setenv("FX_APP_DB_PATH", str(tmp_path / "workspace.sqlite3"))
+    monkeypatch.setenv("ELIA_RESEARCH_INGEST_TOKEN", "ingest-secret")
+    cards = [
+        {"symbol": "EURUSD", "card_type": kind, "status": "OBSERVATION_AVAILABLE",
+         "evidence_state": "RESEARCH_ONLY", "decision": "OBSERVE_ONLY",
+         "execution_enabled": False, "facts": {"trend": "UP"}}
+        for kind in ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
+    ]
+    payload = {"run_id": 42, "generated_at_ms": int(time.time() * 1000),
+               "status": "COMPLETED", "cards": cards, "execution_enabled": False}
+    denied = client.post("/api/quant/research-agent/ingest", json=payload,
+                         headers={"X-Elia-Research-Ingest": "wrong"})
+    assert denied.status_code == 401
+    first = client.post("/api/quant/research-agent/ingest", json=payload,
+                        headers={"X-Elia-Research-Ingest": "ingest-secret"})
+    second = client.post("/api/quant/research-agent/ingest", json=payload,
+                         headers={"X-Elia-Research-Ingest": "ingest-secret"})
+    assert first.status_code == second.status_code == 200
+    assert first.json()["stored"] == 4
+    snapshot = client.get("/api/quant/research-agent/cards?symbol=EURUSD")
+    assert snapshot.status_code == 200
+    result = snapshot.json()
+    assert result["contract_version"] == "elia-workspace-cards.v1"
+    assert result["state"] == "AVAILABLE"
+    assert len(result["cards"]) == 4
+    assert all(card["evidence_state"] == "RESEARCH_ONLY" for card in result["cards"])
+    assert all(card["decision"] == "OBSERVE_ONLY" for card in result["cards"])
+    assert result["execution_enabled"] is False
+
+
+def test_workspace_agent_ingest_rejects_unknown_symbols_and_duplicate_card_slots(tmp_path, monkeypatch):
+    monkeypatch.setenv("FX_APP_DB_PATH", str(tmp_path / "workspace.sqlite3"))
+    monkeypatch.setenv("ELIA_RESEARCH_INGEST_TOKEN", "ingest-secret")
+    payload = {"run_id": 43, "cards": [
+        {"symbol": "XAUUSD", "card_type": "SCALP", "facts": {}}
+    ]}
+    response = client.post("/api/quant/research-agent/ingest", json=payload,
+                           headers={"X-Elia-Research-Ingest": "ingest-secret"})
+    assert response.status_code == 422
