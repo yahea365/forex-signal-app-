@@ -273,6 +273,9 @@ def save_workspace_agent_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
             # Research candidates are stored in the signal history above, not duplicated as protection alerts.
             if str(alert.get("alert_type") or "").upper() in {"DEMO_SIGNAL_CANDIDATE", "TYPE4_RESEARCH_CANDIDATE"}:
                 continue
+            alert_type = str(alert.get("alert_type") or "").upper()
+            if alert_type in {"DEMO_SIGNAL_CANDIDATE", "TYPE4_RESEARCH_CANDIDATE"}:
+                continue
             event_id = str(alert.get("event_id") or "").strip()
             signal_id = str(alert.get("signal_id") or "").strip()
             symbol = str(alert.get("symbol") or "").upper()
@@ -356,7 +359,8 @@ def get_workspace_agent_history(limit: int = 100) -> dict[str, Any]:
         ).fetchall()
         alert_rows = conn.execute(
             "SELECT event_id,signal_id,symbol,severity,action,first_seen_ms,last_seen_ms,payload_json "
-            "FROM workspace_agent_protection_events ORDER BY last_seen_ms DESC LIMIT ?", (bounded,)
+            "FROM workspace_agent_protection_events WHERE action NOT IN ('DEMO_SIGNAL_CANDIDATE','TYPE4_RESEARCH_CANDIDATE') "
+            "ORDER BY last_seen_ms DESC LIMIT ?", (bounded,)
         ).fetchall()
     def unpack(rows, fields):
         result=[]
