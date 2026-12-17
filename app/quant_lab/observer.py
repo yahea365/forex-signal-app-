@@ -340,6 +340,8 @@ def observer_report(path:str|None=None)->dict[str,Any]:
       "avg_mfe_pips":round(r["mfe"],2) if r["mfe"] is not None else None,
       "avg_mae_pips":round(r["mae"],2) if r["mae"] is not None else None} for r in engines]
     calibration={"state":"CALIBRATED_MONITORING_ONLY" if cal else "NOT_CALIBRATED",
+      "source_policy":"EXECUTABLE_BID_ASK_ONLY_V1",
+      "legacy_calibrators":"IGNORED_UNLESS_EXECUTABLE_PROVENANCE_IS_VERIFIED",
       "minimum_samples_per_engine":100,"evaluation":"CHRONOLOGICAL_80_20_HOLDOUT",
       "by_engine":[{"engine":r["engine"],"samples":r["sample_count"],
       "holdout_brier":r["brier"],"fitted_ms":r["fitted_ms"]} for r in cal],"execution_enabled":False}
