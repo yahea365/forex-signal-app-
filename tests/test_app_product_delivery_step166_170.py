@@ -27,7 +27,7 @@ def test_dashboard_displays_both_scan_and_signal_history():
     assert 'id="scanHistory"' in html
     assert 'id="signalHistory"' in html
     assert "'/api/scans?limit=20'" in html
-    assert "'/api/history/review?limit=20'" in html
+    assert "'/api/history/review?limit=200'" in html
     assert 'eliaSignalOutcomeBadge' in html
 
 
