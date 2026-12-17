@@ -24,7 +24,7 @@ class FakeHttp:
             symbol = url.rsplit("/", 1)[-1]
             price = {"EURUSD": 1.1, "GBPUSD": 1.27, "USDJPY": 155.0}[symbol]
             pip = {"EURUSD": 0.0001, "GBPUSD": 0.0001, "USDJPY": 0.01}[symbol]
-            spread = {"EURUSD": 0.00006, "GBPUSD": 0.00010, "USDJPY": 0.02}[symbol]
+            spread = {"EURUSD": 0.00006, "GBPUSD": 0.00010, "USDJPY": 0.019}[symbol]
             stamp = datetime.fromtimestamp(self.now_ms / 1000, tz=timezone.utc).isoformat()
             return Response({
                 "timestamp": stamp, "lastQuoteAt": stamp,
@@ -64,7 +64,7 @@ def test_biquote_feed_polls_three_pairs_with_verified_pip_conventions():
     feed.refresh_quotes(now)
     assert set(received) == {"EURUSD", "GBPUSD", "USDJPY"}
     assert received["USDJPY"]["pip_size"] == 0.01
-    assert received["USDJPY"]["spread_pips"] == 2.0
+    assert received["USDJPY"]["spread_pips"] == 1.9
     assert received["EURUSD"]["pip_size"] == 0.0001
 
 
