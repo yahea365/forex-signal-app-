@@ -39,6 +39,7 @@ class ScalpConfig:
     max_nan_ratio: float = 0.01
     max_gap_minutes: int = 30
     sessions_utc: tuple[tuple[str, str], ...] = (("06:00", "20:00"),)
+    session_policy: str = "DST_AWARE_LONDON_NY"
     news_blackout_minutes: int = 30
     max_spread_pips: float = 1.5
     min_tp_to_spread_ratio: float = 4.0
@@ -196,9 +197,22 @@ def _parse_hhmm(value: str) -> dtime:
 
 
 def gate_session(cfg: ScalpConfig, now: datetime) -> tuple[bool, str]:
-    t = _datetime(now).time()
-    return (True, "") if any(_parse_hhmm(a) <= t < _parse_hhmm(b)
-                             for a, b in cfg.sessions_utc) else (False, "OUT_OF_SESSION")
+    current = _datetime(now)
+    # Explicit custom UTC windows remain backward compatible. The default
+    # policy follows actual London/New York local sessions through DST changes.
+    if (str(cfg.session_policy).upper() == "FIXED_UTC"
+            or cfg.sessions_utc != (("06:00", "20:00"),)):
+        t = current.time()
+        allowed = any(_parse_hhmm(a) <= t < _parse_hhmm(b)
+                      for a, b in cfg.sessions_utc)
+        return (True, "") if allowed else (False, "OUT_OF_SESSION")
+    from .signal_governance import session_weight
+    weight, session = session_weight(int(current.timestamp() * 1000))
+    if session == "ROLLOVER":
+        return False, "ROLLOVER_BLACKOUT"
+    if session in ("LONDON_NY_OVERLAP", "LONDON", "NEW_YORK") and weight >= 0.8:
+        return True, ""
+    return False, "OUT_OF_SESSION"
 
 
 PAIR_CURRENCIES = {
