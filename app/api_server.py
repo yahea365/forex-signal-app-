@@ -1866,11 +1866,17 @@ def _build_v3_signal_views(result: dict[str, Any]) -> tuple[dict[str, Any], list
             targets = [normalized_price(value) for value in (signal.get("take_profits") or [])]
             targets = [value for value in targets if value is not None]
             side = str(signal.get("direction") or "WAIT").upper()
+            source_bar = signal.get("signal_candle_ts") or signal.get("trigger_candle_ts")
             identity = {
                 "symbol": symbol, "horizon": horizon, "side": side,
-                "entry": entry, "stop_loss": stop, "take_profits": targets,
-                "source_bar": signal.get("signal_candle_ts") or signal.get("trigger_candle_ts"),
+                # One signal per closed trigger candle: moving entry/SL quotes
+                # during the same setup must not create repeated Telegram alerts.
+                "source_bar": source_bar,
             }
+            if source_bar is None:
+                # Legacy engine payloads without candle provenance use a
+                # conservative price-level fingerprint rather than collide.
+                identity.update({"entry": entry, "stop_loss": stop, "take_profits": targets})
             signal_id = "v4:" + hashlib.sha256(
                 json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
             ).hexdigest()
