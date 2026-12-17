@@ -72,7 +72,7 @@ class MarketContextGateTests(unittest.TestCase):
         n=self.valid_news(); n['events']=[{"currency":"USD", "impact":"high",
             "event_at_ms":None, "all_day":True, "date_utc":today, "name":"All day release"}]
         ok, _reason, state=evaluate_news_context(n, 'EURUSD', NOW)
-        self.assertTrue(ok); self.assertEqual(state['status'], 'high_impact_time_unknown_watch')
+        self.assertFalse(ok); self.assertEqual(state['status'], 'blocked')
 
     def test_truncated_calendar_fails_closed(self):
         n=self.valid_news(); n['truncated']=True
