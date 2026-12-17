@@ -103,7 +103,7 @@ def test_session_news_spread_and_volatility_are_advisories_not_candidate_deletio
     ctx = _balanced_scalp_context(probability=0.60)
     ctx.now_utc = datetime(2026, 1, 7, 22, 10, tzinfo=timezone.utc)
     ctx.upcoming_events = [{"impact": "high", "time_utc": "2026-01-07T22:20:00+00:00"}]
-    ctx.bid, ctx.ask = 1.07980, 1.08000  # 2.0 pips: above the reference spread.
+    ctx.bid, ctx.ask = 1.07970, 1.08000  # 3.0 pips: above the reference spread.
     engine = ScalpDecisionEngine(ScalpConfig(
         atr_percentile_min=0.0, atr_percentile_max=0.0
     ))
