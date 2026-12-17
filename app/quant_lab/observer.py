@@ -98,7 +98,7 @@ def record_candidates(analysis: dict[str,Any], scan_signature: str, path: str|No
     finally: con.close()
     return {"recorded":inserted,"candidates_seen":len(decisions),"execution_enabled":False}
 
-def _mark_price(snapshot:dict[str,Any],symbol:str,direction:str,now_ms:int):
+def _mark_price(snapshot:dict[str,Any],symbol:str,direction:str,now_ms:int,created_ms:int):
     """Return a fresh attributed exit-side mark; never infer barrier order from one quote."""
     try:
         q=(snapshot.get("quotes") or {}).get(symbol) or {}
@@ -107,7 +107,7 @@ def _mark_price(snapshot:dict[str,Any],symbol:str,direction:str,now_ms:int):
         source=str(q.get("source") or "").strip()
         if not (math.isfinite(bid) and math.isfinite(ask) and 0 < bid < ask):
             return None
-        if quote_ms is None or quote_ms > now_ms or now_ms-quote_ms > 90_000 or not source or source.lower()=="unknown":
+        if quote_ms is None or quote_ms < created_ms or quote_ms > now_ms or now_ms-quote_ms > 90_000 or not source or source.lower()=="unknown":
             return None
         p=bid if direction=="BUY" else ask
         return p if math.isfinite(p) and p>0 else None
@@ -189,7 +189,7 @@ def update_counterfactuals(snapshot:dict[str,Any],path:str|None=None,
                 if bars:
                     mark_price=mark_price if mark_price is not None else bars[-1]["close"]
             if not bars:
-                mark_price=_mark_price(snapshot,symbol,direction,now)
+                mark_price=_mark_price(snapshot,symbol,direction,now,int(r["created_ms"]))
                 if mark_price is not None:
                     source="LIVE_EXIT_SIDE_QUOTE_MARK"
                     raw_quality="QUOTE_MARK_ONLY"
