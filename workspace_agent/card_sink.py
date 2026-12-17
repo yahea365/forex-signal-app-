@@ -27,6 +27,7 @@ def publish_workspace_cards(
     *,
     run_id: int,
     cards: list[dict],
+    protection_alerts: list[dict] | None = None,
     status: str = "PARTIAL",
     generated_at_ms: int | None = None,
     timeout: float = 15.0,
@@ -46,6 +47,7 @@ def publish_workspace_cards(
         "generated_at_ms": int(generated_at_ms or __import__("time").time() * 1000),
         "status": str(status)[:32],
         "cards": cards,
+        "protection_alerts": protection_alerts or [],
         "execution_enabled": False,
     }
     raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
