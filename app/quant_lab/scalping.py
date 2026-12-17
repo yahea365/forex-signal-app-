@@ -338,8 +338,8 @@ def compute_targets(cfg: ScalpConfig, pair: str, entry: float, direction: str,
     ps = pip_size(pair)
     tp = min(cfg.tp_max_pips, max(cfg.tp_min_pips, cfg.tp_atr_mult * atr_m15 / ps))
     sl = min(cfg.sl_max_pips, max(cfg.sl_min_pips, cfg.sl_atr_mult * atr_m15 / ps))
-    if tp / sl < cfg.min_tp_to_sl_ratio or tp / max(spread_pips, 0.1) < cfg.min_tp_to_spread_ratio:
-        return None
+    # Reward/risk and spread economics are diagnostics, not candidate-deletion rules.
+    # Preserve calculated structure for shadow review; execution remains disabled.
     sign = 1 if direction == "BUY" else -1
     return ScalpTarget(tp, sl, entry, direction, entry + sign * tp * ps, entry - sign * sl * ps)
 
@@ -364,15 +364,26 @@ class ScalpDecisionEngine:
             return no_trade("INVALID_QUOTE")
         ok, why = gate_data(cfg, ctx.m15, ctx.h1)
         if not ok: return no_trade(why)
-        ok, why = gate_session(cfg, ctx.now_utc)
-        if not ok: return no_trade(why)
-        ok, why = gate_news(cfg, ctx.now_utc, ctx.upcoming_events)
-        if not ok: return no_trade(why)
+        # Session, news, spread and volatility are visible advisories. They must
+        # not erase a directionally valid candidate from the research signal ledger.
+        advisory_codes: list[str] = []
+        advisory_notes: list[str] = []
+        session_ok, session_reason = gate_session(cfg, ctx.now_utc)
+        if not session_ok:
+            advisory_codes.append("SESSION_CONTEXT_REVIEW")
+            advisory_notes.append(session_reason or "OUT_OF_SESSION")
+        news_ok, news_reason = gate_news(cfg, ctx.now_utc, ctx.upcoming_events)
+        if not news_ok:
+            advisory_codes.append("HIGH_IMPACT_NEWS_CONTEXT_REVIEW")
+            advisory_notes.append(news_reason or "NEWS_BLACKOUT")
         spread = ctx.spread_pips
-        ok, why = (False, f"SPREAD_TOO_HIGH({spread:.2f})") if spread > cfg.max_spread_pips else (True, "")
-        if not ok: return no_trade(why)
-        ok, why = gate_volatility(cfg, ctx.m15)
-        if not ok: return no_trade(why)
+        if spread > cfg.max_spread_pips:
+            advisory_codes.append("SPREAD_COST_REVIEW")
+            advisory_notes.append(f"SPREAD_TOO_HIGH({spread:.2f})")
+        volatility_ok, volatility_reason = gate_volatility(cfg, ctx.m15)
+        if not volatility_ok:
+            advisory_codes.append("VOLATILITY_CONTEXT_REVIEW")
+            advisory_notes.append(volatility_reason or "VOLATILITY_OUTSIDE_REFERENCE")
         raw_probs = (ctx.model_probability_down, ctx.model_probability_flat, ctx.model_probability_up)
         if any(value is None for value in raw_probs):
             return no_trade("NO_VALIDATED_THREE_CLASS_PROBABILITY")
@@ -430,13 +441,30 @@ class ScalpDecisionEngine:
         target = compute_targets(cfg, pair, entry, direction, atr_value, spread)
         if target is None:
             return no_trade("TARGETS_INVALID", confidence=confidence, snapshot=diagnostic)
+        target_ratio = target.tp_pips / target.sl_pips if target.sl_pips > 0 else None
+        tp_spread_ratio = target.tp_pips / max(spread, 0.1)
+        if target_ratio is not None and target_ratio < cfg.min_tp_to_sl_ratio:
+            advisory_codes.append("REWARD_RISK_RATIO_REVIEW")
+            advisory_notes.append("TP_TO_SL_BELOW_REFERENCE")
+        if tp_spread_ratio < cfg.min_tp_to_spread_ratio:
+            advisory_codes.append("TP_SPREAD_ECONOMICS_REVIEW")
+            advisory_notes.append("TP_TO_SPREAD_BELOW_REFERENCE")
         snapshot = {"spread_pips": round(spread, 3),
                     "atr_m15_pips": round(atr_value / pip_size(pair), 2),
                     "atr_percentile": round(atr_percentile(ctx.m15, 14, cfg.atr_lookback), 1),
                     "probabilities": distribution, "confirmations": confirmations,
                     "h1_alignment": bool(h1_aligned), "h1_alignment_reason": h1_reason,
-                    "confirmation_notes": notes}
-        return ScalpDecision(direction, pair, confidence, [], notes, target, snapshot)
+                    "confirmation_notes": notes,
+                    "advisory_codes": list(dict.fromkeys(advisory_codes)),
+                    "advisory_notes": advisory_notes,
+                    "risk_budget_multiplier": 0.5 if advisory_codes else 1.0,
+                    "session_context_open": session_ok,
+                    "news_context_clear": news_ok,
+                    "volatility_within_reference": volatility_ok,
+                    "execution_enabled": False}
+        return ScalpDecision(direction, pair, confidence,
+                             list(dict.fromkeys(advisory_codes)),
+                             notes + advisory_notes, target, snapshot)
 
 
 class ScalpTracker:
