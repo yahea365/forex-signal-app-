@@ -1,65 +1,77 @@
-import json, sqlite3
+import json
 from workspace_agent.data_provider import EliaQuantReadOnlyClient, DataProviderError
 from workspace_agent.engines import run_engines
 from workspace_agent.report import build_report
 from workspace_agent.store import ResearchStore
 
+
 class Response:
     status=200
-    def __init__(self, payload): self.payload=payload
+    def __init__(self,payload): self.payload=payload
     def __enter__(self): return self
     def __exit__(self,*args): return False
     def read(self,n=-1): return json.dumps(self.payload).encode()
 
-def bars(n=80):
-    return [{"ts":i*900000+900000,"open":1+i*.0001,"high":1.001+i*.0001,"low":.999+i*.0001,"close":1+i*.0001,"complete":True} for i in range(n)]
 
-def test_client_only_calls_allowlisted_get_endpoints():
+def bars(symbol="EURUSD",n=80):
+    p=155.3 if symbol=="USDJPY" else 1.08
+    return [{"ts":i*900000+900000,"open":p,"high":p+(0.01 if symbol=="USDJPY" else .001),
+        "low":p-(0.01 if symbol=="USDJPY" else .001),"close":p,"complete":True} for i in range(n)]
+
+
+def snapshot_payload(symbol="EURUSD",rows=None):
+    return {"snapshot":{"bars":{symbol:{"M15":rows or bars(symbol)}},
+        "quotes":{},"dxy":{"status":"unknown"},"news":{"status":"unknown"},
+        "now_ms":1797518000000,"source":"ELIA QUANT validated market snapshot"},
+        "execution_enabled":False}
+
+
+def test_client_only_calls_exact_authenticated_get_snapshot_endpoint():
     seen=[]
     def opener(req,timeout):
-        seen.append((req.full_url,req.get_method(),req.get_header("X-elia-quant-readonly")))
-        return Response({"symbol":"EURUSD","timeframe":"M15","valid":True,"source":"test","candles":bars()})
+        seen.append((req.full_url,req.get_method(),req.get_header("X-elia-research-agent"),req.data))
+        return Response(snapshot_payload())
     c=EliaQuantReadOnlyClient("https://example.test","secret",opener=opener)
     got=c.candles("EURUSD","M15")
+    context=c.market_context()
     assert len(got["candles"])==80
-    assert seen[0][1]=="GET" and seen[0][2]=="secret"
-    assert "/api/market-candles?" in seen[0][0]
+    assert context["read_only"] is True
+    assert seen==[("https://example.test/api/quant/research-agent/snapshot","GET","secret",None)]
 
-def test_client_rejects_symbols_outside_verified_three_pair_allowlist():
-    c=EliaQuantReadOnlyClient("https://example.test","secret")
-    try: c.candles("XAUUSD","M15")
-    except DataProviderError: pass
-    else: raise AssertionError("unsupported symbol must be rejected")
 
 def test_client_accepts_usdjpy_with_three_decimal_price_convention():
-    rows=[{"ts":i*900000+900000,"open":155.300,"high":155.400,
-           "low":155.200,"close":155.350,"complete":True} for i in range(80)]
-    payload={"symbol":"USDJPY","timeframe":"M15","valid":True,
-             "source":"BiQuote OHLC","candles":rows}
     c=EliaQuantReadOnlyClient("https://example.test","secret",
-        opener=lambda req,timeout:Response(payload))
+        opener=lambda req,timeout:Response(snapshot_payload("USDJPY")))
     got=c.candles("USDJPY","M15")
-    assert len(got["candles"])==80
-    assert got["candles"][-1]["close"]==155.350
+    assert len(got["candles"])==80 and got["candles"][-1]["close"]==155.3
+
+
+def test_client_rejects_symbols_outside_three_pair_allowlist():
+    c=EliaQuantReadOnlyClient("https://example.test","secret")
+    try:c.candles("XAUUSD","M15")
+    except DataProviderError:pass
+    else:raise AssertionError("unsupported symbol must be rejected")
+
 
 def test_client_rejects_usdjpy_prices_with_invalid_precision():
-    rows=[{"ts":i*900000+900000,"open":155.3001,"high":155.400,
-           "low":155.200,"close":155.350,"complete":True} for i in range(80)]
-    payload={"symbol":"USDJPY","timeframe":"M15","valid":True,
-             "source":"BiQuote OHLC","candles":rows}
+    rows=bars("USDJPY")
+    rows[10]["open"]=155.3001
     c=EliaQuantReadOnlyClient("https://example.test","secret",
-        opener=lambda req,timeout:Response(payload))
-    try: c.candles("USDJPY","M15")
-    except DataProviderError: pass
-    else: raise AssertionError("invalid JPY precision must be rejected")
+        opener=lambda req,timeout:Response(snapshot_payload("USDJPY",rows)))
+    try:c.candles("USDJPY","M15")
+    except DataProviderError:pass
+    else:raise AssertionError("invalid JPY precision must be rejected")
+
 
 def test_client_rejects_bad_ohlc():
-    payload={"symbol":"EURUSD","timeframe":"M15","valid":True,"candles":bars()}
-    payload["candles"][5]["high"]=0.5
-    c=EliaQuantReadOnlyClient("https://example.test","secret",opener=lambda *a,**k:Response(payload))
-    try: c.candles("EURUSD","M15")
-    except DataProviderError: pass
-    else: raise AssertionError("bad OHLC must be rejected")
+    rows=bars()
+    rows[5]["high"]=0.5
+    c=EliaQuantReadOnlyClient("https://example.test","secret",
+        opener=lambda req,timeout:Response(snapshot_payload("EURUSD",rows)))
+    try:c.candles("EURUSD","M15")
+    except DataProviderError:pass
+    else:raise AssertionError("bad OHLC must be rejected")
+
 
 def test_eight_engine_slots_are_always_returned():
     data={tf:bars() for tf in ("M5","M15","H1","H4","D1")}
@@ -67,6 +79,7 @@ def test_eight_engine_slots_are_always_returned():
     assert len(result)==8
     assert all(x["evidence_state"]=="RESEARCH_ONLY" and x["decision"]=="OBSERVE_ONLY" for x in result)
     assert next(x for x in result if x["engine_id"]=="FORECAST_AI")["status"]=="NOT_CONFIGURED"
+
 
 def test_sqlite_journal_roundtrip(tmp_path):
     store=ResearchStore(str(tmp_path/"agent.sqlite3"))
@@ -81,14 +94,15 @@ def test_sqlite_journal_roundtrip(tmp_path):
     assert summary["runs"]==1 and summary["candles"]==80 and summary["engine_results"]==8
     assert "بدون معامله خودکار" in report
 
+
 def test_readonly_http_redirects_are_not_followed():
     from workspace_agent.data_provider import _NoRedirect
     handler=_NoRedirect()
-    req=__import__("urllib.request",fromlist=["Request"]).Request("https://safe.example/api/candles")
+    req=__import__("urllib.request",fromlist=["Request"]).Request("https://safe.example/api/quant/research-agent/snapshot")
     assert handler.redirect_request(req,None,302,"Found",{},"https://attacker.example/collect") is None
 
+
 def test_statistical_engine_runs_time_ordered_oos_evaluation():
-    from workspace_agent.engines import run_engines
     data=[]
     price=1.1
     for i in range(500):
