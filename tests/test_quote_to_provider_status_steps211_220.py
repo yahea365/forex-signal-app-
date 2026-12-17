@@ -42,7 +42,7 @@ def test_provider_status_separates_stream_configuration_from_usable_quotes(monke
     body = client.get('/api/providers/status').json()
     assert body['providers']['prices']['configured'] is False
     assert body['providers']['prices']['state'] == 'missing_configuration'
-    assert body['quote_data']['state'] == 'both_pairs_fresh'
+    assert body['quote_data']['state'] == 'two_pairs_fresh'
     assert body['quote_data']['fresh_symbols'] == ['EURUSD', 'GBPUSD']
     assert body['all_sources_verified'] is False
 
