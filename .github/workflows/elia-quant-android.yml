@@ -80,6 +80,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Check ELIA QUANT mobile JavaScript syntax
+        run: node --check app/quant_lab/mobile/static/quant.js
+
       - name: Prepare ELIA QUANT offline assets and audit
         run: |
           python - <<'PY'
