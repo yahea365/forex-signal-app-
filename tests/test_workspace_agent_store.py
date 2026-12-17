@@ -61,3 +61,22 @@ def test_pending_signal_timestamp_refreshes_only_while_still_active(tmp_path):
     pending = store.pending_signal_cards()
     assert len(pending) == 1
     assert pending[0]["created_ms"] == now
+
+
+def test_protection_alert_outbox_deduplicates_and_marks_delivery(tmp_path):
+    store = ResearchStore(str(tmp_path / "protection.sqlite3"))
+    now = int(time.time() * 1000)
+    alert = {"event_id":"protect-1","generated_at_ms":now,"symbol":"EURUSD",
+             "action":"PROTECT_PARTIAL_PROFIT","severity":"WARNING"}
+    assert store.enqueue_protection_alerts([alert, alert]) == 1
+    assert [x["event_id"] for x in store.pending_protection_alerts()] == ["protect-1"]
+    store.mark_protection_alerts_delivered(["protect-1"])
+    assert store.pending_protection_alerts() == []
+    assert store.summary()["sent_protection_alerts"] == 1
+
+
+def test_protection_alert_outbox_rejects_stale_events(tmp_path):
+    store = ResearchStore(str(tmp_path / "protection-stale.sqlite3"))
+    now = int(time.time() * 1000)
+    alert = {"event_id":"protect-old","generated_at_ms":now-600_000}
+    assert store.enqueue_protection_alerts([alert]) == 0
