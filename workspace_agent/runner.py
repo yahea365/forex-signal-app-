@@ -29,6 +29,7 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
     warnings=[]
     card_publication={"status":"disabled"}
     protection_alerts=[]
+    signal_reviews=[]
     pending_protection_alerts=[]
     try:
         try:
@@ -86,6 +87,12 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
             log.info("ELIA QUANT signal feed OK: state=%s active=%s new_events=%s", app_scan_result.get("status"), (app_scan_result.get("summary") or {}).get("signals", 0), (app_scan_result.get("audit") or {}).get("new_signal_events", 0))
         pending_signal_cards = []
         active_signal_cards = list((app_scan_result or {}).get("signal_cards") or [])
+        signal_reviews = store.review_signal_outcomes(
+            active_signal_cards, bars_by_symbol, signal_feed_available=bool(app_scan_result)
+        )
+        review_by_id = {item.get("signal_id"): item for item in signal_reviews}
+        for signal in active_signal_cards:
+            signal["review"] = review_by_id.get(signal.get("signal_id"))
         reversal_alerts = evaluate_protection_alerts(active_signal_cards, bars_by_symbol, context) if active_signal_cards else []
         candidate_alerts = []
         for card in workspace_cards:
@@ -121,6 +128,7 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                     protection_alerts=protection_alerts,
                     active_signals=active_signal_cards,
                     signal_feed_available=bool(app_scan_result),
+                    signal_reviews=signal_reviews,
                     status="PARTIAL" if warnings or errors else "COMPLETED",
                 )
             except Exception as exc:
@@ -222,9 +230,9 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                     "pending_protection_alerts":len(protection_ids)}
         store.save_report(run_id,delivery.get("status","unknown"),report,report_digest)
         status="PARTIAL" if errors or warnings else "COMPLETED"
-        store.finish_run(run_id,status,{"errors":errors,"warnings":warnings,"result_count":len(all_results),"backtest_count":len(backtest_results),"workspace_card_count":len(workspace_cards),"card_publication":card_publication,"app_scan":app_scan_result,"protection_alerts":protection_alerts,"delivery":delivery})
+        store.finish_run(run_id,status,{"errors":errors,"warnings":warnings,"result_count":len(all_results),"backtest_count":len(backtest_results),"workspace_card_count":len(workspace_cards),"card_publication":card_publication,"app_scan":app_scan_result,"protection_alerts":protection_alerts,"signal_reviews":signal_reviews,"delivery":delivery})
         journal=store.summary()
-        return {"run_id":run_id,"status":status,"errors":errors,"warnings":warnings,"result_count":len(all_results),"backtest_count":len(backtest_results),"workspace_card_count":len(workspace_cards),"workspace_cards":workspace_cards,"card_publication":card_publication,"app_scan":app_scan_result,"protection_alerts":protection_alerts,"delivery":delivery,"journal":journal,"report":report}
+        return {"run_id":run_id,"status":status,"errors":errors,"warnings":warnings,"result_count":len(all_results),"backtest_count":len(backtest_results),"workspace_card_count":len(workspace_cards),"workspace_cards":workspace_cards,"card_publication":card_publication,"app_scan":app_scan_result,"protection_alerts":protection_alerts,"signal_reviews":signal_reviews,"delivery":delivery,"journal":journal,"report":report}
     except Exception as exc:
         store.finish_run(run_id,"FAILED",{"error":type(exc).__name__})
         raise
