@@ -10,6 +10,7 @@ from .report import build_report
 from .store import ResearchStore
 from .telegram_delivery import send_research_report, TelegramDeliveryError
 from .signal_sink import fetch_elia_quant_signals
+from .card_sink import publish_workspace_cards
 
 log=logging.getLogger("elia.workspace_agent")
 
@@ -25,6 +26,7 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
     bars_by_symbol={}
     errors=[]
     warnings=[]
+    card_publication={"status":"disabled"}
     try:
         try:
             context=client.market_context()
@@ -66,6 +68,16 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                 "card":card,
             } for card in symbol_cards])
         store.save_engine_results(run_id,all_results)
+        if settings.card_sink_enabled:
+            try:
+                card_publication = publish_workspace_cards(
+                    settings.card_sink_url, settings.card_sink_token,
+                    run_id=run_id, cards=workspace_cards,
+                    status="PARTIAL" if warnings or errors else "COMPLETED",
+                )
+            except Exception as exc:
+                warnings.append(f"card_publication:{type(exc).__name__}")
+                card_publication={"status":"failed","error":type(exc).__name__}
         app_scan_result = None
         if settings.signal_sink_enabled:
             try:
@@ -132,9 +144,9 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                 delivery={"status":"failed","error":error,"pending_signal_events":len(signal_ids)}
         store.save_report(run_id,delivery.get("status","unknown"),report,report_digest)
         status="PARTIAL" if errors or warnings else "COMPLETED"
-        store.finish_run(run_id,status,{"errors":errors,"warnings":warnings,"result_count":len(all_results),"backtest_count":len(backtest_results),"workspace_card_count":len(workspace_cards),"app_scan":app_scan_result,"delivery":delivery})
+        store.finish_run(run_id,status,{"errors":errors,"warnings":warnings,"result_count":len(all_results),"backtest_count":len(backtest_results),"workspace_card_count":len(workspace_cards),"card_publication":card_publication,"app_scan":app_scan_result,"delivery":delivery})
         journal=store.summary()
-        return {"run_id":run_id,"status":status,"errors":errors,"warnings":warnings,"result_count":len(all_results),"backtest_count":len(backtest_results),"workspace_card_count":len(workspace_cards),"workspace_cards":workspace_cards,"app_scan":app_scan_result,"delivery":delivery,"journal":journal,"report":report}
+        return {"run_id":run_id,"status":status,"errors":errors,"warnings":warnings,"result_count":len(all_results),"backtest_count":len(backtest_results),"workspace_card_count":len(workspace_cards),"workspace_cards":workspace_cards,"card_publication":card_publication,"app_scan":app_scan_result,"delivery":delivery,"journal":journal,"report":report}
     except Exception as exc:
         store.finish_run(run_id,"FAILED",{"error":type(exc).__name__})
         raise
