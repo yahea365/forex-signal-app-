@@ -34,9 +34,7 @@ class MarketContextGateTests(unittest.TestCase):
 
     def test_news_window_too_short_fails(self):
         n=self.valid_news(); n['coverage_end_ms']=NOW+2*60*60_000
-        allowed, _reason, context = evaluate_news_context(n, 'EURUSD', NOW)
-        self.assertTrue(allowed)
-        self.assertEqual(context['status'], 'high_impact_time_unknown_watch')
+        self.assertFalse(evaluate_news_context(n, 'EURUSD', NOW)[0])
 
     def test_high_impact_pre_window_blocks(self):
         n=self.valid_news(); n['events']=[{"currency":"USD", "impact":"high",
@@ -64,7 +62,7 @@ class MarketContextGateTests(unittest.TestCase):
             "event_at_ms":NOW+5*60_000, "name":"Unknown impact"}]
         self.assertFalse(evaluate_news_context(n, 'EURUSD', NOW)[0])
 
-    def test_date_only_high_impact_today_blocks(self):
+    def test_date_only_high_impact_today_is_watch_only(self):
         from datetime import datetime, timezone
         today=datetime.fromtimestamp(NOW/1000, tz=timezone.utc).date().isoformat()
         n=self.valid_news(); n['events']=[{"currency":"USD", "impact":"high",
