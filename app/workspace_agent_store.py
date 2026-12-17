@@ -96,12 +96,16 @@ def save_workspace_agent_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
     if generated_at_ms <= 0:
         raise ValueError("Workspace Agent generated_at_ms must be positive.")
     status = str(payload.get("status") or "PARTIAL")[:32]
+    signal_reviews = payload.get("signal_reviews") if isinstance(payload.get("signal_reviews"), list) else []
+    if len(signal_reviews) > 100 or any(not isinstance(item, dict) for item in signal_reviews):
+        raise ValueError("Workspace Agent signal reviews are invalid.")
     normalized = {
         "contract_version": "elia-workspace-cards.v1",
         "run_id": run_id,
         "generated_at_ms": generated_at_ms,
         "status": status,
         "cards": clean,
+        "signal_reviews": signal_reviews,
         "execution_enabled": False,
     }
     encoded = json.dumps(normalized, ensure_ascii=False, separators=(",", ":"))
@@ -163,5 +167,74 @@ def get_workspace_agent_snapshot(symbol: str | None = None) -> dict[str, Any]:
         "age_ms": age_ms,
         "status": str(row["status"]),
         "cards": cards,
+        "signal_reviews": payload.get("signal_reviews") if isinstance(payload.get("signal_reviews"), list) else [],
         "execution_enabled": False,
+    }
+
+def get_workspace_agent_history(limit: int = 100, symbol: str | None = None) -> dict[str, Any]:
+    """Return deduplicated research candidates with their latest closed-bar outcome review."""
+    try:
+        limit = max(1, min(int(limit), 200))
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError("Invalid history limit.")
+    wanted = symbol.upper() if symbol else None
+    if wanted and wanted not in ALLOWED_SYMBOLS:
+        raise ValueError("Unsupported symbol.")
+    with _connection() as conn:
+        rows = conn.execute(
+            "SELECT run_id,generated_at_ms,payload_json FROM workspace_agent_snapshots "
+            "ORDER BY id DESC LIMIT 200"
+        ).fetchall()
+    latest_reviews: dict[str, dict[str, Any]] = {}
+    candidates: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        try:
+            payload = json.loads(row["payload_json"])
+        except (TypeError, ValueError):
+            continue
+        reviews = payload.get("signal_reviews", [])
+        for review in reviews if isinstance(reviews, list) else []:
+            if isinstance(review, dict) and review.get("signal_id"):
+                latest_reviews.setdefault(str(review["signal_id"]), review)
+        for card in payload.get("cards", []) if isinstance(payload.get("cards"), list) else []:
+            if not isinstance(card, dict):
+                continue
+            card_symbol = str(card.get("symbol") or "").upper()
+            if wanted and card_symbol != wanted:
+                continue
+            facts = card.get("facts") if isinstance(card.get("facts"), dict) else {}
+            candidate = facts.get("candidate") if isinstance(facts.get("candidate"), dict) else None
+            if not candidate or not candidate.get("candidate_id"):
+                continue
+            signal_id = str(candidate["candidate_id"])
+            if signal_id in candidates:
+                continue
+            created = candidate.get("signal_created_ms") or candidate.get("source_candle_ts") or row["generated_at_ms"]
+            try:
+                created = int(created)
+                if created < 10**12:
+                    created *= 1000
+            except (TypeError, ValueError, OverflowError):
+                created = int(row["generated_at_ms"])
+            candidates[signal_id] = {
+                "signal_id": signal_id, "run_id": int(row["run_id"]),
+                "created_at_ms": created, "generated_at_ms": int(row["generated_at_ms"]),
+                "symbol": card_symbol, "card_type": str(card.get("card_type") or ""),
+                "direction": str(candidate.get("direction") or ""),
+                "entry": candidate.get("entry"), "stop_loss": candidate.get("stop_loss"),
+                "take_profits": candidate.get("take_profits") or [],
+                "tier": candidate.get("tier") or "FORMING",
+                "tier_index": candidate.get("tier_index") or 3,
+                "score": candidate.get("score"),
+                "review": latest_reviews.get(signal_id) or candidate.get("review") or {
+                    "status": "WAITING_FOR_CLOSED_BAR", "method": "CLOSED_OHLC_PROXY",
+                    "execution_result_confirmed": False,
+                },
+                "evidence_state": "RESEARCH_ONLY", "execution_enabled": False,
+            }
+    items = sorted(candidates.values(), key=lambda item: item["created_at_ms"], reverse=True)[:limit]
+    return {
+        "contract_version": "elia-workspace-history.v1",
+        "state": "AVAILABLE" if items else "WAIT", "count": len(items),
+        "items": items, "execution_enabled": False,
     }
