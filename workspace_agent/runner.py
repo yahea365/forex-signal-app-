@@ -37,9 +37,21 @@ def _telegram_signal_card(item: dict) -> str:
     targets = item.get("take_profits") if isinstance(item.get("take_profits"), list) else []
     is_reversal = item.get("alert_type") == "TYPE4_RESEARCH_CANDIDATE" or "REVERSAL" in str(item.get("horizon") or "").upper()
     label = "نامزد پژوهشی نوع چهارم / برگشت احتمالی" if is_reversal else "فرصت آزمایشی"
-    lines = ["━━━━━━━━━━━━━━━━━━", f"<b>{symbol}</b>  <b>{direction}</b>",
+    raw_stamp = item.get("signal_created_ms") or item.get("generated_at_ms") or item.get("created_ms")
+    try:
+        stamp = int(raw_stamp or 0)
+        if stamp and stamp < 10**12:
+            stamp *= 1000
+        created_at = __import__("datetime").datetime.fromtimestamp(
+            stamp / 1000, tz=__import__("datetime").timezone.utc
+        ).strftime("%Y-%m-%d %H:%M:%S UTC") if stamp > 0 else "زمان ثبت نشده"
+    except (TypeError, ValueError, OverflowError, OSError):
+        created_at = "زمان ثبت نشده"
+    direction_icon = "🔵" if direction == "BUY" else "🔴"
+    lines = ["━━━━━━━━━━━━━━━━━━", f"{direction_icon} <b>{symbol}</b>  <b>{direction}</b>",
+        f"🕒 <b>{created_at}</b>",
         f"<code>{'REVERSAL' if is_reversal else horizon}</code>  ·  رده {tier_index} {tier}",
-        f"<i>{label}</i>", f"⚪ <b>ENTRY</b>  <b>{entry}</b>"]
+        f"<i>{label}</i>", f"📍 <b>ENTRY</b>  <b>{entry}</b>"]
     for index, value in enumerate(targets[:3], start=1):
         shade = ("🟩", "🟢", "💚")[index - 1]
         lines.append(f"{shade} <b>TP{index}</b>  <b>{html.escape(_telegram_price(value, raw_symbol))}</b>")
@@ -159,9 +171,19 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                 "reason_codes": list((candidate.get("evidence") or {}).keys())[:6],
                 "timeframes": [{"timeframe": candidate.get("timeframe") or facts.get("timeframe") or candidate_horizon}],
                 "generated_at_ms": int(__import__("time").time()*1000),
+                "signal_created_ms": candidate.get("source_candle_ts") or int(__import__("time").time()*1000),
                 "execution_enabled": False,
                 "disclaimer": candidate.get("warning"),
             })
+        # Review research candidates against subsequent validated closed candles too.
+        # Ambiguous same-candle TP/SL touches remain explicitly ambiguous.
+        candidate_reviews = store.review_signal_outcomes(
+            candidate_alerts, bars_by_symbol, signal_feed_available=False
+        ) if candidate_alerts else []
+        candidate_review_by_id = {item.get("signal_id"): item for item in candidate_reviews}
+        for candidate_alert in candidate_alerts:
+            candidate_alert["review"] = candidate_review_by_id.get(candidate_alert.get("signal_id"))
+        signal_reviews.extend(candidate_reviews)
         protection_alerts = reversal_alerts + candidate_alerts
         store.enqueue_protection_alerts(protection_alerts)
         pending_protection_alerts = store.pending_protection_alerts(limit=36)
