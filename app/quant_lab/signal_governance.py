@@ -111,6 +111,90 @@ def unresolved_high_impact_news(news: Any, symbol: str, now_ms: int,
     return found
 
 
+def upcoming_high_impact_news(news: Any, symbol: str, now_ms: int,
+                               window_minutes: int = 30) -> list[dict[str, Any]]:
+    """Return upcoming pair-relevant high-impact events as risk context only."""
+    if not isinstance(news, dict) or not isinstance(news.get("events"), list):
+        return []
+    currencies = {"EURUSD": {"EUR", "USD"}, "GBPUSD": {"GBP", "USD"},
+                  "USDJPY": {"USD", "JPY"}}.get(str(symbol).upper(), set())
+    country_currency = {"UNITED STATES": "USD", "US": "USD", "USA": "USD",
+                        "EURO AREA": "EUR", "EUROZONE": "EUR", "EU": "EUR",
+                        "UNITED KINGDOM": "GBP", "UK": "GBP",
+                        "JAPAN": "JPY", "JP": "JPY"}
+    found = []
+    for event in news["events"]:
+        if not isinstance(event, dict) or str(event.get("impact", "")).lower() != "high":
+            continue
+        raw_currency = str(event.get("currency") or event.get("country") or "").upper()
+        currency = country_currency.get(raw_currency, raw_currency)
+        if currency not in currencies:
+            continue
+        raw_time = event.get("event_at_ms") or event.get("timestamp_ms") or event.get("timestamp")
+        try:
+            if isinstance(raw_time, (int, float)) or str(raw_time).strip().replace(".", "", 1).isdigit():
+                event_ms = int(float(raw_time))
+                if abs(event_ms) < 100_000_000_000:
+                    event_ms *= 1000
+            else:
+                parsed = datetime.fromisoformat(str(raw_time).replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    continue
+                event_ms = int(parsed.timestamp() * 1000)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        minutes = (event_ms - int(now_ms)) / 60000.0
+        if 0 <= minutes <= max(0, int(window_minutes)):
+            found.append({"name": event.get("name", "High-impact release"),
+                          "currency": currency,
+                          "minutes_until_release": round(minutes, 1)})
+    return found
+
+
+def _market_quality_snapshot(bars: dict[str, list[Any]], spread_pips: float | None,
+                             pip_size: float, session: dict[str, Any],
+                             spread_to_stop_risk: float | None) -> dict[str, Any]:
+    m5 = list(bars.get("M5") or [])
+    true_ranges = []
+    previous_close = None
+    for row in m5:
+        try:
+            high, low, close = float(row.high), float(row.low), float(row.close)
+            if not all(math.isfinite(x) and x > 0 for x in (high, low, close)) or high < low:
+                continue
+            tr = max(high - low, abs(high - previous_close), abs(low - previous_close)) if previous_close else high - low
+            true_ranges.append(tr)
+            previous_close = close
+        except (AttributeError, TypeError, ValueError, OverflowError):
+            continue
+    atr = sum(true_ranges[-14:]) / min(14, len(true_ranges)) if true_ranges else None
+    spread_price = spread_pips * pip_size if spread_pips is not None else None
+    spread_to_atr = (spread_price / atr if spread_price is not None and atr and atr > 0 else None)
+    volumes = []
+    for row in m5:
+        try:
+            value = float(getattr(row, "volume", None))
+            if math.isfinite(value) and value > 0:
+                volumes.append(value)
+        except (TypeError, ValueError, OverflowError):
+            continue
+    coverage = {tf: len(rows or []) for tf, rows in bars.items()}
+    return {
+        "spread_pips": round(spread_pips, 3) if spread_pips is not None else None,
+        "m5_atr_pips": round(atr / pip_size, 3) if atr is not None and pip_size > 0 else None,
+        "spread_to_m5_atr": round(spread_to_atr, 4) if spread_to_atr is not None else None,
+        "spread_to_stop_risk": spread_to_stop_risk,
+        "session": session,
+        "closed_bar_coverage": coverage,
+        "tick_volume_proxy": {
+            "state": "AVAILABLE_TICK_VOLUME_PROXY" if len(volumes) >= 20 else "UNAVAILABLE_OR_INSUFFICIENT",
+            "samples": len(volumes),
+            "is_centralized_fx_volume": False,
+        },
+        "policy": "DIAGNOSTIC_ONLY_NO_SYNTHETIC_LIQUIDITY_NO_DIRECTIONAL_VETO",
+    }
+
+
 def assess_signal(signal: dict[str, Any], bars: dict[str, list[Any]],
                   news: Any, symbol: str, now_ms: int, spread_pips: float | None,
                   pip_size: float = 0.0001) -> dict[str, Any]:
@@ -127,6 +211,7 @@ def assess_signal(signal: dict[str, Any], bars: dict[str, list[Any]],
     except (TypeError, ValueError, ZeroDivisionError):
         risk_pips = None
     pending_news = unresolved_high_impact_news(news, symbol, now_ms)
+    upcoming_news = upcoming_high_impact_news(news, symbol, now_ms)
     opposing = (direction == "BUY" and confluence["score"] <= -0.5) or (
         direction == "SELL" and confluence["score"] >= 0.5)
     warnings = []
@@ -134,6 +219,8 @@ def assess_signal(signal: dict[str, Any], bars: dict[str, list[Any]],
         warnings.append("LOW_LIQUIDITY_SESSION")
     if pending_news:
         warnings.append("UNRESOLVED_HIGH_IMPACT_RELEASE")
+    if upcoming_news:
+        warnings.append("HIGH_IMPACT_NEWS_UPCOMING_REVIEW")
     if cycle == "SCALP" and opposing:
         warnings.append("STRONG_MTF_OPPOSITION")
     if cycle == "SCALP" and spread_pips is not None and risk_pips is not None and risk_pips > 0:
@@ -146,19 +233,27 @@ def assess_signal(signal: dict[str, Any], bars: dict[str, list[Any]],
         uncertainty = None
     if uncertainty is not None and uncertainty > 0.60:
         warnings.append("HIGH_MODEL_UNCERTAINTY")
+    spread_to_stop_risk = (round(spread_pips / risk_pips, 4)
+                            if spread_pips is not None and risk_pips else None)
+    session_context = {"name": session, "weight": weight,
+                       "timezone": "Europe/London + America/New_York (DST-aware)"}
+    market_quality = _market_quality_snapshot(
+        bars, spread_pips, pip_size, session_context, spread_to_stop_risk
+    )
     return {
-        "version": "governance-shadow-v2",
+        "version": "governance-shadow-v3",
         "mode": "SHADOW_ONLY",
+        "market_quality": market_quality,
         "recommended_state": "WATCHLIST" if warnings else "REVIEW",
         "warnings": warnings,
-        "session": {"name": session, "weight": weight, "timezone": "Europe/London + America/New_York (DST-aware)"},
+        "session": session_context,
         "ewma": {"lambda": 0.94, "m5_log_return_sigma": m5_sigma,
                  "method": "EWMA_VARIANCE_OF_LOG_RETURNS"},
         "mtf_confluence": confluence,
-        "spread_to_stop_risk": (round(spread_pips / risk_pips, 4)
-                                if spread_pips is not None and risk_pips else None),
+        "spread_to_stop_risk": spread_to_stop_risk,
         "risk_distance_pips": round(risk_pips, 2) if risk_pips is not None else None,
         "unresolved_high_impact_events": pending_news,
+        "upcoming_high_impact_events": upcoming_news,
         "execution_enabled": False,
     }
 

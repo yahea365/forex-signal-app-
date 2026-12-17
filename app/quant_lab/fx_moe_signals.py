@@ -1,10 +1,8 @@
 """FX-only Mixture-of-Experts overlay for the independent ELIA QUANT app.
 
-USDJPY uses JPY-specific quote precision and pip-cost accounting.
-
-This module is deliberately isolated from the shared Elia Trade signal engine.
-It accepts only EURUSD and GBPUSD, adds advisory swing/multi-day candidates
-without changing or removing baseline signals, and never executes orders.
+Supports EURUSD, GBPUSD and USDJPY with pair-specific quote precision and pip costs.
+Adds advisory swing/multi-day candidates without changing baseline signals or
+executing orders; expert weights are transparent priors, not fitted probabilities.
 
 The expert weights are transparent priors (not online-trained weights).
 Causal statistics are diagnostics, not proof of structural causation.
@@ -418,7 +416,8 @@ def _swing_reversal_confirmation(market: Any, direction: str) -> dict[str, Any]:
         else:
             structure_break = last_close < min(_num(getattr(b, "low", 0)) for b in prior)
     d1_conflict = bool(td.get("available") and sd * sign <= -0.55)
-    confirmed = aligned and structure_break and not d1_conflict
+    # D1 is slower-horizon context, not a hard veto when H1/H4 and H1 structure confirm.
+    confirmed = aligned and structure_break
     return {
         "watch": bool(aligned or structure_break),
         "confirmed": confirmed,
@@ -428,8 +427,8 @@ def _swing_reversal_confirmation(market: Any, direction: str) -> dict[str, Any]:
             "h1_h4_aligned": aligned, "h1_structure_break": structure_break,
             "d1_strongly_opposed": d1_conflict,
         },
-        "required": ["H1/H4 trend alignment >= 0.25", "completed H1 12-bar structure break",
-                     "D1 must not strongly oppose (score <= -0.55)"],
+        "required": ["H1/H4 trend alignment >= 0.25", "completed H1 12-bar structure break"],
+        "advisory_warnings": ["D1_STRONGLY_OPPOSED"] if d1_conflict else [],
         "note": "این تأیید برای ابطال/تغییر جهت سویینگ است؛ به‌تنهایی تضمین برگشت قطعی بازار نیست.",
     }
 
