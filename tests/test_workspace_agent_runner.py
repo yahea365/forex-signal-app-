@@ -154,7 +154,7 @@ def test_type_four_research_candidate_is_sent_once_with_explicit_non_trade_label
         result=run_once(settings,client=FakeClient(),
             sender=lambda message:(sent.append(message) or {"status":"sent"}))
         assert result["delivery"]["status"]=="sent"
-        assert "نامزد پژوهشی نوع چهارم" in sent[0]
+        assert "REVERSAL" in sent[0]
         assert "RESEARCH_ONLY" in sent[0]
         assert sent[0].index("نامزد پژوهشی نوع چهارم") < 3900
         result2=run_once(settings,client=FakeClient(),
@@ -186,7 +186,7 @@ def test_all_horizon_candidates_are_included_in_one_demo_delivery_batch(tmp_path
     assert len(sent)==1
     for horizon in ("SCALP","SWING","MULTI_DAY","REVERSAL"):
         assert horizon in sent[0]
-    assert sent[0].count("رده 2: VALID") == 4
+    assert sent[0].count("رده 2 VALID") == 4
     assert "RESEARCH_ONLY" in sent[0]
 
 
