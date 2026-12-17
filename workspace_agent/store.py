@@ -122,7 +122,16 @@ class ResearchStore:
                 "INSERT OR IGNORE INTO signal_delivery_outbox(signal_id,created_at_ms,payload_json,status) VALUES(?,?,?,'PENDING')",
                 rows,
             )
-            return db.total_changes-before
+            inserted = db.total_changes-before
+            # Refresh only still-pending rows when the same signal remains ACTIVE.
+            # Delivered/cancelled/expired IDs remain deduplicated.
+            db.executemany(
+                "UPDATE signal_delivery_outbox SET created_at_ms=?,payload_json=? "
+                "WHERE signal_id=? AND status='PENDING'",
+                [(created_at, payload_json, signal_id)
+                 for signal_id, created_at, payload_json in rows],
+            )
+            return inserted
 
     def reconcile_pending_signal_cards(self, active_signal_ids: list[str]) -> int:
         """Cancel queued alerts that are no longer ACTIVE in the latest core scan."""
