@@ -17,6 +17,11 @@ from pathlib import Path
 from statistics import mean
 from types import SimpleNamespace
 from typing import Iterable
+import sys
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 from app.quant_lab.eu_gu_research_overlay import analyze_eu_gu_overlay
 
