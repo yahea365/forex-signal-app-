@@ -94,5 +94,5 @@ def build_report(run_id: int, results: list[dict], context: dict | None=None, ba
         lines.append("\nارزیابی تاریخی baseline (فقط پژوهشی):")
         for item in backtests:
             lines.append(f"- {item['symbol']} {item['timeframe']}: {item['status']} trades={item.get('trades',0)} expectancy_pips={item.get('net_expectancy_pips')}")
-    lines.append("\nهشدار: فقط سیگنال‌های ACTIVE موتور ELIA QUANT ارسال می‌شوند؛ موتورهای پژوهشی OBSERVE_ONLY هستند و هیچ سفارش خودکاری اجرا نمی‌شود.")
+    lines.append("\nهشدار: سیگنال‌های ACTIVE موتور اصلی و نامزدهای نوع چهارم با برچسب RESEARCH_ONLY ممکن است ارسال شوند؛ کارت‌های پژوهشی سیگنال تأییدشده نیستند و هیچ سفارش خودکاری اجرا نمی‌شود.")
     return "\n".join(lines)[:4096]
