@@ -5,18 +5,24 @@ import json
 import os
 from typing import Callable, Mapping
 from urllib.error import URLError
-from urllib.request import Request, urlopen
+from urllib.request import Request, build_opener, HTTPRedirectHandler
 
 
 class TelegramDeliveryError(RuntimeError):
     """Sanitized Telegram delivery failure; never includes credentials."""
 
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+def _safe_open(request, timeout):
+    return build_opener(_NoRedirect()).open(request, timeout=timeout)
 
 def send_research_report(
     message: str,
     *,
     environ: Mapping[str, str] | None = None,
-    opener: Callable = urlopen,
+    opener: Callable | None = None,
 ) -> dict[str, str]:
     """Send a research-only report when explicitly enabled.
 
@@ -24,6 +30,7 @@ def send_research_report(
     environment and are never returned, logged, or embedded in exceptions.
     """
     env = os.environ if environ is None else environ
+    opener = opener or _safe_open
     if env.get("TELEGRAM_ENABLED", "").strip().lower() != "true":
         return {"status": "disabled"}
 
