@@ -100,29 +100,38 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
             candidate = facts.get("candidate") if isinstance(facts.get("candidate"), dict) else None
             if not candidate or not candidate.get("candidate_id"):
                 continue
+            card_type = str(card.get("card_type") or "").upper()
+            is_reversal = card_type == "FUTURE_TURNING_POINT"
+            alert_type = "TYPE4_RESEARCH_CANDIDATE" if is_reversal else "DEMO_SIGNAL_CANDIDATE"
+            action = "TYPE4_RESEARCH_CANDIDATE" if is_reversal else "DEMO_SIGNAL_CANDIDATE"
+            candidate_horizon = str(candidate.get("horizon") or ("REVERSAL" if is_reversal else card_type))
             candidate_alerts.append({
                 "event_id": str(candidate["candidate_id"]),
                 "signal_id": str(candidate["candidate_id"]),
-                "alert_type": "TYPE4_RESEARCH_CANDIDATE",
-                "symbol": card["symbol"], "horizon": "REVERSAL",
+                "alert_type": alert_type,
+                "symbol": card["symbol"], "horizon": candidate_horizon,
                 "direction": candidate["direction"], "severity": str(candidate.get("tier") or "FORMING"),
                 "tier": str(candidate.get("tier") or "FORMING"),
                 "tier_index": int(candidate.get("tier_index") or 3),
                 "score": candidate.get("score"),
-                "action": "TYPE4_RESEARCH_CANDIDATE",
-                "recommendation": "نامزد پژوهشی خرید در کف احتمالی / فروش در سقف احتمالی؛ هنوز تأیید عملیاتی نشده است.",
-                "current_price": candidate["entry"], "entry": candidate["entry"],
-                "stop_loss": candidate["stop_loss"],
-                "take_profits": candidate["take_profits"],
-                "profit_pips": None, "score": None, "max_score": None,
-                "reason_codes": ["H1_EXTREME_REJECTION", "M15_MOMENTUM_CONFIRMATION"],
-                "timeframes": [], "generated_at_ms": int(__import__("time").time()*1000),
+                "action": action,
+                "recommendation": (
+                    "نامزد آزمایشی برگشت احتمالی؛ خرید نزدیک کف/فروش نزدیک سقف."
+                    if is_reversal else f"نامزد آزمایشی {candidate_horizon} بر پایه شواهد وزنی؛ نیازمند ارزیابی."
+                ),
+                "current_price": candidate.get("entry"), "entry": candidate.get("entry"),
+                "stop_loss": candidate.get("stop_loss"),
+                "take_profits": candidate.get("take_profits") or [],
+                "profit_pips": None, "max_score": 100,
+                "reason_codes": list((candidate.get("evidence") or {}).keys())[:6],
+                "timeframes": [{"timeframe": candidate.get("timeframe") or facts.get("timeframe") or candidate_horizon}],
+                "generated_at_ms": int(__import__("time").time()*1000),
                 "execution_enabled": False,
                 "disclaimer": candidate.get("warning"),
             })
         protection_alerts = reversal_alerts + candidate_alerts
         store.enqueue_protection_alerts(protection_alerts)
-        pending_protection_alerts = store.pending_protection_alerts(limit=5)
+        pending_protection_alerts = store.pending_protection_alerts(limit=36)
         if settings.card_sink_enabled:
             try:
                 card_publication = publish_workspace_cards(
@@ -144,7 +153,7 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                 str(card.get("signal_id")) for card in discovered
                 if isinstance(card, dict) and card.get("signal_id")
             ])
-            pending_signal_cards = store.pending_signal_cards(limit=10)
+            pending_signal_cards = store.pending_signal_cards(limit=36)
             app_scan_result["audit"]["new_signal_events"] = len(pending_signal_cards)
             app_scan_result["signal_cards"] = pending_signal_cards
             app_scan_result["symbols"] = {}
@@ -189,14 +198,15 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
         else:
             alert_lines=[]
             for item in pending_protection_alerts:
-                if item.get("alert_type") == "TYPE4_RESEARCH_CANDIDATE":
-                    targets=" / ".join(str(x) for x in item.get("take_profits", []))
+                if item.get("alert_type") in {"TYPE4_RESEARCH_CANDIDATE", "DEMO_SIGNAL_CANDIDATE"}:
+                    targets=" / ".join(str(x) for x in item.get("take_profits", [])) or "هنوز تعیین نشده"
+                    label="برگشت احتمالی" if item.get("alert_type") == "TYPE4_RESEARCH_CANDIDATE" else "فرصت آزمایشی"
                     alert_lines.extend([
                         "",
-                        f"🔎 نامزد پژوهشی نوع چهارم | {item.get('symbol')} | {item.get('direction')} | رده {item.get('tier_index', 3)}",
+                        f"🔎 {label} | {item.get('symbol')} | {item.get('horizon')} | {item.get('direction')}",
                         f"رده {item.get('tier_index', 3)}: {item.get('tier', 'FORMING')} | امتیاز شواهد: {item.get('score', '—')}/100",
-                        f"ورود فرضی: {item.get('entry')} | حدضرر: {item.get('stop_loss')} | اهداف: {targets}",
-                        "وضعیت: سیگنال آزمایشی/RESEARCH_ONLY؛ امتیاز احتمال برد نیست و هیچ سفارشی اجرا نمی‌شود.",
+                        f"ورود فرضی: {item.get('entry') or '—'} | حدضرر: {item.get('stop_loss') or '—'} | اهداف: {targets}",
+                        "وضعیت: آزمایشی/پژوهشی؛ امتیاز احتمال برد نیست و هیچ سفارشی اجرا نمی‌شود.",
                     ])
                 else:
                     macro=item.get("macro_context") if isinstance(item.get("macro_context"),dict) else {}
@@ -216,8 +226,7 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
             if alert_text:
                 # Put actionable protection/candidate alerts first so a long research report
                 # can never truncate the very warning the user needs to see.
-                remaining=max(0,3900-len(alert_text)-2)
-                message=alert_text + ("\n\n"+report[:remaining] if remaining else "")
+                message=alert_text + ("\n\n"+report if report else "")
             else:
                 message=report[:3900]
             try:
