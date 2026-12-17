@@ -200,6 +200,55 @@ def save_workspace_agent_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
                     symbol=excluded.symbol,direction=excluded.direction,horizon=excluded.horizon,
                     status=excluded.status,last_seen_ms=excluded.last_seen_ms,payload_json=excluded.payload_json
                 """,(signal_id,symbol,direction,horizon,meta_state,generated_at_ms,generated_at_ms,encoded_signal))
+        # Persist Workspace Agent research candidates as reviewable signal history.
+        # They remain non-executable and are separate from ELIA QUANT core signals.
+        for candidate in protection_alerts:
+            if not isinstance(candidate, dict) or str(candidate.get("alert_type") or "").upper() not in {
+                "DEMO_SIGNAL_CANDIDATE", "TYPE4_RESEARCH_CANDIDATE"
+            }:
+                continue
+            signal_id = str(candidate.get("signal_id") or "").strip()
+            symbol = str(candidate.get("symbol") or "").upper()
+            direction = str(candidate.get("direction") or "").upper()
+            horizon = str(candidate.get("horizon") or "").upper()
+            if horizon == "FUTURE_TURNING_POINT":
+                horizon = "REVERSAL"
+            if (not signal_id or symbol not in ALLOWED_SYMBOLS or direction not in {"BUY", "SELL"}
+                    or horizon not in {"SCALP", "SWING", "MULTI_DAY", "REVERSAL"}):
+                continue
+            try:
+                entry = float(candidate["entry"])
+                stop = float(candidate["stop_loss"])
+                targets = [float(x) for x in candidate.get("take_profits", [])]
+            except (KeyError, TypeError, ValueError, OverflowError):
+                continue
+            if not (entry > 0 and stop > 0 and 1 <= len(targets) <= 3
+                    and all(x > 0 for x in targets)
+                    and ((direction == "BUY" and stop < entry and all(x > entry for x in targets))
+                         or (direction == "SELL" and stop > entry and all(x < entry for x in targets)))):
+                continue
+            try:
+                signal_created_ms = int(candidate.get("signal_created_ms") or candidate.get("generated_at_ms") or generated_at_ms)
+            except (TypeError, ValueError, OverflowError):
+                signal_created_ms = generated_at_ms
+            if signal_created_ms < 10**12:
+                signal_created_ms *= 1000
+            tier = str(candidate.get("tier") or "FORMING").upper()
+            tier_index = int(candidate.get("tier_index") or {"STRONG": 1, "VALID": 2, "FORMING": 3}.get(tier, 3))
+            stored_candidate = {
+                **candidate, "horizon": horizon, "meta_state": "RESEARCH_ONLY",
+                "tier": tier, "tier_index": tier_index,
+                "signal_created_ms": signal_created_ms, "execution_enabled": False,
+            }
+            encoded_candidate = json.dumps(stored_candidate, ensure_ascii=False, separators=(",", ":"))
+            conn.execute("""
+                INSERT INTO workspace_agent_signals(signal_id,symbol,direction,horizon,status,first_seen_ms,last_seen_ms,payload_json)
+                VALUES(?,?,?,?,?,?,?,?)
+                ON CONFLICT(signal_id) DO UPDATE SET
+                symbol=excluded.symbol,direction=excluded.direction,horizon=excluded.horizon,
+                status='RESEARCH_ONLY',last_seen_ms=excluded.last_seen_ms,payload_json=excluded.payload_json
+            """, (signal_id, symbol, direction, horizon, "RESEARCH_ONLY",
+                  signal_created_ms, generated_at_ms, encoded_candidate))
         for review in signal_reviews:
             if not isinstance(review, dict):
                 continue
@@ -220,6 +269,9 @@ def save_workspace_agent_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
                 (json.dumps(stored,ensure_ascii=False,separators=(",",":")),signal_id))
         for alert in protection_alerts:
             if not isinstance(alert, dict):
+                continue
+            # Research candidates are stored in the signal history above, not duplicated as protection alerts.
+            if str(alert.get("alert_type") or "").upper() in {"DEMO_SIGNAL_CANDIDATE", "TYPE4_RESEARCH_CANDIDATE"}:
                 continue
             event_id = str(alert.get("event_id") or "").strip()
             signal_id = str(alert.get("signal_id") or "").strip()
