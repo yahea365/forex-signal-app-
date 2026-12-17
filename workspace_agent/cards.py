@@ -94,66 +94,120 @@ def _context_facts(context: dict[str, Any] | None) -> dict[str, Any]:
 
 
 def _turning_candidate(symbol: str, h1: list[dict], m15: list[dict]) -> dict | None:
-    """Strict, unvalidated research candidate; never an operational signal."""
-    if len(h1) < 60 or len(m15) < 40:
+    """Emit a graded, non-executable demo candidate from partial but valid evidence.
+
+    This intentionally relaxes the former all-or-nothing reversal conjunction:
+    proximity, RSI, candle rejection and M15 momentum contribute independently.
+    Candidates remain research/demo observations, never orders or validated advice.
+    """
+    if len(h1) < 30 or len(m15) < 21:
         return None
-    h1_close=[float(x["close"]) for x in h1]
-    h1_rsi=_rsi(h1_close)
-    atr=_atr(h1)
+    h1_close = [float(x["close"]) for x in h1]
+    h1_rsi = _rsi(h1_close)
+    atr = _atr(h1)
     if h1_rsi is None or atr is None or atr <= 0:
         return None
-    last=h1[-1]
-    candle_range=float(last["high"])-float(last["low"])
+
+    last = h1[-1]
+    candle_range = float(last["high"]) - float(last["low"])
     if candle_range <= 0:
         return None
-    prior_lows=[float(x["low"]) for x in h1[-31:-1]]
-    prior_highs=[float(x["high"]) for x in h1[-31:-1]]
+    price = float(last["close"])
+    prior = h1[-30:-1]
+    prior_lows = [float(x["low"]) for x in prior]
+    prior_highs = [float(x["high"]) for x in prior]
     if not prior_lows or not prior_highs:
         return None
-    low_zone=min(prior_lows)+0.30*atr
-    high_zone=max(prior_highs)-0.30*atr
-    m15_close=[float(x["close"]) for x in m15]
-    fast,slow=_ema(m15_close,8),_ema(m15_close,21)
+
+    low_zone = min(prior_lows) + 0.60 * atr
+    high_zone = max(prior_highs) - 0.60 * atr
+    near_low = price <= low_zone
+    near_high = price >= high_zone
+    bullish_rejection = (
+        float(last["close"]) > float(last["open"])
+        and price >= float(last["low"]) + 0.60 * candle_range
+    )
+    bearish_rejection = (
+        float(last["close"]) < float(last["open"])
+        and price <= float(last["low"]) + 0.40 * candle_range
+    )
+
+    m15_close = [float(x["close"]) for x in m15]
+    fast, slow = _ema(m15_close, 8), _ema(m15_close, 21)
     if fast is None or slow is None:
         return None
-    price=float(last["close"])
-    bullish_rejection=(float(last["close"])>float(last["open"])
-        and price >= float(last["low"])+0.65*candle_range)
-    bearish_rejection=(float(last["close"])<float(last["open"])
-        and price <= float(last["low"])+0.35*candle_range)
-    direction=None
-    extreme=None
-    if price <= low_zone and h1_rsi <= 40 and bullish_rejection and fast>slow:
-        direction="BUY"; extreme=float(last["low"])
-    elif price >= high_zone and h1_rsi >= 60 and bearish_rejection and fast<slow:
-        direction="SELL"; extreme=float(last["high"])
-    if direction is None:
+
+    buy_score = (
+        (25 if h1_rsi <= 35 else 15 if h1_rsi <= 42 else 0)
+        + (25 if near_low else 0)
+        + (20 if bullish_rejection else 0)
+        + (20 if fast > slow else 0)
+        + (10 if price > float(last["open"]) else 0)
+    )
+    sell_score = (
+        (25 if h1_rsi >= 65 else 15 if h1_rsi >= 58 else 0)
+        + (25 if near_high else 0)
+        + (20 if bearish_rejection else 0)
+        + (20 if fast < slow else 0)
+        + (10 if price < float(last["open"]) else 0)
+    )
+
+    # A direction needs at least one location/extreme clue; momentum alone is not enough.
+    buy_eligible = h1_rsi <= 45 or near_low or bullish_rejection
+    sell_eligible = h1_rsi >= 55 or near_high or bearish_rejection
+    choices = []
+    if buy_eligible:
+        choices.append(("BUY", buy_score, float(last["low"])))
+    if sell_eligible:
+        choices.append(("SELL", sell_score, float(last["high"])))
+    if not choices:
         return None
-    entry=price
-    stop=extreme-(0.5*atr) if direction=="BUY" else extreme+(0.5*atr)
-    risk=abs(entry-stop)
+    direction, score, extreme = max(choices, key=lambda item: item[1])
+    if score < 40:
+        return None
+
+    tier = "STRONG" if score >= 80 else "VALID" if score >= 60 else "FORMING"
+    tier_index = {"STRONG": 1, "VALID": 2, "FORMING": 3}[tier]
+    entry = price
+    stop = extreme - (0.5 * atr) if direction == "BUY" else extreme + (0.5 * atr)
+    risk = abs(entry - stop)
     if risk <= 0:
         return None
-    sign=1 if direction=="BUY" else -1
-    zone_step=SYMBOL_PIPS[symbol]*5
-    zone_key=round(extreme/zone_step)*zone_step
+    sign = 1 if direction == "BUY" else -1
+    zone_step = SYMBOL_PIPS[symbol] * 5
+    zone_key = round(extreme / zone_step) * zone_step
     import hashlib
-    candidate_id="type4:"+hashlib.sha256(f"{symbol}:{direction}:{zone_key:.8f}".encode()).hexdigest()[:24]
+    candidate_id = "type4:" + hashlib.sha256(
+        f"{symbol}:{direction}:{zone_key:.8f}:{tier}".encode()
+    ).hexdigest()[:24]
     return {
-        "candidate_id":candidate_id,
-        "source_candle_ts":int(last.get("ts") or 0),
-        "label":"RESEARCH_ONLY_UNVALIDATED_CANDIDATE",
-        "signal_type":"TYPE_4_BOTTOM_BUY_OR_TOP_SELL",
-        "direction":direction,"entry":entry,"stop_loss":stop,
-        "take_profits":[entry+sign*risk*multiple for multiple in (1,2,3)],
-        "risk_distance":risk,"reward_risk":[1,2,3],
-        "evidence":{"h1_rsi14":h1_rsi,"h1_atr14":atr,
-            "h1_rejection_candle":True,"m15_ema8":fast,"m15_ema21":slow,
-            "confirmation":"H1_EXTREME_REJECTION_AND_M15_MOMENTUM_CONFIRMATION"},
-        "execution_enabled":False,
-        "warning":"نامزد پژوهشی است، نه سیگنال تأییدشده یا توصیه قطعی؛ پیش از استفاده نیازمند آزمون مستقل خارج‌ازنمونه و هزینه‌های واقعی است.",
+        "candidate_id": candidate_id,
+        "source_candle_ts": int(last.get("ts") or 0),
+        "label": "DEMO_RESEARCH_CANDIDATE",
+        "signal_type": "TYPE_4_BOTTOM_BUY_OR_TOP_SELL",
+        "direction": direction,
+        "entry": entry,
+        "stop_loss": stop,
+        "take_profits": [entry + sign * risk * multiple for multiple in (1, 2, 3)],
+        "risk_distance": risk,
+        "reward_risk": [1, 2, 3],
+        "tier": tier,
+        "tier_index": tier_index,
+        "score": score,
+        "evidence": {
+            "h1_rsi14": h1_rsi,
+            "h1_atr14": atr,
+            "near_support_zone": near_low,
+            "near_resistance_zone": near_high,
+            "h1_rejection_candle": bullish_rejection if direction == "BUY" else bearish_rejection,
+            "m15_ema8": fast,
+            "m15_ema21": slow,
+            "m15_momentum": "UP" if fast > slow else "DOWN" if fast < slow else "FLAT",
+            "confirmation": "WEIGHTED_PARTIAL_EVIDENCE_DEMO",
+        },
+        "execution_enabled": False,
+        "warning": "سیگنال آزمایشی پژوهشی است؛ امتیاز، احتمال برد نیست و هیچ معامله‌ای اجرا نمی‌شود.",
     }
-
 
 def build_workspace_cards(symbol: str, bars: dict[str, list[dict]], context: dict[str, Any] | None = None) -> list[dict]:
     """Build four distinct, auditable observations from validated closed candles.
