@@ -55,7 +55,7 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                 all_results.extend([{"engine_id":name,"symbol":symbol,"horizon":horizon,"status":"NO_VERIFIED_DATA",
                     "evidence_state":"RESEARCH_ONLY","decision":"OBSERVE_ONLY","facts":{"reason":"No valid read-only candles were received."}}
                     for name,horizon in (("TECH_SCALP","SCALP"),("TECH_SWING","SWING"),("TECH_MULTI_DAY","MULTI_DAY"),("TECH_REVERSAL","SCALP"),("FORECAST_STATISTICAL","SWING"),("FORECAST_AI","MULTI_DAY"),("CONTEXT_DXY","ALL"),("CONTEXT_NEWS_MACRO","ALL"))])
-            symbol_cards=build_workspace_cards(symbol,bars)
+            symbol_cards=build_workspace_cards(symbol,bars,context)
             workspace_cards.extend(symbol_cards)
             store.save_engine_results(run_id,[{
                 "engine_id":"WORKSPACE_CARD_"+card["card_type"],
