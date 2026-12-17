@@ -23,6 +23,12 @@ def test_four_distinct_cards_are_returned_for_each_supported_pair():
         ]
         assert all(x["brand"] == "ELIA WORKSPACE AGENT" for x in cards)
         assert all(x["execution_enabled"] is False for x in cards)
+        for card in cards[:3]:
+            candidate = card["facts"]["candidate"]
+            assert candidate is not None
+            assert candidate["tier"] in {"STRONG", "VALID", "FORMING"}
+            assert candidate["tier_index"] in {1, 2, 3}
+            assert candidate["execution_enabled"] is False
 
 
 def test_cards_are_never_mislabeled_as_approved_trade_signals():
@@ -36,7 +42,7 @@ def test_cards_are_never_mislabeled_as_approved_trade_signals():
 def test_missing_timeframes_are_explicit_not_fabricated():
     cards = build_workspace_cards("USDJPY", {"M5": make_bars("USDJPY")})
     by_type = {x["card_type"]: x for x in cards}
-    assert by_type["SCALP"]["status"] == "OBSERVATION_AVAILABLE"
+    assert by_type["SCALP"]["status"] == "DEMO_CANDIDATE_AVAILABLE"
     assert by_type["MULTI_DAY"]["status"] == "INSUFFICIENT_DATA"
     assert by_type["FUTURE_TURNING_POINT"]["facts"]["confirmation"] == "NOT_CONFIRMED"
 
@@ -50,7 +56,7 @@ def test_unsupported_symbol_is_rejected():
         raise AssertionError("unsupported symbol must be rejected")
 
 
-def test_type_four_candidate_requires_h1_rejection_and_m15_momentum_confirmation():
+def test_type_four_candidate_uses_weighted_partial_evidence_for_demo_testing():
     now = 1_800_000_000_000
     h1=[]
     price=1.1000
