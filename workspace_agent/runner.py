@@ -1,6 +1,6 @@
 """One-cycle orchestration for the isolated research agent."""
 from __future__ import annotations
-import logging, json, os
+import logging, json, os, hashlib
 from .config import Settings
 from .backtest import evaluate_ema_baseline
 from .data_provider import EliaQuantReadOnlyClient, DataProviderError
@@ -68,13 +68,22 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                     backtest_results.append({"symbol":symbol,"timeframe":timeframe,"status":"INVALID_COST_CONFIGURATION","evidence_state":"RESEARCH_ONLY"})
         store.save_backtests(run_id,backtest_results)
         report=build_report(run_id,all_results,context,backtest_results)
-        delivery={"status":"dry_run" if settings.dry_run else "not_attempted"}
-        if not settings.dry_run:
+        stable_report="\\n".join(report.splitlines()[1:])
+        report_digest=hashlib.sha256(stable_report.encode("utf-8")).hexdigest()
+        min_interval=max(60,int(os.getenv("ELIA_AGENT_REPORT_MIN_INTERVAL_SECONDS","900")))
+        if settings.dry_run:
+            delivery={"status":"dry_run"}
+        elif not settings.telegram_enabled:
+            delivery={"status":"disabled"}
+        elif store.should_deliver_report(report_digest,min_interval):
             delivery=sender(report)
-        store.save_report(run_id,delivery.get("status","unknown"),report)
+        else:
+            delivery={"status":"suppressed_unchanged_or_rate_limited"}
+        store.save_report(run_id,delivery.get("status","unknown"),report,report_digest)
         status="PARTIAL" if errors else "COMPLETED"
         store.finish_run(run_id,status,{"errors":errors,"result_count":len(all_results),"backtest_count":len(backtest_results),"delivery":delivery})
-        return {"run_id":run_id,"status":status,"errors":errors,"result_count":len(all_results),"backtest_count":len(backtest_results),"delivery":delivery,"report":report}
+        journal=store.summary()
+        return {"run_id":run_id,"status":status,"errors":errors,"result_count":len(all_results),"backtest_count":len(backtest_results),"delivery":delivery,"journal":journal,"report":report}
     except Exception as exc:
         store.finish_run(run_id,"FAILED",{"error":type(exc).__name__})
         raise
@@ -87,7 +96,7 @@ def run_forever(settings: Settings | None=None) -> None:
     while True:
         try:
             result=run_once(settings)
-            log.info("Research run %s status=%s results=%s delivery=%s",result["run_id"],result["status"],result["result_count"],result["delivery"]["status"])
+            log.info("Research run %s status=%s results=%s backtests=%s delivery=%s journal=%s",result["run_id"],result["status"],result["result_count"],result["backtest_count"],result["delivery"]["status"],result["journal"])
         except Exception:
             log.exception("Research cycle failed")
         time.sleep(settings.interval_seconds)
