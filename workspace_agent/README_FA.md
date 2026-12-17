@@ -27,7 +27,7 @@ API فعلی ELIA QUANT فقط EURUSD و GBPUSD را از `/api/market-candles` 
 - `ELIA_QUANT_READONLY_BASE_URL`: دامنه HTTPS سرویس ELIA QUANT.
 - `ELIA_QUANT_READONLY_TOKEN`: secret مشترک فقط‌خواندنی.
 - `ELIA_AGENT_DB_PATH=/data/elia_research.sqlite3`
-- `ELIA_AGENT_INTERVAL_SECONDS=300`
+- `ELIA_AGENT_INTERVAL_SECONDS=300`\n- `ELIA_AGENT_REPORT_MIN_INTERVAL_SECONDS=900` (گزارش تغییرکرده حداکثر هر ۱۵ دقیقه؛ خروجی تکراری ارسال نمی‌شود)
 - `ELIA_AGENT_DRY_RUN=true`
 - `TELEGRAM_ENABLED=false`
 - `TELEGRAM_BOT_TOKEN` و `TELEGRAM_CHAT_ID` فقط در صورت آماده‌شدن ارسال گزارش؛ secrets فقط در Railway Variables.
