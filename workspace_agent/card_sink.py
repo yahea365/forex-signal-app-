@@ -54,7 +54,7 @@ def publish_workspace_cards(
     request = Request(url, data=raw, headers={
         "Accept": "application/json",
         "Content-Type": "application/json",
-        "X-Elia-Research-Ingest": str(token).strip(),
+        "X-Elia-Quant-Readonly": str(token).strip(),
     }, method="POST")
     try:
         with (opener or _safe_open)(request, timeout=timeout) as response:
