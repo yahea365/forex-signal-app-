@@ -44,3 +44,22 @@ def test_same_bar_stop_and_target_is_scored_conservatively_as_stop():
     assert trade["outcome"] == "STOP_AMBIGUOUS_BAR_CONSERVATIVE"
     assert trade["gross_pips"] < 0
     assert trade["net_pips"] is None
+
+
+def test_data_gap_forces_executable_open_exit_instead_of_bridging_missing_bars():
+    signal = {
+        "engine": "MOMENTUM", "cycle": "SCALP", "direction": "BUY",
+        "entry": 1.1002, "stop_loss": 1.0992, "take_profits": [1.1012],
+        "expires_minutes": 240, "_signal_ts_ms": 900_000, "pip_size": .0001,
+    }
+    bid = [
+        Bar(900_000, 1.1002, 1.1005, 1.1000, 1.1003),
+        Bar(2_700_000, 1.0980, 1.0985, 1.0975, 1.0982),
+    ]
+    ask = [
+        Bar(900_000, 1.1004, 1.1007, 1.1002, 1.1005),
+        Bar(2_700_000, 1.0982, 1.0987, 1.0977, 1.0984),
+    ]
+    trade = evaluate_trade(signal, bid, ask, .0001)
+    assert trade["outcome"] == "GAP_STOP"
+    assert trade["exit"] == 1.098
