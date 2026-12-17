@@ -109,7 +109,7 @@ def fetch_elia_quant_signals(
                 targets = [float(value) for value in (item.get("take_profits") or [])]
             except (TypeError, ValueError, OverflowError):
                 continue
-            if not math.isfinite(entry) or not math.isfinite(stop) or not targets:
+            if not math.isfinite(entry) or not math.isfinite(stop) or not 1 <= len(targets) <= 3:
                 continue
             if any(not math.isfinite(value) for value in targets):
                 continue
