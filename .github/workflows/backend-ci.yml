@@ -6,6 +6,7 @@ on:
     paths:
       - "app/**"
       - "biquote_fx_feed.py"
+      - "broker_quote_audit_v1.py"
       - "tests/**"
       - "test_*.py"
       - "scripts/**"
