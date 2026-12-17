@@ -102,17 +102,18 @@ ScalpBacktest:
 - برخورد هم‌زمان SL و TP در یک کندل به‌صورت محافظه‌کارانه SL محسوب می‌شود.
 - spread ورودی به شکل half-spread اطراف mid اعمال می‌شود.
 - commission و slippage به‌صورت round-trip از caller دریافت می‌شوند.
-- هشدار مهم برای ممیز: در کد فعلی اگر commission_pips یا slippage_pips برابر None باشد، برای محاسبه موقتاً صفر گذاشته می‌شود، هرچند cost_inputs_complete=False گزارش می‌شود. بنابراین mean_pnl_pips/expectancy_pips در این حالت «خالص واقعی» نیست و نباید چنین برچسبی بخورد. اصلاح پیشنهادی: net metrics را تا تکمیل هزینه‌ها None/UNAVAILABLE نگه دارید یا صریحاً فقط gross metrics گزارش کنید.
+- اگر commission_pips یا slippage_pips برابر None باشد، gross metrics حفظ می‌شوند ولی net metrics برابر None/UNAVAILABLE هستند؛ هزینه گمشده صفر فرض نمی‌شود.
+- stop gap-through در بک‌تست با بدترِ stop price و executable-side open پر می‌شود؛ fill خوش‌بینانه روی stop ثابت گزارش نمی‌شود.
 - منطق backtest فعلی روی OHLC mid با spread ثابت تقریبی است؛ با replay واقعی Bid/Ask و spread متغیر یکسان نیست.
 
 ScalpModelGate:
 - حداقل OOS=500
 - Brier حداکثر 0.18
 - AUC حداقل 0.58
-- نرخ مثبت کلاس/اصطلاحاً win_rate حداقل 0.55
 - حداقل 100 نمونه از هر کلاس
+- positive_class_rate فقط برای توصیف توازن label گزارش می‌شود؛ نه نرخ برد است و نه شرط پذیرش مدل. حداقل نمونه در هر کلاس، مشکل عدم‌توازن شدید را کنترل می‌کند.
 - فقط آرایه OOS زمانی از قبل آماده‌شده می‌پذیرد؛ random split انجام نمی‌دهد.
-- نکته ممیزی: win_rate در این کلاس در واقع نسبت برچسب‌های مثبت y است، نه نرخ برد معاملات شبیه‌سازی‌شده؛ نام‌گذاری/معیار باید بازبینی شود.
+- ROC-AUC با رتبه‌بندی Mann–Whitney و tie-average در NumPy محاسبه می‌شود؛ به نصب اختیاری scikit-learn وابسته نیست.
 
 ## 6. مشخصات چهار موتور Overlay در EURUSD/GBPUSD
 
@@ -232,3 +233,9 @@ Pair config:
 - `max_probability` هنوز مصرف نمی‌شود؛ پیش از حذف باید compatibility و مصرف‌کنندگان بررسی شوند.
 - Tracker state file اتمیک rename می‌شود اما تضمین multi-process locking ندارد؛ تا تعیین مدل استقرار و آزمون همزمانی، استفاده چند worker از یک فایل state تأییدشده نیست.
 - replay واقعی و خالص با spread متغیر، کمیسیون، لغزش، swap و ارزش pip/قرارداد هر نماد هنوز در دسترس نیست.
+
+
+### اصلاح تکمیلی 2026-12-17
+- positive class prevalence دیگر معیار قبولی/رد ModelGate نیست؛ Brier، AUC، تعداد OOS و حداقل حضور هر دو کلاس معیارهای کیفیت‌اند.
+- session اسکالپ در حالت پیش‌فرض DST-aware لندن/نیویورک است؛ FIXED_UTC و پنجره سفارشی فقط برای سازگاری قابل انتخاب‌اند.
+- فیلترهای MTF/session/news زمینه‌ای به risk annotation تبدیل شده‌اند؛ extreme volatility همچنان manual review می‌ماند و dead-volatility scalp صرفاً ضریب ریسک کاهنده دارد.
