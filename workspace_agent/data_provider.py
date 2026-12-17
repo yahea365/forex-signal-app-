@@ -51,19 +51,30 @@ class EliaQuantReadOnlyClient:
             headers={"Accept": "application/json", "X-Elia-Quant-Readonly": self.token},
             method="GET",
         )
-        try:
-            with self.opener(req, timeout=self.timeout) as response:
-                raw = response.read(2_000_001)
-                if len(raw) > 2_000_000:
-                    raise DataProviderError("ELIA QUANT response exceeded the size limit.")
-                status = getattr(response, "status", 200)
-                if status != 200:
-                    raise DataProviderError(f"ELIA QUANT API returned HTTP {status}.")
-                data = json.loads(raw.decode("utf-8"))
-        except HTTPError as exc:
-            raise DataProviderError(f"ELIA QUANT request rejected (HTTP {exc.code}).") from None
-        except (URLError, TimeoutError, OSError, UnicodeError, json.JSONDecodeError) as exc:
-            raise DataProviderError(f"ELIA QUANT request failed ({type(exc).__name__}).") from None
+        data = None
+        for attempt in range(3):
+            try:
+                with self.opener(req, timeout=self.timeout) as response:
+                    raw = response.read(2_000_001)
+                    if len(raw) > 2_000_000:
+                        raise DataProviderError("ELIA QUANT response exceeded the size limit.")
+                    status = getattr(response, "status", 200)
+                    if status != 200:
+                        raise DataProviderError(f"ELIA QUANT API returned HTTP {status}.")
+                    data = json.loads(raw.decode("utf-8"))
+                break
+            except HTTPError as exc:
+                if exc.code in {502, 503, 504} and attempt < 2:
+                    time.sleep(0.25 * (attempt + 1))
+                    continue
+                raise DataProviderError(f"ELIA QUANT request rejected (HTTP {exc.code}).") from None
+            except (URLError, TimeoutError, OSError) as exc:
+                if attempt < 1:
+                    time.sleep(0.25)
+                    continue
+                raise DataProviderError(f"ELIA QUANT request failed ({type(exc).__name__}).") from None
+            except (UnicodeError, json.JSONDecodeError) as exc:
+                raise DataProviderError(f"ELIA QUANT request failed ({type(exc).__name__}).") from None
         if not isinstance(data, dict):
             raise DataProviderError("ELIA QUANT response must be a JSON object.")
         if data.get("execution_enabled") is True:
