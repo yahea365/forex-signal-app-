@@ -216,9 +216,9 @@ def test_telegram_signal_card_uses_real_line_breaks_and_reversal_label():
         "alert_type":"TYPE4_RESEARCH_CANDIDATE","symbol":"EURUSD",
         "direction":"BUY","horizon":"FUTURE_TURNING_POINT","tier":"FORMING",
         "tier_index":3,"entry":1.06815,"stop_loss":1.06615,
+        "take_profits":[1.07015,1.07215,1.07415],
+    })
     assert "\n" in card
     assert "\\n" not in card
-    assert "\\n" in card
-    assert "\\\\n" not in card
     assert "نامزد پژوهشی نوع چهارم" in card
     assert "REVERSAL" in card
