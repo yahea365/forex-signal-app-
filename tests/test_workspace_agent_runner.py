@@ -131,3 +131,26 @@ def test_runner_publishes_all_four_research_cards_without_enabling_execution(tmp
     assert all(card["decision"]=="OBSERVE_ONLY" for card in captured["cards"])
     assert all(card["execution_enabled"] is False for card in captured["cards"])
     assert captured["url"].endswith("/api/quant/research-agent/ingest")
+
+
+def test_type_four_research_candidate_is_sent_once_with_explicit_non_trade_label(tmp_path):
+    settings=Settings(readonly_base_url="https://example.test",readonly_token="test-token",
+        database_path=str(tmp_path/"type4.sqlite3"),dry_run=False,telegram_enabled=True,
+        signal_sink_enabled=False,symbols=("EURUSD",),timeframes=("M15",))
+    candidate={"candidate_id":"type4:eurusd:bottom-zone","direction":"BUY",
+        "entry":1.0800,"stop_loss":1.0780,"take_profits":[1.0820,1.0840,1.0860],
+        "label":"RESEARCH_ONLY_UNVALIDATED_CANDIDATE","execution_enabled":False,
+        "warning":"unvalidated"}
+    card={"symbol":"EURUSD","card_type":"FUTURE_TURNING_POINT",
+        "status":"RESEARCH_CANDIDATE_AVAILABLE","evidence_state":"RESEARCH_ONLY",
+        "decision":"OBSERVE_ONLY","execution_enabled":False,"facts":{"candidate":candidate}}
+    sent=[]
+    with mock.patch("workspace_agent.runner.build_workspace_cards",return_value=[card]):
+        result=run_once(settings,client=FakeClient(),
+            sender=lambda message:(sent.append(message) or {"status":"sent"}))
+        assert result["delivery"]["status"]=="sent"
+        assert "نامزد پژوهشی نوع چهارم" in sent[0]
+        assert "RESEARCH_ONLY" in sent[0]
+        result2=run_once(settings,client=FakeClient(),
+            sender=lambda message:(_ for _ in ()).throw(AssertionError("duplicate candidate must not resend")))
+        assert result2["delivery"]["status"]=="no_new_signal"
