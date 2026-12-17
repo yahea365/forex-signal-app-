@@ -17,7 +17,7 @@ log=logging.getLogger("elia.workspace_agent")
 def run_once(settings: Settings | None=None, *, client=None, store=None, sender=send_research_report) -> dict:
     settings=settings or Settings()
     settings.validate()
-    client=client or EliaQuantReadOnlyClient(settings.readonly_base_url,settings.readonly_token,settings.request_timeout_seconds)
+    client=client or EliaQuantReadOnlyClient(settings.readonly_base_url,settings.signal_sink_token,settings.request_timeout_seconds)
     store=store or ResearchStore(settings.database_path)
     run_id=store.start_run({"symbols":list(settings.symbols),"timeframes":list(settings.timeframes),"dry_run":settings.dry_run})
     all_results=[]
