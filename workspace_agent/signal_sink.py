@@ -78,6 +78,7 @@ def trigger_elia_quant_scan(
         "generated_at": result.get("generated_at"),
         "summary": result["summary"],
         "symbols": result["symbols"],
+        "signal_cards": result.get("signal_cards") if isinstance(result.get("signal_cards"), list) else [],
         "audit": {
             "scan_saved": audit.get("scan_saved", 0),
             "new_signal_events": audit.get("new_signal_events", 0),
