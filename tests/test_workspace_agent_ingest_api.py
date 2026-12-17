@@ -77,3 +77,22 @@ def test_latest_workspace_cards_become_stale_and_wait_on_old_snapshot(tmp_path, 
     assert response.status_code == 200
     result = get_workspace_agent_snapshot("EURUSD")
     assert result["state"] == "STALE"
+
+
+def test_ingest_rejects_partial_card_slots_and_future_timestamp(tmp_path, monkeypatch):
+    configure_ingest(tmp_path, monkeypatch)
+    headers = {"X-Elia-Research-Ingest": "workspace-ingest-secret"}
+    partial = client.post(
+        "/api/quant/research-agent/ingest",
+        json={"run_id": 45, "generated_at_ms": int(time.time() * 1000),
+              "cards": cards_for()[:3], "execution_enabled": False},
+        headers=headers,
+    )
+    future = client.post(
+        "/api/quant/research-agent/ingest",
+        json={"run_id": 46, "generated_at_ms": int(time.time() * 1000) + 600_000,
+              "cards": cards_for(), "execution_enabled": False},
+        headers=headers,
+    )
+    assert partial.status_code == 422
+    assert future.status_code == 422
