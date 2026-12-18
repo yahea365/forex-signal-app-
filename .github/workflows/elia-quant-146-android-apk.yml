@@ -40,8 +40,9 @@ jobs:
       - name: Install Android SDK 35
         uses: android-actions/setup-android@v3
         with:
-          api-level: 35
-          build-tools: "35.0.0"
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
 
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
