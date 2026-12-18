@@ -36,7 +36,14 @@ def audit_pair(sym,bid,ask):
  "data_quality_status":"REVIEW_FLAT_BAR_RATE" if flat_ratio>.05 else "PASS_PRELIMINARY","valid":bool(len(common)>1000 and not crossed)}
 def align(bid,ask):
  bm={r["ts"]:r for r in bid};am={r["ts"]:r for r in ask}
- return [(bm[t],am[t]) for t in sorted(set(bm)&set(am)) if all(am[t][k]>=bm[t][k] for k in ("open","high","low","close"))]
+ out=[]
+ for t in sorted(set(bm)&set(am)):
+  b,a=bm[t],am[t]
+  if not all(a[k]>=b[k] for k in ("open","high","low","close")):continue
+  # Conservative exclusion: a fully flat bid OR ask bar may be stale/synthetic.
+  if b["open"]==b["high"]==b["low"]==b["close"] or a["open"]==a["high"]==a["low"]==a["close"]:continue
+  out.append((b,a))
+ return out
 def resample(pairs,tf):
  step=FRAMES[tf]
  if tf=="M15":return pairs
@@ -168,13 +175,16 @@ def main():
  "methodology":"Closed M15 paired bid/ask history; complete contiguous resampling; signal on closed bar and entry next open; same-bar SL/TP resolved stop-first; three chronological walk-forward test folds. Spread is embedded in bid/ask; commission/slippage/swap are explicit sensitivity assumptions, not broker-verified costs.",
  "data_audit":[],"results":[],"limitations":[]}
  for sym,(bf,af,pip) in PAIRS.items():
-  bid=read_csv(HISTORY/bf);ask=read_csv(HISTORY/af);audit=audit_pair(sym,bid,ask);report["data_audit"].append(audit);pairs=align(bid,ask)
+  bid=read_csv(HISTORY/bf);ask=read_csv(HISTORY/af);audit=audit_pair(sym,bid,ask);pairs=align(bid,ask)
+  audit["flat_rows_excluded_from_backtest"]=audit["matched_rows"]-len(pairs)
+  audit["rows_after_flat_exclusion"]=len(pairs)
+  report["data_audit"].append(audit)
   if not audit["valid"] or len(pairs)<5000:report["limitations"].append(f"{sym}: history failed integrity/coverage threshold; no ranking accepted.");continue
   for family in FAMILIES:
    tf={"SCALP":"M15","SWING":"H1","MULTI_DAY":"H4","FUTURE_TURNING_POINT":"H1"}[family]
    report["results"].extend(experiment(sym,resample(pairs,tf),pip,tf,family))
  report["limitations"] += ["USDJPY excluded: no verified paired bid/ask history in repository; pip/tick-value contract remains unverified.",
- "No broker-verified commission, slippage distribution or swap schedule is present; cost cases are sensitivity assumptions only. No strategy is approved for live use.",
+ "No broker-verified commission, slippage distribution or swap schedule is present; cost cases are sensitivity assumptions only. CSV provider provenance is also unverified. No strategy is approved for live use.",
  "M5 history is absent; SCALP evaluated on M15 only. No aligned DXY series or timestamped economic-news event dataset is included.",
  "The paired source contains a material flat-bar fraction; these bars are not silently deleted and must be traced to provider provenance before operational use. The predeclared grid is exploratory, not proof of high win rate; multiple-testing and regime drift remain."]
  payload=json.dumps(report,ensure_ascii=False,indent=2);digest=hashlib.sha256(payload.encode()).hexdigest();report["report_sha256"]=digest
