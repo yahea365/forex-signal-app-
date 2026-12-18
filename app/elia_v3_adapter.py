@@ -6,6 +6,11 @@ from datetime import datetime, timezone
 from typing import Any
 
 try:
+    from quant_lab.market_structure_shadow import analyze_market_structure_shadow
+except ImportError:
+    from .quant_lab.market_structure_shadow import analyze_market_structure_shadow
+
+try:
     from elia_ai_engine_v3 import Bar, MarketSnapshot, analyze
 except ImportError:  # package-style import
     from .elia_ai_engine_v3 import Bar, MarketSnapshot, analyze
@@ -559,6 +564,9 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         except (TypeError, ValueError):
             spread_pips = None
         signal_rows = result.get("signals", [])
+        result["market_structure_shadow"] = analyze_market_structure_shadow(
+            bars, signal_rows, q
+        )
         result["signal_independence"] = classify_signal_clusters(signal_rows, spread_pips, pip_size=(0.01 if symbol.endswith("JPY") else 0.0001))
         for sig in signal_rows:
             # Apply one cycle-aligned observation horizon to baseline, MoE and USDJPY motors.
