@@ -562,13 +562,14 @@ async function loadWorkspaceAgent(force=false){
  if(!force&&Date.now()-workspaceAgentLoadedAt<15000)return;
  workspaceAgentBusy=true;
  try{
-  const [payload,history,performance]=await Promise.all([
+  const [payload,history,signalHistory,performance]=await Promise.all([
    api('/api/quant/research-agent/cards'),
-   api('/api/quant/research-agent/history?limit=200'),
+   api('/api/quant/research-agent/history?limit=100'),
+   api('/api/quant/research-agent/signal-history?limit=100'),
    api('/api/quant/research-agent/performance')
   ]);
   renderWorkspaceAgent(payload);
-  renderWorkspaceAgentHistory(history);
+  renderWorkspaceAgentHistory({...history,signals:undefined,items:Array.isArray(signalHistory?.items)?signalHistory.items:[]});
   renderWorkspaceAgentPerformance(performance);
   workspaceAgentLoadedAt=Date.now();
  }catch(e){
