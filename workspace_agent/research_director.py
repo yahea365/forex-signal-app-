@@ -165,7 +165,10 @@ def select_methods(
             "state": "VALIDATED_SHADOW_CANDIDATE",
             "selected_candidate_id": str(winner.get("candidate_id")),
             "score": round(_candidate_score(winner), 6),
-            "action": "SHADOW_EVALUATE_BEFORE_ANY_ACTIVATION",
+            "action": "AUTOMATICALLY_SELECT_FOR_WORKSPACE_SHADOW_CANARY",
+            "automatic_shadow_selection": True,
+            "human_approval_required": False,
+            "scope": "ISOLATED_WORKSPACE_RESEARCH_ONLY",
             "live_change_allowed": False,
         }
 
