@@ -371,7 +371,7 @@ setInterval(loadLatestAutomaticSignals,20000);
 setInterval(loadSignalHistory,20000);
 setInterval(loadScanHistory,60000);
 setInterval(()=>{if(!document.hidden&&['workspace-agent','workspace-history','history'].includes(document.body.dataset.activeTab))loadWorkspaceAgent()},30000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){loadLatestMarketData();loadLatestAutomaticSignals();loadSignalHistory();loadScanHistory();if(['workspace-agent','history'].includes(document.body.dataset.activeTab))loadWorkspaceAgent(true);}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){loadLatestMarketData();loadLatestAutomaticSignals();loadSignalHistory();loadScanHistory();if(['workspace-agent','workspace-history','history'].includes(document.body.dataset.activeTab))loadWorkspaceAgent(true);}});
 
 
 
