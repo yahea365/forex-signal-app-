@@ -22,6 +22,7 @@ on:
       - "tests/test_quant_observer.py"
       - "tests/test_quant_predictive_models_ledger.py"
       - "tests/test_tp_sl_pivot_overlay.py"
+      - "tests/test_live_market_structure_overlay.py"
       - "tests/test_forecast_calibration.py"
       - ".github/workflows/market-structure-shadow-ci.yml"
 
