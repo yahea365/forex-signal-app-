@@ -124,6 +124,10 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
             candidate_alerts.append({
                 "event_id": str(candidate["candidate_id"]),
                 "signal_id": str(candidate["candidate_id"]),
+                "workspace_project_id": os.environ.get("ELIA_WORKSPACE_PROJECT_ID", "ELIA_WORKSPACE_AGENT"),
+                "source": "WORKSPACE_AGENT",
+                "engine_id": str(candidate.get("engine_id") or card_type),
+                "expires_at_ms": candidate.get("expires_at_ms") or candidate.get("valid_until_ms"),
                 "alert_type": alert_type,
                 "symbol": card["symbol"], "horizon": candidate_horizon,
                 "direction": candidate["direction"], "severity": str(candidate.get("tier") or "FORMING"),
