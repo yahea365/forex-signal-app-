@@ -39,6 +39,26 @@ class IndicatorSweepTests(unittest.TestCase):
   self.assertTrue(all(x is None for x in values[:27]))
   self.assertIsNotNone(values[27])
   self.assertTrue(0<=values[27]<=100)
+ def test_wilder_directional_indicators_use_true_plus_minus_di(self):
+  rising=[]
+  for i in range(50):
+   close=1+i*.001
+   rising.append({"high":close+.002,"low":close-.001,"close":close})
+  av,pdi,mdi=sweep.directional_movement(rising,14)
+  self.assertIsNotNone(pdi[14]);self.assertIsNotNone(mdi[14])
+  self.assertGreater(pdi[14],mdi[14])
+  self.assertIsNone(av[26]);self.assertIsNotNone(av[27])
+  self.assertTrue(all(0<=x<=100 for x in av if x is not None))
+  self.assertTrue(all(0<=x<=100 for x in pdi if x is not None))
+  self.assertTrue(all(0<=x<=100 for x in mdi if x is not None))
+ def test_ema50_100_and_sma150_365_have_defined_warmups(self):
+  values=[float(i) for i in range(400)]
+  self.assertIsNone(sweep.sma(values,150)[148])
+  self.assertIsNotNone(sweep.sma(values,150)[149])
+  self.assertIsNone(sweep.sma(values,365)[363])
+  self.assertIsNotNone(sweep.sma(values,365)[364])
+  self.assertIsNotNone(sweep.lab.ema(values,50)[49])
+  self.assertIsNotNone(sweep.lab.ema(values,100)[99])
  def test_ichimoku_warmup_and_span_calculation(self):
   rows=[]
   for i in range(60):
