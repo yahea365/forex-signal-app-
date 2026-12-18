@@ -213,3 +213,26 @@ def test_workspace_agent_history_route_requires_and_accepts_authenticated_user(t
     assert response.json()["signals"] == []
     assert response.json()["protection_alerts"] == []
     assert response.json()["execution_enabled"] is False
+
+
+
+def test_dashboard_returns_only_fresh_workspace_cards_by_original_card_time(tmp_path, monkeypatch):
+    configure_ingest(tmp_path, monkeypatch)
+    now = int(time.time() * 1000)
+    cards = cards_for()
+    cards[0]["facts"]["candidate"] = {
+        "candidate_id": "workspace:old-card", "direction": "BUY",
+        "signal_created_ms": now - 240_000, "entry": 1.1, "stop_loss": 1.099,
+        "take_profits": [1.101, 1.102, 1.103]
+    }
+    payload = {"run_id": 49, "generated_at_ms": now, "status": "COMPLETED",
+               "cards": cards, "execution_enabled": False}
+    response = client.post("/api/quant/research-agent/ingest", json=payload,
+                           headers={"X-Elia-Research-Ingest": "workspace-ingest-secret"})
+    assert response.status_code == 200
+    snapshot = get_workspace_agent_snapshot()
+    assert snapshot["total_cards"] == 4
+    assert snapshot["fresh_card_count"] == 3
+    assert snapshot["archived_card_count"] == 1
+    assert len(snapshot["cards"]) == 3
+    assert all(card["card_type"] != "SCALP" for card in snapshot["cards"])
