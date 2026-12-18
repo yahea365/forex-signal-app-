@@ -180,7 +180,9 @@ def record_workspace_agent_signals(payload: dict[str, Any]) -> dict[str, int]:
                 except (TypeError, ValueError): old_review = {}
             item = {**old_payload, **item}
             stamp = int(old["generated_at_ms"]) if old else _to_ms(item.get("generated_at_ms"), generated)
-            review = old_review if isinstance(old_review, dict) else {}
+            review = old_review if isinstance(old_review, dict) and old_review else (
+                item.get("review") if isinstance(item.get("review"), dict) else {}
+            )
             if review:
                 item["review"] = review
             db.execute("""INSERT INTO workspace_agent_signal_history
