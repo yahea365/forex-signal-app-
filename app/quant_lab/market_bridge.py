@@ -698,7 +698,7 @@ def build_readonly_snapshot() -> dict[str, Any]:
                          "coverage_complete": bool(calendar.get("coverage_complete")) if isinstance(calendar, dict) else False},
             }
         except Exception as exc:
-            report["context"] = {"state": "UNAVAILABLE", "reason": type(exc).__name__}
+            report.setdefault("context", {}).update({"market_context": "UNAVAILABLE", "reason": type(exc).__name__})
 
     # Independent calendar fallback: the mirror may have no configured Finance Calendar
     # key or may return an incomplete schedule. Reuse a process-wide client so its
