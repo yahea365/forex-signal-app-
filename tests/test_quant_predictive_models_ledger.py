@@ -1,13 +1,13 @@
 from app.quant_lab.predictive_models import build_cycle_features, model_readiness, chronological_split, build_supervised_dataset, walk_forward_indices, classification_metrics
 from app.quant_lab.forward_ledger import record_forecast, resolve_forecast, ledger_metrics
 
-def test_three_cycle_feature_builder():
+def test_four_family_feature_builder():
     bars=[]
     for i in range(80):
         c=1.1+i*0.00001
         bars.append({"open":c-0.00002,"high":c+0.00005,"low":c-0.00005,"close":c,"volume":100+i})
     snap={"bars":{"EURUSD":{"M15":bars,"H1":bars,"D1":bars}}}
-    for cycle in ("SCALP","SWING","MULTI_DAY"):
+    for cycle in ("SCALP","SWING","MULTI_DAY","REVERSAL"):
         out=build_cycle_features(snap,"EURUSD",cycle)
         assert out["state"]=="FEATURES_READY"
         assert len(out["features"])==len(out["feature_names"])
@@ -154,3 +154,17 @@ def test_forward_ledger_uses_usdjpy_pip_cost_and_migrates_legacy_database(tmp_pa
     assert resolved["pip_size"] == .01
     assert abs(resolved["estimated_cost_return"] - .015) < 1e-12
     assert abs(resolved["net_outcome_return"] - .005) < 1e-12
+
+
+def test_reversal_forecast_ledger_is_supported(tmp_path):
+    db = str(tmp_path / "reversal-ledger.sqlite")
+    result = record_forecast({
+        "symbol": "EURUSD", "cycle": "REVERSAL", "horizon": "4h",
+        "reference_price": 1.1000,
+        "probabilities": {"DOWN": .25, "FLAT": .25, "UP": .50},
+        "spread_pips": .8, "slippage_pips": .2,
+    }, db)
+    assert result["state"] == "RECORDED"
+    resolved = resolve_forecast(result["id"], .001, db)
+    assert resolved["state"] == "RESOLVED"
+    assert ledger_metrics(db)["resolved"] == 1
