@@ -335,7 +335,9 @@ class ResearchStore:
                                 review={"method":"CLOSED_OHLC_PROXY","status":status,
                                     "timeframe":timeframe,"ambiguous":True,
                                     "bar_ts":stamp,"stop_touched":True,
+                                    "stop_event":{"bar_ts":stamp,"price":stop,"ambiguous":True},
                                     "targets_touched":hit_indices,
+                                    "target_events":list(review.get("target_events") or []),
                                     "note":"در یک کندل هم حدضرر و هم حداقل یک هدف لمس شده؛ ترتیب برخورد معلوم نیست.",
                                     "execution_result_confirmed":False}
                                 last_checked=stamp
