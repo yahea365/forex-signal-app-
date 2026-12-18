@@ -1,6 +1,6 @@
 # Audit repair candidate: online APK steps run on this branch for validation.
 name: Build ELIA QUANT Android APKs
-# ELIA QUANT 1.4.5 Android 14 Workspace history candidate
+# ELIA QUANT 1.4.6 Android 14 Workspace history release candidate
 # Final signal-card/history UI bundle: include latest mobile CSS and JS assets.
 # Rebuild after preserving original signal timestamps in cards and TP/SL history.
 # Audit candidate: build and emulator-install the online Railway-backed APK for the memory-safe runtime repair.
@@ -87,6 +87,11 @@ jobs:
         run: node --check app/quant_lab/mobile/static/quant.js
       - name: Audit mobile signal cards and history contract
         run: python scripts/audit_mobile_ui_contract.py
+
+      - name: Test five-minute Workspace history and Android 1.4.6 bundle
+        run: |
+          python -m pip install --disable-pip-version-check pytest
+          python -m pytest -q tests/test_workspace_agent_signal_history.py tests/test_android_workspace_agent_api_alignment.py
 
       - name: Prepare ELIA QUANT offline assets and audit
         run: |
@@ -244,9 +249,9 @@ jobs:
           disable-animations: true
           wait-for-boot: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          cores: 4
-          ram-size: 4096M
-          heap-size: 1024M
+          cores: 2
+          ram-size: 2048M
+          heap-size: 512M
           script: |
             adb install -r android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk
             adb shell pm path app.elia.quant
