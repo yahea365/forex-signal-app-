@@ -384,6 +384,7 @@ function workspaceAgentPrice(value,symbol){
 }
 function renderWorkspaceAgent(payload){
  const host=$('workspaceAgentCards'),signalHost=$('workspaceAgentSignalCards');
+ if(!host){const status=$('workspaceAgentStatus');if(status)status.textContent='صفحه Agent در این بخش نصب نشده است؛ دریافت API ادامه دارد.';return;}
  const sourceCards=Array.isArray(payload?.cards)?payload.cards:[];
  const now=Date.now();
  const cards=sourceCards.filter(card=>{
@@ -396,7 +397,7 @@ function renderWorkspaceAgent(payload){
  });
  const state=String(payload?.state||'WAIT');
  const age=payload?.age_ms==null?'—':Math.round(Number(payload.age_ms)/1000)+' ثانیه';
- $('workspaceAgentStatus').textContent='وضعیت کارت‌ها: '+state+' · چرخه: '+(payload?.run_id??'—')+' · تازگی: '+age+' · زمان تولید: '+(payload?.generated_at_ms?new Date(payload.generated_at_ms).toLocaleString('fa-IR'):'—')+' · اجرای خودکار: غیرفعال';
+ const statusHost=$('workspaceAgentStatus');if(statusHost)statusHost.textContent='وضعیت کارت‌ها: '+state+' · چرخه: '+(payload?.run_id??'—')+' · تازگی: '+age+' · زمان تولید: '+(payload?.generated_at_ms?new Date(payload.generated_at_ms).toLocaleString('fa-IR'):'—')+' · اجرای خودکار: غیرفعال';
  const firstFacts=cards.find(x=>x&&x.facts&&typeof x.facts==='object')?.facts||{};
  const dxyNumber=Number(firstFacts.dxy_value);
  const dxyValue=Number.isFinite(dxyNumber)?dxyNumber.toFixed(2):'نامشخص';
@@ -408,7 +409,7 @@ function renderWorkspaceAgent(payload){
   const values=(e.actual!=null?'واقعی '+e.actual:'')+(e.forecast!=null?' · پیش‌بینی '+e.forecast:'')+(e.previous!=null?' · قبلی '+e.previous:'');
   return escapeHtml(currency+' '+label+' · '+stamp+(values?' · '+values:''));
  }).join('<br>'):'در حال حاضر رویداد HIGH با زمان/داده معتبر دریافت نشده است.';
- $('workspaceAgentContext').innerHTML='<b>زمینه کلان فقط از داده‌های HIGH</b><div class="small">DXY: '+escapeHtml(dxyValue)+' · وضعیت: '+escapeHtml(firstFacts.dxy_status||'نامشخص')+' · منبع: '+escapeHtml(firstFacts.dxy_source||'—')+'</div><div class="small">'+macroText+'</div>';
+ const contextHost=$('workspaceAgentContext');if(contextHost)contextHost.innerHTML='<b>زمینه کلان فقط از داده‌های معتبر DXY و رویدادهای HIGH</b><div class="small">DXY: '+escapeHtml(dxyValue)+' · وضعیت: '+escapeHtml(firstFacts.dxy_status||'نامشخص')+' · منبع: '+escapeHtml(firstFacts.dxy_source||'—')+'</div><div class="small">'+macroText+'</div>';
  if(!cards.length){
   host.innerHTML='<div class="empty">در پنج دقیقه اخیر سیگنال جدیدی از Workspace صادر نشده است؛ کارت‌های قدیمی در تاریخچه WORKSPACE بررسی می‌شوند.</div>';
  }else{
@@ -439,6 +440,7 @@ function renderWorkspaceAgent(payload){
  const signals=Array.isArray(payload?.active_signals)?payload.active_signals:[];
  const feedAvailable=payload?.signal_feed_available===true;
  const visible=signals.filter(x=>['BUY','SELL'].includes(String(x.direction||'').toUpperCase()));
+ if(!signalHost)return;
  if(!feedAvailable){
   signalHost.innerHTML='<div class="empty">فید سیگنال موتور اصلی در این چرخه در دسترس نبود؛ داده قدیمی به‌عنوان فرصت جاری نمایش داده نمی‌شود.</div>';
  }else if(!visible.length){
@@ -580,8 +582,8 @@ async function loadWorkspaceAgent(force=false){
   renderWorkspaceAgentPerformance(performance);
   workspaceAgentLoadedAt=Date.now();
  }catch(e){
-  $('workspaceAgentStatus').textContent='دریافت اطلاعات Agent ناموفق بود: '+e.message;
-  $('workspaceAgentCards').innerHTML='<div class="empty">اتصال Worker یا API هنوز کامل نشده است.</div>';
+  const status=$('workspaceAgentStatus');if(status)status.textContent='دریافت اطلاعات Agent ناموفق بود: '+e.message;
+  const cards=$('workspaceAgentCards');if(cards)cards.innerHTML='<div class="empty">اتصال Worker یا API هنوز کامل نشده است.</div>';
  }finally{workspaceAgentBusy=false}
 }
 $('workspaceAgentRefresh')?.addEventListener('click',()=>loadWorkspaceAgent(true));
