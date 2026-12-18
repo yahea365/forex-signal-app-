@@ -395,3 +395,41 @@ def test_live_review_continues_after_tp2_and_preserves_prior_target_on_expiry(tm
     assert expired["status"] == "EXPIRED"
     assert expired["highest_target_reached"] == 1
     assert expired["targets_touched"] == [1]
+
+
+def test_live_review_does_not_inherit_or_accept_ohlc_proxy_target_hits(tmp_path, monkeypatch):
+    monkeypatch.setenv("FX_APP_DB_PATH", str(tmp_path / "proxy-separation.sqlite3"))
+    import app.workspace_agent_signal_history as history
+    importlib.reload(history)
+    now = int(time.time() * 1000)
+    issued = now - 360_000
+    history.record_workspace_agent_signals({
+        "generated_at_ms": issued,
+        "cards": [{"symbol": "EURUSD", "card_type": "SCALP", "facts": {"candidate": {
+            "candidate_id": "proxy-separation-1", "direction": "BUY", "horizon": "SCALP",
+            "entry": 1.1000, "stop_loss": 1.0990,
+            "take_profits": [1.1010, 1.1020, 1.1030], "expires_minutes": 60
+        }}}],
+        "signal_reviews": [{"signal_id": "proxy-separation-1", "status": "TP2_REACHED",
+            "highest_target_reached": 2, "targets_touched": [1, 2],
+            "method": "CLOSED_OHLC_PROXY", "terminal": False}]
+    })
+    history.review_workspace_signals_live({
+        "EURUSD": {"bid": 1.1005, "ask": 1.1006, "timestamp_ms": now}
+    }, now_ms=now)
+    review = history.get_workspace_agent_signal_history()["items"][0]["review"]
+    assert review["method"] == "LIVE_BID_ASK_QUOTE"
+    assert review["status"] == "OPEN"
+    assert review["highest_target_reached"] == 0
+    assert review["targets_touched"] == []
+    assert review["ohlc_proxy_review"]["highest_target_reached"] == 2
+
+    history.record_workspace_agent_signals({"signal_reviews": [{
+        "signal_id": "proxy-separation-1", "status": "TP3_REACHED",
+        "highest_target_reached": 3, "targets_touched": [1, 2, 3],
+        "method": "CLOSED_OHLC_PROXY", "terminal": True
+    }]})
+    review = history.get_workspace_agent_signal_history()["items"][0]["review"]
+    assert review["method"] == "LIVE_BID_ASK_QUOTE"
+    assert review["highest_target_reached"] == 0
+    assert review["targets_touched"] == []
