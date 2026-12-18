@@ -46,7 +46,7 @@ def _widen_candidate(candidate: dict[str, Any], facts: dict[str, Any], symbol: s
         return
     entry, stop = _number(candidate.get("entry")), _number(candidate.get("stop_loss"))
     raw_targets = candidate.get("take_profits")
-    if entry is None or stop is None or entry <= 0 or stop <= 0 or not isinstance(raw_targets, list):
+    if entry is None or stop is None or entry <= 0 or stop <= 0 or not isinstance(raw_targets, list) or not 1 <= len(raw_targets) <= 3:
         return
     targets = [_number(value) for value in raw_targets[:3]]
     if not targets or any(value is None or value <= 0 for value in targets):
