@@ -51,6 +51,8 @@ class ResearchDirectorTests(unittest.TestCase):
         self.assertEqual(result["family_decisions"]["SCALP"]["selected_candidate_id"], "SCALP_LDN")
         self.assertEqual(result["family_decisions"]["SWING"]["selected_candidate_id"], "SWING_LDN")
         self.assertEqual(result["family_decisions"]["MULTI_DAY"]["state"], "NO_VALIDATED_METHOD")
+        self.assertTrue(result["family_decisions"]["SCALP"]["automatic_shadow_selection"])
+        self.assertFalse(result["family_decisions"]["SCALP"]["human_approval_required"])
         self.assertFalse(result["family_decisions"]["SCALP"]["live_change_allowed"])
 
     def test_failed_candidate_never_becomes_selected(self):
