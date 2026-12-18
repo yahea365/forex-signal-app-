@@ -141,11 +141,16 @@ def record_workspace_agent_signals(payload: dict[str, Any]) -> dict[str, int]:
     try:
         # Keep the original creation timestamp and identity on repeated snapshots.
         for sid, item in candidates.items():
-            old = db.execute(
-                "SELECT generated_at_ms,payload_json,review_json FROM workspace_agent_signal_history "
-                "WHERE signal_id=? AND source='WORKSPACE_AGENT' AND workspace_project_id=?",
-                (sid, WORKSPACE_PROJECT_ID),
+            existing = db.execute(
+                "SELECT generated_at_ms,payload_json,review_json,source,workspace_project_id "
+                "FROM workspace_agent_signal_history WHERE signal_id=?",
+                (sid,),
             ).fetchone()
+            # A global-ID collision must never overwrite a core/other-project row.
+            if existing and (existing["source"] != "WORKSPACE_AGENT"
+                             or existing["workspace_project_id"] != WORKSPACE_PROJECT_ID):
+                continue
+            old = existing
             old_payload, old_review = {}, {}
             if old:
                 try: old_payload = json.loads(old["payload_json"])
