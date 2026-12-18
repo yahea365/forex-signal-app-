@@ -64,13 +64,13 @@ def main():
       "Do not merge with existing repository data until provenance, OHLC conventions, and overlapping-price differences are reviewed."]}
     failed=False
     for symbol,pip in SYMBOLS.items():
-        sides={};side_rows={}
+        sides={};side_rows={};symbol_failed=False
         for side in SIDES:
             path=DATA_DIR/f"{symbol}-m1-{side}-{PROBE_DATE.isoformat()}-{NEXT_DATE.isoformat()}.csv"
             if not path.exists():
                 raise FileNotFoundError(f"Expected download missing: {path}")
             rows,audit=load(path);sides[side]=audit;side_rows[side]={r["timestamp"]:r for r in rows}
-            failed |= audit["status"]!="PASS_SAMPLE_PARSE"
+            symbol_failed |= audit["status"]!="PASS_SAMPLE_PARSE"
         common=sorted(set(side_rows["bid"])&set(side_rows["ask"]))
         spreads=[];crossed=0
         for stamp in common:
@@ -82,7 +82,7 @@ def main():
           "unmatched_ask":len(side_rows["ask"])-len(common),"crossed_open_or_close":crossed,
           "median_close_spread_pips":__import__("statistics").median(spreads) if spreads else None,
           "p95_close_spread_pips":percentile(spreads,.95),
-          "status":"PASS_SAMPLE_PARSE" if common and crossed==0 and not failed else "REVIEW_REQUIRED"}
+          "status":"PASS_SAMPLE_PARSE" if common and crossed==0 and not symbol_failed else "REVIEW_REQUIRED"}
         failed |= report["symbols"][symbol]["status"]!="PASS_SAMPLE_PARSE"
     report["overall_status"]="REVIEW_REQUIRED" if failed else "PASS_SAMPLE_PARSE_ONLY"
     out=DATA_DIR/"dukascopy_probe_audit.json"
