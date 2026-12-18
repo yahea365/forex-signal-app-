@@ -245,6 +245,8 @@ class ResearchStore:
                 signals_to_review.append({
                     "signal_id": pending_id, "symbol": pending.get("symbol"),
                     "direction": pending.get("direction"), "horizon": pending.get("horizon"),
+                    "timeframe": pending.get("timeframe"),
+                    "workspace_project_id": pending.get("workspace_project_id"),
                     "entry": pending.get("entry"), "stop_loss": pending.get("stop_loss"),
                     "take_profits": pending.get("take_profits") or [],
                     "signal_created_ms": pending.get("signal_created_ms"),
@@ -260,7 +262,8 @@ class ResearchStore:
                 if not signal_id or symbol not in {"EURUSD","GBPUSD","USDJPY"} or side not in {"BUY","SELL"}:
                     continue
                 active_ids.add(signal_id)
-                timeframe=frame_by_horizon.get(horizon,"H1")
+                supplied_timeframe=str(signal.get("timeframe") or "").upper()
+                timeframe=supplied_timeframe if supplied_timeframe in {"M5","M15","H1","H4","D1"} else frame_by_horizon.get(horizon,"H1")
                 try:
                     entry=float(signal["entry"]); stop=float(signal["stop_loss"])
                     targets=[float(x) for x in signal.get("take_profits",[])]
