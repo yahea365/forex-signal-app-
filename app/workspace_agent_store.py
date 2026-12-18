@@ -245,6 +245,17 @@ def save_workspace_agent_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
                 created_ms = generated_at_ms
             if created_ms < 10**12:
                 created_ms *= 1000
+            existing_card_row = conn.execute(
+                "SELECT payload_json FROM workspace_agent_signals WHERE signal_id=?", (signal_id,)
+            ).fetchone()
+            if existing_card_row and candidate:
+                try:
+                    previous_card = json.loads(existing_card_row["payload_json"])
+                    previous_review = previous_card.get("review") if isinstance(previous_card, dict) else None
+                    if isinstance(previous_review, dict) and previous_review:
+                        stored_card["review"] = previous_review
+                except (TypeError, ValueError):
+                    pass
             encoded_card = json.dumps(stored_card, ensure_ascii=False, separators=(",", ":"))
             conn.execute("""
                 INSERT INTO workspace_agent_signals(signal_id,symbol,direction,horizon,status,first_seen_ms,last_seen_ms,payload_json)
