@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Run exactly one Workspace signal family per invocation; research-only."""
 from __future__ import annotations
-import argparse, json, hashlib, statistics
+import argparse, json, hashlib, statistics, sys
 from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/"scripts"))
 import workspace_four_family_lab as lab
 import workspace_indicator_sweep as sweep
-
-ROOT=Path(__file__).resolve().parents[1]
 OUT=ROOT/"research-artifacts"
 FAMILY_TIMEFRAME={"SCALP":"M15","SWING":"H1","MULTI_DAY":"H4","FUTURE_TURNING_POINT":"H1"}
 STRATEGIES={
