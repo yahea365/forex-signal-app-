@@ -12,9 +12,10 @@ This package is separate from the live Workspace signal path. It reads checked-i
 ## Method
 - Signals use closed bars only; entry is the next bar open.
 - Long entries use ask and exits use bid; short entries use bid and exits use ask.
+- Fully flat bid or ask bars are excluded conservatively as potentially stale/synthetic; their count is reported.
 - Stop/target same-bar ambiguity is resolved against the strategy (stop-first).
 - A small predeclared parameter grid is evaluated in three chronological walk-forward test folds.
-- Spread is represented by paired bid/ask bars. Commission, slippage and swap are sensitivity assumptions, not verified broker costs.
+- Spread is represented by paired bid/ask bars. Commission, slippage and swap are sensitivity assumptions, not verified broker costs. CSV provider provenance remains unverified.
 - Outputs include win rate, expectancy, profit factor, drawdown, trade count, and ambiguous outcomes.
 - The script does not trade; it produces research-only candidate rankings.
 
