@@ -14,7 +14,7 @@ checks = {
     "scan history loads on navigation": "if(name==='scan-history')loadScanHistory()" in JS,
     "automatic archive waits three minutes": "AUTO_SIGNAL_ARCHIVE_DELAY_MS=180000" in JS,
     "live signal cards are tagged for archive": 'data-auto-archive="true"' in JS and "archiveLiveSignalCards" in JS,
-    "signal diagnostics are wired": "function renderSignalDiagnostics" in JS and "renderSignalDiagnostics(analysis,lastAnalysisAtMs)" in JS,
+    "signal diagnostics are wired": "function renderSignalDiagnostics" in JS and "renderSignalDiagnostics(analysis,lastAnalysisAtMs)" in JS and "engine_diagnostics" in JS,
     "signal cards are viewport constrained": ".signal-card,.card,.wa-signal-ticket{width:100%;overflow:hidden" in CSS,
     "small-screen signal grid collapses": "@media(max-width:520px)" in CSS and ".signal-grid{grid-template-columns:minmax(0,1fr)}" in CSS,
 }
