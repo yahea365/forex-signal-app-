@@ -66,7 +66,9 @@ jobs:
         run: python scripts/workspace_statistical_validation.py
       - name: Apply conservative cross-cost robustness gate
         run: python scripts/workspace_robustness_gate.py
-      - name: Measure signal-frequency versus quality frontier\n        run: python scripts/workspace_signal_frequency_frontier.py\n      - name: Run focused family — SCALP
+      - name: Measure signal-frequency versus quality frontier
+        run: python scripts/workspace_signal_frequency_frontier.py
+      - name: Run focused family — SCALP
         run: python scripts/workspace_family_first_runner.py --family SCALP
       - name: Run focused family — SWING
         run: python scripts/workspace_family_first_runner.py --family SWING
@@ -90,7 +92,8 @@ jobs:
             research-artifacts/family_scalp_research.json
             research-artifacts/family_swing_research.json
             research-artifacts/family_multi_day_research.json
-            research-artifacts/family_future_turning_point_research.json\n            research-artifacts/signal_frequency_frontier.json
+            research-artifacts/family_future_turning_point_research.json
+            research-artifacts/signal_frequency_frontier.json
           if-no-files-found: error
           retention-days: 30
 
