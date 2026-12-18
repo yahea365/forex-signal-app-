@@ -13,7 +13,9 @@ on:
       - "app/quant_lab/forward_ledger.py"
       - "app/quant_lab/predictive_models.py"
       - "scripts/replay_four_family_shadow.py"
+      - "scripts/analyze_four_family_exit_geometry.py"
       - "tests/test_four_family_shadow_replay.py"
+      - "tests/test_four_family_exit_geometry.py"
       - "tests/test_market_structure_shadow.py"
       - "tests/test_quant_auto_signal_history.py"
       - "tests/test_quant_meta_controller.py"
@@ -52,11 +54,15 @@ jobs:
         run: python -m pytest -q --disable-warnings --maxfail=1 -k 'not test_quant_bundle_version_is_bumped_for_engine_repair_release and not test_mobile_ui_displays_release_140_not_137'
       - name: Run causal BID ASK shadow replay
         run: python scripts/replay_four_family_shadow.py --history-dir history --output artifacts/four_family_shadow_replay.json
+      - name: Run shadow exit geometry diagnostics
+        run: python scripts/analyze_four_family_exit_geometry.py --replay artifacts/four_family_shadow_replay.json --history-dir history --output artifacts/exit_geometry_diagnostics.json
       - name: Upload reproducible replay report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: elia-quant-four-family-shadow-replay
-          path: artifacts/four_family_shadow_replay.json
+          path: |
+            artifacts/four_family_shadow_replay.json
+            artifacts/exit_geometry_diagnostics.json
           if-no-files-found: warn
           retention-days: 30
