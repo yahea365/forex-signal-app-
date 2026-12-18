@@ -210,3 +210,35 @@ def test_workspace_history_does_not_count_partial_tp_as_full_win(tmp_path, monke
     assert p["pending"] == 0
     assert p["partial_stop"] == 1
     assert p["sl"] == 1
+
+def test_workspace_history_backfills_retained_legacy_snapshots(tmp_path, monkeypatch):
+    monkeypatch.setenv("FX_APP_DB_PATH", str(tmp_path / "history.sqlite3"))
+    import app.workspace_agent_signal_history as history
+    importlib.reload(history)
+    db = history._connect()
+    old = int(time.time() * 1000) - 240_000
+    payload = {"generated_at_ms": old, "cards": [{
+        "symbol": "EURUSD", "card_type": "SCALP", "evidence_state": "RESEARCH_ONLY",
+        "decision": "OBSERVE_ONLY", "facts": {"candidate": {
+            "candidate_id": "demo:legacy-snapshot-1", "direction": "BUY",
+            "horizon": "SCALP", "entry": 1.1, "stop_loss": 1.099,
+            "take_profits": [1.101, 1.102, 1.103], "source_candle_ts": old
+        }}
+    }]}
+    db.execute("""CREATE TABLE workspace_agent_snapshots(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL,
+        generated_at_ms INTEGER NOT NULL, received_at_ms INTEGER NOT NULL,
+        status TEXT NOT NULL, cards_json TEXT NOT NULL, payload_json TEXT NOT NULL
+    )""")
+    db.execute("INSERT INTO workspace_agent_snapshots(run_id,generated_at_ms,received_at_ms,status,cards_json,payload_json) VALUES(1,?,?,?,?,?)",
+        (old, old, "COMPLETED", json.dumps(payload["cards"]), json.dumps(payload)))
+    db.commit()
+    db.close()
+    result = history.get_workspace_agent_signal_history()
+    assert result["count"] == 1
+    item = result["items"][0]
+    assert item["signal_id"] == "demo:legacy-snapshot-1"
+    assert item["source"] == "WORKSPACE_AGENT"
+    assert item["generated_at_ms"] == old
+    assert item["performance_eligible"] is False
+    assert history.get_workspace_agent_signal_history()["count"] == 1
