@@ -66,10 +66,11 @@ def rsi_wilder(values,n=14):
         out[i]=value(avg_gain,avg_loss)
     return out
 
-def adx(rows,n=14):
+def directional_movement(rows,n=14):
+    """Wilder +DI/-DI and ADX; all values are causal and aligned to the current bar."""
     length=len(rows)
-    out=[None]*length
-    if length<=2*n:return out
+    adx_values=[None]*length;plus_di=[None]*length;minus_di=[None]*length
+    if length<=2*n:return adx_values,plus_di,minus_di
     plus=[0.0]*length;minus=[0.0]*length;tr=[0.0]*length
     for i in range(1,length):
         up=rows[i]["high"]-rows[i-1]["high"]
@@ -81,7 +82,6 @@ def adx(rows,n=14):
                   abs(rows[i]["low"]-rows[i-1]["close"]))
     def wilder_sum(values):
         smoothed=[None]*length
-        if length<=n:return smoothed
         current=sum(values[1:n+1])
         smoothed[n]=current
         for i in range(n+1,length):
@@ -93,16 +93,20 @@ def adx(rows,n=14):
     for i in range(n,length):
         if tr_s[i] is None or tr_s[i]<=0:continue
         pdi=100.0*plus_s[i]/tr_s[i];mdi=100.0*minus_s[i]/tr_s[i]
+        plus_di[i]=pdi;minus_di[i]=mdi
         dx[i]=100.0*abs(pdi-mdi)/(pdi+mdi) if pdi+mdi>0 else 0.0
     first=2*n-1
     initial=[x for x in dx[n:first+1] if x is not None]
-    if len(initial)<n:return out
-    current=sum(initial)/n;out[first]=current
+    if len(initial)<n:return adx_values,plus_di,minus_di
+    current=sum(initial)/n;adx_values[first]=current
     for i in range(first+1,length):
         if dx[i] is not None:
             current=(current*(n-1)+dx[i])/n
-            out[i]=current
-    return out
+            adx_values[i]=current
+    return adx_values,plus_di,minus_di
+
+def adx(rows,n=14):
+    return directional_movement(rows,n)[0]
 
 def stochastic(rows,n=14,smooth=3):
  k=[None]*len(rows);d=[None]*len(rows)
@@ -163,7 +167,7 @@ def signals(pairs,family,strategy,params):
  h=[x["high"] for x in bid];lo=[x["low"] for x in bid]
  n=len(c);sig=[0]*n;atr=atr_wilder(bid,14)
  ef=lab.ema(c,params.get("fast",9));es=lab.ema(c,params.get("slow",21));trend=lab.ema(c,params.get("trend",200))
- rr=rsi_wilder(c,14);ml,ms=macd(c);adxv=adx(bid);sk,sd=stochastic(bid)
+ rr=rsi_wilder(c,14);ml,ms=macd(c);adxv,pdi,mdi=directional_movement(bid);sk,sd=stochastic(bid)
  mid=sma(c,20);dev=std(c,20);upper=[None if m is None or z is None else m+2*z for m,z in zip(mid,dev)];lower=[None if m is None or z is None else m-2*z for m,z in zip(mid,dev)]
  tenkan,kijun,span_a,span_b=ichimoku(bid)
  macd_hist=[None if x is None or y is None else x-y for x,y in zip(ml,ms)]
@@ -194,14 +198,8 @@ def signals(pairs,family,strategy,params):
    if sk[i] is not None and sd[i] is not None and sk[i-1] is not None and sd[i-1] is not None and sk[i]>sd[i] and sk[i-1]<=sd[i-1] and sk[i]<25 and uptrend:side=1
    elif sk[i] is not None and sd[i] is not None and sk[i-1] is not None and sd[i-1] is not None and sk[i]<sd[i] and sk[i-1]>=sd[i-1] and sk[i]>75 and downtrend:side=-1
   elif strategy=="ADX_DI_TREND":
-   # DI direction from recent high/low directional expansion, ADX acts only as strength gate.
-   up=dn=0.0
-   for j in range(i-13,i+1):
-    upmove=h[j]-h[j-1];downmove=lo[j-1]-lo[j]
-    up+=upmove if upmove>downmove and upmove>0 else 0.0
-    dn+=downmove if downmove>upmove and downmove>0 else 0.0
-   if (adxv[i] or 0)>=params.get("adx_min",25) and up>dn and uptrend:side=1
-   elif (adxv[i] or 0)>=params.get("adx_min",25) and dn>up and downtrend:side=-1
+   if adxv[i] is not None and pdi[i] is not None and mdi[i] is not None and adxv[i]>=params.get("adx_min",25) and pdi[i]>mdi[i] and uptrend:side=1
+   elif adxv[i] is not None and pdi[i] is not None and mdi[i] is not None and adxv[i]>=params.get("adx_min",25) and mdi[i]>pdi[i] and downtrend:side=-1
   elif strategy=="PRICE_BREAKOUT":
    hi=max(h[i-look:i]);ll=min(lo[i-look:i])
    if c[i]>hi and uptrend:side=1
