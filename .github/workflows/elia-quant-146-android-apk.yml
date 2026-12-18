@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - fix/elia-quant-146-market-feed-agent-null-20261218
+      - fix/elia-quant-146-workspace-tp-sl-only-20261218-v2
     paths:
       - "app/quant_lab/mobile/**"
       - "android-offline-shell/**"
@@ -26,7 +27,7 @@ jobs:
       FX_ANDROID_API_BASE_URL: https://elia-quant-1-3-7-staging-production.up.railway.app
       FX_ANDROID_APPLICATION_ID: app.elia.quant
       FX_ANDROID_VERSION_NAME: "1.4.6"
-      FX_ANDROID_VERSION_CODE: "29"
+      FX_ANDROID_VERSION_CODE: "30"
     steps:
       - name: Checkout exact source commit
         uses: actions/checkout@v4

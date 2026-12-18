@@ -60,6 +60,7 @@ from provider_control_plane_steps1111_1260 import ProviderControlPlane  # noqa: 
 from request_throttle import SlidingWindowLimiter  # noqa: E402
 from durable_request_throttle import SQLiteSlidingWindowLimiter  # noqa: E402
 from workspace_agent_store import save_workspace_agent_snapshot, get_workspace_agent_snapshot, get_workspace_agent_history  # noqa: E402
+from workspace_tp_sl_overlay import apply_workspace_tp_sl_overlay  # noqa: E402
 from workspace_agent_signal_history import (record_workspace_agent_signals, get_workspace_agent_signal_history, get_workspace_agent_signal_performance, review_workspace_signals_live)  # noqa: E402
 
 app = FastAPI(title="FX Market Analyst API", version="0.1.0", docs_url="/api/docs")
@@ -2034,8 +2035,11 @@ def research_agent_ingest(payload: dict, request: Request):
     if getattr(request.state, "auth_role", None) != "research_ingest_only":
         raise HTTPException(status_code=401, detail="Workspace Agent ingest authentication required.")
     try:
-        result = save_workspace_agent_snapshot(payload)
-        history_result = record_workspace_agent_signals(payload)
+        # Apply the widen-only overlay only to Workspace cards, then persist the same values
+        # to the live Workspace snapshot and its separate history ledger.
+        workspace_payload = apply_workspace_tp_sl_overlay(payload)
+        result = save_workspace_agent_snapshot(workspace_payload)
+        history_result = record_workspace_agent_signals(workspace_payload)
     except (TypeError, ValueError, OverflowError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)[:180])
     return {"ok": True, **result, "history": history_result, "source": "ELIA_WORKSPACE_AGENT", "execution_enabled": False}

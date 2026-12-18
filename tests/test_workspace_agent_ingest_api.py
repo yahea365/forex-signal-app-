@@ -213,3 +213,39 @@ def test_workspace_agent_history_route_requires_and_accepts_authenticated_user(t
     assert response.json()["signals"] == []
     assert response.json()["protection_alerts"] == []
     assert response.json()["execution_enabled"] is False
+
+
+def test_workspace_ingest_widens_candidate_for_live_cards_and_history(tmp_path, monkeypatch):
+    configure_ingest(tmp_path, monkeypatch)
+    issued = int(time.time() * 1000) - 360_000
+    cards = cards_for()
+    cards[0]["facts"]["candidate"] = {
+        "candidate_id": "workspace-tp-sl-1",
+        "direction": "BUY",
+        "horizon": "SCALP",
+        "generated_at_ms": issued,
+        "entry": 1.10000,
+        "stop_loss": 1.09950,
+        "take_profits": [1.10040, 1.10080, 1.10120],
+    }
+    cards[0]["facts"]["atr14"] = 0.00080
+    response = client.post(
+        "/api/quant/research-agent/ingest",
+        json={"run_id": 45, "generated_at_ms": issued, "status": "COMPLETED",
+              "cards": cards, "execution_enabled": False},
+        headers={"X-Elia-Research-Ingest": "workspace-ingest-secret"},
+    )
+    assert response.status_code == 200
+    assert response.json()["history"]["upserted"] == 1
+
+    live = client.get("/api/quant/research-agent/cards").json()
+    candidate = live["cards"][0]["facts"]["candidate"]
+    assert candidate["stop_loss"] < 1.09950
+    assert candidate["take_profits"][0] > 1.10040
+    assert candidate["tp_sl_adjustment"]["scope"] == "WORKSPACE_AGENT_ONLY"
+
+    from workspace_agent_signal_history import get_workspace_agent_signal_history
+    history = get_workspace_agent_signal_history(limit=20)
+    archived = next(item for item in history["items"] if item["signal_id"] == "workspace-tp-sl-1")
+    assert archived["stop_loss"] == candidate["stop_loss"]
+    assert archived["take_profits"] == candidate["take_profits"]
