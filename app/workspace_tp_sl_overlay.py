@@ -56,6 +56,12 @@ def _widen_candidate(candidate: dict[str, Any], facts: dict[str, Any],
     if not targets or any(value is None or value <= 0 for value in targets[:3]):
         return candidate
     targets = [float(value) for value in targets[:3]]
+    if direction == "BUY":
+        if stop >= entry or any(value <= entry for value in targets) or targets != sorted(targets):
+            return candidate
+    else:
+        if stop <= entry or any(value >= entry for value in targets) or targets != sorted(targets, reverse=True):
+            return candidate
     atr = _first_number(candidate.get("atr14"), facts.get("atr14"), facts.get("atr"))
     if atr is None:
         return candidate
