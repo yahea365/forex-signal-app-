@@ -21,6 +21,24 @@ class IndicatorSweepTests(unittest.TestCase):
   self.assertTrue(any(x is not None for x in a))
   self.assertTrue(all(0<=x<=100 for x in k if x is not None))
   self.assertTrue(all(0<=x<=100 for x in d if x is not None))
+ def test_wilder_rsi_and_atr_warmup_and_smoothing(self):
+  values=[float(i) for i in range(30)]
+  r=sweep.rsi_wilder(values,14)
+  self.assertIsNone(r[13]);self.assertEqual(r[14],100.0)
+  rows=[{"high":1.01,"low":.99,"close":1.0} for _ in range(15)]
+  rows[14]={"high":1.02,"low":.98,"close":1.0}
+  a=sweep.atr_wilder(rows,14)
+  self.assertIsNone(a[12]);self.assertAlmostEqual(a[13],.02)
+  self.assertAlmostEqual(a[14],(.02*13+.04)/14)
+ def test_wilder_adx_has_expected_warmup(self):
+  rows=[]
+  for i in range(40):
+   close=1+i*.001
+   rows.append({"high":close+.001,"low":close-.001,"close":close})
+  values=sweep.adx(rows,14)
+  self.assertTrue(all(x is None for x in values[:27]))
+  self.assertIsNotNone(values[27])
+  self.assertTrue(0<=values[27]<=100)
  def test_ichimoku_warmup_and_span_calculation(self):
   rows=[]
   for i in range(60):
