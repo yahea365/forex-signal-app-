@@ -6,6 +6,7 @@ create, update, or execute ELIA QUANT trading signals.
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import sqlite3
 import time
@@ -200,6 +201,59 @@ def save_workspace_agent_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
                     symbol=excluded.symbol,direction=excluded.direction,horizon=excluded.horizon,
                     status=excluded.status,last_seen_ms=excluded.last_seen_ms,payload_json=excluded.payload_json
                 """,(signal_id,symbol,direction,horizon,meta_state,generated_at_ms,generated_at_ms,encoded_signal))
+        # Persist every Workspace research card, including observation-only turning-point
+        # cards without an executable entry. Stable identities prevent each 25s snapshot
+        # from creating duplicate history rows.
+        for card in clean:
+            facts = card.get("facts") if isinstance(card.get("facts"), dict) else {}
+            candidate = facts.get("candidate") if isinstance(facts.get("candidate"), dict) else {}
+            symbol = str(card.get("symbol") or "").upper()
+            card_type = str(card.get("card_type") or "").upper()
+            horizon = "REVERSAL" if card_type == "FUTURE_TURNING_POINT" else card_type
+            direction = str(candidate.get("direction") or facts.get("direction") or "").upper()
+            if direction not in {"BUY", "SELL"}:
+                direction = "UNKNOWN"
+            candidate_id = str(candidate.get("candidate_id") or candidate.get("signal_id") or candidate.get("id") or "").strip()
+            if candidate_id:
+                signal_id = candidate_id
+            else:
+                identity = "|".join(str(x or "") for x in (
+                    symbol, card_type, facts.get("timeframe"), facts.get("source_candle_ts"),
+                    facts.get("last_close"), facts.get("trend"), facts.get("recent_support_zone_low"),
+                    facts.get("recent_resistance_zone_high"),
+                ))
+                signal_id = "workspace-observation:" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:32]
+            if not signal_id or symbol not in ALLOWED_SYMBOLS or horizon not in {"SCALP", "SWING", "MULTI_DAY", "REVERSAL"}:
+                continue
+            stored_card = {
+                **card, "signal_id": signal_id, "symbol": symbol, "direction": direction,
+                "horizon": horizon, "card_type": card_type,
+                "engine_id": str(candidate.get("engine_id") or candidate.get("engine") or card_type),
+                "signal_created_ms": candidate.get("signal_created_ms") or candidate.get("generated_at_ms") or generated_at_ms,
+                "entry": candidate.get("entry"), "stop_loss": candidate.get("stop_loss"),
+                "take_profits": candidate.get("take_profits") if isinstance(candidate.get("take_profits"), list) else [],
+                "meta_state": "RESEARCH_ONLY", "evidence_state": "RESEARCH_ONLY",
+                "decision": "OBSERVE_ONLY",
+                "review": {"status": "OBSERVATION_ONLY", "terminal": True,
+                           "note": "این کارت مشاهده پژوهشی است؛ سطوح ورود/حدضرر/اهداف معتبر برای ارزیابی TP/SL ندارد."}
+                    if not candidate else {},
+                "execution_enabled": False,
+            }
+            try:
+                created_ms = int(stored_card["signal_created_ms"] or generated_at_ms)
+            except (TypeError, ValueError, OverflowError):
+                created_ms = generated_at_ms
+            if created_ms < 10**12:
+                created_ms *= 1000
+            encoded_card = json.dumps(stored_card, ensure_ascii=False, separators=(",", ":"))
+            conn.execute("""
+                INSERT INTO workspace_agent_signals(signal_id,symbol,direction,horizon,status,first_seen_ms,last_seen_ms,payload_json)
+                VALUES(?,?,?,?,?,?,?,?)
+                ON CONFLICT(signal_id) DO UPDATE SET
+                  symbol=excluded.symbol,direction=excluded.direction,horizon=excluded.horizon,
+                  status='RESEARCH_ONLY',last_seen_ms=excluded.last_seen_ms,payload_json=excluded.payload_json
+            """, (signal_id, symbol, direction, horizon, "RESEARCH_ONLY", created_ms, generated_at_ms, encoded_card))
+
         # Persist Workspace Agent research candidates as reviewable signal history.
         # They remain non-executable and are separate from ELIA QUANT core signals.
         for candidate in protection_alerts:
