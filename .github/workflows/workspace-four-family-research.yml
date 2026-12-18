@@ -8,6 +8,8 @@ on:
       - "scripts/workspace_four_family_lab.py"
       - "scripts/workspace_indicator_sweep.py"
       - "scripts/workspace_robustness_gate.py"
+      - "scripts/workspace_history_quality_audit.py"
+      - "tests/test_workspace_history_quality_audit.py"
       - "tests/test_workspace_four_family_lab.py"
       - "tests/test_workspace_indicator_sweep.py"
       - "tests/test_workspace_robustness_gate.py"
@@ -25,10 +27,10 @@ jobs:
         with:
           python-version: "3.12"
       - name: Compile isolated research code
-        run: python -m compileall -q scripts/workspace_four_family_lab.py scripts/workspace_indicator_sweep.py scripts/workspace_robustness_gate.py tests/test_workspace_four_family_lab.py tests/test_workspace_indicator_sweep.py tests/test_workspace_robustness_gate.py
+        run: python -m compileall -q scripts/workspace_four_family_lab.py scripts/workspace_indicator_sweep.py scripts/workspace_robustness_gate.py scripts/workspace_history_quality_audit.py tests/test_workspace_history_quality_audit.py tests/test_workspace_four_family_lab.py tests/test_workspace_indicator_sweep.py tests/test_workspace_robustness_gate.py
       - name: Run unit tests
-        run: python -m unittest discover -s tests -p "test_workspace_four_family_lab.py" -v && python -m unittest discover -s tests -p "test_workspace_indicator_sweep.py" -v && python -m unittest discover -s tests -p "test_workspace_robustness_gate.py" -v
-      - name: Run baseline historical experiments
+        run: python -m unittest discover -s tests -p "test_workspace_four_family_lab.py" -v && python -m unittest discover -s tests -p "test_workspace_indicator_sweep.py" -v && python -m unittest discover -s tests -p "test_workspace_robustness_gate.py" -v && python -m unittest discover -s tests -p "test_workspace_history_quality_audit.py" -v
+      - name: Audit raw paired history quality\n        run: python scripts/workspace_history_quality_audit.py\n      - name: Run baseline historical experiments
         run: python scripts/workspace_four_family_lab.py
       - name: Run expanded indicator and price-action sweep
         run: python scripts/workspace_indicator_sweep.py
@@ -41,6 +43,6 @@ jobs:
           path: |
             research-artifacts/four_family_research_report.json
             research-artifacts/indicator_sweep_report.json
-            research-artifacts/robustness_gate_report.json
+            research-artifacts/robustness_gate_report.json\n            research-artifacts/raw_history_quality_audit.json
           if-no-files-found: error
           retention-days: 30
