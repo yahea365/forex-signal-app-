@@ -72,3 +72,28 @@ def test_shadow_uses_distinct_horizons_for_scalp_swing_and_multi_day():
     assert reviews[1]["analysis_timeframes"] == ["H1", "H4"]
     assert reviews[2]["analysis_timeframes"] == ["H4", "D1"]
     assert all(item["signal_modified"] is False for item in reviews)
+
+
+def test_shadow_covers_all_four_signal_families_including_reversal():
+    candidates = [
+        {"cycle": "SCALP", "direction": "BUY", "entry": 1.12},
+        {"cycle": "SWING", "direction": "SELL", "entry": 1.12},
+        {"cycle": "MULTI_DAY", "direction": "BUY", "entry": 1.12},
+        {"cycle": "REVERSAL", "direction": "SELL", "entry": 1.12},
+    ]
+    rows = {timeframe: _bars() for timeframe in ("M5", "M15", "H1", "H4", "D1")}
+    result = analyze_market_structure_shadow(rows, candidates, {})
+    assert result["signal_families"] == ["SCALP", "SWING", "MULTI_DAY", "REVERSAL"]
+    assert [item["cycle"] for item in result["opportunity_scan"]] == [
+        "SCALP", "SWING", "MULTI_DAY", "REVERSAL"
+    ]
+    assert [item["analysis_timeframes"] for item in result["candidate_reviews"]] == [
+        ["M5", "M15", "H1"],
+        ["H1", "H4"],
+        ["H4", "D1"],
+        ["M15", "H1", "H4"],
+    ]
+    assert all(item["is_live_signal"] is False for item in result["opportunity_scan"])
+    assert all(item["is_win_probability"] is False for item in result["opportunity_scan"])
+    assert all(item["is_filter"] is False for item in result["opportunity_scan"])
+    assert all(item["signal_modified"] is False for item in result["candidate_reviews"])
