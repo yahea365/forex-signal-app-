@@ -95,6 +95,9 @@ def build_daily_audit(
         if signal_id:
             seen.add(signal_id)
         family = _family(item)
+        if family not in FAMILIES:
+            excluded += 1
+            continue
         status = str(item.get("status") or (item.get("review") or {}).get("status") or "UNKNOWN")
         highest = item.get("highest_target_reached", 0)
         try:
