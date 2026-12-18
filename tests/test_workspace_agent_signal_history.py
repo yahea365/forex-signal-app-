@@ -210,3 +210,23 @@ def test_workspace_history_does_not_count_partial_tp_as_full_win(tmp_path, monke
     assert p["pending"] == 0
     assert p["partial_stop"] == 1
     assert p["sl"] == 1
+
+
+def test_history_includes_fresh_workspace_cards_before_three_minute_archive(tmp_path, monkeypatch):
+    monkeypatch.setenv("FX_APP_DB_PATH", str(tmp_path / "history.sqlite3"))
+    import app.workspace_agent_signal_history as history
+    importlib.reload(history)
+    fresh = int(time.time() * 1000) - 30_000
+    history.record_workspace_agent_signals({"generated_at_ms": fresh, "cards": [{
+        "symbol": "EURUSD", "card_type": "SCALP", "facts": {"candidate": {
+            "candidate_id": "demo:fresh-history", "direction": "BUY", "horizon": "SCALP",
+            "entry": 1.1, "stop_loss": 1.099, "take_profits": [1.101, 1.102, 1.103]
+        }}
+    }]})
+    result = history.get_workspace_agent_signal_history()
+    assert result["count"] == 1
+    item = result["items"][0]
+    assert item["signal_id"] == "demo:fresh-history"
+    assert item["archive_state"] == "ACTIVE"
+    assert item["archived_at_ms"] is None
+    assert item["review"].get("status") in (None, "PENDING_REVIEW")
