@@ -33,7 +33,7 @@ from signal_engine_v2 import swing_risk_monitor  # noqa: E402
 from signal_engine_v1 import validate_bars, DataError  # noqa: E402
 from audit_store import record_scan, get_signal_history, get_scan_history, get_daily_signal_audit, get_recent_signal_events  # noqa: E402
 from workspace_agent_store import save_workspace_agent_snapshot, get_workspace_agent_snapshot  # noqa: E402
-from workspace_agent_signal_history import record_workspace_agent_signals, get_workspace_agent_signal_history  # noqa: E402
+from workspace_agent_signal_history import (record_workspace_agent_signals, get_workspace_agent_signal_history, get_workspace_agent_signal_performance)  # noqa: E402
 from tiingo_fx_stream import TiingoFxStream  # noqa: E402
 from tiingo_fx_adapter import TiingoError  # noqa: E402
 from tiingo_candle_manager import TiingoCandleManager  # noqa: E402
@@ -1823,6 +1823,14 @@ def research_agent_signal_history(limit: int = 100, symbol: str | None = None):
         return get_workspace_agent_signal_history(limit, symbol)
     except (TypeError, ValueError, OverflowError):
         raise HTTPException(status_code=400, detail="پارامترهای تاریخچه نامعتبر است.")
+
+@app.get("/api/quant/research-agent/performance")
+def research_agent_signal_performance():
+    """Workspace-only performance; unvalidated research/test candidates are excluded."""
+    try:
+        return get_workspace_agent_signal_performance()
+    except (TypeError, ValueError, OverflowError):
+        raise HTTPException(status_code=400, detail="گزارش عملکرد Workspace در دسترس نیست.")
 
 
 @app.get("/api/candles")
