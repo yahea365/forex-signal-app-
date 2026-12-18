@@ -249,12 +249,12 @@ def get_workspace_agent_signal_history(limit: int = 100, symbol: str | None = No
         )
         if symbol:
             rows = db.execute(
-                "SELECT * FROM workspace_agent_signal_history WHERE workspace_project_id=? AND source='WORKSPACE_AGENT' AND symbol=? AND archived_at_ms IS NOT NULL ORDER BY generated_at_ms DESC LIMIT ?",
+                "SELECT * FROM workspace_agent_signal_history WHERE workspace_project_id=? AND source='WORKSPACE_AGENT' AND symbol=? ORDER BY generated_at_ms DESC LIMIT ?",
                 (WORKSPACE_PROJECT_ID, symbol.upper(), limit),
             ).fetchall()
         else:
             rows = db.execute(
-                "SELECT * FROM workspace_agent_signal_history WHERE workspace_project_id=? AND source='WORKSPACE_AGENT' AND archived_at_ms IS NOT NULL ORDER BY generated_at_ms DESC LIMIT ?",
+                "SELECT * FROM workspace_agent_signal_history WHERE workspace_project_id=? AND source='WORKSPACE_AGENT' ORDER BY generated_at_ms DESC LIMIT ?",
                 (WORKSPACE_PROJECT_ID, limit),
             ).fetchall()
         db.commit()
@@ -268,7 +268,7 @@ def get_workspace_agent_signal_history(limit: int = 100, symbol: str | None = No
                 **item, "signal_id": row["signal_id"], "symbol": row["symbol"],
                 "direction": row["direction"], "generated_at_ms": row["generated_at_ms"],
                 "workspace_project_id": row["workspace_project_id"], "source": row["source"],
-                "archived_at_ms": row["archived_at_ms"], "review": review,
+                "archived_at_ms": row["archived_at_ms"], "archive_state": "ARCHIVED" if row["archived_at_ms"] is not None else "ACTIVE", "review": review,
                 "outcome_status": review.get("status", "PENDING_REVIEW"),
                 "performance_eligible": bool(row["performance_eligible"]),
                 "execution_enabled": False,
