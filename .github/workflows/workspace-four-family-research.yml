@@ -6,6 +6,7 @@ on:
       - research/workspace-four-family-lab-20261218
     paths:
       - "scripts/workspace_four_family_lab.py"
+      - "tests/test_workspace_four_family_lab.py"
       - "history/**"
       - ".github/workflows/workspace-four-family-research.yml"
 jobs:
@@ -19,6 +20,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Compile isolated research code
+        run: python -m compileall -q scripts/workspace_four_family_lab.py tests/test_workspace_four_family_lab.py
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -p "test_workspace_four_family_lab.py" -v
       - name: Run isolated historical experiments
         run: python scripts/workspace_four_family_lab.py
       - name: Upload research evidence
