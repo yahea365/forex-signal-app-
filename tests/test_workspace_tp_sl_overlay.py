@@ -76,3 +76,12 @@ def test_input_payload_is_not_mutated():
     result = apply_workspace_tp_sl_overlay(data)
     assert data["cards"][0]["facts"]["candidate"]["stop_loss"] == old_stop
     assert result["cards"][0]["facts"]["candidate"]["stop_loss"] < old_stop
+
+
+def test_unsupported_more_than_three_targets_are_preserved():
+    original = candidate()
+    original["take_profits"].append(1.1020)
+    updated = apply_workspace_tp_sl_overlay(payload(original))["cards"][0]["facts"]["candidate"]
+    assert updated["stop_loss"] == original["stop_loss"]
+    assert updated["take_profits"] == original["take_profits"]
+    assert "tp_sl_adjustment" not in updated
