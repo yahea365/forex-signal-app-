@@ -11,6 +11,7 @@ class DailyAuditPersistenceTests(unittest.TestCase):
             self.assertTrue(store.claim_daily_audit("2026-12-18"))
             store.complete_daily_audit("2026-12-18", 42, {"signals_audited": 8})
             self.assertFalse(store.claim_daily_audit("2026-12-18"))
+            self.assertEqual(store.completed_daily_audit_days(), {"2026-12-18"})
 
     def test_failed_daily_audit_can_be_retried(self):
         import tempfile
