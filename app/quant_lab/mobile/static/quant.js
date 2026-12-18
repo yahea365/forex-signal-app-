@@ -385,13 +385,7 @@ function workspaceAgentPrice(value,symbol){
 function renderWorkspaceAgent(payload){
  const host=$('workspaceAgentCards'),signalHost=$('workspaceAgentSignalCards');
  const sourceCards=Array.isArray(payload?.cards)?payload.cards:[];
-  const cards=sourceCards.filter(card=>{
-   const candidate=card&&card.facts&&typeof card.facts==='object'&&card.facts.candidate&&typeof card.facts.candidate==='object'?card.facts.candidate:null;
-   if(!candidate)return false;
-   let issued=Number(candidate.generated_at_ms||candidate.signal_created_ms||candidate.created_ms||card.generated_at_ms||payload?.generated_at_ms||0);
-   if(issued>0&&issued<1e12)issued*=1000;
-   return Number.isFinite(issued)&&issued>0&&Date.now()-issued<AUTO_SIGNAL_ARCHIVE_DELAY_MS;
-  });
+  const cards=sourceCards.filter(card=>card&&card.facts&&typeof card.facts==='object'&&card.facts.candidate&&typeof card.facts.candidate==='object');
  const state=String(payload?.state||'WAIT');
  const age=payload?.age_ms==null?'—':Math.round(Number(payload.age_ms)/1000)+' ثانیه';
  $('workspaceAgentStatus').textContent='وضعیت کارت‌ها: '+state+' · چرخه: '+(payload?.run_id??'—')+' · تازگی: '+age+' · زمان تولید: '+(payload?.generated_at_ms?new Date(payload.generated_at_ms).toLocaleString('fa-IR'):'—')+' · اجرای خودکار: غیرفعال';
@@ -410,7 +404,7 @@ function renderWorkspaceAgent(payload){
  if(!cards.length){
   host.innerHTML='<div class="empty">در پنج دقیقه اخیر سیگنال جدیدی از Workspace صادر نشده است؛ کارت‌های قدیمی در تاریخچه WORKSPACE بررسی می‌شوند.</div>';
  }else{
-  host.innerHTML=cards.map(card=>{
+  host.innerHTML=(cards.some(card=>{const candidate=card.facts.candidate;let issued=Number(candidate.generated_at_ms||candidate.signal_created_ms||candidate.created_ms||card.generated_at_ms||payload?.generated_at_ms||0);if(issued>0&&issued<1e12)issued*=1000;return Number.isFinite(issued)&&issued>0&&Date.now()-issued<AUTO_SIGNAL_ARCHIVE_DELAY_MS;})?'':'<div class="empty">در پنج دقیقه اخیر سیگنال جدیدی از Workspace صادر نشده است؛ کارت‌های قدیمی در تاریخچه WORKSPACE بررسی می‌شوند.</div>')+cards.map(card=>{
    const f=card.facts&&typeof card.facts==='object'?card.facts:{};
    const symbol=String(card.symbol||'—'),kind=String(card.card_type||'—');
    const trend=f.trend||f.momentum||f.setup||'نامشخص';
