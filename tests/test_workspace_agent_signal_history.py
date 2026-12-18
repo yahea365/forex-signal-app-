@@ -166,6 +166,7 @@ def test_workspace_history_never_overwrites_core_row_on_id_collision(tmp_path, m
     monkeypatch.setenv("FX_APP_DB_PATH", str(path))
     import app.workspace_agent_signal_history as history
     importlib.reload(history)
+    history._connect().close()
     db = sqlite3.connect(path)
     db.execute("""INSERT INTO workspace_agent_signal_history
         (signal_id,symbol,direction,generated_at_ms,payload_json,review_json,updated_at_ms,
@@ -206,5 +207,6 @@ def test_workspace_history_does_not_count_partial_tp_as_full_win(tmp_path, monke
     assert p["tp1"] == 1
     assert p["wins"] == 0
     assert p["losses"] == 0
-    assert p["pending"] == 1
+    assert p["pending"] == 0
+    assert p["partial_stop"] == 1
     assert p["sl"] == 1
