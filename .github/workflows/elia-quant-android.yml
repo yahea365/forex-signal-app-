@@ -7,7 +7,7 @@ name: Build ELIA QUANT Android APKs
 
 on:
   push:
-    branches: [work/eu-gu-strengths-from-usdjpy-baseline, fix/elia-142-mobile-cards-history-signal-diagnostics-20261218, elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.2-news-impact-cnn-xgb-markers, elia-quant-1.3.7-audit-repairs, elia-quant-1.3.7-audit-fixes, repair/usdjpy-calculation-audit-20261212, feature/elia-quant-mt4-auto-execution, feature/elia-quant-home-quant-draw-default, design/elia-quant-account-polish, release/elia-quant-android14-staging-20261212, feature/elia-quant-entry-image-holiday-history-v2]
+    branches: [release/elia-quant-1.4.3-workspace-history-20261218, work/eu-gu-strengths-from-usdjpy-baseline, fix/elia-142-mobile-cards-history-signal-diagnostics-20261218, elia-quant-independent, elia-quant-release-1-3-0, elia-quant-1.3.1-news-dxy-banner, elia-quant-1.3.2-full-motors-reversal, elia-quant-1.3.2-news-impact-cnn-xgb-markers, elia-quant-1.3.7-audit-repairs, elia-quant-1.3.7-audit-fixes, repair/usdjpy-calculation-audit-20261212, feature/elia-quant-mt4-auto-execution, feature/elia-quant-home-quant-draw-default, design/elia-quant-account-polish, release/elia-quant-android14-staging-20261212, feature/elia-quant-entry-image-holiday-history-v2]
     paths:
       - "app/quant_lab/api.py"
       - "app/quant_lab/scalping.py"
@@ -133,7 +133,7 @@ jobs:
           gradle --no-daemon assembleOfflineDebug \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=32 -PfxVersionName=1.4.3
+            -PfxVersionCode=33 -PfxVersionName=1.4.4
 
       - name: Audit offline APK and checksum
         if: ${{ github.ref != 'refs/heads/repair/usdjpy-calculation-audit-20261212' && github.head_ref != 'repair/usdjpy-calculation-audit-20261212' && github.ref != 'refs/heads/design/elia-quant-account-polish' && github.head_ref != 'design/elia-quant-account-polish' && github.ref != 'refs/heads/release/elia-quant-android14-staging-20261212' && github.head_ref != 'release/elia-quant-android14-staging-20261212' && github.ref != 'refs/heads/feature/elia-quant-entry-image-holiday-history-v2' && github.head_ref != 'feature/elia-quant-entry-image-holiday-history-v2' && github.ref != 'refs/heads/work/eu-gu-strengths-from-usdjpy-baseline' }}
@@ -202,7 +202,7 @@ jobs:
           gradle --no-daemon assembleOnlineRelease \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=32 -PfxVersionName=1.4.3 \
+            -PfxVersionCode=33 -PfxVersionName=1.4.4 \
             -PfxApiBaseUrl="$ELIA_QUANT_ANDROID_API_BASE_URL"
 
       - name: Audit online APK and checksum
