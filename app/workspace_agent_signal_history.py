@@ -349,9 +349,13 @@ def review_workspace_signals_live(
             expiry_ms = (int(row["generated_at_ms"]) + int(expires_minutes * 60_000)
                          if expires_minutes > 0 else None)
             if expiry_ms is not None and quote_ts > expiry_ms:
+                try:
+                    expiry_highest = max(0, min(3, int(review.get("highest_target_reached") or 0)))
+                except (TypeError, ValueError, OverflowError):
+                    expiry_highest = 0
                 expired_review = {
                     **review, "status": "EXPIRED", "terminal": True,
-                    "highest_target_reached": max(0, min(3, int(review.get("highest_target_reached") or 0))),
+                    "highest_target_reached": expiry_highest,
                     "stop_loss_touched": review.get("stop_loss_touched") is True,
                     "method": "LIVE_BID_ASK_QUOTE", "quote_timestamp_ms": quote_ts,
                     "quote_age_ms": quote_age, "updated_at_ms": now,
@@ -403,8 +407,14 @@ def review_workspace_signals_live(
             touched.update(range(1, previous_highest + 1))
             highest = max(touched, default=0)
             events = list(review.get("event_sequence") or []) if isinstance(review.get("event_sequence"), list) else []
-            event_keys = {(str(x.get("event")), int(x.get("target", 0) or 0))
-                          for x in events if isinstance(x, dict)}
+            event_keys = set()
+            for event in events:
+                if not isinstance(event, dict):
+                    continue
+                try:
+                    event_keys.add((str(event.get("event")), int(event.get("target", 0) or 0)))
+                except (TypeError, ValueError, OverflowError):
+                    continue
             for index, target in enumerate(targets, start=1):
                 hit = price >= target if direction == "BUY" else price <= target
                 if hit and index not in touched:
