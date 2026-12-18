@@ -7,6 +7,7 @@ from .data_provider import EliaQuantReadOnlyClient, DataProviderError
 from .engines import run_engines
 from .market_intelligence import build_market_intelligence
 from .research_director import generate_research_hypotheses, select_methods
+from .daily_audit import build_daily_audit
 from .cards import build_workspace_cards
 from .report import build_report
 from .store import ResearchStore
@@ -205,6 +206,18 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
         for candidate_alert in candidate_alerts:
             candidate_alert["review"] = candidate_review_by_id.get(candidate_alert.get("signal_id"))
         signal_reviews.extend(candidate_reviews)
+        daily_audit = build_daily_audit(signal_reviews, timezone_name=os.getenv("WORKSPACE_AUDIT_TIMEZONE", "Europe/Berlin"))
+        daily_audit_result = {
+            "engine_id": "DAILY_FOUR_FAMILY_AUDIT",
+            "symbol": "FX_UNIVERSE",
+            "horizon": "ALL",
+            "status": "AVAILABLE",
+            "evidence_state": "RESEARCH_ONLY",
+            "decision": "AUDIT_AND_PROPOSE_IMPROVEMENTS",
+            "facts": daily_audit,
+        }
+        all_results.append(daily_audit_result)
+        store.save_engine_results(run_id, [daily_audit_result])
         protection_alerts = reversal_alerts + candidate_alerts
         store.enqueue_protection_alerts(protection_alerts)
         pending_protection_alerts = store.pending_protection_alerts(limit=36)
