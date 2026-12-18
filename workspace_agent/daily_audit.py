@@ -26,6 +26,8 @@ def _created_ms(item: dict[str, Any]) -> int | None:
 
 def _family(item: dict[str, Any]) -> str:
     horizon = str(item.get("horizon") or item.get("cycle") or "").upper()
+    if horizon == "REVERSAL":
+        return "FUTURE_TURNING_POINT"
     if horizon in FAMILIES:
         return horizon
     card_type = str(item.get("card_type") or "").upper()
