@@ -21,6 +21,9 @@ class MarketIntelligenceTests(unittest.TestCase):
         self.assertIn("donchian_20",result)
         self.assertIn("candle_anatomy",result)
         self.assertIn("confirmed_pivot_high_2bar_delay",result)
+        self.assertAlmostEqual(result["rsi14"], 100.0)
+        self.assertAlmostEqual(result["adx14"], 100.0)
+        self.assertGreater(result["atr14"], 0.0)
 
     def test_cross_asset_correlations_use_common_timestamps(self):
         eur=candles(80,1.1,0.0001)
