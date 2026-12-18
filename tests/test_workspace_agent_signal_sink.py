@@ -114,3 +114,45 @@ def test_signal_reader_rejects_stale_or_future_result():
     with pytest.raises(SignalSinkError):
         fetch_elia_quant_signals("https://elia-quant.example/api/quant/research-agent/signals",
             "secret",opener=lambda *a,**k:Response(data))
+
+
+def test_signal_reader_maps_meta_accepted_to_review_only_valid_tier():
+    data = payload()
+    data["symbols"]["USDJPY"]["signals"].append({
+        "signal_id": "accepted-review-only",
+        "engine": "SWING",
+        "direction": "BUY",
+        "entry": 155.0,
+        "stop_loss": 154.8,
+        "take_profits": [155.2, 155.4],
+        "meta_decision": {"state": "ACCEPTED", "reason_codes": [], "execution_enabled": False},
+        "execution_enabled": False,
+    })
+    result = fetch_elia_quant_signals(
+        "https://elia-quant.example/api/quant/research-agent/signals",
+        "secret",
+        opener=lambda *a, **k: Response(data),
+    )
+    accepted = next(x for x in result["signal_cards"] if x["signal_id"] == "accepted-review-only")
+    assert accepted["tier"] == "VALID"
+    assert accepted["tier_index"] == 2
+    assert accepted["execution_enabled"] is False
+    assert accepted["meta_state"] == "READY_FOR_TEAM_REVIEW"
+
+
+def test_signal_reader_does_not_promote_accepted_candidate_with_incomplete_levels():
+    data = payload()
+    data["symbols"]["USDJPY"]["signals"].append({
+        "signal_id": "accepted-without-levels",
+        "engine": "SWING",
+        "direction": "BUY",
+        "entry": 155.0,
+        "meta_decision": {"state": "ACCEPTED", "reason_codes": [], "execution_enabled": False},
+        "execution_enabled": False,
+    })
+    result = fetch_elia_quant_signals(
+        "https://elia-quant.example/api/quant/research-agent/signals",
+        "secret",
+        opener=lambda *a, **k: Response(data),
+    )
+    assert "accepted-without-levels" not in {x["signal_id"] for x in result["signal_cards"]}
