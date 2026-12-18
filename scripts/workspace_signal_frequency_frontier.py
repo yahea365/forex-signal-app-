@@ -55,7 +55,12 @@ TARGETS = {
 
 def daily_signal_counts(pairs, signals):
     """Count confirmed signal bars by UTC date; no synthetic calendar days."""
+    # Include every observed market-data day, including days with zero signals;
+    # counting active days only would inflate the reported daily frequency.
     counts = Counter()
+    for pair in pairs:
+        day = datetime.fromtimestamp(pair[0]["ts"] / 1000, tz=timezone.utc).date().isoformat()
+        counts.setdefault(day, 0)
     for i, side in enumerate(signals):
         if side:
             day = datetime.fromtimestamp(pairs[i][0]["ts"] / 1000, tz=timezone.utc).date().isoformat()
