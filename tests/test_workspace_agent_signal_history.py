@@ -93,7 +93,7 @@ def test_workspace_history_archives_after_three_minutes_with_provenance(tmp_path
     monkeypatch.setenv("ELIA_WORKSPACE_PROJECT_ID", "workspace-test")
     import app.workspace_agent_signal_history as history
     importlib.reload(history)
-    old = int(time.time() * 1000) - 240_000
+    old = int(time.time() * 1000) - 360_000
     history.record_workspace_agent_signals({"generated_at_ms": old, "cards": [{
         "symbol":"EURUSD","card_type":"SWING","facts":{"candidate":{
             "candidate_id":"demo:archive-1","direction":"BUY","horizon":"SWING",
@@ -112,7 +112,7 @@ def test_workspace_performance_excludes_research_and_counts_only_approved_worksp
     monkeypatch.setenv("FX_APP_DB_PATH", str(tmp_path / "history.sqlite3"))
     import app.workspace_agent_signal_history as history
     importlib.reload(history)
-    now = int(time.time() * 1000) - 240_000
+    now = int(time.time() * 1000) - 360_000
     payload = {"generated_at_ms": now, "cards": [
         {"symbol":"EURUSD","card_type":"SCALP","evidence_state":"RESEARCH_ONLY","decision":"OBSERVE_ONLY",
          "facts":{"candidate":{"candidate_id":"demo:research","direction":"BUY","horizon":"SCALP",
@@ -193,7 +193,7 @@ def test_workspace_history_does_not_count_partial_tp_as_full_win(tmp_path, monke
     monkeypatch.setenv("FX_APP_DB_PATH", str(tmp_path / "history.sqlite3"))
     import app.workspace_agent_signal_history as history
     importlib.reload(history)
-    old = int(time.time() * 1000) - 240_000
+    old = int(time.time() * 1000) - 360_000
     history.record_workspace_agent_signals({"generated_at_ms":old,"cards":[{
         "symbol":"EURUSD","card_type":"SCALP","evidence_state":"VALIDATED",
         "decision":"READY_FOR_TEAM_REVIEW","facts":{"candidate":{
@@ -210,3 +210,39 @@ def test_workspace_history_does_not_count_partial_tp_as_full_win(tmp_path, monke
     assert p["pending"] == 0
     assert p["partial_stop"] == 1
     assert p["sl"] == 1
+
+def test_workspace_card_is_not_archived_before_five_minutes(tmp_path, monkeypatch):
+    monkeypatch.setenv("FX_APP_DB_PATH", str(tmp_path / "history.sqlite3"))
+    import app.workspace_agent_signal_history as history
+    importlib.reload(history)
+    issued = int(time.time() * 1000) - 299_000
+    history.record_workspace_agent_signals({"generated_at_ms": issued, "cards": [{
+        "symbol": "EURUSD", "card_type": "SCALP", "facts": {"candidate": {
+            "candidate_id": "demo:five-minute-boundary", "direction": "BUY", "horizon": "SCALP",
+            "entry": 1.1, "stop_loss": 1.099, "take_profits": [1.101]}}
+    }]})
+    assert history.get_workspace_agent_signal_history()["count"] == 0
+    db = history._connect()
+    row = db.execute("SELECT archived_at_ms FROM workspace_agent_signal_history WHERE signal_id=?",
+                     ("demo:five-minute-boundary",)).fetchone()
+    db.close()
+    assert row["archived_at_ms"] is None
+
+
+def test_workspace_card_archives_at_five_minutes_and_not_core_signals(tmp_path, monkeypatch):
+    monkeypatch.setenv("FX_APP_DB_PATH", str(tmp_path / "history.sqlite3"))
+    import app.workspace_agent_signal_history as history
+    importlib.reload(history)
+    issued = int(time.time() * 1000) - 301_000
+    history.record_workspace_agent_signals({"generated_at_ms": issued, "active_signals": [{
+        "signal_id": "v4:never-workspace-history", "symbol": "EURUSD", "direction": "BUY"
+    }], "cards": [{
+        "symbol": "GBPUSD", "card_type": "SWING", "facts": {"candidate": {
+            "candidate_id": "demo:five-minute-archive", "direction": "SELL", "horizon": "SWING",
+            "entry": 1.27, "stop_loss": 1.275, "take_profits": [1.265]}}
+    }]})
+    result = history.get_workspace_agent_signal_history()
+    assert result["count"] == 1
+    assert result["items"][0]["signal_id"] == "demo:five-minute-archive"
+    assert result["items"][0]["source"] == "WORKSPACE_AGENT"
+    assert result["items"][0]["archived_at_ms"] == issued + 300_000
