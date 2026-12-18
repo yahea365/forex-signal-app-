@@ -171,7 +171,7 @@ def signals(pairs,family,strategy,params):
 
 def run():
  report={"research_only":True,"execution_enabled":False,"stage":"indicator-price-action-sweep","strategies":[],
- "methodology":"Signals use completed bars only and are entered next bar open; Bid/Ask execution spread embedded; costs are sensitivity assumptions; same-bar SL/TP worst-case stop-first; chronological walk-forward; no live signal or order side effects."}
+ "methodology":"Signals use completed bars only and are entered next bar open; Bid/Ask execution spread embedded; costs are sensitivity assumptions; same-bar SL/TP worst-case stop-first; chronological walk-forward; Ichimoku cloud is read with its 26-bar displacement; divergence pivots are emitted only after right-side confirmation; no live signal or order side effects."}
  grids={
  "SCALP":["EMA_CROSS","BB_MEAN_REVERT","BB_SQUEEZE_BREAK","STOCH_TREND","RSI_REVERSAL","RSI_DIVERGENCE","DIVERGENCE_CONFLUENCE"],
  "SWING":["EMA_PULLBACK","MACD_TREND","STOCH_TREND","ADX_DI_TREND","FIB_PULLBACK","PRICE_BREAKOUT","ICHIMOKU_TREND","DIVERGENCE_CONFLUENCE"],
@@ -198,7 +198,7 @@ def run():
        vals=[x["expectancy_pips"] for x in folds if x["expectancy_pips"] is not None]
        report["strategies"].append({"symbol":sym,"family":fam,"timeframe":tf,"strategy":strat,"param_id":f"P{pi+1}","params":p,"cost":cost["name"],"folds":folds,"trades":sum(x["trades"] for x in folds),"mean_walk_forward_expectancy":statistics.mean(vals) if vals else None,"status":"RESEARCH_ONLY"})
  report["summary"]={"count":len(report["strategies"]),"candidate_positive_all_folds":sum(1 for x in report["strategies"] if x["trades"]>=30 and x["mean_walk_forward_expectancy"] is not None and all((f["expectancy_pips"] or 0)>0 and f["trades"]>=5 for f in x["folds"])),"holdout_used":False}
- report["limitations"]=["Available source history is M15 only; SCALP cannot be honestly tested on M1/M5. Higher bars are resampled only from complete M15 intervals.","Source provider provenance and 15.6% flat-bar rate require audit.","No verified USDJPY, DXY, news timestamps, real broker commission/slippage/swap, latency or tick-volume data.","Indicator grid is exploratory and subject to multiple-testing; no operational deployment or live execution allowed."]
+ report["limitations"]=["Available source history is M15 only; SCALP cannot be honestly tested on M1/M5. Higher bars are resampled only from complete M15 intervals.","Source provider provenance and 15.6% flat-bar rate require audit.","No verified USDJPY, DXY, news timestamps, real broker commission/slippage/swap, latency or tick-volume data.","Ichimoku and pivot-confirmed RSI/MACD divergence are exploratory hypotheses, not proven edges.","Indicator grid is exploratory and subject to multiple-testing; no operational deployment or live execution allowed."]
  payload=json.dumps(report,ensure_ascii=False,indent=2);report["sha256"]=hashlib.sha256(payload.encode()).hexdigest()
  OUT.parent.mkdir(exist_ok=True);OUT.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
  print(json.dumps(report["summary"]|{"file":str(OUT),"sha256":report["sha256"]},indent=2))
