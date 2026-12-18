@@ -288,9 +288,9 @@ def get_workspace_agent_signal_performance() -> dict[str, Any]:
                 if risk > 0:
                     for idx, target_price in enumerate(targets[:3], start=1):
                         planned_rr[idx].append(abs(target_price - entry) / risk)
-                    if status == "TP3_REACHED" and len(targets) >= 3:
-                        touch_r_values.append(abs(targets[2] - entry) / risk)
-                    elif status == "STOP_LOSS":
+                    if terminal and status.startswith("TP") and highest > 0 and len(targets) >= highest:
+                        touch_r_values.append(abs(targets[highest - 1] - entry) / risk)
+                    elif terminal and status == "STOP_LOSS":
                         touch_r_values.append(-1.0)
             except (TypeError, ValueError, OverflowError):
                 pass
