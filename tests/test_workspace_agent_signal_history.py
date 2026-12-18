@@ -13,13 +13,13 @@ def test_workspace_agent_history_persists_candidate_and_review(tmp_path, monkeyp
         "cards": [{
             "symbol": "EURUSD", "card_type": "SCALP",
             "facts": {"candidate": {
-                "candidate_id": "candidate-1", "direction": "BUY", "horizon": "SCALP",
+                "candidate_id": "demo:candidate-1", "direction": "BUY", "horizon": "SCALP",
                 "entry": 1.1, "stop_loss": 1.099, "take_profits": [1.101, 1.102, 1.103],
                 "score": 72
             }}
         }],
         "signal_reviews": [{
-            "signal_id": "candidate-1", "status": "TP2_REACHED",
+            "signal_id": "demo:candidate-1", "status": "TP2_REACHED",
             "highest_target_reached": 2, "method": "CLOSED_OHLC_PROXY",
             "execution_result_confirmed": False
         }]
@@ -28,7 +28,7 @@ def test_workspace_agent_history_persists_candidate_and_review(tmp_path, monkeyp
     result = history.get_workspace_agent_signal_history()
     assert result["count"] == 1
     item = result["items"][0]
-    assert item["signal_id"] == "candidate-1"
+    assert item["signal_id"] == "demo:candidate-1"
     assert item["direction"] == "BUY"
     assert item["entry"] == 1.1
     assert item["review"]["status"] == "TP2_REACHED"
