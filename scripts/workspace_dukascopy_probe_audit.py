@@ -74,7 +74,11 @@ def compare_with_repository_m15(symbol,side,sample_rows,pip):
     import sys
     sys.path.insert(0,str(ROOT/"scripts"))
     import workspace_four_family_lab as lab
-    pair=lab.PAIRS[symbol.upper()]
+    symbol_key=symbol.upper()
+    if symbol_key not in lab.PAIRS:
+        return {"repository_file":None,"sample_m15_bars":len(aggregate_m1_to_m15(sample_rows)),
+          "overlapping_m15_bars":0,"fields":{},"status":"NO_REPOSITORY_HISTORY"}
+    pair=lab.PAIRS[symbol_key]
     file_name=pair[0] if side=="bid" else pair[1]
     repo_rows=lab.read_csv(lab.HISTORY/file_name)
     sample_bars=aggregate_m1_to_m15(sample_rows)
