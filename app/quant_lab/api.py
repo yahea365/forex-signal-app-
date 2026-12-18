@@ -981,7 +981,7 @@ def quant_diagnostics() -> dict[str, Any]:
         "artifact_sync": _artifact_sync_state,
         "trained_model_summary": training_summary,
         "ledger_db_configured": bool(os.environ.get("ELIA_QUANT_LEDGER_DB")),
-        "elia_trade_readonly_source_configured": bool(os.environ.get("ELIA_TRADE_READONLY_BASE_URL")),
+        "market_context_source_configured": bool(os.environ.get("ELIA_QUANT_OPTIONAL_MARKET_CONTEXT_URL")),
         "automatic_market_data": "read_only_GET_mirror",
         "market_polling_active": _market_refresh_task is not None and not _market_refresh_task.done(),
         "market_poll_interval_seconds": MARKET_POLL_SECONDS,
