@@ -26,10 +26,21 @@ def _parse_rows(snapshot: dict[str, Any], symbol: str) -> list[tuple[int, float,
     raw = (((snapshot.get("bars") or {}).get(symbol) or {}).get("M15"))
     if not isinstance(raw, list):
         return []
+    try:
+        now_ms = int(snapshot.get("now_ms"))
+    except (TypeError, ValueError, OverflowError):
+        return []
+    if now_ms <= 0:
+        return []
     by_ts: dict[int, tuple[int, float, float, float, float]] = {}
     for row in raw:
         try:
             ts = int(row.get("ts", row.get("timestamp")))
+            # This research forecast obeys the same closed-bar contract as the
+            # primary adapter: a provider completion flag and elapsed M15 period
+            # are both required. Missing metadata is not inferred as complete.
+            if row.get("complete") is not True or ts + 15 * 60 * 1000 > now_ms:
+                continue
             o, h, low, c = (float(row[k]) for k in ("open", "high", "low", "close"))
             if ts <= 0 or not all(isfinite(x) and x > 0 for x in (o, h, low, c)):
                 continue

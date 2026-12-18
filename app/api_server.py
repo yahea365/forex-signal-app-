@@ -6,7 +6,10 @@ from pathlib import Path
 from threading import RLock, Thread, Event
 from typing import Any
 import copy
+import hashlib
+import hmac
 import json
+import os
 import sys
 import time
 
@@ -32,6 +35,7 @@ from forecast_calibration import record_and_resolve  # noqa: E402
 from signal_engine_v2 import swing_risk_monitor  # noqa: E402
 from signal_engine_v1 import validate_bars, DataError  # noqa: E402
 from audit_store import record_scan, get_signal_history, get_scan_history, get_daily_signal_audit  # noqa: E402
+from signal_outcome_review import review_signal_outcome  # noqa: E402
 from tiingo_fx_stream import TiingoFxStream  # noqa: E402
 from tiingo_fx_adapter import TiingoError  # noqa: E402
 from tiingo_candle_manager import TiingoCandleManager  # noqa: E402
@@ -55,8 +59,11 @@ from candle_integrity_bridge_steps641_680 import audit_snapshot_candles  # noqa:
 from provider_control_plane_steps1111_1260 import ProviderControlPlane  # noqa: E402
 from request_throttle import SlidingWindowLimiter  # noqa: E402
 from durable_request_throttle import SQLiteSlidingWindowLimiter  # noqa: E402
+from workspace_agent_store import save_workspace_agent_snapshot, get_workspace_agent_snapshot, get_workspace_agent_history  # noqa: E402
+from workspace_agent_signal_history import (record_workspace_agent_signals, get_workspace_agent_signal_history, get_workspace_agent_signal_performance)  # noqa: E402
 
 app = FastAPI(title="FX Market Analyst API", version="0.1.0", docs_url="/api/docs")
+_MARKET_SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY")
 _integration_runtime = IntegrationRuntime()
 _provider_control_plane = ProviderControlPlane(env=__import__("os").environ)
 
@@ -67,12 +74,12 @@ MAX_MARKET_SNAPSHOT_BYTES = 2 * 1024 * 1024
 # Local mode is loopback-only. Production mode permits remote access only after
 # explicit host/origin/TLS/auth configuration and bearer-token validation.
 _LOCAL_HOSTNAMES = {"localhost", "127.0.0.1", "::1", "testserver", "testclient"}
-_PUBLIC_API_PATHS = {"/api/app-contract", "/api/deployment/preflight", "/api/auth/login", "/api/auth/register", "/api/forecast/data-status"}
+_PUBLIC_API_PATHS = {"/api/app-contract", "/api/deployment/preflight", "/api/auth/login", "/api/auth/register", "/api/forecast/data-status", "/api/quant/research-agent/cards"}
 _login_attempts: dict[str, list[float]] = {}
 _login_attempts_lock = RLock()
 _throttle_db = __import__("os").environ.get("FX_THROTTLE_DB_PATH", "").strip()
 _action_limiter = (SQLiteSlidingWindowLimiter(_throttle_db) if _throttle_db else SlidingWindowLimiter(max_keys=4096))
-_ACTION_LIMITS = {"/api/scan/now": (30, 60), "/api/scan/start": (6, 60), "/api/market-snapshot": (60, 60)}
+_ACTION_LIMITS = {"/api/scan/now": (30, 60), "/api/scan/start": (6, 60), "/api/market-snapshot": (60, 60), "/api/research-agent/scan": (6, 60)}
 
 def _api_reject(status: int, detail: str, headers: dict[str, str] | None = None):
     response = JSONResponse(status_code=status, content={"detail": detail}, headers=headers or {})
@@ -138,6 +145,37 @@ def _csp_connect_sources(env: dict[str, str] | None = None) -> str:
         except (ValueError, UnicodeError):
             continue
     return " ".join(sorted(approved))
+
+def _research_agent_token_valid(path: str, method: str, supplied: str,
+                                env: dict[str, str] | None = None) -> bool:
+    """A dedicated service credential is valid for one exact POST route only."""
+    source = os.environ if env is None else env
+    expected = str(source.get("ELIA_RESEARCH_AGENT_TOKEN", "")).strip()
+    return bool(path == "/api/research-agent/scan" and method.upper() == "POST"
+                and expected and supplied
+                and hmac.compare_digest(expected, str(supplied).strip()))
+
+
+def _research_agent_readonly_token_valid(path: str, method: str, supplied: str,
+                                          env: dict[str, str] | None = None) -> bool:
+    """Read-only service token is limited to market candles and context GETs."""
+    source = os.environ if env is None else env
+    expected = str(source.get("ELIA_QUANT_READONLY_TOKEN", "")).strip()
+    return bool(method.upper() == "GET"
+                and path in {"/api/market-candles", "/api/market-context"}
+                and expected and supplied
+                and hmac.compare_digest(expected, str(supplied).strip()))
+
+
+def _research_agent_ingest_token_valid(path: str, method: str, supplied: str,
+                                       env: dict[str, str] | None = None) -> bool:
+    """A separate ingest credential can write only isolated research-card snapshots."""
+    source = os.environ if env is None else env
+    expected = str(source.get("ELIA_RESEARCH_INGEST_TOKEN", "")).strip()
+    return bool(path == "/api/quant/research-agent/ingest" and method.upper() == "POST"
+                and expected and supplied
+                and hmac.compare_digest(expected, str(supplied).strip()))
+
 
 @app.middleware("http")
 async def secure_api_boundary(request: Request, call_next):
@@ -211,13 +249,32 @@ async def secure_api_boundary(request: Request, call_next):
                     response.headers["Vary"] = "Origin"
                 return response
             if path not in _PUBLIC_API_PATHS:
-                auth_header = request.headers.get("authorization", "")
-                scheme, _, token = auth_header.partition(" ")
-                claims = verify_token(token) if scheme.lower() == "bearer" and token else None
-                if not claims:
-                    return _api_reject(401, "ورود معتبر لازم است یا نشست منقضی شده است.", {"WWW-Authenticate": "Bearer"})
-                request.state.auth_user = claims.get("sub")
-                request.state.auth_role = claims.get("role", "user")
+                agent_authorized = _research_agent_token_valid(
+                    path, request.method, request.headers.get("X-Elia-Research-Agent", "")
+                )
+                readonly_authorized = _research_agent_readonly_token_valid(
+                    path, request.method, request.headers.get("X-Elia-Quant-Readonly", "")
+                )
+                ingest_authorized = _research_agent_ingest_token_valid(
+                    path, request.method, request.headers.get("X-Elia-Research-Ingest", "")
+                )
+                if agent_authorized:
+                    request.state.auth_user = "elia-forex-research-agent"
+                    request.state.auth_role = "service"
+                elif readonly_authorized:
+                    request.state.auth_user = "elia-forex-research-agent"
+                    request.state.auth_role = "read_only"
+                elif ingest_authorized:
+                    request.state.auth_user = "elia-workspace-agent-ingest"
+                    request.state.auth_role = "research_ingest_only"
+                else:
+                    auth_header = request.headers.get("authorization", "")
+                    scheme, _, token = auth_header.partition(" ")
+                    claims = verify_token(token) if scheme.lower() == "bearer" and token else None
+                    if not claims:
+                        return _api_reject(401, "ورود معتبر لازم است یا نشست منقضی شده است.", {"WWW-Authenticate": "Bearer"})
+                    request.state.auth_user = claims.get("sub")
+                    request.state.auth_role = claims.get("role", "user")
         else:
             return _api_reject(503, "حالت استقرار نامعتبر است؛ API مسدود شد.")
 
@@ -275,6 +332,7 @@ _state: dict[str, Any] = {
     "active": False,
     "snapshot": None,
     "last_scan": None,
+    "last_v3_scan": None,
     "history": [],
     "updated_at": None,
     "last_scan_error": None,
@@ -866,7 +924,18 @@ def _start_tiingo_stream() -> str:
             _tiingo_candles.start()
         except TiingoError as exc:
             return f"جریان قیمت درخواست شد؛ دریافت کندل شروع نشد: {exc}"
-    return "درخواست WebSocket قیمت و دریافت دوره‌ای کندل‌ها ارسال شد؛ تا تأیید همه ورودی‌ها وضعیت WAIT حفظ می‌شود."
+        # Tiingo's current adapter covers EURUSD/GBPUSD only. BiQuote supplies
+        # USDJPY independently; it must never overwrite the two Tiingo pairs.
+        if _biquote_fx_feed is None:
+            _biquote_fx_feed = BiQuoteFxFeed(
+                on_quote=_accept_tiingo_quote, on_candles=_accept_tiingo_candles,
+                symbols=("USDJPY",),
+            )
+        try:
+            _biquote_fx_feed.start()
+        except Exception as exc:
+            print("USDJPY BiQuote supplemental feed failed: " + type(exc).__name__)
+    return "Tiingo برای EURUSD/GBPUSD و BiQuote مستقل برای USDJPY فعال شد؛ تازگی و کیفیت هر نماد جداگانه کنترل می‌شود."
 
 
 def _stop_tiingo_stream() -> None:
@@ -1196,13 +1265,13 @@ def market_status():
     quotes = snapshot.get("quotes") if isinstance(snapshot.get("quotes"), dict) else {}
     bars_root = snapshot.get("bars") if isinstance(snapshot.get("bars"), dict) else {}
     quote_status = {}
-    for symbol in ("EURUSD", "GBPUSD"):
+    for symbol in _MARKET_SYMBOLS:
         q = quotes.get(symbol) if isinstance(quotes.get(symbol), dict) else {}
         try:
             age = now_ms - int(q.get("ts"))
             bid, ask = float(q.get("bid")), float(q.get("ask"))
             valid = bid > 0 and ask >= bid and age >= 0
-            spread = round((ask - bid) / 0.0001, 2) if valid else None
+            spread = round((ask - bid) / (0.01 if symbol.endswith("JPY") else 0.0001), 2) if valid else None
         except (TypeError, ValueError):
             age, spread, valid = None, None, False
         symbol_bars = bars_root.get(symbol) if isinstance(bars_root.get(symbol), dict) else {}
@@ -1290,7 +1359,7 @@ def providers_status():
     quotes = snapshot.get("quotes", {}) if isinstance(snapshot, dict) else {}
     now_ms = int(time.time() * 1000)
     quote_checks = {}
-    for symbol, spread_cap in (("EURUSD", 0.8), ("GBPUSD", 1.2)):
+    for symbol, spread_cap in (("EURUSD", 0.8), ("GBPUSD", 1.2), ("USDJPY", 2.0)):
         quote = quotes.get(symbol) if isinstance(quotes, dict) else None
         quote = quote if isinstance(quote, dict) else {}
         try:
@@ -1299,7 +1368,7 @@ def providers_status():
             if isinstance(ts, bool) or not isinstance(ts, int):
                 raise ValueError("timestamp")
             age_ms = now_ms - ts
-            spread_pips = round((ask - bid) / 0.0001, 2)
+            spread_pips = round((ask - bid) / (0.01 if symbol.endswith("JPY") else 0.0001), 2)
             valid = (bid > 0 and ask >= bid and age_ms >= 0 and age_ms <= 30_000
                      and isinstance(quote.get("source"), str) and bool(quote["source"].strip())
                      and spread_pips <= spread_cap)
@@ -1312,7 +1381,8 @@ def providers_status():
             "source": quote.get("source") if isinstance(quote.get("source"), str) else None,
         }
     fresh_symbols = [symbol for symbol, item in quote_checks.items() if item["fresh_and_valid"]]
-    quote_data_state = ("both_pairs_fresh" if len(fresh_symbols) == 2 else
+    quote_data_state = ("all_three_pairs_fresh" if len(fresh_symbols) == 3 else
+                        "two_pairs_fresh" if len(fresh_symbols) == 2 else
                         "one_pair_fresh" if len(fresh_symbols) == 1 else "no_fresh_quotes")
     providers = {"prices": tiingo, "dxy": dxy, "news": news}
     configured_count = sum(bool(x["configured"]) for x in providers.values())
@@ -1399,12 +1469,27 @@ def dxy_candles_data(timeframe: str = "H1"):
                 "message": f"تاریخچه DXY در دسترس نیست: {str(exc)[:140]}"}
 
 
+@app.get("/api/market-context")
+def research_agent_market_context():
+    """Expose only the latest public DXY/news market context to the read-only worker."""
+    with _lock:
+        snapshot = _state.get("snapshot")
+    snapshot = snapshot if isinstance(snapshot, dict) else {}
+    return {
+        "dxy": snapshot.get("dxy") if isinstance(snapshot.get("dxy"), dict) else {},
+        "news": snapshot.get("news") if isinstance(snapshot.get("news"), dict) else {},
+        "source": (snapshot.get("provider_status") or {}).get("context_source", "ELIA QUANT market context"),
+        "fetched_at": snapshot.get("received_at_ms") or snapshot.get("as_of_ms"),
+        "read_only": True,
+    }
+
+
 @app.get("/api/market-candles")
 def market_candles_data(symbol: str = "EURUSD", timeframe: str = "M15"):
     """Return validated closed candles for one independently selected chart."""
     symbol = symbol.upper().replace("/", "")
     timeframe = timeframe.upper()
-    if symbol not in ("EURUSD", "GBPUSD"):
+    if symbol not in _MARKET_SYMBOLS:
         raise HTTPException(status_code=400, detail="نماد پشتیبانی نمی‌شود.")
     if timeframe not in ("M5", "M15", "H1", "H4", "D1"):
         raise HTTPException(status_code=400, detail="بازه زمانی پشتیبانی نمی‌شود.")
@@ -1429,7 +1514,7 @@ def market_structure_data(symbol: str = "EURUSD", timeframe: str = "H1"):
     """Read-only pivot/ATR support and resistance from audited closed candles."""
     symbol = symbol.upper().replace("/", "")
     timeframe = timeframe.upper()
-    if symbol not in ("EURUSD", "GBPUSD"):
+    if symbol not in _MARKET_SYMBOLS:
         raise HTTPException(status_code=400, detail="نماد پشتیبانی نمی‌شود.")
     if timeframe not in ("M5", "M15", "H1", "H4", "D1"):
         raise HTTPException(status_code=400, detail="بازه زمانی پشتیبانی نمی‌شود.")
@@ -1475,12 +1560,12 @@ def readiness():
     dxy_ok, dxy_reason = validate_dxy_context(dxy, now_ms)
     news_checks = {
         symbol: evaluate_news_context(news, symbol, now_ms)
-        for symbol in ("EURUSD", "GBPUSD")
+        for symbol in _MARKET_SYMBOLS
     }
     news_ok = all(check[0] for check in news_checks.values())
 
     out = {}
-    for symbol in ("EURUSD", "GBPUSD"):
+    for symbol in _MARKET_SYMBOLS:
         quote = quotes.get(symbol) if isinstance(quotes.get(symbol), dict) else {}
         quote_blockers = []
         try:
@@ -1494,8 +1579,8 @@ def readiness():
                 quote_blockers.append("قیمت بیش از ۳۰ ثانیه قدیمی است")
             if not isinstance(quote.get("source"), str) or not quote["source"].strip():
                 quote_blockers.append("منبع قیمت مشخص نیست")
-            spread = round((ask-bid)/0.0001, 2) if bid > 0 and ask >= bid else None
-            spread_cap = {"EURUSD": 0.8, "GBPUSD": 1.2}[symbol]
+            spread = round((ask-bid)/(0.01 if symbol.endswith("JPY") else 0.0001), 2) if bid > 0 and ask >= bid else None
+            spread_cap = {"EURUSD": 0.8, "GBPUSD": 1.2, "USDJPY": 2.0}[symbol]
             if spread is not None and spread > spread_cap:
                 quote_blockers.append(f"اسپرد {spread:.2f} پیپ از سقف {spread_cap:.1f} بیشتر است")
             quote_ok = not quote_blockers
@@ -1657,7 +1742,7 @@ def market_candles(symbol: str = "EURUSD", timeframe: str = "M15", limit: int = 
     """
     symbol = symbol.upper().replace("/", "")
     timeframe = timeframe.upper()
-    if symbol not in ("EURUSD", "GBPUSD"):
+    if symbol not in _MARKET_SYMBOLS:
         raise HTTPException(status_code=400, detail="نماد پشتیبانی نمی‌شود.")
     if timeframe not in ("M5", "M15", "H1", "H4", "D1"):
         raise HTTPException(status_code=400, detail="بازه زمانی پشتیبانی نمی‌شود.")
@@ -1723,11 +1808,40 @@ def scan_now():
 @app.get("/api/results/latest")
 def latest():
     with _lock:
-        return _state["last_scan"] or {"status": "NO_SCAN", "message": "هنوز تحلیلی انجام نشده است."}
+        return (_state.get("last_v3_scan") or _state["last_scan"]
+                or {"status": "NO_SCAN", "message": "هنوز تحلیلی انجام نشده است."})
 
 @app.get("/api/history")
 def history(limit: int = 200):
     return get_signal_history(limit)
+
+@app.get("/api/history/review")
+def reviewed_history(limit: int = 200):
+    """Return signal history with conservative, read-only TP/SL candle reviews."""
+    payload = get_signal_history(limit)
+    with _lock:
+        snapshot = _state.get("snapshot")
+    bars_root = snapshot.get("bars", {}) if isinstance(snapshot, dict) else {}
+    now_ms = int(time.time() * 1000)
+    validated_cache = {}
+    timeframe_by_mode = {"SCALP": "M5", "SWING": "H1",
+                         "MULTI_DAY": "H4", "REVERSAL": "M15"}
+    for item in payload.get("items", []):
+        symbol = str(item.get("symbol") or "").upper()
+        timeframe = timeframe_by_mode.get(str(item.get("mode") or "").upper(), "M15")
+        cache_key = (symbol, timeframe)
+        if cache_key not in validated_cache:
+            symbol_bars = bars_root.get(symbol) if isinstance(bars_root, dict) else None
+            raw = symbol_bars.get(timeframe) if isinstance(symbol_bars, dict) else None
+            try:
+                validated_cache[cache_key] = validate_bars(raw, timeframe, now_ms)
+            except (DataError, TypeError, ValueError):
+                validated_cache[cache_key] = []
+        item["review"] = review_signal_outcome(item, validated_cache[cache_key], timeframe)
+    payload["review_method"] = "CLOSED_OHLC_PROXY"
+    payload["execution_result_confirmed"] = False
+    return payload
+
 
 @app.get("/api/scans")
 def scans(limit: int = 100):
@@ -1740,6 +1854,139 @@ def daily_signal_audit():
     return get_daily_signal_audit()
 
 
+def _build_v3_signal_views(result: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any]]:
+    """Create app cards and durable events only from Meta-Controller ACTIVE decisions."""
+    decisions = ((result.get("meta_governance") or {}).get("decisions") or [])
+    decision_map = {}
+    for item in decisions:
+        if isinstance(item, dict):
+            try:
+                decision_map[(str(item.get("symbol")), int(item.get("candidate_index")))] = item
+            except (TypeError, ValueError):
+                continue
+
+    cards: list[dict[str, Any]] = []
+    display_symbols: dict[str, dict[str, Any]] = {}
+    audit_symbols: dict[str, dict[str, Any]] = {}
+    for symbol, analysis in (result.get("symbols") or {}).items():
+        signals = analysis.get("signals") if isinstance(analysis, dict) else []
+        signals = signals if isinstance(signals, list) else []
+        display_modes: dict[str, Any] = {}
+        audit_modes: dict[str, Any] = {}
+        for horizon in ("SCALP", "SWING", "MULTI_DAY", "REVERSAL"):
+            candidates = []
+            for index, signal in enumerate(signals):
+                if not isinstance(signal, dict):
+                    continue
+                engine = str(signal.get("engine") or signal.get("cycle") or "").upper()
+                if engine != horizon:
+                    continue
+                decision = decision_map.get((str(symbol), index), {})
+                embedded_meta = signal.get("meta_decision") if isinstance(signal.get("meta_decision"), dict) else {}
+                if embedded_meta:
+                    decision = {**decision, "decision": embedded_meta.get("state") or decision.get("decision"),
+                                "reason_codes": embedded_meta.get("reason_codes") or decision.get("reason_codes")}
+                candidates.append((index, signal, decision))
+            active = next((item for item in candidates
+                           if str(item[2].get("decision") or "").upper() == "ACTIVE"), None)
+            selected = active or (candidates[0] if candidates else None)
+            if selected is None:
+                display_modes[horizon] = {
+                    "status": "WAIT", "side": "WAIT", "reason": "موتور برای این افق سیگنال قابل ارزیابی تولید نکرد.",
+                    "score": None, "entry": None, "stop_loss": None, "take_profits": [],
+                    "meta_state": "NO_CANDIDATE", "execution_enabled": False,
+                }
+                audit_modes[horizon] = {"status": "WAIT", "side": "WAIT"}
+                continue
+            index, signal, decision = selected
+            meta_state = str(decision.get("decision") or decision.get("state") or "REVIEW").upper()
+            is_active = meta_state == "ACTIVE"
+            precision = 3 if str(symbol).endswith("JPY") else 5
+            def normalized_price(value):
+                try:
+                    number = float(value)
+                    return round(number, precision) if __import__("math").isfinite(number) and number > 0 else None
+                except (TypeError, ValueError, OverflowError):
+                    return None
+            entry = normalized_price(signal.get("entry"))
+            stop = normalized_price(signal.get("stop_loss"))
+            targets = [normalized_price(value) for value in (signal.get("take_profits") or [])]
+            targets = [value for value in targets if value is not None]
+            side = str(signal.get("direction") or "WAIT").upper()
+            source_bar = signal.get("signal_candle_ts") or signal.get("trigger_candle_ts")
+            identity = {
+                "symbol": symbol, "horizon": horizon, "side": side,
+                # One signal per closed trigger candle: moving entry/SL quotes
+                # during the same setup must not create repeated Telegram alerts.
+                "source_bar": source_bar,
+            }
+            if source_bar is None:
+                # Legacy engine payloads without candle provenance use a
+                # conservative price-level fingerprint rather than collide.
+                identity.update({"entry": entry, "stop_loss": stop, "take_profits": targets})
+            signal_id = "v4:" + hashlib.sha256(
+                json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            ).hexdigest()
+            reasons = list(decision.get("reason_codes") or [])
+            warnings = list((signal.get("governance") or {}).get("warnings") or [])
+            reason = ("تأیید ACTIVE توسط Meta-Controller؛ سیگنال آماده بررسی است."
+                      if is_active else
+                      "وضعیت Meta-Controller: " + meta_state + (" · " + "، ".join(reasons[:5]) if reasons else ""))
+            card = {
+                "status": "SIGNAL" if is_active else "WAIT",
+                "side": side if is_active else "WAIT",
+                "score": signal.get("score"),
+                "entry": entry if is_active else None,
+                "stop_loss": stop if is_active else None,
+                "take_profits": targets if is_active else [],
+                "signal_id": signal_id,
+                "meta_state": meta_state,
+                "reason": reason,
+                "reasons": reasons,
+                "warnings": warnings,
+                "spread_pips": (signal.get("governance") or {}).get("market_quality", {}).get("spread_pips"),
+                "indicators": signal.get("indicators") or {},
+                "data_sources": {"price": (signal.get("fundamental_context") or {}).get("price_source") or "ELIA QUANT"},
+                "disclaimer": "امتیاز فنی، احتمال آماری برد نیست؛ هیچ سفارش خودکاری اجرا نمی‌شود.",
+                "v3_signal": signal,
+                "execution_enabled": False,
+            }
+            display_modes[horizon] = card
+            audit_modes[horizon] = {
+                "status": "SIGNAL" if is_active else "WAIT",
+                "side": side if is_active else "WAIT",
+                "score": signal.get("score"),
+                "entry": entry if is_active else None,
+                "stop_loss": stop if is_active else None,
+                "take_profits": targets if is_active else [],
+                "signal_id": signal_id,
+                "v3_signal": signal,
+            }
+            if is_active:
+                cards.append({
+                    "symbol": symbol, "horizon": horizon, "direction": side,
+                    "entry": entry, "stop_loss": stop, "take_profits": targets,
+                    "score": signal.get("score"), "signal_id": signal_id,
+                    "meta_state": meta_state, "reason_codes": reasons,
+                    "warnings": warnings, "execution_enabled": False,
+                })
+        display_symbols[symbol] = display_modes
+        audit_symbols[symbol] = audit_modes
+
+    now_ms = int(result.get("generated_at_ms") or time.time() * 1000)
+    active_count = len(cards)
+    display = {
+        "generated_at_ms": now_ms,
+        "status": "SIGNALS" if active_count else "WAIT",
+        "symbols": display_symbols,
+        "summary": {"signals": active_count, "waiting": max(0, len(display_symbols) * 4 - active_count)},
+        "execution_enabled": False,
+        "strategy_version": "signal-engine-v4.0",
+        "source": "ELIA QUANT V4 + Meta-Controller",
+    }
+    return display, cards, audit_symbols
+
+
 @app.post("/api/ai-engine/v4/scan")
 @app.post("/api/ai-engine/v3/scan")
 def scan_v3_now():
@@ -1747,34 +1994,89 @@ def scan_v3_now():
     with _lock:
         snapshot = _state.get("snapshot")
     result = run_v3(snapshot)
-    audit_symbols = {}
-    for symbol, analysis in (result.get("symbols") or {}).items():
-        modes = {}
-        for horizon in ("SCALP", "SWING", "MULTI_DAY", "REVERSAL"):
-            signal = next((x for x in analysis.get("signals", []) if x.get("engine") == horizon), None)
-            modes[horizon] = {
-                "status": "SIGNAL" if signal else "WAIT",
-                "side": (signal or {}).get("direction", "WAIT"),
-                "score": (signal or {}).get("score"),
-                "entry": (signal or {}).get("entry"),
-                "stop_loss": (signal or {}).get("stop_loss"),
-                "take_profits": (signal or {}).get("take_profits", []),
-                "signal_id": f"v3:{symbol}:{horizon}:{result.get('generated_at','')}",
-                "v3_signal": signal,
-            }
-        audit_symbols[symbol] = modes
+    generated_at_ms = int(time.time() * 1000)
+    result["generated_at_ms"] = generated_at_ms
+    display, signal_cards, audit_symbols = _build_v3_signal_views(result)
+    raw_signal_count = sum(len((analysis or {}).get("signals") or [])
+                           for analysis in (result.get("symbols") or {}).values())
     audit_payload = {
-        "generated_at_ms": int(time.time() * 1000),
+        "generated_at_ms": generated_at_ms,
         "strategy_version": "signal-engine-v4.0",
-        "summary": result.get("summary", {"signals": 0, "waiting": 6}),
+        "summary": display["summary"],
+        "raw_candidate_count": raw_signal_count,
         "symbols": audit_symbols,
         "execution_enabled": False,
-        "v3_result": result,
     }
     recorded_at = datetime.now(timezone.utc).isoformat()
     saved = record_scan(audit_payload, recorded_at)
     result["audit"] = {**saved, "strategy_version": "signal-engine-v4.0"}
+    result["signal_cards"] = signal_cards
+    result["summary"] = display["summary"]
+    result["ui_result"] = display
+    result["execution_enabled"] = False
+    with _lock:
+        _state["last_v3_scan"] = display
     return result
+
+
+@app.post("/api/research-agent/scan")
+def research_agent_scan(request: Request):
+    """Run existing ELIA QUANT V4 analysis and persist signal events; never executes orders."""
+    if getattr(request.state, "auth_role", None) != "service":
+        raise HTTPException(status_code=401, detail="Research-agent service authentication required.")
+    return scan_v3_now()
+
+
+
+@app.post("/api/quant/research-agent/ingest")
+def research_agent_ingest(payload: dict, request: Request):
+    """Persist only bounded research cards; this route cannot write core signal events."""
+    if getattr(request.state, "auth_role", None) != "research_ingest_only":
+        raise HTTPException(status_code=401, detail="Workspace Agent ingest authentication required.")
+    try:
+        result = save_workspace_agent_snapshot(payload)
+        history_result = record_workspace_agent_signals(payload)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)[:180])
+    return {"ok": True, **result, "history": history_result, "source": "ELIA_WORKSPACE_AGENT", "execution_enabled": False}
+
+
+@app.get("/api/quant/research-agent/signal-history")
+def research_agent_signal_history(limit: int = 100, symbol: str | None = None):
+    """Durable signal ledger with validated TP/SL outcome reviews."""
+    if symbol is not None and symbol.upper() not in {"EURUSD", "GBPUSD", "USDJPY"}:
+        raise HTTPException(status_code=400, detail="Unsupported symbol.")
+    try:
+        return get_workspace_agent_signal_history(limit, symbol)
+    except (TypeError, ValueError, OverflowError):
+        raise HTTPException(status_code=400, detail="Invalid history parameters.")
+
+
+@app.get("/api/quant/research-agent/performance")
+def research_agent_signal_performance():
+    """Workspace-only performance; unvalidated research/test candidates are excluded."""
+    try:
+        return get_workspace_agent_signal_performance()
+    except (TypeError, ValueError, OverflowError):
+        raise HTTPException(status_code=400, detail="Workspace performance is unavailable.")
+
+
+@app.get("/api/quant/research-agent/cards")
+def research_agent_cards(symbol: str | None = None):
+    """Return the latest isolated research cards to the authenticated ELIA QUANT UI."""
+    try:
+        return get_workspace_agent_snapshot(symbol)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/quant/research-agent/history")
+def research_agent_history(limit: int = 100):
+    """Return isolated Workspace Agent signal history and reversal/profit-protection alerts."""
+    try:
+        return get_workspace_agent_history(limit)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 if __name__ == "__main__":
     import uvicorn

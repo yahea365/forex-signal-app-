@@ -2,9 +2,11 @@ name: Verify online backend and Docker image
 
 on:
   push:
-    branches: [main, "feature/online-cloud-deployment"]
+    branches: [main, "feature/online-cloud-deployment", "work/eu-gu-strengths-from-usdjpy-baseline"]
     paths:
       - "app/**"
+      - "biquote_fx_feed.py"
+      - "broker_quote_audit_v1.py"
       - "tests/**"
       - "test_*.py"
       - "scripts/**"

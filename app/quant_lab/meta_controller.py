@@ -6,8 +6,9 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 from .quality_governance import VetoBalancer, PromotionRule
-HARD_VETOES = {"INVALID_DIRECTION", "INVALID_ENTRY", "INVALID_STOP", "INVALID_TARGETS", "HIDDEN_SELF_HEDGE_WITHIN_SPREAD", "INVALID_PRICE_DATA", "HIGH_MODEL_UNCERTAINTY", "USDJPY_CALCULATION_QUARANTINE"}
+HARD_VETOES = {"INVALID_DIRECTION", "INVALID_ENTRY", "INVALID_STOP", "INVALID_TARGETS", "INVALID_PRICE_DATA", "USDJPY_CALCULATION_QUARANTINE"}
 COUNTERFACTUAL_ONLY_VETOES = {"REGIME_ENGINE_MISMATCH"}
+ADVISORY_WARNINGS = {"LOW_LIQUIDITY_SESSION", "STRONG_MTF_OPPOSITION", "UNRESOLVED_HIGH_IMPACT_RELEASE", "HIGH_IMPACT_NEWS_UPCOMING_REVIEW", "SPREAD_CONSUMES_RISK_BUDGET", "VOLATILITY_DEAD_SCALP_REVIEW", "HIDDEN_SELF_HEDGE_WITHIN_SPREAD_REVIEW", "D1_STRONGLY_OPPOSED", "DXY_CONTEXT_CONFLICT"}
 def _number(value: Any) -> float | None:
     try:
         result = float(value)
@@ -31,7 +32,7 @@ def _validate_candidate(signal: dict[str, Any]) -> tuple[list[str], list[str]]:
         elif entry is not None and direction == "BUY" and (any(x <= entry for x in parsed) or parsed != sorted(parsed)): hard.append("INVALID_TARGETS")
         elif entry is not None and direction == "SELL" and (any(x >= entry for x in parsed) or parsed != sorted(parsed, reverse=True)): hard.append("INVALID_TARGETS")
     uncertainty = _number(signal.get("uncertainty"))
-    if uncertainty is not None and uncertainty > 0.60: hard.append("HIGH_MODEL_UNCERTAINTY")
+    if uncertainty is not None and uncertainty > 0.60: soft.append("HIGH_MODEL_UNCERTAINTY_REVIEW")
     return hard, soft
 def _active_entries() -> dict[str, list[dict[str, Any]]]:
     try:
@@ -80,6 +81,9 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
             effective_warnings = []
             soft_vetoes = list(signal.get("soft_vetoes") or [])
             reasons = list(hard) + list(incomplete)
+            if "HIGH_MODEL_UNCERTAINTY_REVIEW" in incomplete:
+                veto_balancer.apply_soft_mode("HIGH_MODEL_UNCERTAINTY", signal, multiplier=0.5)
+                soft_vetoes.append("HIGH_MODEL_UNCERTAINTY")
             for warning in warnings:
                 if str(warning) in HARD_VETOES:
                     if str(warning) not in hard:
@@ -91,6 +95,21 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                     if str(warning) not in diagnostic:
                         diagnostic.append(str(warning))
                     reasons.append(str(warning) + "_COUNTERFACTUAL_ONLY")
+                    continue
+                if str(warning) in ADVISORY_WARNINGS:
+                    advisory_health = veto_health.get(str(warning), {})
+                    advisory_status = str(advisory_health.get("status") or "OK").upper()
+                    veto_balancer.apply_soft_mode(
+                        str(warning), signal, multiplier=0.5,
+                        disabled=(advisory_status == "DISABLED")
+                    )
+                    if str(warning) not in soft_vetoes:
+                        soft_vetoes.append(str(warning))
+                    reasons.append(str(warning) + ("_DISABLED" if advisory_status == "DISABLED"
+                                                   else "_SOFT_MODE" if advisory_status == "SOFT_MODE"
+                                                   else ""))
+                    if advisory_status not in ("DISABLED", "SOFT_MODE"):
+                        effective_warnings.append(str(warning))
                     continue
                 health = veto_health.get(str(warning), {})
                 veto_status = str(health.get("status") or "OK").upper()
@@ -138,22 +157,41 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                             reasons.append("ANTI_CHASING_ENTRY_" + anti_health.get("status"))
                             signal.setdefault("soft_vetoes", []).append("ANTI_CHASING_ENTRY")
                         else:
-                            reasons.append("ANTI_CHASING_ENTRY")
-                            state = "WATCHLIST"
+                            # Late entry is an advisory risk condition, not a reason
+                            # to hide a potentially valid continuation candidate.
+                            veto_balancer.apply_soft_mode("ANTI_CHASING_ENTRY", signal, multiplier=0.5)
+                            reasons.append("ANTI_CHASING_ENTRY_REVIEW")
+                            signal.setdefault("soft_vetoes", []).append("ANTI_CHASING_ENTRY")
                         break
-            prepared.append({"symbol": symbol, "index": index, "signal": signal, "reasons": reasons, "decision": state})
+            prepared.append({"symbol": symbol, "index": index, "signal": signal, "reasons": reasons,
+                             "decision": state, "incomplete": list(incomplete),
+                             "effective_warnings": list(effective_warnings)})
         for i, left in enumerate(prepared):
             if left["decision"] == "REJECTED": continue
             a, ea = left["signal"], _number(left["signal"].get("entry"))
             for right in prepared[i+1:]:
                 b, eb = right["signal"], _number(right["signal"].get("entry"))
                 if tolerance > 0 and right["decision"] != "REJECTED" and a.get("direction") != b.get("direction") and ea is not None and eb is not None and abs(ea-eb) <= tolerance + 1e-12:
-                    left["reasons"].append("HIDDEN_SELF_HEDGE_WITHIN_SPREAD")
-                    right["reasons"].append("HIDDEN_SELF_HEDGE_WITHIN_SPREAD")
-                    left["decision"] = right["decision"] = "REJECTED"
+                    # Opposing candidates at effectively the same executable price
+                    # are a conflict to review, not proof that both theses are invalid.
+                    # Keep both visible to the Observer; neither can be promoted from REVIEW.
+                    hedge_warning = "HIDDEN_SELF_HEDGE_WITHIN_SPREAD_REVIEW"
+                    left["reasons"].append(hedge_warning)
+                    right["reasons"].append(hedge_warning)
+                    left["effective_warnings"].append(hedge_warning)
+                    right["effective_warnings"].append(hedge_warning)
+                    veto_balancer.apply_soft_mode(hedge_warning, a, multiplier=0.5)
+                    veto_balancer.apply_soft_mode(hedge_warning, b, multiplier=0.5)
+                    for candidate_signal in (a, b):
+                        markers=candidate_signal.setdefault("soft_vetoes", [])
+                        if hedge_warning not in markers:
+                            markers.append(hedge_warning)
+                    left["decision"] = right["decision"] = "REVIEW"
         active = []
         for candidate in prepared:
             signal, state = candidate["signal"], candidate["decision"]
+            incomplete = list(candidate.get("incomplete") or [])
+            effective_warnings = list(candidate.get("effective_warnings") or [])
             reasons = list(dict.fromkeys(candidate["reasons"]))
             beta = _number(signal.get("beta"))
             if beta is None: beta = _number((signal.get("governance") or {}).get("beta"))
@@ -176,11 +214,15 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                     _oc = _observer_connect()
                     try:
                         _tp_n = _oc.execute(
-                            "SELECT COUNT(*) FROM observer_candidates WHERE engine LIKE ? AND outcome IN ('TP1','TP2','TP3')",
+                            """SELECT COUNT(*) FROM observer_candidates WHERE engine LIKE ?
+                               AND outcome IN ('TP1','TP2','TP3')
+                               AND json_extract(raw_json,'$.counterfactual_quality')='EXECUTABLE_BID_ASK'""",
                             (f"%{engine_name}%",)
                         ).fetchone()[0]
                         _resolved_n = _oc.execute(
-                            "SELECT COUNT(*) FROM observer_candidates WHERE engine LIKE ? AND outcome IN ('TP1','TP2','TP3','SL')",
+                            """SELECT COUNT(*) FROM observer_candidates WHERE engine LIKE ?
+                               AND outcome IN ('TP1','TP2','TP3','SL')
+                               AND json_extract(raw_json,'$.counterfactual_quality')='EXECUTABLE_BID_ASK'""",
                             (f"%{engine_name}%",)
                         ).fetchone()[0]
                     finally:
@@ -195,19 +237,16 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                 if _resolved_n < 50:
                     state = "WATCHLIST"
                     reasons.append("REVERSAL_PENDING_50_RESOLVED_SAMPLES")
-            # CORE-SCALP is quarantined in WATCHLIST while its adverse OBSERVER results are investigated.
-            is_core_scalp_quarantined = engine_name == "CORE-SCALP"
-            if is_core_scalp_quarantined and state != "REJECTED":
-                state = "WATCHLIST"
-                reasons.append("CORE_SCALP_QUARANTINE")
+            # CORE-SCALP is not blanket-quarantined. It follows the same evidence
+            # gates as every technical engine; Observer continues tracking its outcomes.
             # Evaluate both clean candidates and WATCHLIST candidates. Soft vetoes
             # remain visible and reduce the research risk budget; they do not prevent
             # promotion once the explicit quality checks pass.
-            news_only_review = (
-                state == "REVIEW" and not incomplete
-                and set(effective_warnings).issubset({"UNRESOLVED_HIGH_IMPACT_RELEASE"})
+            advisory_only_review = (
+                state == "REVIEW" and not incomplete and bool(effective_warnings)
+                and set(effective_warnings).issubset(ADVISORY_WARNINGS)
             )
-            if state in ("ACCEPTED", "WATCHLIST") or news_only_review:
+            if state in ("ACCEPTED", "WATCHLIST") or advisory_only_review:
                 try:
                     utc_now = datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc)
                     fx_week_open = utc_now.weekday() < 5 and not (utc_now.weekday() == 4 and utc_now.hour >= 22)
@@ -217,21 +256,15 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                         same_side_engines = [str(x.get("motor_id")) for x in (signal.get("motor_observers") or [])
                                              if isinstance(x, dict) and str(x.get("status") or "").upper()
                                              in ("SIGNAL", "ACTIVE", "BUY", "SELL")]
-                    # A quarantined motor remains visible for audit but cannot count as
-                    # independent corroboration for another motor's promotion.
-                    same_side_engines = [
-                        x for x in same_side_engines
-                        if (str(x.get("motor_id") or x.get("engine") or "") if isinstance(x, dict)
-                            else str(x)).upper() != "CORE-SCALP"
-                    ]
-                    # PromotionRule reads this field directly; persist the filtered
-                    # corroboration set so quarantined motors cannot be counted again.
+                    # Every independently emitting technical engine counts equally;
+                    # research forecasts, DXY and news context remain non-voting.
+                    # PromotionRule reads this field directly; persist the validated
+                    # technical corroboration set for transparent audit.
                     signal["contributing_engines"] = list(same_side_engines)
                     promotion = promotion_rule.evaluate(signal, {
                         "session_ok": bool(signal.get("session_ok", fx_week_open)),
                         "gates_blocked": any(reason in reasons for reason in (
                             "REVERSAL_PENDING_50_RESOLVED_SAMPLES",
-                            "VOLATILITY_DEAD_SCALP_REVIEW",
                             "VOLATILITY_EXTREME_MANUAL_REVIEW",
                         )),
                     })
@@ -239,11 +272,8 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                     # forecasts, DXY and news context are not corroborating votes.
                     promotion["confirmed_engines"] = list(dict.fromkeys(str(x) for x in same_side_engines if x))
                     signal["promotion"] = promotion
-                    if promotion.get("status") == "ACTIVE" and not is_core_scalp_quarantined:
+                    if promotion.get("status") == "ACTIVE":
                         state = "ACTIVE"
-                    if is_core_scalp_quarantined:
-                        promotion["status"] = "QUARANTINED"
-                        promotion["failed"] = ["CORE_SCALP_QUARANTINE"]
                     # Keep an otherwise clean candidate visible as ACCEPTED when
                     # promotion evidence is incomplete; never relabel it ACTIVE.
                 except Exception:
@@ -261,6 +291,8 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                     "policy": "ANNOTATION_ONLY_NO_AUTOMATIC_VETO_TUNING", "execution_enabled": False}
             decisions.append(record)
             if state != "REJECTED": thesis_groups.setdefault(thesis, []).append(record)
+            # Explicit per-signal no-execution contract consumed by the read-only Workspace Agent bridge.
+            signal["execution_enabled"] = False
             signal["meta_decision"] = {"state": state, "vetoed": state == "REJECTED", "reason_codes": reasons,
                 "motor_id": motor, "observer_feedback": record["observer_feedback"], "execution_enabled": False}
             if state == "REJECTED": summary["vetoed"] += 1

@@ -1,5 +1,6 @@
 import unittest
 from signal_service_v1 import analyze_one, scan
+from market_context_gate_v1 import evaluate_news_context
 
 NOW = 2_000_000_000_000
 
@@ -45,10 +46,15 @@ class SignalServiceTests(unittest.TestCase):
         p=base_snapshot(); p["news"]["coverage_complete"] = False
         self.assertIn("کامل نیست", analyze_one("EURUSD", "SCALP", p, NOW)["reason"])
 
-    def test_high_impact_usd_event_blocks_eurusd(self):
+    def test_high_impact_usd_event_is_watch_only_before_release(self):
         p=base_snapshot(); p["news"]["events"] = [{"currency":"USD", "impact":"high",
             "event_at_ms": NOW+10*60_000, "name":"US CPI"}]
-        self.assertIn("محدوده ممنوعیت", analyze_one("EURUSD", "SCALP", p, NOW)["reason"])
+        ok, reason, state = evaluate_news_context(p["news"], "EURUSD", NOW)
+        self.assertTrue(ok)
+        self.assertIn("پایش فعال", reason)
+        self.assertEqual(state["status"], "pre_release_watch")
+        self.assertEqual(len(state["pre_release_events"]), 1)
+        self.assertFalse(state["pre_release_block_enabled"])
 
     def test_high_impact_gbp_event_does_not_block_eurusd(self):
         p=base_snapshot(); p["news"]["events"] = [{"currency":"GBP", "impact":"high",

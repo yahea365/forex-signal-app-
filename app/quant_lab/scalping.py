@@ -39,6 +39,7 @@ class ScalpConfig:
     max_nan_ratio: float = 0.01
     max_gap_minutes: int = 30
     sessions_utc: tuple[tuple[str, str], ...] = (("06:00", "20:00"),)
+    session_policy: str = "DST_AWARE_LONDON_NY"
     news_blackout_minutes: int = 30
     max_spread_pips: float = 1.5
     min_tp_to_spread_ratio: float = 4.0
@@ -65,7 +66,9 @@ class ScalpConfig:
     model_min_oos: int = 500
     model_max_brier: float = 0.18
     model_min_auc: float = 0.58
-    model_min_win_rate: float = 0.55
+    model_min_positive_class_rate: float = 0.0  # Deprecated; class prevalence is descriptive, not a quality gate.
+    # Deprecated compatibility alias; ignored for model approval.
+    model_min_win_rate: Optional[float] = None
     model_min_class_presence: int = 100
 
 
@@ -194,9 +197,22 @@ def _parse_hhmm(value: str) -> dtime:
 
 
 def gate_session(cfg: ScalpConfig, now: datetime) -> tuple[bool, str]:
-    t = _datetime(now).time()
-    return (True, "") if any(_parse_hhmm(a) <= t < _parse_hhmm(b)
-                             for a, b in cfg.sessions_utc) else (False, "OUT_OF_SESSION")
+    current = _datetime(now)
+    # Explicit custom UTC windows remain backward compatible. The default
+    # policy follows actual London/New York local sessions through DST changes.
+    if (str(cfg.session_policy).upper() == "FIXED_UTC"
+            or cfg.sessions_utc != (("06:00", "20:00"),)):
+        t = current.time()
+        allowed = any(_parse_hhmm(a) <= t < _parse_hhmm(b)
+                      for a, b in cfg.sessions_utc)
+        return (True, "") if allowed else (False, "OUT_OF_SESSION")
+    from .signal_governance import session_weight
+    weight, session = session_weight(int(current.timestamp() * 1000))
+    if session == "ROLLOVER":
+        return False, "OUT_OF_SESSION"
+    if session in ("LONDON_NY_OVERLAP", "LONDON", "NEW_YORK") and weight >= 0.8:
+        return True, ""
+    return False, "OUT_OF_SESSION"
 
 
 PAIR_CURRENCIES = {
@@ -224,23 +240,47 @@ def events_for_pair(events: list, pair: str) -> list[dict]:
     return selected
 
 
+def _event_datetime(event: dict) -> Optional[datetime]:
+    """Parse economic-calendar timestamps without confusing epoch ms and seconds."""
+    if event.get("event_at_ms") is not None:
+        raw = event.get("event_at_ms")
+        try:
+            return datetime.fromtimestamp(float(raw) / 1000.0, tz=UTC)
+        except (TypeError, ValueError, OverflowError, OSError):
+            # Some providers misuse the field name and send ISO-8601 text.
+            try:
+                return _datetime(raw)
+            except (TypeError, ValueError, OverflowError):
+                return None
+    for key in ("time_utc", "timestamp", "ts", "time"):
+        raw = event.get(key)
+        if raw is None:
+            continue
+        try:
+            if isinstance(raw, (int, float)) or str(raw).strip().replace(".", "", 1).isdigit():
+                value = float(raw)
+                # Contemporary epoch milliseconds are 13 digits; seconds are 10.
+                return datetime.fromtimestamp(value / (1000.0 if abs(value) >= 100_000_000_000 else 1.0),
+                                              tz=UTC)
+            return _datetime(raw)
+        except (TypeError, ValueError, OverflowError, OSError):
+            continue
+    return None
+
+
 def gate_news(cfg: ScalpConfig, now: datetime, events: list) -> tuple[bool, str]:
     now = _datetime(now)
     for event in events or []:
         if not isinstance(event, dict) or str(event.get("impact", "")).lower() != "high":
             continue
-        raw = event.get("event_at_ms") or event.get("time_utc") or event.get("timestamp") or event.get("ts") or event.get("time")
-        if raw is None:
+        event_time = _event_datetime(event)
+        if event_time is None:
             continue
-        try:
-            event_time = _datetime(raw)
-            # A pre-release blackout is intentional; after release, do not
-            # continue blocking merely because the absolute delta is small.
-            minutes = (event_time - now).total_seconds() / 60.0
-            if 0 <= minutes < cfg.news_blackout_minutes:
-                return False, "NEWS_BLACKOUT"
-        except (TypeError, ValueError, OverflowError):
-            continue
+        # A pre-release blackout is intentional; after release, do not
+        # continue blocking merely because the absolute delta is small.
+        minutes = (event_time - now).total_seconds() / 60.0
+        if 0 <= minutes < cfg.news_blackout_minutes:
+            return False, "NEWS_BLACKOUT"
     return True, ""
 
 
@@ -253,6 +293,8 @@ def gate_data(cfg: ScalpConfig, m15: pd.DataFrame, h1: pd.DataFrame) -> tuple[bo
     for label, frame in (("M15", m15), ("H1", h1)):
         if not required.issubset(frame.columns):
             return False, f"{label}_OHLC_COLUMNS_MISSING"
+        if not isinstance(frame.index, pd.DatetimeIndex) or frame.index.tz is None:
+            return False, f"{label}_TIMESTAMP_INDEX_INVALID"
         if not frame.index.is_monotonic_increasing:
             return False, f"{label}_DATA_NOT_SORTED"
         if frame.index.has_duplicates:
@@ -260,6 +302,10 @@ def gate_data(cfg: ScalpConfig, m15: pd.DataFrame, h1: pd.DataFrame) -> tuple[bo
         numeric = frame[list(required)].apply(pd.to_numeric, errors="coerce")
         if numeric.isna().to_numpy().mean() > cfg.max_nan_ratio:
             return False, f"{label}_NAN_RATIO_HIGH"
+        # A small historical missing-data allowance must never permit a broken
+        # indicator window or target calculation on the most recent bars.
+        if numeric.tail(max(cfg.atr_period + 1, 20)).isna().to_numpy().any():
+            return False, f"{label}_LATEST_INDICATOR_WINDOW_INCOMPLETE"
         if (numeric <= 0).to_numpy().any():
             return False, f"{label}_NON_POSITIVE_OHLC"
         invalid = ((numeric["high"] < numeric[["open", "low", "close"]].max(axis=1)) |
@@ -296,10 +342,20 @@ def gate_trend_alignment(direction: str, h1: pd.DataFrame) -> tuple[bool, str]:
 def compute_targets(cfg: ScalpConfig, pair: str, entry: float, direction: str,
                     atr_m15: float, spread_pips: float) -> Optional[ScalpTarget]:
     ps = pip_size(pair)
+    direction = str(direction).upper()
+    try:
+        entry, atr_m15, spread_pips = float(entry), float(atr_m15), float(spread_pips)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if (str(direction).upper() not in ("BUY", "SELL") or not all(math.isfinite(x) for x in
+            (entry, atr_m15, spread_pips)) or entry <= 0 or atr_m15 <= 0 or spread_pips < 0
+            or cfg.tp_min_pips <= 0 or cfg.sl_min_pips <= 0
+            or cfg.tp_max_pips < cfg.tp_min_pips or cfg.sl_max_pips < cfg.sl_min_pips):
+        return None
     tp = min(cfg.tp_max_pips, max(cfg.tp_min_pips, cfg.tp_atr_mult * atr_m15 / ps))
     sl = min(cfg.sl_max_pips, max(cfg.sl_min_pips, cfg.sl_atr_mult * atr_m15 / ps))
-    if tp / sl < cfg.min_tp_to_sl_ratio or tp / max(spread_pips, 0.1) < cfg.min_tp_to_spread_ratio:
-        return None
+    # Reward/risk and spread economics are diagnostics, not candidate-deletion rules.
+    # Preserve calculated structure for shadow review; execution remains disabled.
     sign = 1 if direction == "BUY" else -1
     return ScalpTarget(tp, sl, entry, direction, entry + sign * tp * ps, entry - sign * sl * ps)
 
@@ -320,19 +376,38 @@ class ScalpDecisionEngine:
         pair = ctx.pair.upper()
         if pair not in cfg.enabled_pairs:
             return no_trade("PAIR_DISABLED")
-        if not (math.isfinite(ctx.bid) and math.isfinite(ctx.ask) and 0 < ctx.bid <= ctx.ask):
+        try:
+            bid, ask = float(ctx.bid), float(ctx.ask)
+        except (TypeError, ValueError, OverflowError):
             return no_trade("INVALID_QUOTE")
+        if not (math.isfinite(bid) and math.isfinite(ask) and 0 < bid <= ask):
+            return no_trade("INVALID_QUOTE")
+        try:
+            decision_time = _datetime(ctx.now_utc)
+        except (TypeError, ValueError, OverflowError):
+            return no_trade("INVALID_DECISION_TIMESTAMP")
         ok, why = gate_data(cfg, ctx.m15, ctx.h1)
         if not ok: return no_trade(why)
-        ok, why = gate_session(cfg, ctx.now_utc)
-        if not ok: return no_trade(why)
-        ok, why = gate_news(cfg, ctx.now_utc, ctx.upcoming_events)
-        if not ok: return no_trade(why)
-        spread = ctx.spread_pips
-        ok, why = (False, f"SPREAD_TOO_HIGH({spread:.2f})") if spread > cfg.max_spread_pips else (True, "")
-        if not ok: return no_trade(why)
-        ok, why = gate_volatility(cfg, ctx.m15)
-        if not ok: return no_trade(why)
+        # Session, news, spread and volatility are visible advisories. They must
+        # not erase a directionally valid candidate from the research signal ledger.
+        advisory_codes: list[str] = []
+        advisory_notes: list[str] = []
+        session_ok, session_reason = gate_session(cfg, decision_time)
+        if not session_ok:
+            advisory_codes.append("SESSION_CONTEXT_REVIEW")
+            advisory_notes.append(session_reason or "OUT_OF_SESSION")
+        news_ok, news_reason = gate_news(cfg, decision_time, ctx.upcoming_events)
+        if not news_ok:
+            advisory_codes.append("HIGH_IMPACT_NEWS_CONTEXT_REVIEW")
+            advisory_notes.append(news_reason or "NEWS_BLACKOUT")
+        spread = (ask - bid) / pip_size(pair)
+        if spread > cfg.max_spread_pips:
+            advisory_codes.append("SPREAD_COST_REVIEW")
+            advisory_notes.append(f"SPREAD_TOO_HIGH({spread:.2f})")
+        volatility_ok, volatility_reason = gate_volatility(cfg, ctx.m15)
+        if not volatility_ok:
+            advisory_codes.append("VOLATILITY_CONTEXT_REVIEW")
+            advisory_notes.append(volatility_reason or "VOLATILITY_OUTSIDE_REFERENCE")
         raw_probs = (ctx.model_probability_down, ctx.model_probability_flat, ctx.model_probability_up)
         if any(value is None for value in raw_probs):
             return no_trade("NO_VALIDATED_THREE_CLASS_PROBABILITY")
@@ -360,18 +435,24 @@ class ScalpDecisionEngine:
                             confidence=max(down, flat, up),
                             snapshot={"probabilities": distribution, "probability_is_signal": False})
         diagnostic = {"probabilities": distribution, "probability_is_signal": False}
-        ok, why = gate_trend_alignment(direction, ctx.h1)
-        if not ok:
-            return no_trade(why, confidence=confidence, snapshot=diagnostic)
+        # H1 alignment is retained as context, not a hard veto. A validated
+        # directional model plus independent M15/base/volume confirmation may
+        # still produce a shadow candidate during an H1 pullback or transition.
+        h1_aligned, h1_reason = gate_trend_alignment(direction, ctx.h1)
         last = ctx.m15.iloc[-1]
         e20, e50 = ema(ctx.m15["close"], 20).iloc[-1], ema(ctx.m15["close"], 50).iloc[-1]
         confirmations, notes = 0, []
+        notes.append("H1_TREND_ALIGNED" if h1_aligned else "H1_TREND_OPPOSITION_REVIEW")
         if direction == "BUY" and last["close"] > e20 > e50:
             confirmations += 1; notes.append("M15_TREND_UP")
         if direction == "SELL" and last["close"] < e20 < e50:
             confirmations += 1; notes.append("M15_TREND_DOWN")
-        if ctx.scalp_score is not None and math.isfinite(float(ctx.scalp_score)):
-            if (direction == "BUY" and ctx.scalp_score > 0) or (direction == "SELL" and ctx.scalp_score < 0):
+        try:
+            base_score = float(ctx.scalp_score) if ctx.scalp_score is not None else None
+        except (TypeError, ValueError, OverflowError):
+            base_score = None
+        if base_score is not None and math.isfinite(base_score):
+            if (direction == "BUY" and base_score > 0) or (direction == "SELL" and base_score < 0):
                 confirmations += 1; notes.append("BASE_ENGINE_AGREES")
         if "volume" in ctx.m15.columns:
             vol_ma = ctx.m15["volume"].tail(20).mean()
@@ -384,16 +465,34 @@ class ScalpDecisionEngine:
                                       "required_confirmations": cfg.min_confirmations,
                                       "confirmation_notes": notes})
         atr_value = float(atr(ctx.m15, cfg.atr_period).iloc[-1])
-        entry = float(ctx.ask if direction == "BUY" else ctx.bid)
+        entry = ask if direction == "BUY" else bid
         target = compute_targets(cfg, pair, entry, direction, atr_value, spread)
         if target is None:
             return no_trade("TARGETS_INVALID", confidence=confidence, snapshot=diagnostic)
+        target_ratio = target.tp_pips / target.sl_pips if target.sl_pips > 0 else None
+        tp_spread_ratio = target.tp_pips / max(spread, 0.1)
+        if target_ratio is not None and target_ratio < cfg.min_tp_to_sl_ratio:
+            advisory_codes.append("REWARD_RISK_RATIO_REVIEW")
+            advisory_notes.append("TP_TO_SL_BELOW_REFERENCE")
+        if tp_spread_ratio < cfg.min_tp_to_spread_ratio:
+            advisory_codes.append("TP_SPREAD_ECONOMICS_REVIEW")
+            advisory_notes.append("TP_TO_SPREAD_BELOW_REFERENCE")
         snapshot = {"spread_pips": round(spread, 3),
                     "atr_m15_pips": round(atr_value / pip_size(pair), 2),
                     "atr_percentile": round(atr_percentile(ctx.m15, 14, cfg.atr_lookback), 1),
                     "probabilities": distribution, "confirmations": confirmations,
-                    "confirmation_notes": notes}
-        return ScalpDecision(direction, pair, confidence, [], notes, target, snapshot)
+                    "h1_alignment": bool(h1_aligned), "h1_alignment_reason": h1_reason,
+                    "confirmation_notes": notes,
+                    "advisory_codes": list(dict.fromkeys(advisory_codes)),
+                    "advisory_notes": advisory_notes,
+                    "risk_budget_multiplier": 0.5 if advisory_codes else 1.0,
+                    "session_context_open": session_ok,
+                    "news_context_clear": news_ok,
+                    "volatility_within_reference": volatility_ok,
+                    "execution_enabled": False}
+        return ScalpDecision(direction, pair, confidence,
+                             list(dict.fromkeys(advisory_codes)),
+                             notes + advisory_notes, target, snapshot)
 
 
 class ScalpTracker:
@@ -442,6 +541,19 @@ class ScalpTracker:
     def open(self, decision: ScalpDecision, ctx: ScalpContext) -> Optional[ScalpCandidate]:
         if decision.action not in ("BUY", "SELL") or decision.target is None:
             return None
+        target = decision.target
+        try:
+            values = (float(target.entry), float(target.tp_pips), float(target.sl_pips),
+                      float(target.tp_price), float(target.sl_price))
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if (str(decision.pair).upper() != str(ctx.pair).upper()
+                or str(target.direction).upper() != decision.action
+                or not all(math.isfinite(x) for x in values)
+                or values[0] <= 0 or values[1] <= 0 or values[2] <= 0
+                or (decision.action == "BUY" and not values[4] < values[0] < values[3])
+                or (decision.action == "SELL" and not values[3] < values[0] < values[4])):
+            return None
         if any(c.pair == decision.pair and c.direction == decision.action for c in self._open):
             return None
         if self.open_count() >= self.cfg.max_concurrent:
@@ -454,8 +566,23 @@ class ScalpTracker:
         return candidate
 
     def update(self, candidate: ScalpCandidate, bid: float, ask: float, now: datetime) -> None:
-        if candidate.status != "OPEN" or not (0 < bid <= ask): return
-        now = _datetime(now); ps = pip_size(candidate.pair); buy = candidate.direction == "BUY"
+        # Reject non-finite quotes explicitly; comparisons alone can admit
+        # positive infinity (including bid=ask=inf) and poison persisted MFE/PnL.
+        try:
+            bid, ask = float(bid), float(ask)
+        except (TypeError, ValueError, OverflowError):
+            return
+        if (candidate.status != "OPEN" or not math.isfinite(bid) or not math.isfinite(ask)
+                or not (0 < bid <= ask)):
+            return
+        try:
+            now = _datetime(now)
+            opened_at = _datetime(candidate.opened_at)
+        except (TypeError, ValueError, OverflowError):
+            return
+        if now < opened_at:
+            return
+        ps = pip_size(candidate.pair); buy = candidate.direction == "BUY"
         exit_px = bid if buy else ask
         pnl = ((exit_px - candidate.entry) if buy else (candidate.entry - exit_px)) / ps
         candidate.mfe_pips = max(candidate.mfe_pips, pnl)
@@ -476,6 +603,14 @@ class ScalpTracker:
         else: self._save()
 
     def _close(self, candidate: ScalpCandidate, status: str, price: float, now: datetime) -> None:
+        if not math.isfinite(float(price)) or float(price) <= 0:
+            return
+        try:
+            now = _datetime(now)
+            if now < _datetime(candidate.opened_at):
+                return
+        except (TypeError, ValueError, OverflowError):
+            return
         candidate.status, candidate.close_price, candidate.closed_at = status, float(price), now
         candidate.pnl_pips = ((price - candidate.entry) if candidate.direction == "BUY"
                               else (candidate.entry - price)) / pip_size(candidate.pair)
@@ -483,8 +618,18 @@ class ScalpTracker:
         self._closed.append(candidate); self._closed = self._closed[-2000:]; self._save()
 
     def force_close(self, reason: str, bid: float, ask: float, now: datetime) -> None:
+        try:
+            bid, ask = float(bid), float(ask)
+        except (TypeError, ValueError, OverflowError):
+            return
+        if not (math.isfinite(bid) and math.isfinite(ask) and 0 < bid <= ask):
+            return
+        try:
+            current = _datetime(now)
+        except (TypeError, ValueError, OverflowError):
+            return
         for candidate in list(self._open):
-            self._close(candidate, reason, bid if candidate.direction == "BUY" else ask, _datetime(now))
+            self._close(candidate, reason, bid if candidate.direction == "BUY" else ask, current)
 
 
 class ScalpMetrics:
@@ -544,59 +689,160 @@ class ScalpModelGate:
         self.cfg = cfg or ScalpConfig()
 
     def check(self, y_true: np.ndarray, p_pred: np.ndarray) -> dict:
-        y = np.asarray(y_true).astype(int); p = np.asarray(p_pred).astype(float)
-        if len(y) != len(p) or len(y) < self.cfg.model_min_oos:
-            return {"approved": False, "reason": "OOS_SAMPLE_COUNT_INVALID", "n": int(len(y))}
-        if not np.isfinite(p).all() or ((p < 0) | (p > 1)).any() or not set(np.unique(y)).issubset({0,1}):
+        try:
+            raw_y = np.asarray(y_true)
+            p = np.asarray(p_pred, dtype=float)
+            y_numeric = np.asarray(raw_y, dtype=float)
+        except (TypeError, ValueError, OverflowError):
             return {"approved": False, "reason": "INVALID_LABELS_OR_PROBABILITIES"}
+        if (y_numeric.ndim != 1 or p.ndim != 1 or len(y_numeric) != len(p)
+                or len(y_numeric) < self.cfg.model_min_oos):
+            return {"approved": False, "reason": "OOS_SAMPLE_COUNT_INVALID", "n": int(len(y_numeric))}
+        # Validate original labels before integer conversion: astype(int) silently
+        # truncates fractional labels (e.g. 0.9 -> 0), corrupting prevalence/Brier/AUC.
+        if (not np.isfinite(y_numeric).all()
+                or not np.isin(y_numeric, (0.0, 1.0)).all()
+                or not np.isfinite(p).all()
+                or ((p < 0) | (p > 1)).any()):
+            return {"approved": False, "reason": "INVALID_LABELS_OR_PROBABILITIES"}
+        y = y_numeric.astype(int)
         brier = float(np.mean((p-y)**2))
         positives, negatives = int((y == 1).sum()), int((y == 0).sum())
-        try:
-            from sklearn.metrics import roc_auc_score
-            auc = float(roc_auc_score(y, p))
-        except Exception:
+        # Compute ROC-AUC with the rank/Mann–Whitney definition so the
+        # model gate has identical behavior when scikit-learn is not installed
+        # in the lightweight Railway/CI runtime. Average ranks are assigned to ties.
+        positives = int((y == 1).sum())
+        negatives = int((y == 0).sum())
+        if positives and negatives:
+            order = np.argsort(p, kind="mergesort")
+            sorted_p = p[order]
+            ranks = np.empty(len(p), dtype=float)
+            start = 0
+            while start < len(p):
+                end = start + 1
+                while end < len(p) and sorted_p[end] == sorted_p[start]:
+                    end += 1
+                ranks[order[start:end]] = (start + 1 + end) / 2.0
+                start = end
+            auc = float((ranks[y == 1].sum() - positives * (positives + 1) / 2.0)
+                        / (positives * negatives))
+        else:
             auc = 0.5
-        win_rate = positives / len(y)
+        positive_class_rate = positives / len(y)
+        # Class prevalence is reported for audit only. It is not a model-quality
+        # metric and must not reject a balanced chronological OOS sample.
         reasons = []
         if brier > self.cfg.model_max_brier: reasons.append("BRIER_HIGH")
         if auc < self.cfg.model_min_auc: reasons.append("AUC_LOW")
-        if win_rate < self.cfg.model_min_win_rate: reasons.append("WIN_RATE_LOW")
         if positives < self.cfg.model_min_class_presence or negatives < self.cfg.model_min_class_presence:
             reasons.append("CLASS_PRESENCE_LOW")
         return {"approved": not reasons, "reasons": reasons, "n_oos": int(len(y)),
-                "brier": round(brier, 4), "auc": round(auc, 4), "win_rate": round(win_rate, 4),
-                "wins": positives, "losses": negatives, "split_policy": "PRECOMPUTED_CHRONOLOGICAL_OOS"}
+                "brier": round(brier, 4), "auc": round(auc, 4),
+                "positive_class_rate": round(positive_class_rate, 4),
+                "positive_class_count": positives, "negative_class_count": negatives,
+                "split_policy": "PRECOMPUTED_CHRONOLOGICAL_OOS"}
 
 
 class ScalpBacktest:
-    """Conservative M15 bar backtest; same-bar TP/SL collisions resolve to SL."""
+    """Chronological M15 shadow backtest with next-bar execution and conservative fills."""
     def __init__(self, cfg: ScalpConfig | None = None):
         self.cfg = cfg or ScalpConfig()
         self.engine = ScalpDecisionEngine(self.cfg)
 
+    @staticmethod
+    def _valid_ohlc(frame: pd.DataFrame, columns: tuple[str, ...]) -> bool:
+        if not isinstance(frame, pd.DataFrame) or not set(columns).issubset(frame.columns):
+            return False
+        if (not isinstance(frame.index, pd.DatetimeIndex) or frame.index.tz is None
+                or not frame.index.is_monotonic_increasing or frame.index.has_duplicates):
+            return False
+        values = frame[list(columns)].apply(pd.to_numeric, errors="coerce")
+        if values.empty or not np.isfinite(values.to_numpy(dtype=float)).all() or (values <= 0).to_numpy().any():
+            return False
+        for prefix in ("",):
+            opn, high, low, close = (values[name] for name in columns[:4])
+            if ((high < pd.concat([opn, low, close], axis=1).max(axis=1)) |
+                    (low > pd.concat([opn, high, close], axis=1).min(axis=1))).any():
+                return False
+        return True
+
+    @staticmethod
+    def _validate_bid_ask(frame: pd.DataFrame, index: pd.Index) -> tuple[bool, str]:
+        required = ("bid_open", "bid_high", "bid_low", "bid_close",
+                    "ask_open", "ask_high", "ask_low", "ask_close")
+        if not isinstance(frame, pd.DataFrame) or not set(required).issubset(frame.columns):
+            return False, "BID_ASK_OHLC_COLUMNS_REQUIRED"
+        if not frame.index.equals(index):
+            return False, "BID_ASK_INDEX_MISMATCH"
+        for side in ("bid", "ask"):
+            values = frame[[f"{side}_{x}" for x in ("open", "high", "low", "close")]].apply(
+                pd.to_numeric, errors="coerce")
+            if not np.isfinite(values.to_numpy(dtype=float)).all() or (values <= 0).to_numpy().any():
+                return False, f"INVALID_{side.upper()}_OHLC"
+            opn, high, low, close = (values[f"{side}_{x}"] for x in ("open", "high", "low", "close"))
+            if ((high < pd.concat([opn, low, close], axis=1).max(axis=1)) |
+                    (low > pd.concat([opn, high, close], axis=1).min(axis=1))).any():
+                return False, f"INVALID_{side.upper()}_OHLC_RANGE"
+        for field in ("open", "high", "low", "close"):
+            if (frame[f"ask_{field}"].astype(float) < frame[f"bid_{field}"].astype(float)).any():
+                return False, "CROSSED_BID_ASK_QUOTES"
+        return True, ""
+
     def run(self, pair: str, m15: pd.DataFrame, h1: pd.DataFrame,
             proba_series: Optional[pd.DataFrame] = None, spread_pips: float = 0.8,
             commission_pips: Optional[float] = None,
-            slippage_pips: Optional[float] = None) -> dict:
-        """Research backtest requiring timestamped DOWN/FLAT/UP probabilities.
+            slippage_pips: Optional[float] = None,
+            swap_pips: Optional[float] = None,
+            bid_ask_bars: Optional[pd.DataFrame] = None) -> dict:
+        """Run only on chronological data.
 
-        Commission and slippage are round-trip pip costs supplied by the caller.
-        Scalar UP-only probabilities are intentionally rejected because they
-        cannot distinguish DOWN from FLAT.
+        A prediction indexed by an M15 candle timestamp is treated as available
+        for that candle only after it closes. Entry is the following candle open.
+        When bid_ask_bars is supplied, all fills use its executable bid/ask OHLC.
+        Otherwise a fixed spread assumption is applied to mid OHLC. Commission,
+        slippage and swap are round-trip pip costs supplied by the caller; net
+        metrics remain unavailable unless all three are explicitly provided.
         """
-        commission_cost = 0.0 if commission_pips is None else float(commission_pips)
-        slippage_cost = 0.0 if slippage_pips is None else float(slippage_pips)
-        costs = (commission_cost, slippage_cost, float(spread_pips))
+        try:
+            fixed_spread = float(spread_pips)
+            commission_cost = 0.0 if commission_pips is None else float(commission_pips)
+            slippage_cost = 0.0 if slippage_pips is None else float(slippage_pips)
+            swap_cost = 0.0 if swap_pips is None else float(swap_pips)
+        except (TypeError, ValueError, OverflowError):
+            return {"n": 0, "reason": "INVALID_COST_INPUT", "execution_enabled": False}
+        costs = (fixed_spread, commission_cost, slippage_cost, swap_cost)
         if not all(math.isfinite(value) and value >= 0 for value in costs):
             return {"n": 0, "reason": "INVALID_COST_INPUT", "execution_enabled": False}
+        if not self._valid_ohlc(m15, ("open", "high", "low", "close")):
+            return {"n": 0, "reason": "INVALID_OR_UNSORTED_M15_OHLC", "execution_enabled": False}
+        if not self._valid_ohlc(h1, ("open", "high", "low", "close")):
+            return {"n": 0, "reason": "INVALID_OR_UNSORTED_H1_OHLC", "execution_enabled": False}
+        if bid_ask_bars is not None:
+            valid_quotes, quote_reason = self._validate_bid_ask(bid_ask_bars, m15.index)
+            if not valid_quotes:
+                return {"n": 0, "reason": quote_reason, "execution_enabled": False}
         required = {"DOWN", "FLAT", "UP"}
         if not isinstance(proba_series, pd.DataFrame) or not required.issubset(proba_series.columns):
             return {"n": 0, "reason": "THREE_CLASS_PROBABILITY_FRAME_REQUIRED",
                     "execution_enabled": False}
-        trades, next_free = [], 0
-        for i in range(max(self.cfg.min_candles_m15, 200), len(m15)-1):
+        if (not isinstance(proba_series.index, pd.DatetimeIndex) or proba_series.index.tz is None
+                or not proba_series.index.is_monotonic_increasing or proba_series.index.has_duplicates):
+            return {"n": 0, "reason": "INVALID_PROBABILITY_TIMESTAMPS", "execution_enabled": False}
+
+        costs_complete = all(value is not None for value in (commission_pips, slippage_pips, swap_pips))
+        trades: list[dict[str, Any]] = []
+        censored = 0
+        next_free = 0
+        start_i = max(self.cfg.min_candles_m15, 200)
+        max_bars = max(1, int(math.ceil(self.cfg.timeout_minutes / 15.0)))
+        ps = pip_size(pair)
+        half_fixed = fixed_spread * ps / 2.0
+
+        for i in range(start_i, len(m15) - 1):
             if i < next_free:
                 continue
+            # Probability rows are keyed to the signal candle's open timestamp;
+            # never consume a row timestamped at the following entry candle.
             eligible = proba_series.loc[proba_series.index <= m15.index[i]]
             if eligible.empty:
                 continue
@@ -605,73 +851,155 @@ class ScalpBacktest:
                 down, flat, up = (float(row[key]) for key in ("DOWN", "FLAT", "UP"))
             except (TypeError, ValueError, KeyError, OverflowError):
                 continue
-            now = m15.index[i].to_pydatetime()
-            now = now.replace(tzinfo=UTC) if now.tzinfo is None else now.astimezone(UTC)
-            mid = float(m15["close"].iloc[i])
-            half = spread_pips * pip_size(pair)/2
-            h1_slice = h1.loc[h1.index <= m15.index[i]].tail(200)
-            ctx = ScalpContext(pair, now, m15.iloc[:i+1], h1_slice,
-                               mid-half, mid+half, model_probability_up=up,
-                               model_probability_down=down, model_probability_flat=flat)
+
+            signal_bar_open = m15.index[i]
+            signal_close_time = signal_bar_open + pd.Timedelta(minutes=15)
+            now_value = signal_close_time.to_pydatetime()
+            now = now_value.replace(tzinfo=UTC) if now_value.tzinfo is None else now_value.astimezone(UTC)
+            closed_m15 = m15.iloc[:i+1]
+            # H1 candles are eligible only after their full 60-minute interval ended.
+            closed_h1 = h1.loc[(h1.index + pd.Timedelta(hours=1)) <= signal_close_time].tail(200)
+            mid_close = float(m15["close"].iloc[i])
+            if bid_ask_bars is not None:
+                current_bid = float(bid_ask_bars["bid_close"].iloc[i])
+                current_ask = float(bid_ask_bars["ask_close"].iloc[i])
+            else:
+                current_bid, current_ask = mid_close-half_fixed, mid_close+half_fixed
+            current_spread_pips = (current_ask-current_bid)/ps
+            ctx = ScalpContext(pair, now, closed_m15, closed_h1, current_bid, current_ask,
+                               model_probability_up=up, model_probability_down=down,
+                               model_probability_flat=flat)
             decision = self.engine.decide(ctx)
-            if decision.action not in ("BUY","SELL") or not decision.target:
+            if decision.action not in ("BUY", "SELL") or not decision.target:
                 continue
+
+            # No same-candle close fill: execute at the next M15 bar's open.
+            entry_i = i + 1
+            if bid_ask_bars is not None:
+                bid_open = float(bid_ask_bars["bid_open"].iloc[entry_i])
+                ask_open = float(bid_ask_bars["ask_open"].iloc[entry_i])
+            else:
+                mid_open = float(m15["open"].iloc[entry_i])
+                bid_open, ask_open = mid_open-half_fixed, mid_open+half_fixed
             buy = decision.action == "BUY"
-            target = decision.target
-            outcome, exit_price, exit_index = "TIMEOUT", mid, min(len(m15)-1, i+6)
-            max_bars = max(1, self.cfg.timeout_minutes // 15)
-            end = min(i+1+max_bars, len(m15))
-            for j in range(i+1, end):
-                hi, lo = float(m15["high"].iloc[j]), float(m15["low"].iloc[j])
-                bid_high, bid_low = hi-half, lo-half
-                ask_high, ask_low = hi+half, lo+half
-                hit_sl = bid_low <= target.sl_price if buy else ask_high >= target.sl_price
-                hit_tp = bid_high >= target.tp_price if buy else ask_low <= target.tp_price
-                if hit_sl and hit_tp:
-                    outcome, exit_price = "SL", target.sl_price
-                elif hit_sl:
-                    outcome, exit_price = "SL", target.sl_price
+            entry_price = ask_open if buy else bid_open
+            atr_value = float(atr(closed_m15, self.cfg.atr_period).iloc[-1])
+            target = compute_targets(self.cfg, pair, entry_price, decision.action,
+                                     atr_value, current_spread_pips)
+            if target is None:
+                continue
+
+            # Require a full observation window; a dataset-edge open trade is
+            # right-censored, never mislabeled TIMEOUT or silently counted.
+            end = entry_i + max_bars
+            if end > len(m15):
+                censored += 1
+                next_free = len(m15)
+                break
+
+            outcome, exit_price, exit_index = "TIMEOUT", None, end-1
+            for j in range(entry_i, end):
+                if bid_ask_bars is not None:
+                    bo = float(bid_ask_bars["bid_open"].iloc[j])
+                    bh = float(bid_ask_bars["bid_high"].iloc[j])
+                    bl = float(bid_ask_bars["bid_low"].iloc[j])
+                    ao = float(bid_ask_bars["ask_open"].iloc[j])
+                    ah = float(bid_ask_bars["ask_high"].iloc[j])
+                    al = float(bid_ask_bars["ask_low"].iloc[j])
+                    bid_close = float(bid_ask_bars["bid_close"].iloc[j])
+                    ask_close = float(bid_ask_bars["ask_close"].iloc[j])
+                else:
+                    opn = float(m15["open"].iloc[j])
+                    hi, lo = float(m15["high"].iloc[j]), float(m15["low"].iloc[j])
+                    cl = float(m15["close"].iloc[j])
+                    bo, bh, bl = opn-half_fixed, hi-half_fixed, lo-half_fixed
+                    ao, ah, al = opn+half_fixed, hi+half_fixed, lo+half_fixed
+                    bid_close, ask_close = cl-half_fixed, cl+half_fixed
+                hit_sl = bl <= target.sl_price if buy else ah >= target.sl_price
+                hit_tp = bh >= target.tp_price if buy else al <= target.tp_price
+                stop_fill = min(target.sl_price, bo) if buy else max(target.sl_price, ao)
+                if hit_sl:  # stop priority on ambiguous same-bar TP/SL collisions
+                    outcome, exit_price = "SL", stop_fill
                 elif hit_tp:
                     outcome, exit_price = "TP", target.tp_price
                 else:
                     continue
                 exit_index = j
                 break
-            if outcome == "TIMEOUT" and end > i+1:
-                exit_index = end-1
-                exit_price = float(m15["close"].iloc[exit_index]) - (half if buy else -half)
-            gross_pnl = ((exit_price-target.entry) if buy else (target.entry-exit_price))/pip_size(pair)
-            total_cost = commission_cost + slippage_cost
-            net_pnl = gross_pnl - total_cost
-            trades.append({"outcome": outcome, "gross_pnl_pips": round(gross_pnl, 3),
-                           "cost_pips": round(total_cost, 3), "pnl_pips": round(net_pnl, 3),
-                           "entry_index": i, "exit_index": exit_index})
+            if outcome == "TIMEOUT":
+                exit_price = bid_close if buy else ask_close
+            gross_pnl = ((exit_price-entry_price) if buy else (entry_price-exit_price))/ps
+            total_cost = commission_cost + slippage_cost + swap_cost
+            net_pnl = gross_pnl-total_cost if costs_complete else None
+            exit_spread_pips = ((ask_close-bid_close)/ps)
+            entry_spread_pips = ((ask_open-bid_open)/ps)
+            trades.append({
+                "symbol": pair, "direction": decision.action,
+                "decision_confidence_heuristic": round(float(decision.confidence), 4),
+                "model_probabilities": {"DOWN": down, "FLAT": flat, "UP": up},
+                "stop_price": round(float(target.sl_price), 8),
+                "target_price": round(float(target.tp_price), 8),
+                "entry_spread_pips": round(entry_spread_pips, 3),
+                "exit_bar_spread_pips": round(exit_spread_pips, 3),
+                "outcome": outcome, "entry_price": round(entry_price, 8),
+                "exit_price": round(float(exit_price), 8),
+                "gross_pnl_pips": round(gross_pnl, 3),
+                "commission_pips": round(commission_cost, 3) if commission_pips is not None else None,
+                "slippage_pips": round(slippage_cost, 3) if slippage_pips is not None else None,
+                "swap_pips": round(swap_cost, 3) if swap_pips is not None else None,
+                "cost_pips": round(total_cost, 3) if costs_complete else None,
+                "pnl_pips": round(net_pnl, 3) if net_pnl is not None else None,
+                "signal_bar_index": i, "entry_index": entry_i, "exit_index": exit_index,
+                "signal_close_time": signal_close_time.isoformat(),
+                "entry_time": m15.index[entry_i].isoformat(),
+                "exit_time": m15.index[exit_index].isoformat(),
+                "fill_model": "HISTORICAL_BID_ASK_OHLC" if bid_ask_bars is not None else "FIXED_SPREAD_ASSUMPTION",
+            })
             next_free = exit_index + 1
+
         if not trades:
-            return {"n": 0, "reason": "NO_QUALIFIED_TRADES", "execution_enabled": False,
-                    "cost_model": "bid_ask_spread_plus_round_trip_commission_and_slippage"}
+            return {"n": 0, "censored_candidates": censored,
+                    "reason": "NO_QUALIFIED_TRADES" if not censored else "RIGHT_CENSORED_AT_DATASET_END",
+                    "execution_enabled": False,
+                    "cost_model": "historical_bid_ask_or_fixed_spread_plus_commission_slippage_swap"}
         frame = pd.DataFrame(trades)
-        costs_complete = commission_pips is not None and slippage_pips is not None
-        return {"n": len(frame), "tp_rate": round(float((frame.outcome=="TP").mean()),4),
-                "sl_rate": round(float((frame.outcome=="SL").mean()),4),
-                "timeout_rate": round(float((frame.outcome=="TIMEOUT").mean()),4),
-                "mean_gross_pnl_pips": round(float(frame.gross_pnl_pips.mean()),3),
-                "mean_pnl_pips": round(float(frame.pnl_pips.mean()),3),
-                "sum_pnl_pips": round(float(frame.pnl_pips.sum()),2),
-                "expectancy_pips": round(float(frame.pnl_pips.mean()),3),
-                "cost_inputs": {"spread_pips": spread_pips, "commission_pips_round_trip": commission_pips,
-                                "slippage_pips_round_trip": slippage_pips},
-                "cost_model": "bid_ask_spread_plus_round_trip_commission_and_slippage",
-                "cost_inputs_complete": costs_complete,
-                "execution_enabled": False}
+        net_mean = round(float(frame.pnl_pips.mean()), 3) if costs_complete else None
+        net_sum = round(float(frame.pnl_pips.sum()), 2) if costs_complete else None
+        return {
+            "n": len(frame), "censored_candidates": censored, "trade_ledger": trades,
+            "tp_rate": round(float((frame.outcome == "TP").mean()), 4),
+            "sl_rate": round(float((frame.outcome == "SL").mean()), 4),
+            "timeout_rate": round(float((frame.outcome == "TIMEOUT").mean()), 4),
+            "mean_gross_pnl_pips": round(float(frame.gross_pnl_pips.mean()), 3),
+            "mean_pnl_pips": net_mean, "sum_pnl_pips": net_sum,
+            "expectancy_pips": net_mean,
+            "net_metrics_state": "AVAILABLE" if costs_complete else
+                "UNAVAILABLE_MISSING_COMMISSION_SLIPPAGE_OR_SWAP",
+            "cost_inputs": {"fixed_spread_pips": fixed_spread,
+                            "commission_pips_round_trip": commission_pips,
+                            "slippage_pips_round_trip": slippage_pips,
+                            "swap_pips_round_trip": swap_pips},
+            "cost_model": "HISTORICAL_BID_ASK_PLUS_COMMISSION_SLIPPAGE_SWAP" if bid_ask_bars is not None
+                          else "FIXED_SPREAD_ASSUMPTION_PLUS_COMMISSION_SLIPPAGE_SWAP",
+            "fill_model": "HISTORICAL_BID_ASK_OHLC" if bid_ask_bars is not None else "FIXED_SPREAD_ASSUMPTION",
+            "cost_inputs_complete": costs_complete, "execution_enabled": False,
+        }
 
 
-def frame_from_snapshot(rows: list[dict]) -> pd.DataFrame:
+def frame_from_snapshot(rows: list[dict], now_ms: int | None = None,
+                        timeframe: str | None = None) -> pd.DataFrame:
+    """Build a sorted frame; when timeframe is supplied, require explicitly closed bars."""
+    frame_ms = {"M5": 300_000, "M15": 900_000, "H1": 3_600_000,
+                "H4": 14_400_000, "D1": 86_400_000}
+    if timeframe is not None and (timeframe not in frame_ms or now_ms is None):
+        return pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
     clean = []
     for row in rows or []:
         if not isinstance(row, dict): continue
         try:
             ts = int(row["ts"]); o,h,l,c = (float(row[k]) for k in ("open","high","low","close"))
+            if timeframe is not None and (row.get("complete") is not True or ts + frame_ms[timeframe] > int(now_ms)):
+                continue
             if ts > 0 and all(math.isfinite(x) and x > 0 for x in (o,h,l,c)) and 0 < l <= min(o,c) <= max(o,c) <= h:
                 clean.append((pd.to_datetime(ts, unit="ms", utc=True), o,h,l,c,
                               float(row.get("volume") or 0)))
@@ -736,7 +1064,10 @@ def evaluate_scalp_snapshot(snapshot: dict, analysis: dict, model_statuses: dict
     news = ((snapshot.get("news") or {}).get("events") or [])
     for pair in engine.cfg.enabled_pairs:
         bars = (snapshot.get("bars") or {}).get(pair) or {}
-        m15, h1 = frame_from_snapshot(bars.get("M15") or []), frame_from_snapshot(bars.get("H1") or [])
+        # The classical scalp path must use the same explicit closed-candle contract
+        # as the primary adapter; never infer completion from an open timestamp alone.
+        m15 = frame_from_snapshot(bars.get("M15") or [], now_ms=now_ms, timeframe="M15")
+        h1 = frame_from_snapshot(bars.get("H1") or [], now_ms=now_ms, timeframe="H1")
         quote = (snapshot.get("quotes") or {}).get(pair) or {}
         try: bid, ask = float(quote["bid"]), float(quote["ask"])
         except (KeyError, TypeError, ValueError): bid = ask = 0.0

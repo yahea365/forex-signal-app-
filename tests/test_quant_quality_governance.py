@@ -42,9 +42,11 @@ def test_promotion_requires_all_gates_and_corroboration():
               "contributing_engines": ["MOTOR_A", "MOTOR_B"]}
     result = rule.evaluate(signal, {"session_ok": True, "gates_blocked": False})
     assert result["status"] == "ACTIVE"
-    blocked = rule.evaluate(signal, {"session_ok": False, "gates_blocked": False})
-    assert blocked["status"] == "WATCHLIST"
-    assert "session_ok" in blocked["failed"]
+    closed_session = rule.evaluate(signal, {"session_ok": False, "gates_blocked": False})
+    assert closed_session["status"] == "ACTIVE"
+    assert closed_session["checks"]["session_context_open"] is False
+    assert closed_session["advisory"] == ["SESSION_CONTEXT_CLOSED"]
+    assert "session_context_open" not in closed_session["failed"]
 
 
 def test_direction_diagnostic_flags_one_sided_generation(tmp_path):
@@ -208,3 +210,16 @@ def test_resolver_expires_stale_counterfactual_candidate_after_48_hours(tmp_path
     report = observer_report(db)
     assert report["resolved_count"] == 1
     assert any(x["outcome"] == "EXPIRED" for x in report["outcomes_by_decision"])
+
+
+def test_context_conflicts_are_not_classified_as_hard_vetoes(tmp_path):
+    db = str(tmp_path / "context-vetoes.sqlite3")
+    rows = [(i, "REVIEW", ["HIDDEN_SELF_HEDGE_WITHIN_SPREAD"], "BUY", "CORE") for i in range(20)]
+    rows += [(i + 20, "REVIEW", ["HIGH_MODEL_UNCERTAINTY"], "SELL", "CORE") for i in range(20)]
+    rows += [(i + 40, "ACCEPTED", [], "BUY", "CORE") for i in range(10)]
+    rows += [(i + 50, "REJECTED", ["INVALID_PRICE_DATA"], "BUY", "CORE") for i in range(2)]
+    _observer_db(db, rows)
+    health = VetoBalancer(path=db, max_reject_pct=0.2).check_veto_health()
+    assert health["HIDDEN_SELF_HEDGE_WITHIN_SPREAD"]["status"] == "DISABLED"
+    assert health["HIGH_MODEL_UNCERTAINTY"]["status"] == "DISABLED"
+    assert health["INVALID_PRICE_DATA"]["status"] == "HARD_VETO"

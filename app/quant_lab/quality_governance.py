@@ -17,7 +17,7 @@ from typing import Any, Iterable
 DB_ENV = "ELIA_QUANT_SIGNAL_DB"
 HARD_VETOES = {
     "INVALID_DIRECTION", "INVALID_ENTRY", "INVALID_STOP", "INVALID_TARGETS",
-    "HIDDEN_SELF_HEDGE_WITHIN_SPREAD", "INVALID_PRICE_DATA", "HIGH_MODEL_UNCERTAINTY",
+    "INVALID_PRICE_DATA",
 }
 
 
@@ -160,15 +160,17 @@ class PromotionRule:
             # SELL scores are directional and may be negative.
             "score_ok": score is not None and abs(score) >= self.score_threshold,
             "uncertainty_ok": uncertainty is not None and uncertainty <= self.uncertainty_max,
-            "session_ok": bool(context.get("session_ok", signal.get("session_ok", False))),
+            # Session context is advisory; it does not determine directional eligibility.
+            "session_context_open": bool(context.get("session_ok", signal.get("session_ok", False))),
             "gates_passed": not bool(context.get("gates_blocked", signal.get("gates_blocked", False))),
             "corroboration_ok": (len(confirmed_engines) >= 2) if self.require_corroboration else True,
         }
-        passed = all(checks.values())
+        passed = all(value for key, value in checks.items() if key != "session_context_open")
         return {
             "status": "ACTIVE" if passed else "WATCHLIST",
             "checks": checks,
-            "failed": [key for key, value in checks.items() if not value],
+            "failed": [key for key, value in checks.items() if key != "session_context_open" and not value],
+            "advisory": ["SESSION_CONTEXT_CLOSED"] if not checks["session_context_open"] else [],
             "score_threshold": self.score_threshold,
             "uncertainty_max": self.uncertainty_max,
             "confirmed_engines": confirmed_engines,

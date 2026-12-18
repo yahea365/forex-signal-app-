@@ -69,3 +69,65 @@ def test_session_weight_tracks_new_york_rollover_across_dst():
     summer = int(datetime(2026, 7, 15, 20, 30, tzinfo=timezone.utc).timestamp() * 1000)
     assert session_weight(winter) == (0.0, "ROLLOVER")
     assert session_weight(summer) == (0.0, "ROLLOVER")
+
+
+def test_market_quality_reports_spread_atr_coverage_and_real_tick_volume_only():
+    now = int(datetime(2026, 12, 10, 14, 0, tzinfo=timezone.utc).timestamp() * 1000)
+    m5 = [SimpleNamespace(
+        open=1.1000, high=1.1010, low=1.0990, close=1.1000,
+        volume=100 + i, time=str(now - (19-i) * 300_000),
+    ) for i in range(20)]
+    bars = {"M5": m5, "M15": m5[:10], "H1": m5[:8], "H4": m5[:4], "D1": []}
+    signal = {"cycle": "SCALP", "direction": "BUY", "entry": 1.1000,
+              "stop_loss": 1.0990, "uncertainty": 0.2}
+    result = assess_signal(signal, bars, {}, "EURUSD", now, 1.0)
+    quality = result["market_quality"]
+    assert quality["spread_pips"] == 1.0
+    assert quality["m5_atr_pips"] is not None
+    assert quality["spread_to_m5_atr"] is not None
+    assert quality["closed_bar_coverage"]["M5"] == 20
+    assert quality["tick_volume_proxy"]["state"] == "AVAILABLE_TICK_VOLUME_PROXY"
+    assert quality["tick_volume_proxy"]["is_centralized_fx_volume"] is False
+    assert quality["policy"] == "DIAGNOSTIC_ONLY_NO_SYNTHETIC_LIQUIDITY_NO_DIRECTIONAL_VETO"
+
+
+def test_market_quality_does_not_invent_missing_volume():
+    now = int(datetime(2026, 12, 10, 14, 0, tzinfo=timezone.utc).timestamp() * 1000)
+    bars = {"M5": [SimpleNamespace(open=1.1, high=1.101, low=1.099, close=1.1)
+                   for _ in range(20)]}
+    signal = {"cycle": "SCALP", "direction": "BUY", "entry": 1.1,
+              "stop_loss": 1.099}
+    result = assess_signal(signal, bars, {}, "EURUSD", now, 0.8)
+    volume = result["market_quality"]["tick_volume_proxy"]
+    assert volume["state"] == "UNAVAILABLE_OR_INSUFFICIENT"
+    assert volume["samples"] == 0
+
+
+def test_upcoming_high_impact_news_is_visible_advisory_for_relevant_pair():
+    from app.quant_lab.signal_governance import upcoming_high_impact_news
+    now = 1_800_000_000_000
+    news = {"events": [
+        {"currency": "USD", "impact": "high", "name": "US CPI",
+         "event_at_ms": now + 15 * 60_000},
+        {"currency": "JPY", "impact": "high", "name": "Japan CPI",
+         "event_at_ms": now + 20 * 60_000},
+        {"currency": "GBP", "impact": "medium", "name": "UK PMI",
+         "event_at_ms": now + 10 * 60_000},
+    ]}
+    rows = upcoming_high_impact_news(news, "EURUSD", now, 30)
+    assert len(rows) == 1
+    assert rows[0]["name"] == "US CPI"
+    assert rows[0]["minutes_until_release"] == 15.0
+
+
+def test_upcoming_news_warning_does_not_change_signal_direction():
+    now = 1_800_000_000_000
+    news = {"events": [{"currency": "USD", "impact": "high",
+                        "event_at_ms": now + 10 * 60_000}]}
+    signal = {"cycle": "SCALP", "direction": "BUY", "entry": 1.1,
+              "stop_loss": 1.099, "take_profits": [1.102], "uncertainty": .2}
+    bars = {"M5": [], "M15": [], "H1": [], "H4": []}
+    result = assess_signal(signal, bars, news, "EURUSD", now, .8)
+    assert "HIGH_IMPACT_NEWS_UPCOMING_REVIEW" in result["warnings"]
+    assert result["mode"] == "SHADOW_ONLY"
+    assert result["execution_enabled"] is False

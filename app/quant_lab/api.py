@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import time
 from contextlib import suppress
 from fastapi import FastAPI, HTTPException, Header
@@ -31,6 +32,7 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 from .engine import forecast_snapshot, MODEL_VERSION
+from app.workspace_agent_signal_history import (record_workspace_agent_signals, get_workspace_agent_signal_history, get_workspace_agent_signal_performance)
 from .forward_ledger import record_forecast, resolve_forecast, ledger_metrics
 from .predictive_models import predict_from_trained_artifacts
 from .market_bridge import build_readonly_snapshot
@@ -739,6 +741,80 @@ def quant_latest_automatic_signals() -> dict[str, Any]:
     return {**_auto_signal_cache, "execution_enabled": False}
 
 
+def _require_research_agent(token: str | None, readonly_token: str | None = None) -> None:
+    expected = os.environ.get("ELIA_RESEARCH_AGENT_TOKEN", "").strip()
+    readonly_expected = os.environ.get("ELIA_QUANT_READONLY_TOKEN", "").strip()
+    if not expected and not readonly_expected:
+        raise HTTPException(status_code=503, detail="Research-agent service token is not configured.")
+    agent_ok = bool(expected and token and secrets.compare_digest(expected, token.strip()))
+    readonly_ok = bool(readonly_expected and readonly_token and secrets.compare_digest(readonly_expected, readonly_token.strip()))
+    if not (agent_ok or readonly_ok):
+        raise HTTPException(status_code=401, detail="Research-agent service authentication required.")
+
+
+@app.get("/api/quant/research-agent/snapshot")
+def quant_research_agent_snapshot(
+    service_token: str | None = Header(default=None, alias="X-Elia-Research-Agent"),
+    readonly_token: str | None = Header(default=None, alias="X-Elia-Quant-Readonly"),
+) -> dict[str, Any]:
+    """Narrow authenticated GET mirror for the separate research worker."""
+    _require_research_agent(service_token, readonly_token)
+    snapshot = _market_cache.get("snapshot")
+    if not isinstance(snapshot, dict) or not isinstance(snapshot.get("bars"), dict):
+        raise HTTPException(status_code=503, detail="Validated market snapshot is not ready.")
+    bars = {
+        symbol: {
+            timeframe: rows[-300:]
+            for timeframe, rows in (frames or {}).items()
+            if isinstance(rows, list)
+        }
+        for symbol, frames in snapshot.get("bars", {}).items()
+        if isinstance(frames, dict)
+    }
+    safe_snapshot = {
+        "bars": bars,
+        "quotes": snapshot.get("quotes") if isinstance(snapshot.get("quotes"), dict) else {},
+        "dxy": snapshot.get("dxy") if isinstance(snapshot.get("dxy"), dict) else {},
+        "news": snapshot.get("news") if isinstance(snapshot.get("news"), dict) else {},
+        "now_ms": int(snapshot.get("now_ms") or time.time() * 1000),
+        "source": "ELIA QUANT validated market snapshot",
+    }
+    return {
+        "snapshot": safe_snapshot,
+        "report": _market_cache.get("report") if isinstance(_market_cache.get("report"), dict) else {},
+        "updated_at_ms": int(_market_cache.get("updated_at_ms") or 0),
+        "poll_interval_seconds": MARKET_POLL_SECONDS,
+        "execution_enabled": False,
+    }
+
+
+@app.get("/api/quant/research-agent/signals")
+def quant_research_agent_signals(
+    service_token: str | None = Header(default=None, alias="X-Elia-Research-Agent"),
+    readonly_token: str | None = Header(default=None, alias="X-Elia-Quant-Readonly"),
+) -> dict[str, Any]:
+    """Read newly persisted ELIA QUANT signal lifecycle events; no scan or order action."""
+    _require_research_agent(service_token, readonly_token)
+    analysis = _auto_signal_cache.get("analysis")
+    if not isinstance(analysis, dict):
+        raise HTTPException(status_code=503, detail="Automatic ELIA QUANT analysis is not ready.")
+    symbols = {}
+    for symbol, item in (analysis.get("symbols") or {}).items():
+        if isinstance(item, dict):
+            symbols[symbol] = {"signals": [
+                signal for signal in (item.get("signals") or []) if isinstance(signal, dict)
+            ]}
+    return {
+        "state": _auto_signal_cache.get("state", "WAITING"),
+        "updated_at_ms": _auto_signal_cache.get("updated_at_ms"),
+        "summary": analysis.get("summary") if isinstance(analysis.get("summary"), dict) else {},
+        "symbols": symbols,
+        "signal_lifecycle": _auto_signal_cache.get("signal_lifecycle") if isinstance(_auto_signal_cache.get("signal_lifecycle"), dict) else {},
+        "execution_enabled": False,
+        "source": "ELIA QUANT automatic eight-core analysis",
+    }
+
+
 @app.get("/health")
 def health() -> dict[str, Any]:
     return {"status": "ok", "service": "elia-quant", "model_version": MODEL_VERSION,
@@ -927,3 +1003,347 @@ def quant_diagnostics() -> dict[str, Any]:
         "warning": "مدل‌های پژوهشی تا بررسی artifact، کالیبراسیون و آزمون زنده رأی معاملاتی نمی‌دهند."
     }
 
+
+
+# Workspace Agent cards are stored in an isolated file, separate from ELIA QUANT
+# operational signals, Meta-Controller history, and broker/execution queues.
+_WORKSPACE_AGENT_CARDS_PATH = Path(os.environ.get(
+    "ELIA_QUANT_WORKSPACE_CARDS_PATH", "/data/elia_workspace_agent_cards.json"
+))
+_WORKSPACE_AGENT_HISTORY_PATH = Path(os.environ.get(
+    "ELIA_QUANT_WORKSPACE_HISTORY_PATH", "/data/elia_workspace_agent_history.json"
+))
+_WORKSPACE_AGENT_TIERS = {
+    "ACTIVE": ("STRONG", 1),
+    "READY_FOR_TEAM_REVIEW": ("VALID", 2),
+    "WATCHLIST": ("VALID", 2),
+    "RESEARCH_ONLY": ("FORMING", 3),
+    "OBSERVE_ONLY": ("FORMING", 3),
+}
+_WORKSPACE_AGENT_ACTIVE_STATES = set(_WORKSPACE_AGENT_TIERS)
+
+
+def _workspace_agent_read_history() -> dict[str, list]:
+    try:
+        value = json.loads(_WORKSPACE_AGENT_HISTORY_PATH.read_text(encoding="utf-8"))
+        if isinstance(value, dict):
+            return {
+                "signals": value.get("signals") if isinstance(value.get("signals"), list) else [],
+                "protection_alerts": value.get("protection_alerts") if isinstance(value.get("protection_alerts"), list) else [],
+            }
+    except (OSError, ValueError, TypeError):
+        pass
+    return {"signals": [], "protection_alerts": []}
+
+
+def _workspace_agent_write_json(path: Path, value: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(value, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    temporary.replace(path)
+
+
+def _workspace_agent_update_history(
+    generated_at_ms: int,
+    signals: list[dict[str, Any]],
+    reviews: list[dict[str, Any]],
+    alerts: list[dict[str, Any]],
+    signal_feed_available: bool,
+) -> dict[str, int]:
+    history = _workspace_agent_read_history()
+    signal_map = {
+        str(item.get("signal_id")): item for item in history["signals"]
+        if isinstance(item, dict) and item.get("signal_id")
+    }
+    present = {str(item.get("signal_id")) for item in signals if item.get("signal_id")}
+    if signal_feed_available:
+        for signal_id, item in signal_map.items():
+            if item.get("status") in _WORKSPACE_AGENT_ACTIVE_STATES and signal_id not in present:
+                item["status"] = "NO_LONGER_ACTIVE"
+    for signal in signals:
+        signal_id = str(signal.get("signal_id") or "")
+        if not signal_id:
+            continue
+        previous = signal_map.get(signal_id, {})
+        data = dict(signal)
+        data["execution_enabled"] = False
+        signal_map[signal_id] = {
+            "signal_id": signal_id,
+            "symbol": signal["symbol"],
+            "direction": signal["direction"],
+            "horizon": signal["horizon"],
+            "status": signal["meta_state"],
+            "first_seen_ms": int(previous.get("first_seen_ms") or generated_at_ms),
+            "last_seen_ms": generated_at_ms,
+            "data": data,
+        }
+    for review in reviews:
+        signal_id = str(review.get("signal_id") or "")
+        item = signal_map.get(signal_id)
+        if item:
+            item.setdefault("data", {})["review"] = review
+    alert_map = {
+        str(item.get("event_id")): item for item in history["protection_alerts"]
+        if isinstance(item, dict) and item.get("event_id")
+    }
+    for alert in alerts:
+        event_id = str(alert.get("event_id") or "")
+        if not event_id:
+            continue
+        previous = alert_map.get(event_id, {})
+        alert_map[event_id] = {
+            "event_id": event_id,
+            "signal_id": str(alert.get("signal_id") or ""),
+            "symbol": str(alert.get("symbol") or "").upper(),
+            "severity": str(alert.get("severity") or "RESEARCH").upper(),
+            "action": str(alert.get("action") or "").upper(),
+            "first_seen_ms": int(previous.get("first_seen_ms") or generated_at_ms),
+            "last_seen_ms": generated_at_ms,
+            "data": {**alert, "execution_enabled": False},
+        }
+    result = {
+        "signals": sorted(signal_map.values(), key=lambda x: int(x.get("last_seen_ms") or 0), reverse=True)[:500],
+        "protection_alerts": sorted(alert_map.values(), key=lambda x: int(x.get("last_seen_ms") or 0), reverse=True)[:500],
+    }
+    _workspace_agent_write_json(_WORKSPACE_AGENT_HISTORY_PATH, result)
+    return {"stored_signals": len(signals), "stored_protection_alerts": len(alerts)}
+
+
+
+def _workspace_agent_ingest_auth(token: str | None, readonly_token: str | None = None) -> None:
+    expected = os.environ.get("ELIA_RESEARCH_INGEST_TOKEN", "").strip()
+    readonly_expected = os.environ.get("ELIA_QUANT_READONLY_TOKEN", "").strip()
+    if not expected and not readonly_expected:
+        raise HTTPException(status_code=503, detail="Workspace Agent ingest credential is not configured.")
+    ingest_ok = bool(expected and token and secrets.compare_digest(expected, token.strip()))
+    readonly_ok = bool(readonly_expected and readonly_token and secrets.compare_digest(readonly_expected, readonly_token.strip()))
+    if not (ingest_ok or readonly_ok):
+        raise HTTPException(status_code=401, detail="Workspace Agent ingest authentication required.")
+
+
+@app.post("/api/quant/research-agent/ingest")
+def quant_workspace_agent_ingest(
+    payload: dict[str, Any],
+    service_token: str | None = Header(default=None, alias="X-Elia-Research-Ingest"),
+    readonly_token: str | None = Header(default=None, alias="X-Elia-Quant-Readonly"),
+) -> dict[str, Any]:
+    """Persist isolated research cards and all demo signal tiers; never writes operational signals."""
+    _workspace_agent_ingest_auth(service_token, readonly_token)
+    try:
+        run_id = int(payload.get("run_id"))
+        generated_at_ms = int(payload.get("generated_at_ms"))
+        cards = payload.get("cards")
+    except (TypeError, ValueError, OverflowError):
+        raise HTTPException(status_code=422, detail="Workspace Agent batch metadata is invalid.")
+    if payload.get("contract_version") != "elia-workspace-cards.v1":
+        raise HTTPException(status_code=422, detail="Workspace Agent contract version is unsupported.")
+    if payload.get("execution_enabled") is not False:
+        raise HTTPException(status_code=422, detail="Workspace Agent execution must remain disabled.")
+    if run_id <= 0 or generated_at_ms <= 0 or generated_at_ms > int(time.time() * 1000) + 60_000:
+        raise HTTPException(status_code=422, detail="Workspace Agent run timestamp or ID is invalid.")
+    if not isinstance(cards, list) or len(cards) != 12:
+        raise HTTPException(status_code=422, detail="Workspace Agent must provide all 12 research card slots.")
+    expected_slots = {(symbol, kind) for symbol in ("EURUSD", "GBPUSD", "USDJPY")
+                      for kind in ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")}
+    seen_slots = set()
+    for card in cards:
+        if not isinstance(card, dict):
+            raise HTTPException(status_code=422, detail="Workspace Agent card is malformed.")
+        symbol = str(card.get("symbol") or "").upper()
+        kind = str(card.get("card_type") or "").upper()
+        if (symbol, kind) not in expected_slots or (symbol, kind) in seen_slots:
+            raise HTTPException(status_code=422, detail="Workspace Agent card slot is unknown or duplicated.")
+        seen_slots.add((symbol, kind))
+        if (card.get("evidence_state") != "RESEARCH_ONLY"
+                or card.get("decision") != "OBSERVE_ONLY"
+                or card.get("execution_enabled") is not False):
+            raise HTTPException(status_code=422, detail="Research cards cannot be promoted or execute orders.")
+    if seen_slots != expected_slots:
+        raise HTTPException(status_code=422, detail="Workspace Agent batch has missing card slots.")
+
+    active_signals = payload.get("active_signals", [])
+    protection_alerts = payload.get("protection_alerts", [])
+    signal_reviews = payload.get("signal_reviews", [])
+    if not isinstance(active_signals, list) or len(active_signals) > 36:
+        raise HTTPException(status_code=422, detail="Workspace Agent signal list is invalid.")
+    if not isinstance(protection_alerts, list) or len(protection_alerts) > 36:
+        raise HTTPException(status_code=422, detail="Workspace Agent alert list is invalid.")
+    if not isinstance(signal_reviews, list) or len(signal_reviews) > 100:
+        raise HTTPException(status_code=422, detail="Workspace Agent review list is invalid.")
+
+    clean_signals = []
+    seen_signals = set()
+    for raw in active_signals:
+        if not isinstance(raw, dict):
+            continue
+        signal_id = str(raw.get("signal_id") or "").strip()
+        symbol = str(raw.get("symbol") or "").upper()
+        direction = str(raw.get("direction") or "").upper()
+        horizon = str(raw.get("horizon") or raw.get("cycle") or "").upper()
+        meta_state = str(raw.get("meta_state") or "ACTIVE").upper()
+        if (not signal_id or signal_id in seen_signals or symbol not in {"EURUSD", "GBPUSD", "USDJPY"}
+                or direction not in {"BUY", "SELL"}
+                or horizon not in {"SCALP", "SWING", "MULTI_DAY", "REVERSAL"}
+                or meta_state not in _WORKSPACE_AGENT_TIERS):
+            continue
+        entry = stop = None
+        targets: list[float] = []
+        raw_targets = raw.get("take_profits") if isinstance(raw.get("take_profits"), list) else []
+        levels_complete = raw.get("entry") is not None and raw.get("stop_loss") is not None and bool(raw_targets)
+        if levels_complete:
+            try:
+                entry = float(raw.get("entry"))
+                stop = float(raw.get("stop_loss"))
+                targets = [float(value) for value in raw_targets]
+            except (TypeError, ValueError, OverflowError):
+                levels_complete = False
+            if levels_complete:
+                levels_complete = (
+                    math.isfinite(entry) and math.isfinite(stop) and 1 <= len(targets) <= 3
+                    and all(math.isfinite(value) for value in targets)
+                    and ((direction == "BUY" and stop < entry and all(value > entry for value in targets))
+                         or (direction == "SELL" and stop > entry and all(value < entry for value in targets)))
+                )
+        if meta_state == "ACTIVE" and not levels_complete:
+            continue
+        if not levels_complete:
+            # Forming/watchlist ideas remain visible but have no invented price levels.
+            entry = stop = None
+            targets = []
+        tier, tier_index = _WORKSPACE_AGENT_TIERS[meta_state]
+        clean_signals.append({
+            **raw, "signal_id": signal_id, "symbol": symbol, "direction": direction,
+            "horizon": horizon, "entry": entry, "stop_loss": stop, "take_profits": targets,
+            "meta_state": meta_state, "tier": tier,
+            "tier_index": int(raw.get("tier_index") or tier_index),
+            "execution_enabled": False,
+        })
+        seen_signals.add(signal_id)
+
+    clean_alerts = []
+    for alert in protection_alerts:
+        if not isinstance(alert, dict):
+            continue
+        event_id = str(alert.get("event_id") or "").strip()
+        symbol = str(alert.get("symbol") or "").upper()
+        if not event_id or symbol not in {"EURUSD", "GBPUSD", "USDJPY"}:
+            continue
+        clean_alerts.append({**alert, "event_id": event_id, "symbol": symbol, "execution_enabled": False})
+    clean_reviews = [item for item in signal_reviews if isinstance(item, dict) and item.get("signal_id")]
+    signal_feed_available = payload.get("signal_feed_available") is True
+    stored = {
+        "contract_version": "elia-workspace-cards.v1",
+        "run_id": run_id,
+        "generated_at_ms": generated_at_ms,
+        "status": str(payload.get("status") or "PARTIAL")[:32],
+        "cards": cards,
+        "active_signals": clean_signals,
+        "protection_alerts": clean_alerts,
+        "signal_reviews": clean_reviews,
+        "signal_feed_available": signal_feed_available,
+        "execution_enabled": False,
+        "state": "AVAILABLE",
+        "source": "ELIA_WORKSPACE_AGENT",
+    }
+    encoded = json.dumps(stored, ensure_ascii=False, separators=(",", ":"))
+    if len(encoded.encode("utf-8")) > 256_000:
+        raise HTTPException(status_code=413, detail="Workspace Agent batch exceeds 256 KB.")
+    _workspace_agent_write_json(_WORKSPACE_AGENT_CARDS_PATH, stored)
+    history_counts = _workspace_agent_update_history(
+        generated_at_ms, clean_signals, clean_reviews, clean_alerts, signal_feed_available
+    )
+    try:
+        workspace_history_counts = record_workspace_agent_signals(stored)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)[:180])
+    return {"ok": True, "stored": len(cards), **history_counts,
+            "workspace_history": workspace_history_counts,
+            "run_id": run_id, "source": "ELIA_WORKSPACE_AGENT", "execution_enabled": False}
+
+
+def _workspace_agent_card_created_ms(card: dict[str, Any], snapshot_ms: int) -> int:
+    facts = card.get("facts") if isinstance(card.get("facts"), dict) else {}
+    candidate = facts.get("candidate") if isinstance(facts.get("candidate"), dict) else {}
+    raw = (
+        candidate.get("generated_at_ms") or candidate.get("signal_created_ms")
+        or candidate.get("created_ms") or candidate.get("source_candle_ts")
+        or card.get("generated_at_ms") or card.get("created_at_ms")
+        or facts.get("source_candle_ts") or facts.get("last_candle_ts") or snapshot_ms
+    )
+    try:
+        stamp = int(float(raw))
+        return stamp * 1000 if stamp < 10**12 else stamp
+    except (TypeError, ValueError, OverflowError):
+        try:
+            from datetime import datetime, timezone
+            parsed = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            return int(parsed.timestamp() * 1000)
+        except (TypeError, ValueError, OverflowError):
+            return snapshot_ms
+
+
+@app.get("/api/quant/research-agent/cards")
+def quant_workspace_agent_cards(symbol: str | None = None) -> dict[str, Any]:
+    """Expose latest isolated research observations to the ELIA QUANT UI as read-only data."""
+    if symbol and symbol.upper() not in {"EURUSD", "GBPUSD", "USDJPY"}:
+        raise HTTPException(status_code=400, detail="Unsupported Workspace Agent symbol.")
+    try:
+        payload = json.loads(_WORKSPACE_AGENT_CARDS_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"state": "WAIT", "cards": [], "execution_enabled": False,
+                "source": "ELIA_WORKSPACE_AGENT"}
+    if not isinstance(payload, dict) or not isinstance(payload.get("cards"), list):
+        return {"state": "WAIT", "cards": [], "execution_enabled": False,
+                "source": "ELIA_WORKSPACE_AGENT"}
+    cards = payload["cards"]
+    if symbol:
+        cards = [card for card in cards if str(card.get("symbol") or "").upper() == symbol.upper()]
+    generated_ms = int(payload.get("generated_at_ms") or 0)
+    now_ms = int(time.time() * 1000)
+    age_ms = max(0, now_ms - generated_ms)
+    fresh_cards = [
+        card for card in cards
+        if isinstance(card, dict) and now_ms - _workspace_agent_card_created_ms(card, generated_ms or now_ms) < 180_000
+    ]
+    archived_count = max(0, len(cards) - len(fresh_cards))
+    state = "STALE" if age_ms > 300_000 else ("AVAILABLE" if fresh_cards else "WAIT")
+    if age_ms > 300_000:
+        fresh_cards = []
+    return {**payload, "cards": fresh_cards, "state": state, "age_ms": age_ms,
+            "total_cards": len(cards), "fresh_card_count": len(fresh_cards),
+            "archived_card_count": archived_count,
+            "execution_enabled": False}
+
+
+@app.get("/api/quant/research-agent/signal-history")
+def quant_workspace_agent_signal_history(limit: int = 300, symbol: str | None = None) -> dict[str, Any]:
+    """Return all fresh and archived Workspace cards with review status."""
+    if symbol and symbol.upper() not in {"EURUSD", "GBPUSD", "USDJPY"}:
+        raise HTTPException(status_code=400, detail="Unsupported Workspace Agent symbol.")
+    try:
+        return get_workspace_agent_signal_history(limit, symbol)
+    except (TypeError, ValueError, OverflowError):
+        raise HTTPException(status_code=400, detail="Invalid Workspace Agent history parameters.")
+
+
+@app.get("/api/quant/research-agent/performance")
+def quant_workspace_agent_performance() -> dict[str, Any]:
+    """Return only performance statistics for explicitly approved Workspace outputs."""
+    try:
+        return get_workspace_agent_signal_performance()
+    except (TypeError, ValueError, OverflowError):
+        raise HTTPException(status_code=400, detail="Workspace Agent performance is unavailable.")
+
+
+@app.get("/api/quant/research-agent/history")
+def quant_workspace_agent_history(limit: int = 100) -> dict[str, Any]:
+    """Read bounded Workspace Agent signal and protection history; no execution path."""
+    bounded = max(1, min(200, int(limit)))
+    history = _workspace_agent_read_history()
+    return {
+        "signals": history["signals"][:bounded],
+        "protection_alerts": history["protection_alerts"][:bounded],
+        "execution_enabled": False,
+    }

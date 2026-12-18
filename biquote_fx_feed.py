@@ -7,7 +7,7 @@ import time
 import httpx
 
 BASE="https://biquote.io"
-SYMBOLS=("EURUSD","GBPUSD")
+SYMBOLS=("EURUSD","GBPUSD","USDJPY")
 FRAMES={"M5":("5m",300_000),"M15":("15m",900_000),"H1":("1h",3_600_000),"H4":("4h",14_400_000),"D1":("1d",86_400_000)}
 
 def _timestamp(value:Any)->int|None:
@@ -22,10 +22,12 @@ class BiQuoteFxFeed:
     def __init__(self,on_quote:Callable[[str,dict[str,Any]],None],
                  on_candles:Callable[[dict[str,dict[str,list[dict[str,Any]]]]],None],
                  http_client:Any|None=None,timeout:float=7.0,
-                 quote_interval:float=15.0,candle_interval:float=300.0):
+                 quote_interval:float=15.0,candle_interval:float=300.0,symbols:tuple[str,...]|None=None):
         self.http=http_client or httpx.Client(timeout=timeout)
         self.owns_http=http_client is None
-        self.timeout=timeout; self.quote_interval=max(10.0,quote_interval)
+        self.timeout=timeout; self.symbols=tuple(symbols or SYMBOLS)
+        if not self.symbols or any(symbol not in SYMBOLS for symbol in self.symbols): raise ValueError("unsupported BiQuote symbol selection")
+        self.quote_interval=max(10.0,quote_interval)
         self.candle_interval=max(60.0,candle_interval)
         self.on_quote=on_quote; self.on_candles=on_candles
         self.stop_event=Event(); self.thread=None; self.lock=RLock()
@@ -40,7 +42,7 @@ class BiQuoteFxFeed:
 
     def refresh_quotes(self,now_ms:int|None=None):
         now_ms=int(time.time()*1000) if now_ms is None else int(now_ms)
-        for symbol in SYMBOLS:
+        for symbol in self.symbols:
             try:
                 q=self._get_json(f"{BASE}/api/{symbol}",{"allowStale":"false"})
                 if not isinstance(q,dict): raise ValueError("invalid quote")
@@ -54,7 +56,7 @@ class BiQuoteFxFeed:
                     raise ValueError("quote stale, closed, or unattributed")
                 quote={"bid":bid,"ask":ask,"ts":ts,"source":"BiQuote:"+q["source"],
                        "provider":"BiQuote","market_state":q.get("marketState"),
-                       "spread_pips":round((ask-bid)/0.0001,3)}
+                       "spread_pips":round((ask-bid)/(0.01 if symbol.endswith("JPY") else 0.0001),3)}
                 self.on_quote(symbol,quote)
                 with self.lock:
                     self.last_quote_at=now_ms; self.quote_count+=1; self.last_error=None
@@ -64,7 +66,7 @@ class BiQuoteFxFeed:
     def refresh_candles(self,now_ms:int|None=None):
         now_ms=int(time.time()*1000) if now_ms is None else int(now_ms)
         result={}
-        for symbol in SYMBOLS:
+        for symbol in self.symbols:
             result[symbol]={}
             for tf,(interval,duration) in FRAMES.items():
                 body=self._get_json(f"{BASE}/api/{symbol}/ohlc",{"interval":interval,"limit":200})

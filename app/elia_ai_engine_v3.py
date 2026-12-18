@@ -4,7 +4,7 @@ Signal-only engine. It never places, modifies, or closes orders.
 Probabilities emitted here are heuristic scores until calibrated on walk-forward data.
 """
 from __future__ import annotations
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
 from typing import Optional, Literal, Sequence
 from math import isfinite
 from datetime import datetime, timezone
@@ -65,6 +65,7 @@ class Signal:
     alternative_scenario: str
     cost_pips: float
     status: str = "ACTIVE"
+    governance: dict = field(default_factory=dict)
 
 def _valid_bars(bars: Sequence[Bar], n: int = 30) -> bool:
     if len(bars) < n: return False
@@ -114,13 +115,53 @@ def _cost_pips(s: MarketSnapshot) -> float:
     return max(0.0,(s.ask-s.bid)/_pip(s.symbol))
 
 def _quality(s: MarketSnapshot) -> tuple[bool,list[str]]:
+    """Only data integrity can suppress candidate generation.
+
+    News proximity and spread are risk annotations: they must remain visible
+    on a valid directional candidate rather than hiding it before Meta review.
+    """
     why=[]
-    if s.bid<=0 or s.ask<=s.bid: why.append("قیمت Bid/Ask نامعتبر")
-    if s.data_age_seconds>90: why.append("داده قیمت قدیمی‌تر از ۹۰ ثانیه")
-    if s.news_risk>=0.9 and s.event_minutes is not None and abs(s.event_minutes)<=10:
-        why.append("ریسک خبر بسیار مهم در بازه نزدیک انتشار")
-    if _cost_pips(s)>2.5: why.append("اسپرد بیش از سقف محافظه‌کارانه ۲.۵ پیپ")
+    try:
+        bid, ask = float(s.bid), float(s.ask)
+        age = float(s.data_age_seconds)
+    except (TypeError, ValueError, OverflowError):
+        return False, ["قیمت یا زمان دریافت داده نامعتبر"]
+    if not (isfinite(bid) and isfinite(ask) and 0 < bid < ask):
+        why.append("قیمت Bid/Ask نامعتبر")
+    if not isfinite(age) or age < 0 or age > 90:
+        why.append("داده قیمت قدیمی یا زمان‌دار نامعتبر است")
     return not why,why
+
+
+def _quality_advisories(s: MarketSnapshot) -> list[str]:
+    warnings=[]
+    try:
+        news_risk=float(s.news_risk)
+        event_minutes=float(s.event_minutes) if s.event_minutes is not None else None
+        if (isfinite(news_risk) and news_risk>=0.9 and event_minutes is not None
+                and isfinite(event_minutes) and abs(event_minutes)<=10):
+            warnings.append("UNRESOLVED_HIGH_IMPACT_RELEASE")
+    except (TypeError, ValueError, OverflowError):
+        pass
+    if _cost_pips(s)>2.5:
+        warnings.append("SPREAD_CONSUMES_RISK_BUDGET")
+    return warnings
+
+
+def _attach_quality_advisories(signal: Signal, s: MarketSnapshot) -> Signal:
+    warnings=_quality_advisories(s)
+    signal.governance={
+        "warnings":warnings,
+        "risk_budget_multiplier":0.5 if warnings else 1.0,
+        "policy":"NEWS_AND_SPREAD_ADVISORY_ONLY_NO_DIRECTIONAL_VETO",
+        "execution_enabled":False,
+    }
+    if warnings:
+        signal.rationale.extend([
+            "هشدار زمینه‌ای: "+warning+"؛ سیگنال حذف نشده و بودجه ریسک پژوهشی کاهش یافته است."
+            for warning in warnings
+        ])
+    return signal
 
 
 def _choppiness(bars: Sequence[Bar], period: int = 14) -> float:
@@ -251,11 +292,11 @@ def scalp(s: MarketSnapshot) -> Optional[Signal]:
     if s.dxy_bias is not None and ((direction=="BUY" and s.dxy_bias>0.5) or (direction=="SELL" and s.dxy_bias< -0.5)):
         why.append("جهت DXY با معامله ناسازگار است؛ سیگنال با احتیاط ارزیابی شود")
     if aligned is False: why.append("معامله خلاف روند H1 است؛ به‌دلیل ساختار محلی رد نشده")
-    return Signal(s.symbol,"SCALP",direction,entry,sl,[tp],90,score,
+    return _attach_quality_advisories(Signal(s.symbol,"SCALP",direction,entry,sl,[tp],90,score,
                   "نیازمند اعتبارسنجی" if score<4 else "ستاپ قوی‌تر؛ نه احتمال برد",
                   aligned,why,"شکست سطح ابطال ساختار M5 یا لمس SL",
                   "اگر قیمت سطح sweep را پس بگیرد/بشکند، سناریوی مخالف بررسی شود",
-                  _cost_pips(s))
+                  _cost_pips(s)), s)
 
 def _pullback_reclaim(bars: Sequence[Bar], direction: int) -> tuple[bool, dict]:
     """Require an H1 retracement into EMA20 followed by a closed-bar reclaim.
@@ -353,10 +394,10 @@ def swing(s: MarketSnapshot) -> Optional[Signal]:
              "فیلتر فرسودگی: فروش زیر RSI 30 و خرید بالای RSI 70 ممنوع",
              "حد ضرر و هدف بر پایه ATR، با لحاظ حداقل حاشیه هزینه"]
     if d1_trend and d1_trend!=h4_trend: reasons.append("D1 خلاف جهت H4 است؛ هشدار زمینه‌ای، نه رد خودکار سیگنال")
-    return Signal(s.symbol,"SWING",d,entry,entry-sl_dist if h4_trend>0 else entry+sl_dist,
+    return _attach_quality_advisories(Signal(s.symbol,"SWING",d,entry,entry-sl_dist if h4_trend>0 else entry+sl_dist,
         [entry+tp_dist if h4_trend>0 else entry-tp_dist],2*24*60,3.0,"نیازمند آزمون زنده",
         aligned,reasons,"شکست ساختار H4 یا لمس حد ضرر",
-        "اگر پولبک عمیق‌تر شود یا H4 تغییر رژیم دهد، سناریو باطل است",_cost_pips(s))
+        "اگر پولبک عمیق‌تر شود یا H4 تغییر رژیم دهد، سناریو باطل است",_cost_pips(s)), s)
 
 
 def multi_day(s: MarketSnapshot) -> Optional[Signal]:
@@ -380,7 +421,7 @@ def multi_day(s: MarketSnapshot) -> Optional[Signal]:
     tps=[entry+x if d1>0 else entry-x for x in distances]
     sl_dist=max(2.0*atr,_pip(s.symbol)*25)
     trigger="پولبک و reclaim در H4" if pullback_ok else "تداوم روند با کندل بسته H4 و فاصله کنترل‌شده از EMA20"
-    return Signal(s.symbol,"MULTI_DAY",d,entry,
+    return _attach_quality_advisories(Signal(s.symbol,"MULTI_DAY",d,entry,
         entry-sl_dist if d1>0 else entry+sl_dist,tps,7*24*60,4.0,
         "نیازمند کالیبراسیون؛ هدف‌ها تطبیقی",True,
         ["تأیید جهت در H4 و D1",
@@ -391,7 +432,7 @@ def multi_day(s: MarketSnapshot) -> Optional[Signal]:
          f"جزئیات ادامه روند H4: {continuation_detail}",
          "TPهای مرحله‌ای بر اساس ATR و حد ضرر تطبیقی"],
         "ابطال ساختار D1 یا لمس SL","تغییر رژیم/شکست سطح کلیدی در جهت مخالف",
-        _cost_pips(s))
+        _cost_pips(s)), s)
 
 
 def reversal(s: MarketSnapshot) -> Optional[Signal]:
@@ -426,11 +467,11 @@ def reversal(s: MarketSnapshot) -> Optional[Signal]:
     target = entry + tp_distance if buy else entry - tp_distance
     h1_trend = _trend(s.h1)
     aligned = (h1_trend == 1 if buy else h1_trend == -1) if h1_trend else None
-    return Signal(s.symbol, "REVERSAL", direction, entry, stop, [target], 240, 3.0,
+    return _attach_quality_advisories(Signal(s.symbol, "REVERSAL", direction, entry, stop, [target], 240, 3.0,
         "ستاپ برگشت؛ امتیاز احتمال برد نیست", aligned,
         ["موتور چهارم: sweep/reclaim در M15", f"RSI M15={rsi:.1f}", "رد قیمت با سایه کندل تأیید شد"],
         "بازگشت و بسته‌شدن قیمت بیرون محدوده sweep یا لمس حد ضرر",
-        "در صورت شکست پایدار سوی مخالف، سناریوی ادامه روند بررسی می‌شود", _cost_pips(s))
+        "در صورت شکست پایدار سوی مخالف، سناریوی ادامه روند بررسی می‌شود", _cost_pips(s)), s)
 
 
 def predictive_brain(signals: Sequence[Signal], blocked: Optional[list[str]] = None) -> dict:

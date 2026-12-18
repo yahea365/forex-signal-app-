@@ -113,3 +113,23 @@ def test_usdjpy_fx_moe_uses_three_decimals_and_jpy_pip_costs():
         assert all(round(x, 3) == x for x in signal["take_profits"])
         assert signal["cost_pips"] == 1.0
         assert signal["execution_enabled"] is False
+
+
+def test_d1_opposition_is_advisory_when_h1_h4_and_structure_break_confirm(monkeypatch):
+    from types import SimpleNamespace
+    import app.quant_lab.fx_moe_signals as module
+    scores = iter([
+        {"available": True, "score": 0.50},
+        {"available": True, "score": 0.45},
+        {"available": True, "score": -0.90},
+    ])
+    monkeypatch.setattr(module, "_trend_expert", lambda bars: next(scores))
+    h1 = [SimpleNamespace(high=1.1000, low=1.0900, close=1.0950) for _ in range(13)]
+    h1.append(SimpleNamespace(high=1.1120, low=1.1000, close=1.1110))
+    result = module._swing_reversal_confirmation(
+        SimpleNamespace(h1=h1, h4=[], d1=[]), "BUY"
+    )
+    assert result["checks"]["d1_strongly_opposed"] is True
+    assert result["confirmed"] is True
+    assert "D1_STRONGLY_OPPOSED" in result["advisory_warnings"]
+    assert all("D1" not in requirement for requirement in result["required"])
