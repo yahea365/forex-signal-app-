@@ -159,3 +159,52 @@ def test_legacy_history_recovers_only_records_with_workspace_card_provenance(tmp
     assert [x["signal_id"] for x in result["items"]] == ["demo:legacy-1"]
     assert result["items"][0]["source"] == "WORKSPACE_AGENT"
     assert result["items"][0]["performance_eligible"] is False
+
+
+def test_workspace_history_never_overwrites_core_row_on_id_collision(tmp_path, monkeypatch):
+    path = tmp_path / "history.sqlite3"
+    monkeypatch.setenv("FX_APP_DB_PATH", str(path))
+    import app.workspace_agent_signal_history as history
+    importlib.reload(history)
+    db = sqlite3.connect(path)
+    db.execute("""INSERT INTO workspace_agent_signal_history
+        (signal_id,symbol,direction,generated_at_ms,payload_json,review_json,updated_at_ms,
+         workspace_project_id,source,performance_eligible,engine_id)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+        ("demo:collision","GBPUSD","SELL",1766000000000,
+         json.dumps({"engine":"ELIA_QUANT_CORE"}),"{}",1766000000000,
+         "ELIA_QUANT","ELIA_QUANT_BRIDGE",0,"CORE"))
+    db.commit()
+    db.close()
+    result = history.record_workspace_agent_signals({"cards":[{
+        "symbol":"EURUSD","card_type":"SCALP","facts":{"candidate":{
+            "candidate_id":"demo:collision","direction":"BUY","horizon":"SCALP",
+            "entry":1.1,"stop_loss":1.099,"take_profits":[1.101]}}
+    }]})
+    assert result["upserted"] == 0
+    db = sqlite3.connect(path)
+    row = db.execute("SELECT symbol,source,workspace_project_id FROM workspace_agent_signal_history WHERE signal_id='demo:collision'").fetchone()
+    db.close()
+    assert row == ("GBPUSD","ELIA_QUANT_BRIDGE","ELIA_QUANT")
+
+
+def test_workspace_history_does_not_count_partial_tp_as_full_win(tmp_path, monkeypatch):
+    monkeypatch.setenv("FX_APP_DB_PATH", str(tmp_path / "history.sqlite3"))
+    import app.workspace_agent_signal_history as history
+    importlib.reload(history)
+    old = int(time.time() * 1000) - 240_000
+    history.record_workspace_agent_signals({"generated_at_ms":old,"cards":[{
+        "symbol":"EURUSD","card_type":"SCALP","evidence_state":"VALIDATED",
+        "decision":"READY_FOR_TEAM_REVIEW","facts":{"candidate":{
+            "candidate_id":"demo:partial","direction":"BUY","horizon":"SCALP",
+            "entry":1.1,"stop_loss":1.099,"take_profits":[1.101,1.102,1.103],
+            "performance_eligible":True,"validation_state":"VALIDATED"}}
+    }],"signal_reviews":[{"signal_id":"demo:partial","status":"STOP_AFTER_TP1",
+        "highest_target_reached":1,"terminal":True,"stop_event":{"bar_ts":old+60_000}}]})
+    p=history.get_workspace_agent_signal_performance()
+    assert p["total"] == 1
+    assert p["tp1"] == 1
+    assert p["wins"] == 0
+    assert p["losses"] == 0
+    assert p["pending"] == 1
+    assert p["sl"] == 1
