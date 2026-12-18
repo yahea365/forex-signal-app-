@@ -3,6 +3,7 @@ from app.quant_lab.fx_moe_signals import (
     _weighted,
     enrich_fx_moe,
     causal_diagnostics,
+    _horizon_filter_settings,
 )
 
 
@@ -133,3 +134,19 @@ def test_d1_opposition_is_advisory_when_h1_h4_and_structure_break_confirm(monkey
     assert result["confirmed"] is True
     assert "D1_STRONGLY_OPPOSED" in result["advisory_warnings"]
     assert all("D1" not in requirement for requirement in result["required"])
+
+
+def test_swing_and_multi_day_filters_are_independently_tunable_and_scalp_is_untouched(monkeypatch):
+    from app.quant_lab.fx_moe_signals import _horizon_filter_settings
+    assert _horizon_filter_settings("SWING") == {"min_bars": 30, "score_min": 0.10}
+    assert _horizon_filter_settings("MULTI_DAY") == {"min_bars": 30, "score_min": 0.10}
+    monkeypatch.setenv("ELIA_QUANT_SWING_MIN_BARS", "42")
+    monkeypatch.setenv("ELIA_QUANT_SWING_SCORE_MIN", "0.24")
+    monkeypatch.setenv("ELIA_QUANT_MULTI_DAY_MIN_BARS", "30")
+    monkeypatch.setenv("ELIA_QUANT_MULTI_DAY_SCORE_MIN", "0.04")
+    assert _horizon_filter_settings("SWING") == {"min_bars": 42, "score_min": 0.24}
+    assert _horizon_filter_settings("MULTI_DAY") == {"min_bars": 30, "score_min": 0.04}
+    # The helper rejects SCALP by design: its production filter chain is unchanged.
+    import pytest
+    with pytest.raises(ValueError):
+        _horizon_filter_settings("SCALP")
