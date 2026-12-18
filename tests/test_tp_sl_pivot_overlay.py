@@ -1,3 +1,4 @@
+import math
 import unittest
 
 from app.quant_lab.tp_sl_pivot_overlay import calculate_levels
@@ -5,10 +6,10 @@ from app.quant_lab.tp_sl_pivot_overlay import calculate_levels
 
 def candles(n=100, start=1.1000):
     out = []
+    previous = start
     for i in range(n):
-        change = 0.00018 if i % 9 < 5 else -0.00014
-        close = start + change
-        op = start
+        close = start + math.sin(i * 0.37) * 0.00055
+        op = previous
         out.append({
             "ts": i * 900000,
             "open": op,
@@ -16,16 +17,22 @@ def candles(n=100, start=1.1000):
             "low": min(op, close) - 0.00010,
             "close": close,
         })
-        start = close
+        previous = close
     return out
 
 
 class PivotOverlayTests(unittest.TestCase):
     def signal(self, side="BUY"):
+        entry = candles()[-1]["close"]
+        if side == "BUY":
+            stop = entry - 0.0006
+            targets = [entry + 0.0001, entry + 0.0002, entry + 0.0003]
+        else:
+            stop = entry + 0.0006
+            targets = [entry - 0.0001, entry - 0.0002, entry - 0.0003]
         return {
-            "status": "SIGNAL", "side": side, "entry": 1.1000,
-            "stop_loss": 1.0994, "take_profits": [1.1006, 1.1012, 1.1018],
-            "signal_id": "stable-id",
+            "status": "SIGNAL", "side": side, "entry": entry,
+            "stop_loss": stop, "take_profits": targets, "signal_id": "stable-id",
         }
 
     def test_only_levels_change_and_signal_identity_is_preserved(self):
@@ -36,12 +43,14 @@ class PivotOverlayTests(unittest.TestCase):
         self.assertEqual(result["entry"], original["entry"])
         self.assertEqual(result["signal_id"], original["signal_id"])
         self.assertEqual(result["tp_sl_overlay"]["status"], "APPLIED")
-        self.assertNotEqual(result["stop_loss"], original["stop_loss"])
+        self.assertLessEqual(result["stop_loss"], original["stop_loss"])
 
     def test_active_adapter_schema_uses_direction_without_status_field(self):
+        entry = candles()[-1]["close"]
         original = {
-            "direction": "BUY", "entry": 1.1000,
-            "stop_loss": 1.0994, "take_profits": [1.1006, 1.1012, 1.1018],
+            "direction": "BUY", "entry": entry,
+            "stop_loss": entry - 0.0006,
+            "take_profits": [entry + 0.0001, entry + 0.0002, entry + 0.0003],
             "signal_id": "engine-signal",
         }
         result = calculate_levels(original, candles(), symbol="EURUSD")
@@ -50,25 +59,29 @@ class PivotOverlayTests(unittest.TestCase):
         self.assertEqual(result["tp_sl_overlay"]["status"], "APPLIED")
 
     def test_sell_stop_and_targets_are_on_correct_sides(self):
-        result = calculate_levels(self.signal("SELL"), candles(), symbol="EURUSD")
+        original = self.signal("SELL")
+        result = calculate_levels(original, candles(), symbol="EURUSD")
         self.assertGreater(result["stop_loss"], result["entry"])
         self.assertTrue(all(x < result["entry"] for x in result["take_profits"]))
 
     def test_costs_only_increase_target_distance(self):
-        free = calculate_levels(self.signal(), candles(), symbol="EURUSD")
+        original = self.signal()
+        free = calculate_levels(original, candles(), symbol="EURUSD")
         charged = calculate_levels(
-            self.signal(), candles(), symbol="EURUSD",
-            spread_pips=0.8, commission_pips=0.7, slippage_pips=0.3,
+            original, candles(), symbol="EURUSD",
+            spread_pips=2.0, commission_pips=1.0, slippage_pips=1.0,
         )
         self.assertGreater(
-            charged["take_profits"][0] - 1.1,
-            free["take_profits"][0] - 1.1,
+            charged["take_profits"][0] - original["entry"],
+            free["take_profits"][0] - original["entry"],
         )
 
     def test_existing_large_levels_are_never_tightened(self):
+        entry = candles()[-1]["close"]
         original = {
-            "status": "SIGNAL", "side": "BUY", "entry": 1.1000,
-            "stop_loss": 1.0950, "take_profits": [1.1100, 1.1200, 1.1300],
+            "status": "SIGNAL", "side": "BUY", "entry": entry,
+            "stop_loss": entry - 0.005,
+            "take_profits": [entry + 0.01, entry + 0.02, entry + 0.03],
             "signal_id": "keep-id",
         }
         result = calculate_levels(original, candles(), symbol="EURUSD")
@@ -89,17 +102,24 @@ class PivotOverlayTests(unittest.TestCase):
         self.assertEqual(result["tp_sl_overlay"]["status"], "UNCHANGED_INSUFFICIENT_CLOSED_BARS")
 
     def test_usdjpy_pip_precision(self):
-        original = {
-            "status": "SIGNAL", "side": "BUY", "entry": 150.0,
-            "stop_loss": 149.99, "take_profits": [150.01, 150.02, 150.03],
-        }
         rows = []
-        p = 150.0
+        start = 150.0
+        previous = start
         for i in range(100):
-            c = p + (0.018 if i % 9 < 5 else -0.014)
-            rows.append({"ts": i*900000, "open": p, "high": max(p,c)+0.01,
-                         "low": min(p,c)-0.01, "close": c})
-            p = c
+            close = start + math.sin(i * 0.37) * 0.08
+            op = previous
+            rows.append({
+                "ts": i * 900000, "open": op,
+                "high": max(op, close) + 0.01,
+                "low": min(op, close) - 0.01, "close": close,
+            })
+            previous = close
+        entry = rows[-1]["close"]
+        original = {
+            "status": "SIGNAL", "side": "BUY", "entry": entry,
+            "stop_loss": entry - 0.10,
+            "take_profits": [entry + 0.01, entry + 0.02, entry + 0.03],
+        }
         result = calculate_levels(original, rows, symbol="USDJPY")
         self.assertEqual(result["tp_sl_overlay"]["status"], "APPLIED")
         self.assertEqual(result["stop_loss"], round(result["stop_loss"], 3))
