@@ -43,6 +43,14 @@ class DailyAuditTests(unittest.TestCase):
         self.assertIn("IMPROVE_OUTCOME_DATA_COVERAGE", codes)
         self.assertFalse(result["automatic_live_strategy_change_allowed"])
 
+    def test_audit_reports_dst_aware_session_breakdown(self):
+        ts = int(datetime(2026, 12, 18, 14, 0, tzinfo=ZoneInfo("UTC")).timestamp() * 1000)
+        result = build_daily_audit([
+            {"signal_id": "overlap", "signal_created_ms": ts, "horizon": "SCALP", "status": "TP1_REACHED"}
+        ], day="2026-12-18")
+        self.assertIn("LONDON_NEW_YORK_OVERLAP", result["session_reports"])
+        self.assertTrue(result["session_classification"].startswith("APPROXIMATE"))
+
     def test_duplicate_signal_id_counted_once(self):
         ts = int(datetime(2026, 12, 18, 12, 0, tzinfo=ZoneInfo("Europe/Berlin")).timestamp() * 1000)
         item = {"signal_id": "same", "signal_created_ms": ts, "horizon": "SCALP", "status": "TP1_REACHED"}
