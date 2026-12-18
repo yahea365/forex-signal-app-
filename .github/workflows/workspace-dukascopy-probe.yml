@@ -24,7 +24,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install pinned public-data downloader
+      - name: Test source audit parser\n        run: python -m unittest discover -s tests -p "test_workspace_dukascopy_probe_audit.py" -v\n      - name: Install pinned public-data downloader
         run: npm install --global dukascopy-node@1.52.0
       - name: Download one M1 trading day for bid and ask
         env:
