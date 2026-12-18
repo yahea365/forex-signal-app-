@@ -19,7 +19,6 @@ on:
       - "tests/test_workspace_robustness_gate.py"
       - "tests/test_workspace_family_first_runner.py"
       - "tests/test_workspace_flat_bar_diagnostic.py"
-      - "tests/test_workspace_four_family_lab.py"
       - "history/**"
       - ".github/workflows/workspace-four-family-research.yml"
 jobs:
