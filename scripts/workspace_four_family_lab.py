@@ -34,7 +34,7 @@ def audit_pair(sym,bid,ask):
  "coverage_end_ms":common[-1] if common else None,"m15_gaps":gaps,"flat_bid_bars":flat,"flat_ask_bars":ask_flat,"flat_bid_ratio":flat_ratio,"crossed_ask_bid_bars":len(crossed),
  "median_close_spread_pips":statistics.median(spreads) if spreads else None,"p95_close_spread_pips":percentile(spreads,.95) if spreads else None,
  "data_quality_status":"REVIEW_FLAT_BAR_RATE" if flat_ratio>.05 else "PASS_PRELIMINARY","valid":bool(len(common)>1000 and not crossed)}
-def align(bid,ask):
+def align(bid,ask,include_flat=False):
  bm={r["ts"]:r for r in bid};am={r["ts"]:r for r in ask}
  out=[]
  for t in sorted(set(bm)&set(am)):
