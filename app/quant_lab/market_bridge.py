@@ -501,21 +501,13 @@ def _fetch_biquote_dxy(client: httpx.Client, now_ms: int) -> dict[str, Any]:
     }
 
 def build_readonly_snapshot() -> dict[str, Any]:
-    """Collect timestamped candles/context with read-only GET requests only."""
-    
-    if not base:
-        return {"state": "NOT_CONFIGURED",
-                "reason": "ELIA_TRADE_READONLY_BASE_URL روی سرویس پژوهشی تنظیم نشده است."}
-    if not base.startswith("https://"):
-        return {"state": "INVALID_CONFIGURATION",
-                "reason": "آدرس زمینه اختیاری ELIA QUANT باید HTTPS باشد."}
-
+    """Collect ELIA QUANT market data from independent read-only providers."""
+    base = os.environ.get("ELIA_QUANT_OPTIONAL_MARKET_CONTEXT_URL", "").strip().rstrip("/")
+    if base and not base.startswith("https://"):
+        base = ""
     readonly_token = os.environ.get("ELIA_QUANT_READONLY_TOKEN", "").strip()
-    if not readonly_token:
-        return {"state": "NOT_CONFIGURED",
-                "reason": "توکن زمینه اختیاری ELIA QUANT تنظیم نشده است."}
+    readonly_headers = {"X-Elia-Quant-Readonly": readonly_token} if readonly_token else {}
 
-    readonly_headers = {"X-Elia-Quant-Readonly": readonly_token}
     now_ms = int(time.time() * 1000)
     snapshot: dict[str, Any] = {
         "bars": {s: {tf: [] for tf in TIMEFRAMES} for s in SYMBOLS},
@@ -524,10 +516,10 @@ def build_readonly_snapshot() -> dict[str, Any]:
         "news": {"status": "unknown", "events": []},
         "rate_differentials": {},
         "now_ms": now_ms,
-        "source": "ELIA_TRADE_READ_ONLY_MIRROR",
+        "source": "ELIA_QUANT_BIQUOTE_DUKASCOPY_READ_ONLY",
     }
     report: dict[str, Any] = {
-        "state": "PARTIAL", "source": base,
+        "state": "PARTIAL", "source": base or "BiQuote/Dukascopy",
         "read_only": True, "write_requests": 0,
         "candles": {}, "quotes": {}, "context": {},
         "execution_enabled": False,
