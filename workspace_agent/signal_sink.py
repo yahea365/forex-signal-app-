@@ -96,6 +96,11 @@ def fetch_elia_quant_signals(
                 continue
             embedded = item.get("meta_decision") if isinstance(item.get("meta_decision"), dict) else {}
             meta_state = str(embedded.get("state") or item.get("meta_state") or "").upper()
+            # Meta-Controller ACCEPTED means the candidate passed hard geometry
+            # and integrity checks but did not meet the stronger ACTIVE promotion
+            # evidence. Keep it visible as VALID for human review, never as ACTIVE.
+            if meta_state == "ACCEPTED":
+                meta_state = "READY_FOR_TEAM_REVIEW"
             if meta_state not in {"ACTIVE", "WATCHLIST", "RESEARCH_ONLY", "OBSERVE_ONLY", "READY_FOR_TEAM_REVIEW"}:
                 continue
             tier_map = {
@@ -138,7 +143,7 @@ def fetch_elia_quant_signals(
                         stop < entry and all(value > entry for value in targets)
                         if side == "BUY" else stop > entry and all(value < entry for value in targets)
                     )
-            if meta_state == "ACTIVE" and not levels_complete:
+            if meta_state in {"ACTIVE", "READY_FOR_TEAM_REVIEW"} and not levels_complete:
                 continue
             if not levels_complete:
                 # WATCHLIST / RESEARCH_ONLY candidates remain visible without invented levels.
