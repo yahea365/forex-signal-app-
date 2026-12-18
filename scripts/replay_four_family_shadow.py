@@ -188,8 +188,8 @@ def replay_symbol(symbol: str, bid_path: Path, ask_path: Path) -> dict:
         for tf in ("H1", "H4", "D1"):
             end_times = derived_end[tf]
             stop = bisect_right(end_times, decision_time)
-            rows = derived[tf][:stop]
-            frames[tf] = _frame_dict(rows[-240:])
+            rows = derived[tf][max(0, stop - 240):stop]
+            frames[tf] = _frame_dict(rows)
             if len(rows) < 20:
                 enough = False
         if not enough:
