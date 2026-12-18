@@ -14,6 +14,7 @@ on:
       - "app/workspace_agent_signal_history.py"
       - "app/api_server.py"
       - "scripts/audit_mobile_ui_contract.py"
+      - ".github/workflows/elia-quant-ci.yml"
       - "tests/test_workspace_agent_signal_history.py"
       - "app/request_throttle.py"
       - "tests/test_quant_api_rate_limit.py"
