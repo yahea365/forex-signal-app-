@@ -24,8 +24,8 @@ The most promising isolated results remain unstable across chronological folds a
 - No genuine M1/M5 scalp sample; SCALP result is an M15 proxy and cannot establish tick/M1 scalp behavior.
 - Higher timeframes are resampled from M15; H1 tests are not independent native H1 provider data.
 - Source interval in audit begins 2024-12-01 and ends 2026-12-04 (UTC timestamp bounds); there are 106 M15 gaps per symbol.
-- Flat-bar share is about 15.6% in the raw paired series. Some rows were excluded by the backtest path (EURUSD 9,269; GBPUSD count to be checked in raw artifact); provider provenance/session cause is unresolved. This creates a material risk of selection bias and must be investigated before trusting results.
-- Median close spread: EURUSD ~0.40 pip, GBPUSD ~0.50 pip; p95 close spread ~7.3 pip and ~8.0 pip respectively. These historical observed spreads are not proof of broker fills.
+- Flat-bar share is about 15.6% in the raw paired series. Backtest path excluded 9,269 EURUSD rows and 9,278 GBPUSD rows; provider provenance/session cause is unresolved. This creates a material risk of selection bias and must be investigated before trusting results.
+- Median close spread: EURUSD ~0.40 pip, GBPUSD ~0.80 pip; p95 close spread ~7.3 pip and ~14.8 pip respectively. These historical observed spreads are not proof of broker fills.
 - Commission, slippage, swap, latency and broker execution remain sensitivity assumptions or unverified—not calibrated from the user's broker.
 
 ## Interpretation
