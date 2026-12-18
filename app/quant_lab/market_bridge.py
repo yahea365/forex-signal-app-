@@ -585,6 +585,47 @@ def build_readonly_snapshot() -> dict[str, Any]:
                             "state": "ERROR", "count": 0, "reason": type(exc).__name__,
                         }
 
+        # Primary genuine closed OHLC fallback: BiQuote FX bars. This is independent
+        # of any old mirror URL; invalid/open/future candles are discarded.
+        biquote_intervals = {"M5": "5m", "M15": "15m", "H1": "1h", "H4": "4h", "D1": "1d"}
+        for symbol in ("EURUSD", "GBPUSD", "USDJPY"):
+            for timeframe, interval in biquote_intervals.items():
+                current = ((snapshot.get("bars") or {}).get(symbol) or {}).get(timeframe) or []
+                if current:
+                    continue
+                try:
+                    body = _get_json(client, f"https://biquote.io/api/{symbol}/ohlc",
+                                     {"interval": interval, "limit": 200})
+                    rows = body.get("bars") if isinstance(body, dict) else None
+                    clean = []
+                    duration = FRAME_MS[timeframe]
+                    for row in rows if isinstance(rows, list) else []:
+                        if not isinstance(row, dict) or row.get("isOpen") is True:
+                            continue
+                        ts = _timestamp(row.get("openTime"))
+                        try:
+                            o, high, low, close = (float(row[k]) for k in ("open", "high", "low", "close"))
+                        except (KeyError, TypeError, ValueError, OverflowError):
+                            continue
+                        if ts and ts > 0 and ts + duration <= now_ms and 0 < low <= min(o, close) <= max(o, close) <= high:
+                            clean.append({"ts": ts, "open": o, "high": high, "low": low, "close": close, "complete": True})
+                    clean.sort(key=lambda x: x["ts"])
+                    if clean:
+                        snapshot["bars"][symbol][timeframe] = clean[-200:]
+                        report["candles"].setdefault(symbol, {})[timeframe] = {
+                            "state": "READY", "count": len(clean[-200:]), "source": "BiQuote genuine closed OHLC",
+                            "last_bar_ts": clean[-1]["ts"],
+                        }
+                    elif not report.get("candles", {}).get(symbol, {}).get(timeframe):
+                        report["candles"].setdefault(symbol, {})[timeframe] = {
+                            "state": "EMPTY", "count": 0, "source": "BiQuote genuine closed OHLC",
+                        }
+                except Exception as exc:
+                    if not report.get("candles", {}).get(symbol, {}).get(timeframe):
+                        report["candles"].setdefault(symbol, {})[timeframe] = {
+                            "state": "ERROR", "count": 0, "reason": type(exc).__name__,
+                        }
+
         # DXY is fetched independently from the same read-only BiQuote feed.
         # ELIA TRADE's legacy market-context route is not guaranteed to expose DXY.
         try:
