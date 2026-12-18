@@ -7,6 +7,7 @@ CSS = (ROOT / "app/quant_lab/mobile/static/quant.css").read_text(encoding="utf-8
 
 checks = {
     "history tab exists": 'data-tab="history"' in HTML and 'id="panel-history"' in HTML,
+    "dedicated Workspace history tab exists": 'data-tab="workspace-history"' in HTML and 'id="panel-workspace-history"' in HTML and "if(name==='workspace-agent'||name==='workspace-history')" in JS,
     "home history shortcut exists": 'data-home-tab="history"' in HTML and 'id="historyQuickButton"' in HTML,
     "server history output exists": 'id="signalHistoryList"' in HTML and 'id="workspaceAgentHistoryPage"' in HTML,
     "automatic archive container exists": 'id="autoArchivedSignalCards"' in HTML,
