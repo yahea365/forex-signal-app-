@@ -1,0 +1,31 @@
+name: Market structure shadow tests
+
+on:
+  push:
+    branches: ["feature/elia-quant-1.4.6-market-structure-shadow"]
+    paths:
+      - "app/elia_v3_adapter.py"
+      - "app/quant_lab/market_structure_shadow.py"
+      - "tests/test_market_structure_shadow.py"
+      - ".github/workflows/market-structure-shadow-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  shadow-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-app.txt
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && python -m pip install -r requirements-app.txt Pillow
+      - name: Compile application
+        run: python -m compileall -q app
+      - name: Run shadow regression tests
+        run: python -m pytest -q tests/test_market_structure_shadow.py tests/test_quant_adaptive_scalp_levels.py --disable-warnings
