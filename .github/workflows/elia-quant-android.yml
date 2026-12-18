@@ -133,7 +133,7 @@ jobs:
           gradle --no-daemon assembleOfflineDebug \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=33 -PfxVersionName=1.4.4
+            -PfxVersionCode=34 -PfxVersionName=1.4.5
 
       - name: Audit offline APK and checksum
         if: ${{ github.ref != 'refs/heads/repair/usdjpy-calculation-audit-20261212' && github.head_ref != 'repair/usdjpy-calculation-audit-20261212' && github.ref != 'refs/heads/design/elia-quant-account-polish' && github.head_ref != 'design/elia-quant-account-polish' && github.ref != 'refs/heads/release/elia-quant-android14-staging-20261212' && github.head_ref != 'release/elia-quant-android14-staging-20261212' && github.ref != 'refs/heads/feature/elia-quant-entry-image-holiday-history-v2' && github.head_ref != 'feature/elia-quant-entry-image-holiday-history-v2' && github.ref != 'refs/heads/work/eu-gu-strengths-from-usdjpy-baseline' }}
