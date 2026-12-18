@@ -36,10 +36,10 @@ Only 4 EURUSD timestamps were bid-only flat and 3 ask-only flat; GBPUSD had 4 bi
 Additional findings:
 - Maximum consecutive paired flat streak: 88 M15 bars (22 hours), for both pairs.
 - Paired flat streaks longer than four bars: 109 for each pair.
-- Flat observations appear across most UTC hours, not only in a narrow presumed market-closure window.
+- 96.8% of paired flat observations occur on Sunday; 89.0% of Sunday rows are flat on both sides. Counts are 420 per UTC hour from 00:00 through 20:59 and 148 at 21:00, matching the expected weekly closure/reopen profile. Remaining paired flats are concentrated on Wednesday/Thursday.
 - The diagnostic cannot identify whether these are valid no-change intervals, forward-filled quotes, provider construction, or bad records. UTC-hour counts alone are not proof of cause.
 
-**Interpretation:** excluding every flat bar may create selection bias; retaining every flat bar without provenance may also distort indicator state and execution. Both treatments must be compared. Neither is assumed correct.
+**Interpretation:** the dominant Sunday flats are consistent with market closure, not general feed corruption. Including closed-market bars can distort indicator state and holding-period counts; excluding all weekday flats could still remove valid observations. Keep both treatment sensitivities and separately investigate the smaller Wednesday/Thursday maintenance pattern.
 
 ## 3. Baseline four-family results
 The baseline produced 216 experiment rows (54 per family). No row met the baseline all-fold-positive candidate condition.
