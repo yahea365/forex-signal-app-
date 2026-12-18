@@ -65,6 +65,44 @@ def stochastic(rows,n=14,smooth=3):
   if all(x is not None for x in vals):d[i]=sum(vals)/smooth
  return k,d
 
+def ichimoku(rows,tenkan_period=9,kijun_period=26,senkou_period=52):
+    n=len(rows)
+    tenkan=[None]*n;kijun=[None]*n;span_a=[None]*n;span_b=[None]*n
+    highs=[r["high"] for r in rows];lows=[r["low"] for r in rows]
+    def mid(i,period):
+        lo=i-period+1
+        if lo<0:return None
+        return (max(highs[lo:i+1])+min(lows[lo:i+1]))/2
+    for i in range(n):
+        tenkan[i]=mid(i,tenkan_period);kijun[i]=mid(i,kijun_period)
+        if tenkan[i] is not None and kijun[i] is not None:span_a[i]=(tenkan[i]+kijun[i])/2
+        span_b[i]=mid(i,senkou_period)
+    return tenkan,kijun,span_a,span_b
+
+def divergence_flags(rows,oscillator,left=3,right=3,max_distance=60):
+    """Return divergence only on the bar that confirms the right-hand pivot; no pivot look-ahead."""
+    n=len(rows);bull=[False]*n;bear=[False]*n
+    last_low=None;last_high=None
+    for confirm in range(left+right,n):
+        pivot=confirm-right
+        if oscillator[pivot] is None:continue
+        lo=pivot-left;hi=pivot+right+1
+        window_lows=[rows[j]["low"] for j in range(lo,hi)]
+        window_highs=[rows[j]["high"] for j in range(lo,hi)]
+        is_low=rows[pivot]["low"]==min(window_lows) and window_lows.count(rows[pivot]["low"])==1
+        is_high=rows[pivot]["high"]==max(window_highs) and window_highs.count(rows[pivot]["high"])==1
+        if is_low:
+            current=(pivot,rows[pivot]["low"],oscillator[pivot])
+            if last_low and pivot-last_low[0]<=max_distance and current[1]<last_low[1] and current[2]>last_low[2]:
+                bull[confirm]=True
+            last_low=current
+        if is_high:
+            current=(pivot,rows[pivot]["high"],oscillator[pivot])
+            if last_high and pivot-last_high[0]<=max_distance and current[1]>last_high[1] and current[2]<last_high[2]:
+                bear[confirm]=True
+            last_high=current
+    return bull,bear
+
 def signals(pairs,family,strategy,params):
  bid=[x[0] for x in pairs];ask=[x[1] for x in pairs];c=[x["close"] for x in bid]
  h=[x["high"] for x in bid];lo=[x["low"] for x in bid]
@@ -72,6 +110,10 @@ def signals(pairs,family,strategy,params):
  ef=lab.ema(c,params.get("fast",9));es=lab.ema(c,params.get("slow",21));trend=lab.ema(c,params.get("trend",200))
  rr=lab.rsi(c,14);ml,ms=macd(c);adxv=adx(bid);sk,sd=stochastic(bid)
  mid=sma(c,20);dev=std(c,20);upper=[None if m is None or z is None else m+2*z for m,z in zip(mid,dev)];lower=[None if m is None or z is None else m-2*z for m,z in zip(mid,dev)]
+ tenkan,kijun,span_a,span_b=ichimoku(bid)
+ macd_hist=[None if x is None or y is None else x-y for x,y in zip(ml,ms)]
+ rsi_bull,rsi_bear=divergence_flags(bid,rr)
+ macd_bull,macd_bear=divergence_flags(bid,macd_hist)
  look=params.get("lookback",20);rlo=params.get("rsi_low",30);rhi=params.get("rsi_high",70)
  for i in range(205,n-1):
   if atr[i] is None or atr[i]<=0 or rr[i] is None:continue
@@ -119,10 +161,10 @@ def run():
  report={"research_only":True,"execution_enabled":False,"stage":"indicator-price-action-sweep","strategies":[],
  "methodology":"Signals use completed bars only and are entered next bar open; Bid/Ask execution spread embedded; costs are sensitivity assumptions; same-bar SL/TP worst-case stop-first; chronological walk-forward; no live signal or order side effects."}
  grids={
- "SCALP":["EMA_CROSS","BB_MEAN_REVERT","BB_SQUEEZE_BREAK","STOCH_TREND","RSI_REVERSAL"],
- "SWING":["EMA_PULLBACK","MACD_TREND","STOCH_TREND","ADX_DI_TREND","FIB_PULLBACK","PRICE_BREAKOUT"],
- "MULTI_DAY":["MACD_TREND","ADX_DI_TREND","EMA_PULLBACK","PRICE_BREAKOUT","FIB_PULLBACK"],
- "FUTURE_TURNING_POINT":["BB_MEAN_REVERT","RSI_REVERSAL","FIB_PULLBACK","STOCH_TREND"]}
+ "SCALP":["EMA_CROSS","BB_MEAN_REVERT","BB_SQUEEZE_BREAK","STOCH_TREND","RSI_REVERSAL","RSI_DIVERGENCE","DIVERGENCE_CONFLUENCE"],
+ "SWING":["EMA_PULLBACK","MACD_TREND","STOCH_TREND","ADX_DI_TREND","FIB_PULLBACK","PRICE_BREAKOUT","ICHIMOKU_TREND","DIVERGENCE_CONFLUENCE"],
+ "MULTI_DAY":["MACD_TREND","ADX_DI_TREND","EMA_PULLBACK","PRICE_BREAKOUT","FIB_PULLBACK","ICHIMOKU_TREND"],
+ "FUTURE_TURNING_POINT":["BB_MEAN_REVERT","RSI_REVERSAL","FIB_PULLBACK","STOCH_TREND","RSI_DIVERGENCE","DIVERGENCE_CONFLUENCE"]}
  params=[{"fast":9,"slow":21,"trend":200,"rsi_low":30,"rsi_high":70,"lookback":20,"fib":.618,"hold":4,"sl":1.2,"rr":1.5},
  {"fast":5,"slow":20,"trend":200,"rsi_low":25,"rsi_high":75,"lookback":30,"fib":.5,"hold":8,"sl":1.5,"rr":1.8},
  {"fast":12,"slow":26,"trend":150,"rsi_low":35,"rsi_high":65,"lookback":50,"fib":.382,"hold":16,"sl":1.8,"rr":2.0}]
