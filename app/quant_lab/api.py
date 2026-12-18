@@ -1125,6 +1125,15 @@ def _workspace_agent_ingest_auth(token: str | None, readonly_token: str | None =
         raise HTTPException(status_code=401, detail="Workspace Agent ingest authentication required.")
 
 
+def _workspace_agent_reject_ingest(detail: str) -> None:
+    """Log only the static validation reason; never log tokens or payload contents."""
+    import logging
+    logging.getLogger("elia.quant.workspace_agent").warning(
+        "Workspace Agent ingest rejected: %s", detail
+    )
+    raise HTTPException(status_code=422, detail=detail)
+
+
 @app.post("/api/quant/research-agent/ingest")
 def quant_workspace_agent_ingest(
     payload: dict[str, Any],
@@ -1138,42 +1147,42 @@ def quant_workspace_agent_ingest(
         generated_at_ms = int(payload.get("generated_at_ms"))
         cards = payload.get("cards")
     except (TypeError, ValueError, OverflowError):
-        raise HTTPException(status_code=422, detail="Workspace Agent batch metadata is invalid.")
+        _workspace_agent_reject_ingest("Workspace Agent batch metadata is invalid.")
     if payload.get("contract_version") != "elia-workspace-cards.v1":
-        raise HTTPException(status_code=422, detail="Workspace Agent contract version is unsupported.")
+        _workspace_agent_reject_ingest("Workspace Agent contract version is unsupported.")
     if payload.get("execution_enabled") is not False:
-        raise HTTPException(status_code=422, detail="Workspace Agent execution must remain disabled.")
+        _workspace_agent_reject_ingest("Workspace Agent execution must remain disabled.")
     if run_id <= 0 or generated_at_ms <= 0 or generated_at_ms > int(time.time() * 1000) + 60_000:
-        raise HTTPException(status_code=422, detail="Workspace Agent run timestamp or ID is invalid.")
+        _workspace_agent_reject_ingest("Workspace Agent run timestamp or ID is invalid.")
     if not isinstance(cards, list) or len(cards) != 12:
-        raise HTTPException(status_code=422, detail="Workspace Agent must provide all 12 research card slots.")
+        _workspace_agent_reject_ingest("Workspace Agent must provide all 12 research card slots.")
     expected_slots = {(symbol, kind) for symbol in ("EURUSD", "GBPUSD", "USDJPY")
                       for kind in ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")}
     seen_slots = set()
     for card in cards:
         if not isinstance(card, dict):
-            raise HTTPException(status_code=422, detail="Workspace Agent card is malformed.")
+            _workspace_agent_reject_ingest("Workspace Agent card is malformed.")
         symbol = str(card.get("symbol") or "").upper()
         kind = str(card.get("card_type") or "").upper()
         if (symbol, kind) not in expected_slots or (symbol, kind) in seen_slots:
-            raise HTTPException(status_code=422, detail="Workspace Agent card slot is unknown or duplicated.")
+            _workspace_agent_reject_ingest("Workspace Agent card slot is unknown or duplicated.")
         seen_slots.add((symbol, kind))
         if (card.get("evidence_state") != "RESEARCH_ONLY"
                 or card.get("decision") != "OBSERVE_ONLY"
                 or card.get("execution_enabled") is not False):
-            raise HTTPException(status_code=422, detail="Research cards cannot be promoted or execute orders.")
+            _workspace_agent_reject_ingest("Research cards cannot be promoted or execute orders.")
     if seen_slots != expected_slots:
-        raise HTTPException(status_code=422, detail="Workspace Agent batch has missing card slots.")
+        _workspace_agent_reject_ingest("Workspace Agent batch has missing card slots.")
 
     active_signals = payload.get("active_signals", [])
     protection_alerts = payload.get("protection_alerts", [])
     signal_reviews = payload.get("signal_reviews", [])
     if not isinstance(active_signals, list) or len(active_signals) > 36:
-        raise HTTPException(status_code=422, detail="Workspace Agent signal list is invalid.")
+        _workspace_agent_reject_ingest("Workspace Agent signal list is invalid.")
     if not isinstance(protection_alerts, list) or len(protection_alerts) > 36:
-        raise HTTPException(status_code=422, detail="Workspace Agent alert list is invalid.")
+        _workspace_agent_reject_ingest("Workspace Agent alert list is invalid.")
     if not isinstance(signal_reviews, list) or len(signal_reviews) > 100:
-        raise HTTPException(status_code=422, detail="Workspace Agent review list is invalid.")
+        _workspace_agent_reject_ingest("Workspace Agent review list is invalid.")
 
     clean_signals = []
     seen_signals = set()
