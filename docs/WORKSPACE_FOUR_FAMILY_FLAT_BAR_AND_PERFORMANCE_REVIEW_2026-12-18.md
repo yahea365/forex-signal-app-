@@ -119,14 +119,27 @@ The cost-specific positive counts are not cross-cost approvals. None of the cand
 
 Illustrative H4 swing/multi-day rows showed positive means under optimistic costs but weakened or turned negative under moderate/stress assumptions and/or lacked sufficient trade counts. GBPUSD RSI reversal on H1 had a positive optimistic-cost three-fold result, but it did not survive the complete cross-cost gate. No operational candidate exists.
 
-## 11. Formula and method expansion in progress
-The next isolated research revision adds:
-- Ichimoku cloud trend hypothesis using the 26-bar displaced cloud and Chikou confirmation against the historical candle range.
-- RSI divergence and RSI+MACD divergence confluence, with pivots emitted only after right-side confirmation to prevent look-ahead.
-- Wilder-smoothed RSI(14), ATR(14), and ADX(14) in the indicator sweep; directional movement uses mutually exclusive +DM/-DM.
-- Unit tests for warmup, smoothing, pivot confirmation, and timeframe-specific grouping.
+## 11. Formula, execution, and method corrections
+The next isolated revision now includes the following coded research hypotheses and backtest corrections:
+- Ichimoku (9,26,52) uses the cloud calculated 26 bars earlier for the current chart location; Chikou confirmation compares the current close with the historical candle range.
+- RSI divergence and RSI+MACD divergence confluence only become observable on the bar that confirms the right-hand pivot; no signal is backdated to the pivot.
+- RSI(14), ATR(14), ADX(14), +DI/-DI use Wilder smoothing. ADX direction now uses true +DI/-DI rather than a proxy based on recent high/low expansion.
+- Stochastic now uses conventional slow Stochastic (14,3,3): raw %K, 3-bar slow %K, then 3-bar %D.
+- EMA 9/21 and 5/20 variants remain in the sweep; independent EMA 50/100/200 stack and SMA 150/365 baseline hypotheses were added for SWING and MULTI_DAY.
+- Holding-period count now includes the entry bar as the first holding bar. Trades are forcibly closed at the end of their own walk-forward fold and cannot leak into the next fold.
+- Stop-loss gaps are filled at the worse bar open rather than at the requested stop price; ambiguous same-bar stop/target still resolves stop-first.
 
-These are newly coded research hypotheses. Their performance is not yet tested in CI and they are not validated or approved.
+Unit tests cover indicator warmups, Wilder smoothing, DI direction, Stochastic 14,3,3 alignment, confirmed divergence, long baseline signals, exact holding bars, fold-boundary closure, and adverse stop gaps. Full research CI for the latest backtest corrections is running in [run 50369592694](https://github.com/yahea365/forex-signal-app-/actions/runs/50369592694). Code being present is not evidence of an edge: all added methods remain research-only until the full run, statistical screen, and independent validation pass.
+
+## 12. Data integrity findings
+The paired historical CSVs contain 59,352 M15 rows per side and symbol, but raw quality is still REVIEW_REQUIRED:
+- EURUSD: 9,266 flat bid bars (15.61%); GBPUSD: 9,269 flat bid bars (15.62%).
+- Maximum consecutive flat run: 88 M15 bars; 106 non-15-minute intervals per raw file.
+- Matched close-spread median/p95: EURUSD 0.4/7.3 pips; GBPUSD 0.8/14.8 pips.
+- 9,262 EURUSD and 9,265 GBPUSD timestamps have both bid and ask flat. Flat bars are distributed across UTC hours; this alone cannot distinguish stale provider quotes from genuine unchanged bars.
+- No malformed OHLC rows, duplicate timestamps, or crossed close spreads were reported by this audit.
+
+The flat-bar provenance remains unknown. Results must be compared with both explicit retention and exclusion sensitivities; neither treatment is automatically assumed correct. Until the source is independently identified and flat-bar behavior explained, these files are not adequate evidence for operational approval.
 
 ## 12. Decision
 Current status: **NO-GO for strategy approval**. The workflow and research code can run, but current evidence does not establish a robust, cost-aware edge in any of the four families. Continue with the flat-bar treatment comparison, then statistical uncertainty and multiple-testing controls, then obtain better source data and repeat family-specific research. No method is promoted to the operational architecture.
