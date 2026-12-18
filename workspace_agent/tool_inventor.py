@@ -175,8 +175,13 @@ def evaluate_invented_tools(
         if not validate_tool_spec(spec):
             continue
         for symbol, frames in by_symbol.items():
-            low = frames.get("M5") or frames.get("M15") or {}
-            high = frames.get("H4") or frames.get("H1") or {}
+            m5 = frames.get("M5") or {}
+            m15 = frames.get("M15") or {}
+            h4 = frames.get("H4") or {}
+            h1 = frames.get("H1") or {}
+            low = m5 if m5.get("status") == "AVAILABLE" else m15 if m15.get("status") == "AVAILABLE" else {}
+            high = h4 if h4.get("status") == "AVAILABLE" else h1 if h1.get("status") == "AVAILABLE" else {}
+            source_timeframe = "M5" if low is m5 and low else "M15" if low is m15 and low else "UNKNOWN"
             def direction(frame: dict[str, Any]) -> float:
                 trend = frame.get("trend_structure")
                 return 1.0 if trend == "UP" else -1.0 if trend == "DOWN" else 0.0
@@ -195,7 +200,7 @@ def evaluate_invented_tools(
             results.append({
                 "tool_id": spec["tool_id"],
                 "symbol": symbol,
-                "source_timeframe": "M5" if frames.get("M5") else "M15",
+                "source_timeframe": source_timeframe,
                 "value": value,
                 "status": "VALUE_AVAILABLE" if value is not None else "INSUFFICIENT_OR_INVALID_FEATURES",
                 "lifecycle": "EXPLORATORY_VALUE_ONLY",
