@@ -98,11 +98,16 @@ def test_signal_outcome_review_tracks_targets_then_stop_using_closed_ohlc(tmp_pa
     assert first[0]["status"]=="TP2_REACHED"
     assert first[0]["highest_target_reached"]==2
     assert first[0]["method"]=="CLOSED_OHLC_PROXY"
+    assert [x["target"] for x in first[0]["target_events"]] == [1, 2]
+    assert first[0]["tp1"]["bar_ts"] == now-120*60_000
+    assert first[0]["tp2"]["bar_ts"] == now-60*60_000
     assert first[0]["execution_enabled"] is False
     bars.append({"ts":now-10*60_000,"open":1.08,"high":1.081,"low":1.069,"close":1.075,"complete":True})
     second=store.review_signal_outcomes([signal],{"EURUSD":{"H1":bars}},now_ms=now)
     assert second[0]["status"]=="STOP_AFTER_TP2"
     assert second[0]["terminal"] is True
+    assert second[0]["stop_event"]["bar_ts"] == now-10*60_000
+    assert [x["target"] for x in second[0]["target_events"]] == [1, 2]
 
 
 def test_signal_outcome_review_marks_same_candle_stop_and_target_ambiguous(tmp_path):
