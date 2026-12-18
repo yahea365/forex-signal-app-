@@ -136,6 +136,42 @@ def record_workspace_agent_signals(payload: dict[str, Any]) -> dict[str, int]:
         }
         candidates[sid] = item
 
+    # Workspace-authored candidate alerts are valid signal-history entries too.
+    # Do not ingest ordinary protection alerts or ELIA QUANT bridge signals.
+    alerts = payload.get("protection_alerts", [])
+    if isinstance(alerts, list):
+        for alert in alerts:
+            if not isinstance(alert, dict) or str(alert.get("alert_type") or "").upper() not in {
+                "DEMO_SIGNAL_CANDIDATE", "TYPE4_RESEARCH_CANDIDATE"
+            }:
+                continue
+            sid = str(alert.get("signal_id") or alert.get("candidate_id") or "").strip()
+            symbol = str(alert.get("symbol") or "").upper()
+            direction = str(alert.get("direction") or "").upper()
+            horizon = str(alert.get("horizon") or alert.get("card_type") or "").upper()
+            if horizon == "FUTURE_TURNING_POINT":
+                horizon = "REVERSAL"
+            if not sid or symbol not in _ALLOWED_SYMBOLS or direction not in {"BUY", "SELL"}:
+                continue
+            item = {
+                **alert,
+                "signal_id": sid,
+                "candidate_id": str(alert.get("candidate_id") or sid),
+                "symbol": symbol,
+                "direction": direction,
+                "horizon": horizon,
+                "card_type": horizon,
+                "engine_id": str(alert.get("engine_id") or alert.get("engine") or horizon),
+                "generated_at_ms": _to_ms(alert.get("signal_created_ms") or alert.get("generated_at_ms"), generated),
+                "workspace_project_id": WORKSPACE_PROJECT_ID,
+                "source": "WORKSPACE_AGENT",
+                "evidence_state": "RESEARCH_ONLY",
+                "decision": "OBSERVE_ONLY",
+                "performance_eligible": False,
+                "execution_enabled": False,
+            }
+            candidates[sid] = item
+
     db = _connect()
     count = 0
     try:
