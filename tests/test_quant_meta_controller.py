@@ -419,3 +419,69 @@ def test_single_moe_swing_candidate_can_become_active_without_changing_scalp(mon
     assert signal["promotion"]["checks"]["corroboration_ok"] is True
     assert signal["promotion"]["confirmed_engines"] == []
     assert signal["execution_enabled"] is False
+
+
+
+def _seed_executable_reversal_outcomes(db, count):
+    import json
+    import sqlite3
+    from app.quant_lab.observer import _connect
+
+    con = _connect(db)
+    try:
+        for index in range(count):
+            con.execute(
+                """INSERT INTO observer_candidates
+                   (candidate_id, scan_signature, created_ms, symbol, cycle, engine,
+                    direction, entry, stop_loss, take_profits_json, decision,
+                    reason_codes_json, engines_available_json, outcome, outcome_price,
+                    outcome_at_ms, mfe_pips, mae_pips, expiry_ms, raw_json)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (f"reversal-{index}", f"reversal-scan-{index}", 1_700_000_000_000 + index,
+                 "EURUSD", "REVERSAL", "CORE-REVERSAL", "BUY", 1.1000, 1.0980,
+                 json.dumps([1.1020, 1.1040, 1.1060]), "WATCHLIST", "[]", "{}",
+                 "TP1" if index % 2 == 0 else "SL", 1.1020 if index % 2 == 0 else 1.0980,
+                 1_700_000_000_100 + index, 20.0, 20.0, 1_700_000_240_000,
+                 json.dumps({"counterfactual_quality": "EXECUTABLE_BID_ASK"}))
+            )
+        con.commit()
+    finally:
+        con.close()
+
+
+def test_reversal_stays_watchlist_until_50_executable_resolved_outcomes(monkeypatch, tmp_path):
+    from app.quant_lab.quality_governance import VetoBalancer
+
+    monkeypatch.setattr(VetoBalancer, "check_veto_health", lambda self, now=None: {})
+    db = str(tmp_path / "reversal-promotion.sqlite3")
+    monkeypatch.setenv("ELIA_QUANT_SIGNAL_DB", db)
+
+    _seed_executable_reversal_outcomes(db, 49)
+    signal = _sig()
+    signal.update({
+        "cycle": "REVERSAL", "engine": "REVERSAL", "motor_id": "CORE-REVERSAL",
+        "score": 4.0, "uncertainty": 0.1, "session_ok": True,
+        "contributing_engines": ["CORE-REVERSAL", "CORE-SWING"],
+    })
+    symbols = {"EURUSD": {"signals": [signal]}}
+    result = apply_meta_controller(symbols, {"quotes": {}}, 1_800_000_000_000, prior_signals={})
+    assert result["summary"]["watchlist"] == 1
+    assert signal["reversal_engine_status"]["resolved_samples"] == 49
+    assert signal["meta_decision"]["state"] == "WATCHLIST"
+    assert "REVERSAL_PENDING_50_RESOLVED_SAMPLES" in signal["meta_decision"]["reason_codes"]
+
+    _seed_executable_reversal_outcomes(db, 1)
+    next_signal = _sig()
+    next_signal.update({
+        "cycle": "REVERSAL", "engine": "REVERSAL", "motor_id": "CORE-REVERSAL",
+        "score": 4.0, "uncertainty": 0.1, "session_ok": True,
+        "contributing_engines": ["CORE-REVERSAL", "CORE-SWING"],
+    })
+    next_symbols = {"EURUSD": {"signals": [next_signal]}}
+    next_result = apply_meta_controller(
+        next_symbols, {"quotes": {}}, 1_800_000_000_001, prior_signals={}
+    )
+    assert next_signal["reversal_engine_status"]["resolved_samples"] == 50
+    assert next_signal["reversal_engine_status"]["state"] == "SHADOW_EVALUATION_READY"
+    assert "REVERSAL_PENDING_50_RESOLVED_SAMPLES" not in next_signal["meta_decision"]["reason_codes"]
+    assert next_result["execution_enabled"] is False
