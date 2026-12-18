@@ -115,7 +115,8 @@ def record_workspace_agent_signals(payload: dict[str, Any]) -> dict[str, int]:
             continue
         sid = str(candidate.get("candidate_id") or "").strip()
         direction = str(candidate.get("direction") or "").upper()
-        if not sid or symbol not in _ALLOWED_SYMBOLS or direction not in {"BUY", "SELL"}:
+        if (not sid.startswith(("demo:", "type4:"))
+                or symbol not in _ALLOWED_SYMBOLS or direction not in {"BUY", "SELL"}):
             continue
         item = {
             **candidate,
