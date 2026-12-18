@@ -110,7 +110,7 @@ def simulate(pairs,signals,atrs,pip,cost,hold_bars,sl_atr,rr_multiple,start,end,
   if max_entry_spread_pips is not None and entry_spread>max_entry_spread_pips:i+=1;continue
   entry=a0["open"] if side>0 else b0["open"]
   risk=max(atrs[i]*sl_atr,pip*3);stop=entry-side*risk;target=entry+side*risk*rr_multiple
-  xi=min(ei+max(1,hold_bars)-1,len(pairs)-1);exit_price=None;reason="TIME";amb=False
+  xi=min(ei+max(1,hold_bars)-1,end-1,len(pairs)-1);exit_price=None;reason="TIME";amb=False
   for j in range(ei,xi+1):
    b,a=pairs[j];lo,hi=(b["low"],b["high"]) if side>0 else (a["low"],a["high"])
    sh=lo<=stop if side>0 else hi>=stop;th=hi>=target if side>0 else lo<=target
