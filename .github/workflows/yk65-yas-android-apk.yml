@@ -2,11 +2,14 @@ name: Build ELIA QUANT YK65-YAS Android APK
 
 on:
   push:
-    branches: [integration/yk65-yas-dashboard-20261216, fix/yk65-elliott-zoom-yas-nav-20261216]
+    branches: [integration/yk65-yas-dashboard-20261216, fix/yk65-elliott-zoom-yas-nav-20261216, fix/elia-quant-147-tp-sl-only-20261218]
     paths:
       - "app/quant_lab/mobile/**"
       - "app/quant_lab/yas/**"
       - "app/quant_lab/api.py"
+      - "app/quant_lab/tp_sl_pivot_overlay.py"
+      - "signal_service_v1.py"
+      - "tests/test_tp_sl_pivot_overlay.py"
       - "android-offline-shell/**"
       - "scripts/generate_native_runtime_config.py"
       - "scripts/audit_native_bundle.py"
@@ -107,7 +110,7 @@ jobs:
           gradle --no-daemon assembleOnlineRelease \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=34 -PfxVersionName=1.4.7 \
+            -PfxVersionCode=35 -PfxVersionName=1.4.8 \
             -PfxApiBaseUrl="$ELIA_QUANT_ANDROID_API_BASE_URL"
       - name: Audit APK and create checksum
         run: |
@@ -119,7 +122,7 @@ jobs:
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
-          name: elia-quant-1.4.7-yk65-yas-online-apk
+          name: elia-quant-1.4.8-tp-sl-online-apk
           path: |
             android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk
             android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk.sha256
