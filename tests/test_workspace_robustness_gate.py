@@ -2,15 +2,21 @@ import unittest
 from scripts.workspace_robustness_gate import evaluate, EXPECTED_COSTS
 
 class RobustnessGateTests(unittest.TestCase):
-    def row(self, cost, vals, trades_each=40):
+    def row(self, cost, vals, trades_each=40, nested=True):
+        label = {"name": cost} if nested else cost
         return {"symbol":"EURUSD","family":"SCALP","strategy":"TEST","param_id":"P1",
-                "cost":{"name":cost},"trades":trades_each*3,
+                "cost":label,"trades":trades_each*3,
                 "folds":[{"expectancy_pips":v,"trades":trades_each} for v in vals]}
 
-    def report(self, vals_by_cost, trades_each=40):
-        return {"strategies":[self.row(c, vals, trades_each) for c, vals in vals_by_cost.items()]}
+    def report(self, vals_by_cost, trades_each=40, nested=True):
+        return {"strategies":[self.row(c, vals, trades_each, nested) for c, vals in vals_by_cost.items()]}
 
-    def test_passes_only_complete_positive_cost_fold_matrix(self):
+    def test_passes_actual_sweep_string_cost_schema(self):
+        r=evaluate(self.report({c:[1.0,2.0,.5] for c in EXPECTED_COSTS},nested=False))
+        self.assertEqual(r["robust_candidates"],1)
+        self.assertTrue(r["results"][0]["robustness_gate_pass"])
+
+    def test_passes_complete_positive_nested_cost_fold_matrix(self):
         r=evaluate(self.report({c:[1.0,2.0,.5] for c in EXPECTED_COSTS}))
         self.assertEqual(r["robust_candidates"],1)
         self.assertTrue(r["results"][0]["robustness_gate_pass"])
