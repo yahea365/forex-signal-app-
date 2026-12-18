@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Second-stage isolated indicator and price-action sweep; never touches live Workspace."""
 import json, statistics, hashlib
+from collections import deque
 from pathlib import Path
 import workspace_four_family_lab as lab
 
@@ -113,18 +114,23 @@ def stochastic(rows,n=14,smooth=3):
   if all(x is not None for x in vals):d[i]=sum(vals)/smooth
  return k,d
 
+def rolling_extreme(values,period,maximum=True):
+    out=[None]*len(values);queue=deque()
+    for i,value in enumerate(values):
+        while queue and queue[0]<=i-period:queue.popleft()
+        while queue and ((values[queue[-1]]<=value) if maximum else (values[queue[-1]]>=value)):queue.pop()
+        queue.append(i)
+        if i>=period-1:out[i]=values[queue[0]]
+    return out
+
 def ichimoku(rows,tenkan_period=9,kijun_period=26,senkou_period=52):
     n=len(rows)
-    tenkan=[None]*n;kijun=[None]*n;span_a=[None]*n;span_b=[None]*n
     highs=[r["high"] for r in rows];lows=[r["low"] for r in rows]
-    def mid(i,period):
-        lo=i-period+1
-        if lo<0:return None
-        return (max(highs[lo:i+1])+min(lows[lo:i+1]))/2
-    for i in range(n):
-        tenkan[i]=mid(i,tenkan_period);kijun[i]=mid(i,kijun_period)
-        if tenkan[i] is not None and kijun[i] is not None:span_a[i]=(tenkan[i]+kijun[i])/2
-        span_b[i]=mid(i,senkou_period)
+    def midline(period):
+        hi=rolling_extreme(highs,period,True);lo=rolling_extreme(lows,period,False)
+        return [None if h is None or l is None else (h+l)/2 for h,l in zip(hi,lo)]
+    tenkan=midline(tenkan_period);kijun=midline(kijun_period);span_b=midline(senkou_period)
+    span_a=[None if t is None or k is None else (t+k)/2 for t,k in zip(tenkan,kijun)]
     return tenkan,kijun,span_a,span_b
 
 def divergence_flags(rows,oscillator,left=3,right=3,max_distance=60):
