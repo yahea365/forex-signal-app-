@@ -134,15 +134,15 @@ def run():
     data=lab.resample(pairs,tf)
     for strat in strategies:
      for pi,p in enumerate(params):
-     sig,aa=signals(data,fam,strat,p)
-     for cost in lab.COST_CASES:
-      folds=[];n=len(data);warm=int(n*.2);fold=max(1,int(n*.2))
-      for fi in range(3):
-       st=warm+fi*fold;en=min(n,warm+(fi+1)*fold)
-       ts=lab.simulate(data,sig,aa,pip,cost,p["hold"],p["sl"],p["rr"],st,en,3.0)
-       folds.append(lab.metrics(ts))
-      vals=[x["expectancy_pips"] for x in folds if x["expectancy_pips"] is not None]
-      report["strategies"].append({"symbol":sym,"family":fam,"timeframe":tf,"strategy":strat,"param_id":f"P{pi+1}","params":p,"cost":cost["name"],"folds":folds,"trades":sum(x["trades"] for x in folds),"mean_walk_forward_expectancy":statistics.mean(vals) if vals else None,"status":"RESEARCH_ONLY"})
+      sig,aa=signals(data,fam,strat,p)
+      for cost in lab.COST_CASES:
+       folds=[];n=len(data);warm=int(n*.2);fold=max(1,int(n*.2))
+       for fi in range(3):
+        st=warm+fi*fold;en=min(n,warm+(fi+1)*fold)
+        ts=lab.simulate(data,sig,aa,pip,cost,p["hold"],p["sl"],p["rr"],st,en,3.0)
+        folds.append(lab.metrics(ts))
+       vals=[x["expectancy_pips"] for x in folds if x["expectancy_pips"] is not None]
+       report["strategies"].append({"symbol":sym,"family":fam,"timeframe":tf,"strategy":strat,"param_id":f"P{pi+1}","params":p,"cost":cost["name"],"folds":folds,"trades":sum(x["trades"] for x in folds),"mean_walk_forward_expectancy":statistics.mean(vals) if vals else None,"status":"RESEARCH_ONLY"})
  report["summary"]={"count":len(report["strategies"]),"candidate_positive_all_folds":sum(1 for x in report["strategies"] if x["trades"]>=30 and x["mean_walk_forward_expectancy"] is not None and all((f["expectancy_pips"] or 0)>0 and f["trades"]>=5 for f in x["folds"])),"holdout_used":False}
  report["limitations"]=["Available source history is M15 only; SCALP cannot be honestly tested on M1/M5. Higher bars are resampled only from complete M15 intervals.","Source provider provenance and 15.6% flat-bar rate require audit.","No verified USDJPY, DXY, news timestamps, real broker commission/slippage/swap, latency or tick-volume data.","Indicator grid is exploratory and subject to multiple-testing; no operational deployment or live execution allowed."]
  payload=json.dumps(report,ensure_ascii=False,indent=2);report["sha256"]=hashlib.sha256(payload.encode()).hexdigest()
