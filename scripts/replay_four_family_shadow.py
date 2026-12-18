@@ -13,8 +13,15 @@ from bisect import bisect_right
 from collections import defaultdict
 from pathlib import Path
 from statistics import mean
+import sys
 
-from scripts.replay_eu_gu_overlay import Bar, load_csv, join_bid_ask
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SCRIPT_DIR = Path(__file__).resolve().parent
+for import_path in (str(REPO_ROOT), str(SCRIPT_DIR)):
+    if import_path not in sys.path:
+        sys.path.insert(0, import_path)
+
+from replay_eu_gu_overlay import Bar, load_csv, join_bid_ask
 from app.quant_lab.market_structure_shadow import analyze_market_structure_shadow
 
 M15_MS = 15 * 60_000
