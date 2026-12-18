@@ -69,3 +69,36 @@ def test_history_reports_all_four_signal_families_separately(tmp_path):
         assert family["gross_sample_sufficiency"] == "INSUFFICIENT_SAMPLE"
         assert family["sample_sufficiency"] == "INSUFFICIENT_SAMPLE"
         assert family["win_rate_is_calibrated"] is False
+
+
+def test_history_archives_shadow_market_context_without_changing_signal_levels(tmp_path):
+    db = str(tmp_path / "shadow-history.sqlite3")
+    signal = {
+        "id": "shadow-signal-1", "engine": "SWING", "cycle": "SWING",
+        "direction": "BUY", "entry": 1.1000, "stop_loss": 1.0980,
+        "take_profits": [1.1040], "expires_minutes": 1440,
+    }
+    analysis = {"symbols": {"EURUSD": {
+        "signals": [signal],
+        "market_structure_shadow": {
+            "candidate_reviews": [{
+                "signal_id": "shadow-signal-1", "cycle": "SWING",
+                "direction": "BUY", "analysis_timeframes": ["H1", "H4"],
+                "primary_phase": "PULLBACK",
+                "structural_stop_candidate": 1.0970,
+                "signal_modified": False,
+            }],
+            "opportunity_scan": [{
+                "cycle": "SWING", "candidate_count": 1,
+                "is_live_signal": False, "is_filter": False,
+            }],
+        },
+    }}}
+    created = update_signal_history(analysis, _snapshot(), db)
+    assert created["created_count"] == 1
+    archived = list_signal_history(path=db)["items"][0]
+    assert archived["market_structure_shadow"]["primary_phase"] == "PULLBACK"
+    assert archived["market_structure_opportunity"]["candidate_count"] == 1
+    assert archived["stop_loss"] == 1.0980
+    assert archived["take_profits"] == [1.1040]
+    assert signal["stop_loss"] == 1.0980
