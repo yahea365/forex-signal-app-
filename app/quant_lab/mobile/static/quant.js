@@ -518,7 +518,7 @@ function renderSignalDiagnostics(analysis,updatedAtMs){
  const pairLine=['EURUSD','GBPUSD','USDJPY'].map(symbol=>{const item=symbols[symbol]||{};return symbol+': '+(Array.isArray(item.signals)?item.signals.length:0)+' سیگنال · '+String(item.market_status||item.status||'WAIT');}).join(' · ');
  const metaLine='ورودی Meta: '+(meta.received??'—')+' · پذیرفته: '+(meta.accepted??'—')+' · فعال: '+(meta.active??'—')+' · واچ‌لیست: '+(meta.watchlist??'—')+' · بازبینی: '+(meta.review??'—')+' · رد: '+(meta.vetoed??'—');
  const engineLine=engineLines.slice(0,8).map(x=>escapeHtml(x)).join(' | ');
- const rawCount=Number(analysis.summary?.signals??rows.length);
+ const rawValue=Number(analysis.summary?.signals??rows.length);const rawCount=Number.isFinite(rawValue)?rawValue:rows.length;
  host.innerHTML='<b>ممیزی تولید سیگنال · بدون ساخت سیگنال مصنوعی</b><div class="small">آخرین تحلیل: '+escapeHtml(stamp)+' · '+escapeHtml(age)+'</div><div class="small">'+escapeHtml(pairLine)+' · خروجی خام موتور: '+rawCount+'</div><div class="small">'+escapeHtml(metaLine)+'</div><div class="small">تصمیم‌های Meta-Controller: '+stateLine+'</div><div class="small">علت‌های WAIT / رد / محدودیت: '+(topReasons||'در پاسخ فعلی علت مشخصی ثبت نشده است')+'</div><div class="small">وضعیت موتورهای مستقل: '+(engineLine||'جزئیات تشخیصی موتور در پاسخ فعلی موجود نیست')+'</div>'+(rawCount?'':'<div class="small wait">در آخرین تحلیل، هیچ نامزد سیگنالی از موتورهای فنی بیرون نیامده است. ابتدا علت‌های هر موتور و کفایت داده بررسی شود؛ هیچ شرطی برای تولید اجباری سیگنال حذف نمی‌شود.</div>');
 }
 function workspaceAgentDateTime(value){
