@@ -63,6 +63,11 @@ class ResearchStore:
             );
             CREATE INDEX IF NOT EXISTS idx_signal_outcome_recent
                 ON signal_outcome_reviews(updated_at_ms DESC);
+            CREATE TABLE IF NOT EXISTS daily_audit_runs(
+                audit_day TEXT PRIMARY KEY, status TEXT NOT NULL,
+                run_id INTEGER, audit_json TEXT, started_at_ms INTEGER NOT NULL,
+                completed_at_ms INTEGER
+            );
             """)
             columns={row[1] for row in db.execute("PRAGMA table_info(reports)")}
             if "report_digest" not in columns:
@@ -510,6 +515,44 @@ class ResearchStore:
         safe=str(error or "delivery failed")[:180]
         with self._connection() as db:
             db.executemany("UPDATE protection_alert_outbox SET attempts=attempts+1,last_error=? WHERE event_id=? AND status='PENDING'",[(safe,x) for x in ids])
+
+    def claim_daily_audit(self, audit_day: str) -> bool:
+        """Atomically claim one local calendar-day audit; completed days are immutable."""
+        now = int(time.time() * 1000)
+        with self._connection() as db:
+            cur = db.execute(
+                """INSERT OR IGNORE INTO daily_audit_runs(audit_day,status,started_at_ms)
+                   VALUES(?, 'RUNNING', ?)""",
+                (audit_day, now),
+            )
+            if cur.rowcount == 1:
+                return True
+            row = db.execute(
+                "SELECT status FROM daily_audit_runs WHERE audit_day=?", (audit_day,)
+            ).fetchone()
+            if row and row[0] == "FAILED":
+                db.execute(
+                    """UPDATE daily_audit_runs SET status='RUNNING',started_at_ms=?,
+                       completed_at_ms=NULL WHERE audit_day=? AND status='FAILED'""",
+                    (now, audit_day),
+                )
+                return db.total_changes > 0
+            return False
+
+    def complete_daily_audit(self, audit_day: str, run_id: int, audit: dict) -> None:
+        with self._connection() as db:
+            db.execute(
+                """UPDATE daily_audit_runs SET status='COMPLETED',run_id=?,
+                   audit_json=?,completed_at_ms=? WHERE audit_day=?""",
+                (int(run_id), json.dumps(audit, ensure_ascii=False), int(time.time()*1000), audit_day),
+            )
+
+    def fail_daily_audit(self, audit_day: str) -> None:
+        with self._connection() as db:
+            db.execute(
+                "UPDATE daily_audit_runs SET status='FAILED',completed_at_ms=? WHERE audit_day=? AND status='RUNNING'",
+                (int(time.time()*1000), audit_day),
+            )
 
     def summary(self) -> dict[str,Any]:
         with self._connection() as db:
