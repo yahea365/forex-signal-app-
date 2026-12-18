@@ -130,7 +130,7 @@ def metrics(ts):
  for x in v:eq+=x;peak=max(peak,eq);dd=max(dd,peak-eq)
  return {"trades":len(v),"win_rate":len(w)/len(v),"expectancy_pips":statistics.mean(v),
  "profit_factor":sum(w)/abs(sum(loss)) if loss else None,"max_drawdown_pips":dd,
- "gross_expectancy_pips":statistics.mean(x["gross_pips"] for x in ts),"ambiguous_bars":sum(x["reason"]=="AMBIGUOUS_WORST_CASE" for x in ts),"mean_entry_spread_pips":statistics.mean(x["entry_spread_pips"] for x in ts)}
+ "gross_expectancy_pips":statistics.mean(x["gross_pips"] for x in ts),"ambiguous_bars":sum(x["reason"]=="AMBIGUOUS_WORST_CASE" for x in ts),"mean_entry_spread_pips":statistics.mean(x["entry_spread_pips"] for x in ts),"trade_net_pips":v}
 def experiment(sym,pairs,pip,tf,family):
     cfgs=[
         {"fast":8,"slow":21,"rsi_low":30,"rsi_high":70,"lookback":16,"fib":.382,"hold":4,"sl":1.2,"rr":1.5},
