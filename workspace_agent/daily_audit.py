@@ -184,6 +184,25 @@ def build_daily_audit(
             "execution_result_confirmed_count": sum(1 for row in rows if row["execution_result_confirmed"]),
         }
 
+    family_session_groups: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for family, rows in grouped.items():
+        for row in rows:
+            family_session_groups[(family, row["session"])].append(row)
+    family_session_reports = {}
+    for (family, session), rows in sorted(family_session_groups.items()):
+        counts: dict[str, int] = defaultdict(int)
+        for row in rows:
+            counts[row["outcome"]] += 1
+        resolved = counts["TARGET_REACHED"] + counts["STOP_LOSS"] + counts["PARTIAL_THEN_STOP"]
+        family_session_reports[f"{family}|{session}"] = {
+            "family": family,
+            "session": session,
+            "signals_created": len(rows),
+            "outcomes": dict(sorted(counts.items())),
+            "resolved_proxy_count": resolved,
+            "proxy_target_rate": round(counts["TARGET_REACHED"] / resolved, 4) if resolved else None,
+        }
+
     proposals = []
     for family, report in family_reports.items():
         total = report["signals_created"]
@@ -218,6 +237,7 @@ def build_daily_audit(
         "timezone": timezone_name,
         "family_reports": family_reports,
         "session_reports": session_reports,
+        "family_session_reports": family_session_reports,
         "session_classification": "APPROXIMATE_IANA_LOCAL_MARKET_HOURS_NOT_LIQUIDITY_MEASUREMENT",
         "signals_audited": len(all_rows),
         "excluded_missing_or_out_of_day_timestamp": excluded,
