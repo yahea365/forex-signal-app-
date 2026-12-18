@@ -376,3 +376,46 @@ def test_every_retained_signal_has_explicit_no_execution_contract():
     assert all(item.get("execution_enabled") is False for item in retained)
     assert all(item["meta_decision"].get("execution_enabled") is False for item in retained)
     assert result["execution_enabled"] is False
+
+
+def test_swing_and_multi_day_promotion_are_permissive_and_independent_from_scalp(monkeypatch):
+    from app.quant_lab.meta_controller import _promotion_rule_for_signal
+    scalp = _promotion_rule_for_signal({"cycle": "SCALP"})
+    swing = _promotion_rule_for_signal({"cycle": "SWING"})
+    multi = _promotion_rule_for_signal({"cycle": "MULTI_DAY"})
+    assert scalp.score_threshold == 3.50
+    assert scalp.uncertainty_max == 0.50
+    assert scalp.require_corroboration is True
+    assert swing.score_threshold == 2.30
+    assert swing.uncertainty_max == 0.75
+    assert swing.require_corroboration is False
+    assert multi.score_threshold == 2.30
+    assert multi.require_corroboration is False
+
+    monkeypatch.setenv("ELIA_QUANT_SWING_ACTIVE_SCORE_THRESHOLD", "2.0")
+    monkeypatch.setenv("ELIA_QUANT_SWING_REQUIRE_CORROBORATION", "true")
+    monkeypatch.setenv("ELIA_QUANT_MULTI_DAY_ACTIVE_SCORE_THRESHOLD", "2.8")
+    assert _promotion_rule_for_signal({"cycle": "SWING"}).score_threshold == 2.0
+    assert _promotion_rule_for_signal({"cycle": "SWING"}).require_corroboration is True
+    assert _promotion_rule_for_signal({"cycle": "MULTI_DAY"}).score_threshold == 2.8
+    # Tuning one horizon does not change the other or the existing Scalp rule.
+    assert _promotion_rule_for_signal({"cycle": "SCALP"}).score_threshold == 3.50
+
+
+def test_single_moe_swing_candidate_can_become_active_without_changing_scalp(monkeypatch):
+    from app.quant_lab.quality_governance import VetoBalancer
+    monkeypatch.setattr(VetoBalancer, "check_veto_health", lambda self, now=None: {})
+    signal = _sig()
+    signal.update({
+        "cycle": "SWING", "engine": "SWING", "motor_id": "Q-MOE",
+        "score": 2.4, "uncertainty": 0.70, "session_ok": True,
+        "contributing_engines": [],
+    })
+    symbols = {"EURUSD": {"signals": [signal]}}
+    result = apply_meta_controller(symbols, {"quotes": {}}, 1_800_000_000_000, prior_signals={})
+    assert result["summary"]["active"] == 1
+    assert signal["meta_decision"]["state"] == "ACTIVE"
+    assert signal["promotion"]["score_threshold"] == 2.30
+    assert signal["promotion"]["checks"]["corroboration_ok"] is True
+    assert signal["promotion"]["confirmed_engines"] == []
+    assert signal["execution_enabled"] is False

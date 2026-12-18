@@ -72,7 +72,7 @@ class FakeClient:
 
 
 def test_readonly_bridge_builds_two_pair_multiframe_snapshot(tmp_path, monkeypatch):
-    monkeypatch.setenv("ELIA_TRADE_READONLY_BASE_URL",
+    monkeypatch.setenv("ELIA_QUANT_OPTIONAL_MARKET_CONTEXT_URL",
                        "https://elia-trade-production.example")
     monkeypatch.setenv("ELIA_QUANT_READONLY_TOKEN", "test-readonly-token")
     monkeypatch.setenv("ELIA_QUANT_DXY_HISTORY_CACHE", str(tmp_path / "dxy.json"))
@@ -116,7 +116,7 @@ def test_readonly_bridge_builds_two_pair_multiframe_snapshot(tmp_path, monkeypat
 
 
 def test_bridge_requires_https_source(monkeypatch):
-    monkeypatch.setenv("ELIA_TRADE_READONLY_BASE_URL",
+    monkeypatch.setenv("ELIA_QUANT_OPTIONAL_MARKET_CONTEXT_URL",
                        "http://not-secure.example")
     monkeypatch.setenv("ELIA_QUANT_READONLY_TOKEN", "test-readonly-token")
     result = market_bridge.build_readonly_snapshot()

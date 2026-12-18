@@ -32,8 +32,59 @@ def _validate_candidate(signal: dict[str, Any]) -> tuple[list[str], list[str]]:
         elif entry is not None and direction == "BUY" and (any(x <= entry for x in parsed) or parsed != sorted(parsed)): hard.append("INVALID_TARGETS")
         elif entry is not None and direction == "SELL" and (any(x >= entry for x in parsed) or parsed != sorted(parsed, reverse=True)): hard.append("INVALID_TARGETS")
     uncertainty = _number(signal.get("uncertainty"))
-    if uncertainty is not None and uncertainty > 0.60: soft.append("HIGH_MODEL_UNCERTAINTY_REVIEW")
+    cycle = str(signal.get("cycle") or signal.get("engine") or "SCALP").upper()
+    if "MULTI" in cycle or "POSITION" in cycle:
+        uncertainty_limit = _env_float("ELIA_QUANT_MULTI_DAY_ACTIVE_UNCERTAINTY_MAX", 0.75, 0.0, 1.0)
+    elif "SWING" in cycle:
+        uncertainty_limit = _env_float("ELIA_QUANT_SWING_ACTIVE_UNCERTAINTY_MAX", 0.75, 0.0, 1.0)
+    else:
+        uncertainty_limit = _env_float("ELIA_QUANT_ACTIVE_UNCERTAINTY_MAX", 0.60, 0.0, 1.0)
+    if uncertainty is not None and uncertainty > uncertainty_limit:
+        soft.append("HIGH_MODEL_UNCERTAINTY_REVIEW")
     return hard, soft
+
+def _env_float(name: str, default: float, lower: float, upper: float) -> float:
+    try:
+        value = float(os.environ.get(name, str(default)))
+        if not math.isfinite(value):
+            return default
+        return max(lower, min(upper, value))
+    except (TypeError, ValueError, OverflowError):
+        return default
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    value = str(raw).strip().lower()
+    if value in {"1", "true", "yes", "on"}:
+        return True
+    if value in {"0", "false", "no", "off"}:
+        return False
+    return default
+
+
+def _promotion_rule_for_signal(signal: dict[str, Any]) -> PromotionRule:
+    """Keep Scalp promotion unchanged; tune Swing/Multi-Day independently."""
+    cycle = str(signal.get("cycle") or signal.get("engine") or "SCALP").upper()
+    if "MULTI" in cycle or "POSITION" in cycle:
+        horizon = "MULTI_DAY"
+    elif "SWING" in cycle:
+        horizon = "SWING"
+    else:
+        return PromotionRule(
+            score_threshold=_env_float("ELIA_QUANT_ACTIVE_SCORE_THRESHOLD", 3.50, 0.0, 100.0),
+            uncertainty_max=_env_float("ELIA_QUANT_ACTIVE_UNCERTAINTY_MAX", 0.50, 0.0, 1.0),
+            require_corroboration=True,
+        )
+    return PromotionRule(
+        score_threshold=_env_float(f"ELIA_QUANT_{horizon}_ACTIVE_SCORE_THRESHOLD", 2.30, 0.0, 100.0),
+        uncertainty_max=_env_float(f"ELIA_QUANT_{horizon}_ACTIVE_UNCERTAINTY_MAX", 0.75, 0.0, 1.0),
+        require_corroboration=_env_bool(f"ELIA_QUANT_{horizon}_REQUIRE_CORROBORATION", False),
+    )
+
+
 def _active_entries() -> dict[str, list[dict[str, Any]]]:
     try:
         from .auto_signal_history import _connect
@@ -58,11 +109,6 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
         veto_health = veto_balancer.check_veto_health(datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc))
     except Exception:
         veto_health = {}
-    promotion_rule = PromotionRule(
-        score_threshold=float(os.environ.get('ELIA_QUANT_ACTIVE_SCORE_THRESHOLD', '3.50')),
-        uncertainty_max=float(os.environ.get('ELIA_QUANT_ACTIVE_UNCERTAINTY_MAX', '0.50')),
-        require_corroboration=True,
-    )
     thesis_groups: dict[str, list[dict[str, Any]]] = {}
     for symbol, item in symbols.items():
         if not isinstance(item, dict): continue
@@ -261,7 +307,7 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                     # PromotionRule reads this field directly; persist the validated
                     # technical corroboration set for transparent audit.
                     signal["contributing_engines"] = list(same_side_engines)
-                    promotion = promotion_rule.evaluate(signal, {
+                    promotion = _promotion_rule_for_signal(signal).evaluate(signal, {
                         "session_ok": bool(signal.get("session_ok", fx_week_open)),
                         "gates_blocked": any(reason in reasons for reason in (
                             "REVERSAL_PENDING_50_RESOLVED_SAMPLES",

@@ -54,6 +54,7 @@ from app.workspace_agent_signal_history import (
     record_workspace_agent_signals,
     get_workspace_agent_signal_history,
     get_workspace_agent_signal_performance,
+    review_workspace_signals_live,
 )
 
 
@@ -450,6 +451,16 @@ async def _market_poll_loop() -> None:
                 except Exception:
                     logger.exception("signal_lifecycle_quote_check_failed")
                 try:
+                    live_review = await asyncio.to_thread(
+                        review_workspace_signals_live,
+                        (_market_cache.get("snapshot") or {}).get("quotes") or {},
+                    )
+                    if live_review.get("reviewed"):
+                        logger.info("workspace_live_quote_review reviewed=%s stale=%s",
+                                    live_review.get("reviewed"), live_review.get("stale_or_invalid"))
+                except Exception:
+                    logger.exception("workspace_live_quote_review_failed")
+                try:
                     observer_check = await asyncio.to_thread(observer_update_counterfactuals, _market_cache["snapshot"])
                     # Keep the pre-existing lifecycle resolver alongside the independent Auditor.
                     await asyncio.to_thread(SignalResolver(max_age_hours=192).resolve_batch, _market_cache["snapshot"])
@@ -570,7 +581,7 @@ class ModelPredictRequest(BaseModel):
 def eight_core_analysis(request: SnapshotRequest) -> dict[str, Any]:
     """Run the copied eight-core signal/research stack in this isolated service.
 
-    It consumes the same audited snapshot contract as ELIA TRADE, but remains
+    It consumes the same audited market snapshot contract as ELIA QUANT, but remains
     research-only here: no broker access, no orders, and no production writes.
     """
     try:
@@ -590,7 +601,7 @@ def eight_core_analysis(request: SnapshotRequest) -> dict[str, Any]:
 
 @app.get("/api/quant/market-data")
 def quant_market_data() -> dict[str, Any]:
-    """Fetch a fresh read-only mirror of ELIA TRADE market data for this session."""
+    """Return the latest validated read-only ELIA QUANT market-data snapshot."""
     result = build_readonly_snapshot()
     if result.get("state") in ("NOT_CONFIGURED", "INVALID_CONFIGURATION"):
         raise HTTPException(status_code=503, detail=result.get("reason", "منبع داده تنظیم نشده است."))
@@ -981,7 +992,7 @@ def quant_diagnostics() -> dict[str, Any]:
         "artifact_sync": _artifact_sync_state,
         "trained_model_summary": training_summary,
         "ledger_db_configured": bool(os.environ.get("ELIA_QUANT_LEDGER_DB")),
-        "elia_trade_readonly_source_configured": bool(os.environ.get("ELIA_TRADE_READONLY_BASE_URL")),
+        "market_context_source_configured": bool(os.environ.get("ELIA_QUANT_OPTIONAL_MARKET_CONTEXT_URL")),
         "automatic_market_data": "read_only_GET_mirror",
         "market_polling_active": _market_refresh_task is not None and not _market_refresh_task.done(),
         "market_poll_interval_seconds": MARKET_POLL_SECONDS,
@@ -1125,6 +1136,15 @@ def _workspace_agent_ingest_auth(token: str | None, readonly_token: str | None =
         raise HTTPException(status_code=401, detail="Workspace Agent ingest authentication required.")
 
 
+def _workspace_agent_reject_ingest(detail: str) -> None:
+    """Log only the static validation reason; never log tokens or payload contents."""
+    import logging
+    logging.getLogger("elia.quant.workspace_agent").warning(
+        "Workspace Agent ingest rejected: %s", detail
+    )
+    raise HTTPException(status_code=422, detail=detail)
+
+
 @app.post("/api/quant/research-agent/ingest")
 def quant_workspace_agent_ingest(
     payload: dict[str, Any],
@@ -1138,42 +1158,42 @@ def quant_workspace_agent_ingest(
         generated_at_ms = int(payload.get("generated_at_ms"))
         cards = payload.get("cards")
     except (TypeError, ValueError, OverflowError):
-        raise HTTPException(status_code=422, detail="Workspace Agent batch metadata is invalid.")
+        _workspace_agent_reject_ingest("Workspace Agent batch metadata is invalid.")
     if payload.get("contract_version") != "elia-workspace-cards.v1":
-        raise HTTPException(status_code=422, detail="Workspace Agent contract version is unsupported.")
+        _workspace_agent_reject_ingest("Workspace Agent contract version is unsupported.")
     if payload.get("execution_enabled") is not False:
-        raise HTTPException(status_code=422, detail="Workspace Agent execution must remain disabled.")
+        _workspace_agent_reject_ingest("Workspace Agent execution must remain disabled.")
     if run_id <= 0 or generated_at_ms <= 0 or generated_at_ms > int(time.time() * 1000) + 60_000:
-        raise HTTPException(status_code=422, detail="Workspace Agent run timestamp or ID is invalid.")
+        _workspace_agent_reject_ingest("Workspace Agent run timestamp or ID is invalid.")
     if not isinstance(cards, list) or len(cards) != 12:
-        raise HTTPException(status_code=422, detail="Workspace Agent must provide all 12 research card slots.")
+        _workspace_agent_reject_ingest("Workspace Agent must provide all 12 research card slots.")
     expected_slots = {(symbol, kind) for symbol in ("EURUSD", "GBPUSD", "USDJPY")
                       for kind in ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")}
     seen_slots = set()
     for card in cards:
         if not isinstance(card, dict):
-            raise HTTPException(status_code=422, detail="Workspace Agent card is malformed.")
+            _workspace_agent_reject_ingest("Workspace Agent card is malformed.")
         symbol = str(card.get("symbol") or "").upper()
         kind = str(card.get("card_type") or "").upper()
         if (symbol, kind) not in expected_slots or (symbol, kind) in seen_slots:
-            raise HTTPException(status_code=422, detail="Workspace Agent card slot is unknown or duplicated.")
+            _workspace_agent_reject_ingest("Workspace Agent card slot is unknown or duplicated.")
         seen_slots.add((symbol, kind))
         if (card.get("evidence_state") != "RESEARCH_ONLY"
                 or card.get("decision") != "OBSERVE_ONLY"
                 or card.get("execution_enabled") is not False):
-            raise HTTPException(status_code=422, detail="Research cards cannot be promoted or execute orders.")
+            _workspace_agent_reject_ingest("Research cards cannot be promoted or execute orders.")
     if seen_slots != expected_slots:
-        raise HTTPException(status_code=422, detail="Workspace Agent batch has missing card slots.")
+        _workspace_agent_reject_ingest("Workspace Agent batch has missing card slots.")
 
     active_signals = payload.get("active_signals", [])
     protection_alerts = payload.get("protection_alerts", [])
     signal_reviews = payload.get("signal_reviews", [])
     if not isinstance(active_signals, list) or len(active_signals) > 36:
-        raise HTTPException(status_code=422, detail="Workspace Agent signal list is invalid.")
+        _workspace_agent_reject_ingest("Workspace Agent signal list is invalid.")
     if not isinstance(protection_alerts, list) or len(protection_alerts) > 36:
-        raise HTTPException(status_code=422, detail="Workspace Agent alert list is invalid.")
-    if not isinstance(signal_reviews, list) or len(signal_reviews) > 100:
-        raise HTTPException(status_code=422, detail="Workspace Agent review list is invalid.")
+        _workspace_agent_reject_ingest("Workspace Agent alert list is invalid.")
+    if not isinstance(signal_reviews, list) or len(signal_reviews) > 200:
+        _workspace_agent_reject_ingest("Workspace Agent review list exceeds the 200-record batch limit.")
 
     clean_signals = []
     seen_signals = set()
@@ -1303,6 +1323,9 @@ def quant_workspace_agent_signal_history(limit: int = 100, symbol: str | None = 
     if symbol is not None and symbol.upper() not in {"EURUSD", "GBPUSD", "USDJPY"}:
         raise HTTPException(status_code=400, detail="Unsupported Workspace Agent symbol.")
     try:
+        snapshot = _market_cache.get("snapshot") if isinstance(_market_cache, dict) else None
+        quotes = snapshot.get("quotes") if isinstance(snapshot, dict) else {}
+        review_workspace_signals_live(quotes if isinstance(quotes, dict) else {})
         return get_workspace_agent_signal_history(limit, symbol)
     except (TypeError, ValueError, OverflowError):
         raise HTTPException(status_code=400, detail="Invalid Workspace Agent history parameters.")
