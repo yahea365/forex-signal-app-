@@ -22,6 +22,17 @@ class ResearchLabTests(unittest.TestCase):
    a={"ts":i*900000,"open":1.0002,"high":1.0022,"low":.9982,"close":1.0002};pairs.append((b,a))
   ts=lab.simulate(pairs,[0,1,0,0,0,0,0,0],[.001]*8,.0001,{"commission_rt_pips":0,"slippage_rt_pips":0,"swap_pips_per_day":0},2,1,1,0,7)
   self.assertEqual(len(ts),1);self.assertEqual(ts[0]["reason"],"AMBIGUOUS_WORST_CASE");self.assertLessEqual(ts[0]["net_pips"],0)
+ def test_hold_bars_counts_entry_bar_as_first_bar(self):
+  pairs=[]
+  for i in range(8):
+   b={"ts":i*900000,"open":1.0,"high":1.0004,"low":.9999,"close":1.0001}
+   a={"ts":i*900000,"open":1.0002,"high":1.0006,"low":1.0001,"close":1.0003}
+   pairs.append((b,a))
+  costs={"commission_rt_pips":0,"slippage_rt_pips":0,"swap_pips_per_day":0}
+  trades=lab.simulate(pairs,[0,1,0,0,0,0,0,0],[.001]*8,.0001,costs,2,1,10,0,7)
+  self.assertEqual(len(trades),1)
+  self.assertEqual(trades[0]["entry_ts"],2*900000)
+  self.assertEqual(trades[0]["exit_ts"],3*900000)
  def test_flat_bars_are_excluded_from_alignment(self):
   b={"ts":1,"open":1.0,"high":1.0,"low":1.0,"close":1.0}
   a={"ts":1,"open":1.0001,"high":1.0001,"low":1.0001,"close":1.0001}
