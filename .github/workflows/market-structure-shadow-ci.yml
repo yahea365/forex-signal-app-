@@ -23,9 +23,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      FX_APP_DB_PATH: ${{ runner.temp }}/fx_app_history.sqlite3
-      ELIA_QUANT_SIGNAL_DB: ${{ runner.temp }}/elia_quant_signal_history.sqlite3
-      ELIA_QUANT_LEDGER_DB: ${{ runner.temp }}/elia_quant_forward_ledger.sqlite3
+      FX_APP_DB_PATH: /tmp/fx_app_history.sqlite3
+      ELIA_QUANT_SIGNAL_DB: /tmp/elia_quant_signal_history.sqlite3
+      ELIA_QUANT_LEDGER_DB: /tmp/elia_quant_forward_ledger.sqlite3
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
