@@ -121,7 +121,7 @@ def test_workspace_performance_excludes_research_and_counts_only_approved_worksp
          "entry":1.27,"stop_loss":1.275,"take_profits":[1.265],"performance_eligible":True,
          "validation_state":"APPROVED","engine_id":"TECH_SWING"}}}
     ], "signal_reviews":[{"signal_id":"demo:approved","status":"TP1_REACHED",
-        "highest_target_reached":1,"terminal":False,"target_events":[{"target":1,"bar_ts":now+60_000}],
+        "highest_target_reached":1,"terminal":True,"target_events":[{"target":1,"bar_ts":now+60_000}],
         "execution_enabled":False}]}
     history.record_workspace_agent_signals(payload)
     performance = history.get_workspace_agent_signal_performance()
