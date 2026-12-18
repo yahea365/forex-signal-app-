@@ -223,7 +223,7 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                 existing = con.execute("SELECT id FROM signals WHERE fingerprint=? AND status IN ('OPEN','TP1','TP2')", (fp,)).fetchone()
                 if existing:
                     continue
-                cooldown = 15 if "SCALP" in cycle else 240 if "SWING" in cycle else 1440
+                cooldown = 15 if "SCALP" in cycle else 240 if "SWING" in cycle or "REVERSAL" in cycle else 1440
                 recent = con.execute("SELECT created_ms FROM signals WHERE fingerprint=? ORDER BY created_ms DESC LIMIT 1", (fp,)).fetchone()
                 if recent and now - int(recent["created_ms"]) < cooldown * 60_000:
                     continue
