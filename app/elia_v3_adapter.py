@@ -180,7 +180,7 @@ def _adaptive_scalp_levels(signal: dict[str, Any], bars: list[Bar],
 
 
 def _cycle_timeout_for_signal(signal: dict[str, Any]) -> tuple[str, int]:
-    """Normalize engine aliases to independent SCALP/SWING/MULTI_DAY lifetimes."""
+    """Normalize engine aliases to independent SCALP/SWING/MULTI_DAY/REVERSAL lifetimes."""
     raw_cycle = str(signal.get("cycle") or signal.get("engine") or "SCALP").upper()
     if "MULTI" in raw_cycle or "POSITION" in raw_cycle:
         return "MULTI_DAY", 7 * 24 * 60
