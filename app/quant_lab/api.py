@@ -54,6 +54,7 @@ from app.workspace_agent_signal_history import (
     record_workspace_agent_signals,
     get_workspace_agent_signal_history,
     get_workspace_agent_signal_performance,
+    review_workspace_signals_live,
 )
 
 
@@ -449,6 +450,16 @@ async def _market_poll_loop() -> None:
                                     lifecycle_check.get("transition_count"))
                 except Exception:
                     logger.exception("signal_lifecycle_quote_check_failed")
+                try:
+                    live_review = await asyncio.to_thread(
+                        review_workspace_signals_live,
+                        (_market_cache.get("snapshot") or {}).get("quotes") or {},
+                    )
+                    if live_review.get("reviewed"):
+                        logger.info("workspace_live_quote_review reviewed=%s stale=%s",
+                                    live_review.get("reviewed"), live_review.get("stale_or_invalid"))
+                except Exception:
+                    logger.exception("workspace_live_quote_review_failed")
                 try:
                     observer_check = await asyncio.to_thread(observer_update_counterfactuals, _market_cache["snapshot"])
                     # Keep the pre-existing lifecycle resolver alongside the independent Auditor.
@@ -1312,6 +1323,9 @@ def quant_workspace_agent_signal_history(limit: int = 100, symbol: str | None = 
     if symbol is not None and symbol.upper() not in {"EURUSD", "GBPUSD", "USDJPY"}:
         raise HTTPException(status_code=400, detail="Unsupported Workspace Agent symbol.")
     try:
+        snapshot = _market_cache.get("snapshot") if isinstance(_market_cache, dict) else None
+        quotes = snapshot.get("quotes") if isinstance(snapshot, dict) else {}
+        review_workspace_signals_live(quotes if isinstance(quotes, dict) else {})
         return get_workspace_agent_signal_history(limit, symbol)
     except (TypeError, ValueError, OverflowError):
         raise HTTPException(status_code=400, detail="Invalid Workspace Agent history parameters.")
