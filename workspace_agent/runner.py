@@ -5,6 +5,7 @@ from .config import Settings
 from .backtest import evaluate_ema_baseline
 from .data_provider import EliaQuantReadOnlyClient, DataProviderError
 from .engines import run_engines
+from .market_intelligence import build_market_intelligence
 from .cards import build_workspace_cards
 from .report import build_report
 from .store import ResearchStore
@@ -88,6 +89,8 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                 "facts":card["facts"],
                 "card":card,
             } for card in symbol_cards])
+        # Cross-symbol and multi-timeframe intelligence runs after the complete read-only snapshot is assembled.
+        all_results.extend(build_market_intelligence(bars_by_symbol, context))
         store.save_engine_results(run_id,all_results)
         app_scan_result = None
         if settings.signal_sink_enabled:
