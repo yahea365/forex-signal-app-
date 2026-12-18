@@ -114,8 +114,10 @@ def simulate(pairs,signals,atrs,pip,cost,hold_bars,sl_atr,rr_multiple,start,end,
   for j in range(ei,xi+1):
    b,a=pairs[j];lo,hi=(b["low"],b["high"]) if side>0 else (a["low"],a["high"])
    sh=lo<=stop if side>0 else hi>=stop;th=hi>=target if side>0 else lo<=target
-   if sh and th:amb=True;exit_price=stop;reason="AMBIGUOUS_WORST_CASE";break
-   if sh:exit_price=stop;reason="SL";break
+   exit_open=b["open"] if side>0 else a["open"]
+   stop_gap=(side>0 and exit_open<stop) or (side<0 and exit_open>stop)
+   if sh and th:amb=True;exit_price=exit_open if stop_gap else stop;reason="AMBIGUOUS_WORST_CASE";break
+   if sh:exit_price=exit_open if stop_gap else stop;reason="SL_GAP" if stop_gap else "SL";break
    if th:exit_price=target;reason="TP";break
   if exit_price is None:
    b,a=pairs[xi];exit_price=b["close"] if side>0 else a["close"]
