@@ -70,7 +70,7 @@ def test_ingest_token_cannot_trigger_core_scan_or_write_unknown_symbols(tmp_path
 
 def test_latest_workspace_cards_become_stale_and_wait_on_old_snapshot(tmp_path, monkeypatch):
     configure_ingest(tmp_path, monkeypatch)
-    payload = {"run_id": 44, "generated_at_ms": int(time.time() * 1000) - 240_000,
+    payload = {"run_id": 44, "generated_at_ms": int(time.time() * 1000) - 360_000,
                "status": "COMPLETED", "cards": cards_for(), "execution_enabled": False}
     response = client.post("/api/quant/research-agent/ingest", json=payload,
                            headers={"X-Elia-Research-Ingest": "workspace-ingest-secret"})
@@ -222,7 +222,7 @@ def test_dashboard_returns_only_fresh_workspace_cards_by_original_card_time(tmp_
     cards = cards_for()
     cards[0]["facts"]["candidate"] = {
         "candidate_id": "workspace:old-card", "direction": "BUY",
-        "signal_created_ms": now - 240_000, "entry": 1.1, "stop_loss": 1.099,
+        "signal_created_ms": now - 360_000, "entry": 1.1, "stop_loss": 1.099,
         "take_profits": [1.101, 1.102, 1.103]
     }
     payload = {"run_id": 49, "generated_at_ms": now, "status": "COMPLETED",
