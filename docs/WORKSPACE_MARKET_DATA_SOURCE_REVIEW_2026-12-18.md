@@ -31,6 +31,18 @@ Purpose: identify data sources needed for rigorous, family-specific validation. 
 - Describes live aggregated bid/ask feeds and historical products, plus premium sentiment, order-flow and volume offerings.
 - Availability, API authorization, plan and terms need direct verification. Do not assume the user's account is connected.
 
+## Reproducible one-day Dukascopy probe (no JForex account assumed)
+The current CLI reference documents `dukascopy-node` 1.52.0 and requires Node.js 20+. The tool can export CSV candles with UTC Unix-millisecond timestamps, and bid/ask are separate price types. For a first, deliberately small probe, pin the package and download one stable weekday for each symbol and side; do not begin with a multi-year bulk request.
+
+Example commands (choose a date confirmed as a trading day and preserve the original outputs):
+```bash
+npx --yes dukascopy-node@1.52.0 -i eurusd -from 2026-11-03 -to 2026-11-04 -t m1 -f csv -p bid --directory ./probe
+npx --yes dukascopy-node@1.52.0 -i eurusd -from 2026-11-03 -to 2026-11-04 -t m1 -f csv -p ask --directory ./probe
+```
+Repeat for `gbpusd` and `usdjpy`. Verify the CLI flags against the pinned version before automation. Keep flat-candle inclusion explicit: Dukascopy Node defaults to omitting zero-volume flat candles; `--flats` includes them. Do not silently mix data downloaded with different flat settings.
+
+The probe acceptance output should record package version, command line, instrument, side, requested/actual date range, row count, first/last timestamp, timestamp monotonicity, duplicate count, OHLC validity, flat count, zero-volume count (if downloaded), median/p95 bid-ask spread, and SHA-256 for each original file. Compare the same dates with the current CSV only after provider provenance and price-side conventions are known. A one-day successful download is only a parser/source-access check, not strategy validation.
+
 ## Prioritized data acquisition for four families
 1. SCALP: tick or M1 bid/ask, then aggregate to M1/M5; use M15 only as an initial coarse screen. Need session spreads, execution delay, slippage and quote update coverage.
 2. SWING: M15/H1 bid/ask; H4 aggregation only from contiguous full bars. Add overnight gaps, rollover spread and financing.
