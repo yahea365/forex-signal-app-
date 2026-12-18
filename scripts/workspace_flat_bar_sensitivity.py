@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""Compare exclude-flat vs retain-flat data treatment across all four families; sensitivity only."""
+from __future__ import annotations
+import json, hashlib, statistics
+from pathlib import Path
+import workspace_four_family_lab as lab
+
+ROOT=Path(__file__).resolve().parents[1]
+OUT=ROOT/"research-artifacts"/"flat_bar_sensitivity.json"
+TIMEFRAMES={"SCALP":"M15","SWING":"H1","MULTI_DAY":"H4","FUTURE_TURNING_POINT":"H1"}
+
+def run():
+    report={"schema_version":"1.0","research_only":True,"execution_enabled":False,
+      "purpose":"Quantify sensitivity to excluding versus retaining observed flat bid/ask bars. Neither treatment is presumed correct.",
+      "timeframes":TIMEFRAMES,"symbols":{},"limitations":[
+       "M15 source is resampled for H1/H4; no native higher-timeframe source.",
+       "This compares data treatment, not provider truth; flat bars may be stale quotes, valid no-change intervals, or source artifacts.",
+       "Costs remain sensitivity assumptions, not broker-calibrated fills.",
+       "No untouched final holdout is used; results cannot approve a strategy."]}
+    for symbol,(bid_file,ask_file,pip) in lab.PAIRS.items():
+        bid=lab.read_csv(lab.HISTORY/bid_file);ask=lab.read_csv(lab.HISTORY/ask_file)
+        pair_report={"raw_audit":lab.audit_pair(symbol,bid,ask),"treatments":{}}
+        datasets={
+          "exclude_flat":lab.align(bid,ask,include_flat=False),
+          "retain_flat":lab.align(bid,ask,include_flat=True)}
+        for treatment,pairs in datasets.items():
+            item={"aligned_rows":len(pairs),"families":{}}
+            for family,tf in TIMEFRAMES.items():
+                data=lab.resample(pairs,tf)
+                rows=lab.experiment(symbol,data,pip,tf,family)
+                positives=sum(1 for row in rows if row.get("walk_forward_trades",0)>=30 and row.get("walk_forward_expectancy_pips") is not None and row["walk_forward_expectancy_pips"]>0 and all((fold.get("expectancy_pips") or 0)>0 and fold.get("trades",0)>=5 for fold in row.get("folds",[])))
+                item["families"][family]={
+                  "timeframe_proxy":tf,"bars_after_resample":len(data),"experiment_rows":len(rows),
+                  "preliminary_positive_all_fold_rows":positives,
+                  "best_mean_fold_expectancy_pips":max((r["walk_forward_expectancy_pips"] for r in rows if r.get("walk_forward_expectancy_pips") is not None),default=None),
+                  "all_results":rows}
+            pair_report["treatments"][treatment]=item
+        report["symbols"][symbol]=pair_report
+    payload=json.dumps(report,ensure_ascii=False,indent=2,sort_keys=True)
+    report["sha256"]=hashlib.sha256(payload.encode()).hexdigest()
+    OUT.parent.mkdir(exist_ok=True)
+    OUT.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
+    print(json.dumps({"status":"COMPLETED_SENSITIVITY_ONLY","symbols":list(report["symbols"]),
+      "file":str(OUT),"sha256":report["sha256"]},indent=2))
+
+if __name__=="__main__":
+    run()
