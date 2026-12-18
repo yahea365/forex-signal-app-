@@ -158,6 +158,9 @@ def _frame_features(rows: list[dict]) -> dict:
     return {
         "status": "AVAILABLE", "bars": len(rows), "last_bar_ts": int(last["ts"]),
         "last_close": closes[-1], "ema20": ema20, "ema50": ema50, "ema200": ema200,
+        "momentum_5": closes[-1] - closes[-6] if len(closes) >= 6 else None,
+        "range_position_20": ((closes[-1] - prior_low) / (prior_high - prior_low))
+                             if prior_high > prior_low else None,
         "rsi14": _rsi(closes), "atr14": atr,
         "atr_pct": (atr / closes[-1] * 100) if atr is not None and closes[-1] else None,
         "adx14": adx, "regime": regime, "trend_structure": trend,
