@@ -36,6 +36,6 @@ jobs:
           name: WORKSPACE_FOUR_FAMILY_INDICATOR_SWEEP
           path: |
             research-artifacts/four_family_research_report.json
-            research-artifacts/indicator_sweep_report.json\n            research-artifacts/robustness_gate_report.json
+            research-artifacts/indicator_sweep_report.json\n            research-artifacts/robustness_gate_report.json\n            research-artifacts/robustness_gate_report.json
           if-no-files-found: error
           retention-days: 30
