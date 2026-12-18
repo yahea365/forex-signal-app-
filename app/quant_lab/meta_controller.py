@@ -76,7 +76,7 @@ def _promotion_rule_for_signal(signal: dict[str, Any]) -> PromotionRule:
         return PromotionRule(
             score_threshold=_env_float("ELIA_QUANT_ACTIVE_SCORE_THRESHOLD", 3.50, 0.0, 100.0),
             uncertainty_max=_env_float("ELIA_QUANT_ACTIVE_UNCERTAINTY_MAX", 0.50, 0.0, 1.0),
-            require_corroboration=_env_bool("ELIA_QUANT_ACTIVE_REQUIRE_CORROBORATION", True),
+            require_corroboration=True,
         )
     return PromotionRule(
         score_threshold=_env_float(f"ELIA_QUANT_{horizon}_ACTIVE_SCORE_THRESHOLD", 2.30, 0.0, 100.0),
