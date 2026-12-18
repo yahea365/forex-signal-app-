@@ -123,6 +123,12 @@ def _frame_features(rows: list[dict]) -> dict:
     ema20, ema50, ema200 = (_ema(closes, p) for p in (20, 50, 200))
     returns = [closes[i] / closes[i-1] - 1 for i in range(1, len(closes)) if closes[i-1]]
     recent = closes[-20:]
+    # Kaufman-style efficiency ratio: directional displacement divided by total path.
+    path_length = sum(abs(closes[i] - closes[i-1]) for i in range(len(closes)-20, len(closes)))
+    efficiency_ratio_20 = abs(closes[-1] - closes[-21]) / path_length if path_length else 0.0
+    vol_5 = pstdev(returns[-5:]) if len(returns) >= 5 else None
+    vol_20 = pstdev(returns[-20:]) if len(returns) >= 20 else None
+    realized_vol_ratio_5_20 = vol_5 / vol_20 if vol_5 is not None and vol_20 else None
     sd = pstdev(recent) if len(recent) >= 2 else 0.0
     mean20 = mean(recent)
     bb_z = (closes[-1] - mean20) / sd if sd else None
@@ -168,7 +174,9 @@ def _frame_features(rows: list[dict]) -> dict:
         },
         "confirmed_pivot_high_2bar_delay": pivot_high,
         "confirmed_pivot_low_2bar_delay": pivot_low,
-        "return_volatility_20": pstdev(returns[-20:]) if len(returns) >= 20 else None,
+        "return_volatility_20": vol_20,
+        "efficiency_ratio_20": efficiency_ratio_20,
+        "realized_vol_ratio_5_20": realized_vol_ratio_5_20,
     }
 
 
