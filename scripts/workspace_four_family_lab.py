@@ -27,11 +27,13 @@ def audit_pair(sym,bid,ask):
  bm={r["ts"]:r for r in bid};am={r["ts"]:r for r in ask};common=sorted(set(bm)&set(am))
  crossed=[t for t in common if any(am[t][k]<bm[t][k] for k in ("open","high","low","close"))]
  gaps=sum(y-x!=900000 for x,y in zip(common,common[1:]));flat=sum(r["high"]==r["low"]==r["open"]==r["close"] for r in bid)
+ ask_flat=sum(r["high"]==r["low"]==r["open"]==r["close"] for r in ask)
+ flat_ratio=flat/len(bid) if bid else 1.0
  spreads=[(am[t]["close"]-bm[t]["close"])/PAIRS[sym][2] for t in common]
  return {"symbol":sym,"bid_rows":len(bid),"ask_rows":len(ask),"matched_rows":len(common),"coverage_start_ms":common[0] if common else None,
- "coverage_end_ms":common[-1] if common else None,"m15_gaps":gaps,"flat_bid_bars":flat,"crossed_ask_bid_bars":len(crossed),
+ "coverage_end_ms":common[-1] if common else None,"m15_gaps":gaps,"flat_bid_bars":flat,"flat_ask_bars":ask_flat,"flat_bid_ratio":flat_ratio,"crossed_ask_bid_bars":len(crossed),
  "median_close_spread_pips":statistics.median(spreads) if spreads else None,"p95_close_spread_pips":percentile(spreads,.95) if spreads else None,
- "valid":bool(len(common)>1000 and not crossed)}
+ "data_quality_status":"REVIEW_FLAT_BAR_RATE" if flat_ratio>.05 else "PASS_PRELIMINARY","valid":bool(len(common)>1000 and not crossed)}
 def align(bid,ask):
  bm={r["ts"]:r for r in bid};am={r["ts"]:r for r in ask}
  return [(bm[t],am[t]) for t in sorted(set(bm)&set(am)) if all(am[t][k]>=bm[t][k] for k in ("open","high","low","close"))]
@@ -90,12 +92,15 @@ def signal_series(family,pairs,fast=12,slow=26,rsi_low=30,rsi_high=70,lookback=2
    elif rr[i]>=rsi_high and c[i]<bid[i]["open"] and h[i]>=hi-fib*aa[i]:side=-1
   sig[i]=side
  return sig,aa
-def simulate(pairs,signals,atrs,pip,cost,hold_bars,sl_atr,rr_multiple,start,end):
+def simulate(pairs,signals,atrs,pip,cost,hold_bars,sl_atr,rr_multiple,start,end,max_entry_spread_pips=None):
  trades=[];i=max(start,1)
  while i<min(end-1,len(pairs)-1):
   side=signals[i]
   if not side or atrs[i] is None:i+=1;continue
-  ei=i+1;b0,a0=pairs[ei];entry=a0["open"] if side>0 else b0["open"]
+  ei=i+1;b0,a0=pairs[ei]
+  entry_spread=(a0["open"]-b0["open"])/pip
+  if max_entry_spread_pips is not None and entry_spread>max_entry_spread_pips:i+=1;continue
+  entry=a0["open"] if side>0 else b0["open"]
   risk=max(atrs[i]*sl_atr,pip*3);stop=entry-side*risk;target=entry+side*risk*rr_multiple
   xi=min(ei+hold_bars,len(pairs)-1);exit_price=None;reason="TIME";amb=False
   for j in range(ei,xi+1):
@@ -108,7 +113,7 @@ def simulate(pairs,signals,atrs,pip,cost,hold_bars,sl_atr,rr_multiple,start,end)
    b,a=pairs[xi];exit_price=b["close"] if side>0 else a["close"]
   gross=side*(exit_price-entry)/pip;days=max(0,(pairs[xi][0]["ts"]-pairs[ei][0]["ts"])/86400000)
   net=gross-cost["commission_rt_pips"]-cost["slippage_rt_pips"]-cost["swap_pips_per_day"]*days
-  trades.append({"side":side,"entry_ts":b0["ts"],"exit_ts":pairs[xi][0]["ts"],"gross_pips":gross,"net_pips":net,"reason":reason,"ambiguous":amb})
+  trades.append({"side":side,"entry_ts":b0["ts"],"exit_ts":pairs[xi][0]["ts"],"gross_pips":gross,"net_pips":net,"reason":reason,"ambiguous":amb,"entry_spread_pips":entry_spread})
   i=max(i+1,xi+1)
  return trades
 def metrics(ts):
@@ -117,7 +122,7 @@ def metrics(ts):
  for x in v:eq+=x;peak=max(peak,eq);dd=max(dd,peak-eq)
  return {"trades":len(v),"win_rate":len(w)/len(v),"expectancy_pips":statistics.mean(v),
  "profit_factor":sum(w)/abs(sum(loss)) if loss else None,"max_drawdown_pips":dd,
- "gross_expectancy_pips":statistics.mean(x["gross_pips"] for x in ts),"ambiguous_bars":sum(x["reason"]=="AMBIGUOUS_WORST_CASE" for x in ts)}
+ "gross_expectancy_pips":statistics.mean(x["gross_pips"] for x in ts),"ambiguous_bars":sum(x["reason"]=="AMBIGUOUS_WORST_CASE" for x in ts),"mean_entry_spread_pips":statistics.mean(x["entry_spread_pips"] for x in ts)}
 def experiment(sym,pairs,pip,tf,family):
  cfgs=[{"fast":8,"slow":21,"rsi_low":30,"rsi_high":70,"lookback":16,"fib":.382,"hold":4,"sl":1.2,"rr":1.5},
  {"fast":12,"slow":26,"rsi_low":32,"rsi_high":68,"lookback":20,"fib":.5,"hold":8,"sl":1.5,"rr":1.8},
@@ -126,14 +131,15 @@ def experiment(sym,pairs,pip,tf,family):
  for ci,cfg in enumerate(cfgs):
   sig,aa=signal_series(family,pairs,**{k:cfg[k] for k in ("fast","slow","rsi_low","rsi_high","lookback","fib")})
   for cost in COST_CASES:
-   fs=[]
+   for spread_cap in (1.5,3.0,None):
+    fs=[]
    for fi in range(3):
-    st=warm+fi*fold;en=min(n,warm+(fi+1)*fold)
-    fs.append(metrics(simulate(pairs,sig,aa,pip,cost,cfg["hold"],cfg["sl"],cfg["rr"],st,en)))
-   valid=[x["expectancy_pips"] for x in fs if x["expectancy_pips"] is not None]
-   rows.append({"symbol":sym,"family":family,"timeframe":tf,"config_id":f"C{ci+1}","config":cfg,
-    "cost_case":cost["name"],"folds":fs,"walk_forward_expectancy_pips":statistics.mean(valid) if valid else None,
-    "walk_forward_trades":sum(x["trades"] for x in fs)})
+     st=warm+fi*fold;en=min(n,warm+(fi+1)*fold)
+     fs.append(metrics(simulate(pairs,sig,aa,pip,cost,cfg["hold"],cfg["sl"],cfg["rr"],st,en,spread_cap)))
+    valid=[x["expectancy_pips"] for x in fs if x["expectancy_pips"] is not None]
+    rows.append({"symbol":sym,"family":family,"timeframe":tf,"config_id":f"C{ci+1}","config":cfg,
+     "cost_case":cost["name"],"max_entry_spread_pips":spread_cap,"folds":fs,"walk_forward_expectancy_pips":statistics.mean(valid) if valid else None,
+     "walk_forward_trades":sum(x["trades"] for x in fs)})
  eligible=[x for x in rows if x["walk_forward_trades"]>=30 and x["walk_forward_expectancy_pips"] is not None and all((f["expectancy_pips"] or 0)>0 and f["trades"]>=5 for f in x["folds"])]
  eligible.sort(key=lambda x:(x["walk_forward_expectancy_pips"],x["walk_forward_trades"]),reverse=True)
  for x in rows:x["candidate_status"]="SHORTLIST" if x in eligible[:1] else "REJECT_OR_INSUFFICIENT"
@@ -151,7 +157,7 @@ def main():
  report["limitations"] += ["USDJPY excluded: no verified paired bid/ask history in repository; pip/tick-value contract remains unverified.",
  "No broker-verified commission, slippage distribution or swap schedule is present; cost cases are sensitivity assumptions only. No strategy is approved for live use.",
  "M5 history is absent; SCALP evaluated on M15 only. No aligned DXY series or timestamped economic-news event dataset is included.",
- "Small predeclared grid is exploratory, not proof of high win rate; multiple-testing, regime drift and data provenance need further audit."]
+ "The paired source contains a material flat-bar fraction; these bars are not silently deleted and must be traced to provider provenance before operational use. The predeclared grid is exploratory, not proof of high win rate; multiple-testing and regime drift remain."]
  payload=json.dumps(report,ensure_ascii=False,indent=2);digest=hashlib.sha256(payload.encode()).hexdigest();report["report_sha256"]=digest
  (OUT/"four_family_research_report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
  print(json.dumps({"data_audit":report["data_audit"],"experiments":len(report["results"]),
