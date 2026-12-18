@@ -40,8 +40,8 @@ def align(bid,ask,include_flat=False):
  for t in sorted(set(bm)&set(am)):
   b,a=bm[t],am[t]
   if not all(a[k]>=b[k] for k in ("open","high","low","close")):continue
-  # Conservative exclusion: a fully flat bid OR ask bar may be stale/synthetic.
-  if b["open"]==b["high"]==b["low"]==b["close"] or a["open"]==a["high"]==a["low"]==a["close"]:continue
+  # Default excludes flat bars; sensitivity mode retains observed flat OHLC unchanged.
+  if not include_flat and (b["open"]==b["high"]==b["low"]==b["close"] or a["open"]==a["high"]==a["low"]==a["close"]):continue
   out.append((b,a))
  return out
 def resample(pairs,tf):
