@@ -286,6 +286,55 @@ def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = 
             resolved = stats["tp3_completed"] + stats["stop_losses"]
             stats["tp3_completion_rate_pct"] = round(100 * stats["tp3_completed"] / resolved, 1) if resolved else None
 
+        # Family-level outcomes are reported separately for all four required
+        # horizons. TP1 hit rate is not presented as a generic win rate.
+        family_names = ("SCALP", "SWING", "MULTI_DAY", "REVERSAL")
+        family_stats: dict[str, dict[str, Any]] = {
+            name: {
+                "cycle": name, "total": 0, "open": 0, "tp1_reached": 0,
+                "tp2_reached": 0, "tp3_completed": 0, "stop_losses": 0,
+                "expired": 0, "invalidated": 0, "exit_by_committee": 0,
+            } for name in family_names
+        }
+        for record in all_rows:
+            cycle = str(record["cycle"] or record["engine"] or "SCALP").upper()
+            if "MULTI" in cycle or "POSITION" in cycle or "DAY" in cycle:
+                cycle = "MULTI_DAY"
+            elif "REVERSAL" in cycle or "REVERSE" in cycle:
+                cycle = "REVERSAL"
+            elif "SWING" in cycle:
+                cycle = "SWING"
+            else:
+                cycle = "SCALP"
+            stats = family_stats[cycle]
+            status = str(record["status"] or "").upper()
+            target = int(record["current_target"] or 0)
+            stats["total"] += 1
+            stats["open"] += int(status in ("OPEN", "TP1", "TP2"))
+            stats["tp1_reached"] += int(target >= 1)
+            stats["tp2_reached"] += int(target >= 2)
+            stats["tp3_completed"] += int(status == "TP3_DONE" or target >= 3)
+            stats["stop_losses"] += int(status == "SL")
+            stats["expired"] += int(status == "EXPIRED")
+            stats["invalidated"] += int(status == "INVALIDATED")
+            stats["exit_by_committee"] += int(status == "EXIT_BY_COMMITTEE")
+        for stats in family_stats.values():
+            decisive_tp1 = stats["tp1_reached"] + stats["stop_losses"] + stats["expired"]
+            decisive_tp2 = stats["tp2_reached"] + stats["stop_losses"] + stats["expired"]
+            decisive_tp3 = stats["tp3_completed"] + stats["stop_losses"] + stats["expired"]
+            stats["tp1_hit_rate_pct"] = (
+                round(100 * stats["tp1_reached"] / decisive_tp1, 2) if decisive_tp1 else None
+            )
+            stats["tp2_hit_rate_pct"] = (
+                round(100 * stats["tp2_reached"] / decisive_tp2, 2) if decisive_tp2 else None
+            )
+            stats["tp3_completion_rate_pct"] = (
+                round(100 * stats["tp3_completed"] / decisive_tp3, 2) if decisive_tp3 else None
+            )
+            stats["resolved_for_tp1_rate"] = decisive_tp1
+            stats["sample_sufficiency"] = "INSUFFICIENT_SAMPLE" if decisive_tp1 < 30 else "DESCRIPTIVE_ONLY"
+            stats["win_rate_is_calibrated"] = False
+
         items = []
         for r in rows:
             try:
@@ -308,6 +357,7 @@ def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = 
         con.close()
     return {"total": total, "open": open_count, "items": items,
             "engine_stats": sorted(engine_stats.values(), key=lambda x: x["motor_id"]),
+            "signal_family_stats": [family_stats[name] for name in family_names],
             "events": [{"id": e["id"], "created_ms": e["created_ms"], "symbol": e["symbol"],
               "signal_id": e["signal_id"], "event": e["event_type"],
               "previous_direction": e["previous_direction"], "proposed_direction": e["proposed_direction"],
