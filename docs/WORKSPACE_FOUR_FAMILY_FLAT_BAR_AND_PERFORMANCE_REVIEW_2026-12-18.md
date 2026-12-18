@@ -106,5 +106,27 @@ The preliminary positive rows do not survive the complete cross-cost/sample gate
 ## 9. Timeframe coverage correction
 A subsequent code review found the first exploratory sweep had used H1 as the swing proxy. The research grid has now been expanded to use H4 and D1 proxies for SWING and MULTI_DAY, and H1/H4 for FUTURE_TURNING_POINT; SCALP remains M15-only because M1/M5 source history is unavailable. The robustness and statistical grouping keys now include timeframe, so H4 and D1 results cannot be incorrectly pooled. The expanded indicator sweep and its statistical/robustness screens completed in run 50367262915. A subsequent workflow change now runs each family independently (SCALP, SWING, MULTI_DAY, FUTURE_TURNING_POINT) and is being validated in [CI run 50367416540](https://github.com/yahea365/forex-signal-app-/actions/runs/50367416540); the per-family runner outputs from that run are still pending.
 
+## 10. Independent per-family runner results
+All four focused runners completed in [CI run 50367416540](https://github.com/yahea365/forex-signal-app-/actions/runs/50367416540):
+| Family | Rows | Cost-specific all-fold-positive rows | Cross-cost robust groups |
+|---|---:|---:|---:|
+| SCALP (M15 proxy) | 126 | 0 | 0 |
+| SWING (H4/D1 proxies) | 288 | 5 | 0 |
+| MULTI_DAY (H4/D1 proxies) | 216 | 5 | 0 |
+| FUTURE_TURNING_POINT (H1/H4 proxies) | 216 | 1 | 0 |
+
+The cost-specific positive counts are not cross-cost approvals. None of the candidate groups had all three cost assumptions positive in every fold while also meeting the 100-trade-per-cost-run requirement. D1 produced very large apparent mean expectancy in a few configurations, but those configurations had only 1–3 trades in total; they are sample-starved and must be rejected, not celebrated.
+
+Illustrative H4 swing/multi-day rows showed positive means under optimistic costs but weakened or turned negative under moderate/stress assumptions and/or lacked sufficient trade counts. GBPUSD RSI reversal on H1 had a positive optimistic-cost three-fold result, but it did not survive the complete cross-cost gate. No operational candidate exists.
+
+## 11. Formula and method expansion in progress
+The next isolated research revision adds:
+- Ichimoku cloud trend hypothesis using the 26-bar displaced cloud and Chikou confirmation against the historical candle range.
+- RSI divergence and RSI+MACD divergence confluence, with pivots emitted only after right-side confirmation to prevent look-ahead.
+- Wilder-smoothed RSI(14), ATR(14), and ADX(14) in the indicator sweep; directional movement uses mutually exclusive +DM/-DM.
+- Unit tests for warmup, smoothing, pivot confirmation, and timeframe-specific grouping.
+
+These are newly coded research hypotheses. Their performance is not yet tested in CI and they are not validated or approved.
+
 ## 10. Decision
 Current status: **NO-GO for strategy approval**. The workflow and research code can run, but current evidence does not establish a robust, cost-aware edge in any of the four families. Continue with the flat-bar treatment comparison, then statistical uncertainty and multiple-testing controls, then obtain better source data and repeat family-specific research. No method is promoted to the operational architecture.
