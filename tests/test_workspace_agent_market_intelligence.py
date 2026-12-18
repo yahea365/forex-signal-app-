@@ -1,12 +1,12 @@
 import unittest
-from workspace_agent.market_intelligence import build_market_intelligence, _frame_features
+from workspace_agent.market_intelligence import build_market_intelligence, _frame_features, _aligned_returns
 
 
 def candles(n=260, base=1.1, step=0.0001, offset=0):
     rows=[]
     for i in range(n):
         close=base + i*step
-        rows.append({"ts":offset+i*300000,"open":close-step/3,"high":close+step,
+        rows.append({"ts":offset+i*900000,"open":close-step/3,"high":close+step,
                      "low":close-step,"close":close,"complete":True})
     return rows
 
@@ -35,6 +35,14 @@ class MarketIntelligenceTests(unittest.TestCase):
         cross=next(x for x in result if x["engine_id"]=="MARKET_INTELLIGENCE_CROSS_ASSET" and x["horizon"]=="M15")
         self.assertEqual(cross["facts"]["symbols"],["EURUSD","GBPUSD","USDJPY"])
         self.assertIsNotNone(cross["facts"]["aligned_return_correlation"]["EURUSD"]["GBPUSD"])
+
+    def test_cross_asset_returns_drop_intervals_after_missing_candles(self):
+        rows = candles(4)
+        rows[2]["ts"] += 900000
+        result = _aligned_returns({"EURUSD": rows}, "M15")
+        self.assertIn(rows[1]["ts"], result["EURUSD"])
+        self.assertNotIn(rows[2]["ts"], result["EURUSD"])
+        self.assertNotIn(rows[3]["ts"], result["EURUSD"])
 
     def test_missing_macro_feeds_are_explicit_not_fabricated(self):
         result=build_market_intelligence({"EURUSD":{"M15":candles()}},{})
