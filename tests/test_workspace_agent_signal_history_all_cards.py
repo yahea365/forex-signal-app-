@@ -8,7 +8,7 @@ from app.workspace_agent_signal_history import (
 
 def test_all_workspace_cards_enter_isolated_history_and_observation_has_no_fake_levels(tmp_path, monkeypatch):
     monkeypatch.setenv("FX_APP_DB_PATH", str(tmp_path / "workspace-history.sqlite3"))
-    now = int(time.time() * 1000) - 240_000
+    now = int(time.time() * 1000) - 360_000
     cards = [
         {"symbol": "EURUSD", "card_type": "SCALP", "facts": {"candidate": {
             "candidate_id": "workspace:eur:scalp", "direction": "BUY", "entry": 1.0729,
