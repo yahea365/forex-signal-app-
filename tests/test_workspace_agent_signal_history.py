@@ -1,5 +1,6 @@
 import importlib
 import json
+import sqlite3
 import time
 
 def test_workspace_agent_history_persists_candidate_and_review(tmp_path, monkeypatch):
@@ -131,3 +132,30 @@ def test_workspace_performance_excludes_research_and_counts_only_approved_worksp
     assert performance["research_excluded"] == 1
     assert performance["by_horizon"]["SWING"]["total"] == 1
     assert performance["by_engine"]["TECH_SWING"]["wins"] == 1
+
+
+def test_legacy_history_recovers_only_records_with_workspace_card_provenance(tmp_path, monkeypatch):
+    path = tmp_path / "legacy.sqlite3"
+    monkeypatch.setenv("FX_APP_DB_PATH", str(path))
+    db = sqlite3.connect(path)
+    db.execute("""CREATE TABLE workspace_agent_signal_history(
+        signal_id TEXT PRIMARY KEY,symbol TEXT NOT NULL,direction TEXT NOT NULL,
+        generated_at_ms INTEGER NOT NULL,payload_json TEXT NOT NULL,review_json TEXT NOT NULL,
+        updated_at_ms INTEGER NOT NULL)""")
+    stamp = int(time.time() * 1000) - 600_000
+    workspace_payload = {"card_type":"SCALP","evidence_state":"RESEARCH_ONLY",
+        "candidate_id":"demo:legacy-1","entry":1.1,"stop_loss":1.099,
+        "take_profits":[1.101],"horizon":"SCALP"}
+    core_payload = {"engine":"ELIA QUANT V4","entry":1.1,"stop_loss":1.099}
+    db.execute("INSERT INTO workspace_agent_signal_history VALUES(?,?,?,?,?,?,?)",
+        ("demo:legacy-1","EURUSD","BUY",stamp,json.dumps(workspace_payload),"{}",stamp))
+    db.execute("INSERT INTO workspace_agent_signal_history VALUES(?,?,?,?,?,?,?)",
+        ("v4:legacy-core","GBPUSD","SELL",stamp,json.dumps(core_payload),"{}",stamp))
+    db.commit()
+    db.close()
+    import app.workspace_agent_signal_history as history
+    importlib.reload(history)
+    result = history.get_workspace_agent_signal_history()
+    assert [x["signal_id"] for x in result["items"]] == ["demo:legacy-1"]
+    assert result["items"][0]["source"] == "WORKSPACE_AGENT"
+    assert result["items"][0]["performance_eligible"] is False
