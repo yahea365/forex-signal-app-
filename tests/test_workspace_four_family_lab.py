@@ -44,6 +44,19 @@ class ResearchLabTests(unittest.TestCase):
   self.assertEqual(len(trades),1)
   self.assertEqual(trades[0]["entry_ts"],6*900000)
   self.assertEqual(trades[0]["exit_ts"],6*900000)
+ def test_long_stop_gap_fills_at_worse_bar_open(self):
+  pairs=[]
+  for i in range(6):
+   b={"ts":i*900000,"open":1.0,"high":1.0004,"low":.9999,"close":1.0001}
+   a={"ts":i*900000,"open":1.0002,"high":1.0006,"low":1.0001,"close":1.0003}
+   pairs.append((b,a))
+  pairs[3]=({"ts":3*900000,"open":.998,"high":.999,"low":.9975,"close":.9985},
+            {"ts":3*900000,"open":.9982,"high":.9992,"low":.9977,"close":.9987})
+  costs={"commission_rt_pips":0,"slippage_rt_pips":0,"swap_pips_per_day":0}
+  trades=lab.simulate(pairs,[0,1,0,0,0,0],[.001]*6,.0001,costs,3,1,10,0,5)
+  self.assertEqual(len(trades),1)
+  self.assertEqual(trades[0]["reason"],"SL_GAP")
+  self.assertAlmostEqual(trades[0]["gross_pips"],-22.0)
  def test_flat_bars_are_excluded_from_alignment(self):
   b={"ts":1,"open":1.0,"high":1.0,"low":1.0,"close":1.0}
   a={"ts":1,"open":1.0001,"high":1.0001,"low":1.0001,"close":1.0001}
