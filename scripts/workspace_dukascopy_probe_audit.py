@@ -2,13 +2,15 @@
 """Audit a one-day Dukascopy Node bid/ask M1 sample; never modifies source history."""
 from __future__ import annotations
 import csv, hashlib, json, math, os, sys
-from datetime import date, timedelta
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
 DATA_DIR=Path(sys.argv[1]) if len(sys.argv)>1 else ROOT/"dukascopy-probe"
-PROBE_DATE=date.fromisoformat(os.getenv("PROBE_DATE","2026-11-03"))
-NEXT_DATE=PROBE_DATE+timedelta(days=1)
+PROBE_DATE=date.fromisoformat(os.getenv("PROBE_DATE","2026-10-01"))
+NEXT_DATE=date.fromisoformat(os.getenv("PROBE_TO","2026-12-01"))
+if NEXT_DATE <= PROBE_DATE:
+    raise ValueError("PROBE_TO must be later than PROBE_DATE.")
 SYMBOLS={"eurusd":0.0001,"gbpusd":0.0001,"usdjpy":0.01}
 SIDES=("bid","ask")
 
@@ -52,6 +54,7 @@ def load(path):
       "flat_rows":flats,"zero_volume_rows":zero_volume,"non_one_minute_intervals":gaps,
       "first_timestamp_ms":ordered[0]["timestamp"] if ordered else None,
       "last_timestamp_ms":ordered[-1]["timestamp"] if ordered else None,
+      "observed_utc_dates":len({datetime.fromtimestamp(x["timestamp"]/1000,tz=timezone.utc).date() for x in ordered}),
       "status":"PASS_SAMPLE_PARSE" if ordered and malformed==0 and duplicates==0 else "REVIEW_REQUIRED"}
 
 def aggregate_m1_to_m15(rows):
