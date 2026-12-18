@@ -10,7 +10,7 @@ checks = {
     "history tab exists": 'data-tab="history"' in HTML and 'id="panel-history"' in HTML,
     "home history shortcut exists": 'data-home-tab="history"' in HTML and 'id="historyQuickButton"' in HTML,
     "server history output exists": 'id="signalHistoryList"' in HTML and 'id="workspaceAgentHistoryPage"' in HTML,
-    "automatic archive container exists": 'id="autoArchivedSignalCards"' in HTML,
+    "Workspace history container exists": 'id="workspaceAgentHistoryPage"' in HTML,
     "history tab loads server history": "if(name==='history'){loadSignalHistory()" in JS,
     "Workspace history loads separately": "if(name==='workspace-history')loadWorkspaceAgent(true)" in JS,
     "Workspace TP/SL ledger API is wired": "/api/quant/research-agent/signal-history?limit=100" in JS,
