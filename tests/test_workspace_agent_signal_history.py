@@ -1,5 +1,6 @@
 import importlib
 import json
+import time
 
 def test_workspace_agent_history_persists_candidate_and_review(tmp_path, monkeypatch):
     db = tmp_path / "history.sqlite3"
@@ -22,7 +23,7 @@ def test_workspace_agent_history_persists_candidate_and_review(tmp_path, monkeyp
             "execution_result_confirmed": False
         }]
     }
-    assert history.record_workspace_agent_signals(payload) == {"upserted": 1}
+    assert history.record_workspace_agent_signals(payload)["upserted"] == 1
     result = history.get_workspace_agent_signal_history()
     assert result["count"] == 1
     item = result["items"][0]
@@ -32,18 +33,23 @@ def test_workspace_agent_history_persists_candidate_and_review(tmp_path, monkeyp
     assert item["review"]["status"] == "TP2_REACHED"
     assert item["execution_enabled"] is False
 
-def test_workspace_agent_history_deduplicates_and_filters_symbol(tmp_path, monkeypatch):
+def test_workspace_agent_history_deduplicates_and_excludes_core_bridge_signals(tmp_path, monkeypatch):
     monkeypatch.setenv("FX_APP_DB_PATH", str(tmp_path / "history.sqlite3"))
     import app.workspace_agent_signal_history as history
     importlib.reload(history)
     payload = {"generated_at_ms": 1766000000000, "active_signals": [{
-        "signal_id": "s1", "symbol": "GBPUSD", "direction": "SELL",
+        "signal_id": "v4:core-1", "symbol": "GBPUSD", "direction": "SELL",
         "entry": 1.25, "stop_loss": 1.26, "take_profits": [1.24],
-    }]}
-    history.record_workspace_agent_signals(payload)
-    history.record_workspace_agent_signals(payload)
-    assert history.get_workspace_agent_signal_history(symbol="EURUSD")["count"] == 0
-    assert history.get_workspace_agent_signal_history(symbol="GBPUSD")["count"] == 1
+    }], "cards": [{"symbol":"EURUSD","card_type":"SCALP","facts":{"candidate":{
+        "candidate_id":"demo:workspace-1","direction":"BUY","horizon":"SCALP",
+        "entry":1.1,"stop_loss":1.099,"take_profits":[1.101]}}}]}
+    first = history.record_workspace_agent_signals(payload)
+    second = history.record_workspace_agent_signals(payload)
+    assert first["upserted"] == 1
+    assert second["upserted"] == 1
+    assert first["excluded_core_signals"] == 1
+    assert history.get_workspace_agent_signal_history(symbol="GBPUSD")["count"] == 0
+    assert history.get_workspace_agent_signal_history(symbol="EURUSD")["count"] == 1
 
 def test_workspace_agent_history_rejects_unsupported_symbol(tmp_path, monkeypatch):
     monkeypatch.setenv("FX_APP_DB_PATH", str(tmp_path / "history.sqlite3"))
@@ -79,3 +85,49 @@ def test_historical_review_updates_existing_card_after_candidate_disappears(tmp_
     assert item["generated_at_ms"] == generated
     assert item["card_type"] == "SCALP"
     assert item["review"]["status"] == "TP1_REACHED"
+
+
+def test_workspace_history_archives_after_three_minutes_with_provenance(tmp_path, monkeypatch):
+    monkeypatch.setenv("FX_APP_DB_PATH", str(tmp_path / "history.sqlite3"))
+    monkeypatch.setenv("ELIA_WORKSPACE_PROJECT_ID", "workspace-test")
+    import app.workspace_agent_signal_history as history
+    importlib.reload(history)
+    old = int(time.time() * 1000) - 240_000
+    history.record_workspace_agent_signals({"generated_at_ms": old, "cards": [{
+        "symbol":"EURUSD","card_type":"SWING","facts":{"candidate":{
+            "candidate_id":"demo:archive-1","direction":"BUY","horizon":"SWING",
+            "entry":1.1,"stop_loss":1.099,"take_profits":[1.101,1.102,1.103]}}
+    }]})
+    result = history.get_workspace_agent_signal_history()
+    assert result["count"] == 1
+    item = result["items"][0]
+    assert item["workspace_project_id"] == "workspace-test"
+    assert item["source"] == "WORKSPACE_AGENT"
+    assert item["archived_at_ms"] == old + history.ARCHIVE_AFTER_MS
+    assert item["execution_enabled"] is False
+
+
+def test_workspace_performance_excludes_research_and_counts_only_approved_workspace_outputs(tmp_path, monkeypatch):
+    monkeypatch.setenv("FX_APP_DB_PATH", str(tmp_path / "history.sqlite3"))
+    import app.workspace_agent_signal_history as history
+    importlib.reload(history)
+    now = int(time.time() * 1000) - 240_000
+    payload = {"generated_at_ms": now, "cards": [
+        {"symbol":"EURUSD","card_type":"SCALP","evidence_state":"RESEARCH_ONLY","decision":"OBSERVE_ONLY",
+         "facts":{"candidate":{"candidate_id":"demo:research","direction":"BUY","horizon":"SCALP",
+         "entry":1.1,"stop_loss":1.099,"take_profits":[1.101]}}},
+        {"symbol":"GBPUSD","card_type":"SWING","evidence_state":"VALIDATED","decision":"READY_FOR_TEAM_REVIEW",
+         "facts":{"candidate":{"candidate_id":"demo:approved","direction":"SELL","horizon":"SWING",
+         "entry":1.27,"stop_loss":1.275,"take_profits":[1.265],"performance_eligible":True,
+         "validation_state":"APPROVED","engine_id":"TECH_SWING"}}}
+    ], "signal_reviews":[{"signal_id":"demo:approved","status":"TP1_REACHED",
+        "highest_target_reached":1,"terminal":False,"target_events":[{"target":1,"bar_ts":now+60_000}],
+        "execution_enabled":False}]}
+    history.record_workspace_agent_signals(payload)
+    performance = history.get_workspace_agent_signal_performance()
+    assert performance["total"] == 1
+    assert performance["tp1"] == 1
+    assert performance["wins"] == 1
+    assert performance["research_excluded"] == 1
+    assert performance["by_horizon"]["SWING"]["total"] == 1
+    assert performance["by_engine"]["TECH_SWING"]["wins"] == 1
