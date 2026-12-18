@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import time
 import math
+import os
 from datetime import datetime, timezone
 from typing import Any
 
@@ -53,6 +54,10 @@ except ImportError:
 
 TIMEFRAMES = {"M5": "m5", "M15": "m15", "H1": "h1", "H4": "h4", "D1": "d1"}
 SUPPORTED_SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY")
+from .quant_lab.tp_sl_pivot_overlay import calculate_levels as _calculate_tp_sl_levels
+TP_SL_OVERLAY_COMMISSION_PIPS = float(os.getenv("ELIA_TP_SL_COMMISSION_PIPS", "0"))
+TP_SL_OVERLAY_SLIPPAGE_PIPS = float(os.getenv("ELIA_TP_SL_SLIPPAGE_PIPS", "0"))
+TP_SL_OVERLAY_TIMEFRAMES = {"SCALP": "M5", "SWING": "H1", "MULTI_DAY": "D1", "REVERSAL": "M15"}
 
 
 def _bars(snapshot: dict[str, Any], symbol: str, tf: str, now_ms: int) -> list[Bar]:
@@ -389,10 +394,9 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
             data_age_seconds=age, source=str(q.get("source", "unknown")),
         )
         result = analyze(market)
-        # Scalp exits adapt modestly to closed M5 candle range and ATR.
-        # Nearby high-impact releases widen only the scalp volatility buffer.
+        # Price precision normalization only; the level overlay is applied below
+        # after all existing signal sources have been combined.
         for signal in result.get("signals", []):
-            _adaptive_scalp_levels(signal, bars["M5"], news, now_ms)
             if symbol == "USDJPY":
                 for key in ("entry", "stop_loss"):
                     if signal.get(key) is not None:
@@ -472,6 +476,25 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
             cycle, cycle_timeout = _cycle_timeout_for_signal(sig)
             sig["cycle"] = cycle
             sig["expires_minutes"] = cycle_timeout
+            # Recalculate exits only, after signal generation and source aggregation.
+            # No candidate is created, filtered, rejected, or re-directed here.
+            tf = TP_SL_OVERLAY_TIMEFRAMES.get(cycle, "M5")
+            level_bars = [
+                {"ts": int(float(bar.time)), "open": float(bar.open), "high": float(bar.high),
+                 "low": float(bar.low), "close": float(bar.close)}
+                for bar in bars.get(tf, [])
+            ]
+            pip_size = 0.01 if symbol.endswith("JPY") else 0.0001
+            if bid > 0 and ask >= bid:
+                signal_spread_pips = (ask - bid) / pip_size
+            else:
+                signal_spread_pips = 0.0
+            recalculated = _calculate_tp_sl_levels(
+                sig, level_bars, symbol=symbol, spread_pips=signal_spread_pips,
+                commission_pips=TP_SL_OVERLAY_COMMISSION_PIPS,
+                slippage_pips=TP_SL_OVERLAY_SLIPPAGE_PIPS, pip_size=pip_size,
+            )
+            sig.update(recalculated)
             # Give each independently generated source a stable motor marker
             # before corroboration/promotion is evaluated.
             sig.setdefault("motor_id", (
