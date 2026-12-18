@@ -166,7 +166,9 @@ def signals(pairs,family,strategy,params):
  bid=[x[0] for x in pairs];ask=[x[1] for x in pairs];c=[x["close"] for x in bid]
  h=[x["high"] for x in bid];lo=[x["low"] for x in bid]
  n=len(c);sig=[0]*n;atr=atr_wilder(bid,14)
- ef=lab.ema(c,params.get("fast",9));es=lab.ema(c,params.get("slow",21));trend=lab.ema(c,params.get("trend",200))\n ema50=lab.ema(c,50);ema100=lab.ema(c,100);ema200=lab.ema(c,200)\n base150=sma(c,150);base365=sma(c,365)
+ ef=lab.ema(c,params.get("fast",9));es=lab.ema(c,params.get("slow",21));trend=lab.ema(c,params.get("trend",200))
+ ema50=lab.ema(c,50);ema100=lab.ema(c,100);ema200=lab.ema(c,200)
+ base150=sma(c,150);base365=sma(c,365)
  rr=rsi_wilder(c,14);ml,ms=macd(c);adxv,pdi,mdi=directional_movement(bid);sk,sd=stochastic(bid)
  mid=sma(c,20);dev=std(c,20);upper=[None if m is None or z is None else m+2*z for m,z in zip(mid,dev)];lower=[None if m is None or z is None else m-2*z for m,z in zip(mid,dev)]
  tenkan,kijun,span_a,span_b=ichimoku(bid)
