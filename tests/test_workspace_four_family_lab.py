@@ -26,6 +26,13 @@ class ResearchLabTests(unittest.TestCase):
   b={"ts":1,"open":1.0,"high":1.0,"low":1.0,"close":1.0}
   a={"ts":1,"open":1.0001,"high":1.0001,"low":1.0001,"close":1.0001}
   self.assertEqual(lab.align([b],[a]),[])
+ def test_flat_bar_retention_is_explicit_and_does_not_mutate_source(self):
+  b={"ts":1,"open":1.0,"high":1.0,"low":1.0,"close":1.0}
+  a={"ts":1,"open":1.0001,"high":1.0001,"low":1.0001,"close":1.0001}
+  kept=lab.align([b],[a],include_flat=True)
+  self.assertEqual(len(kept),1)
+  self.assertEqual(kept[0][0]["open"],1.0)
+  self.assertEqual(b["high"],b["low"])
  def test_execution_disabled_and_unverified_usdjpy_excluded(self):
   self.assertNotIn("USDJPY",lab.PAIRS)
   self.assertEqual(lab.FAMILIES,("SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"))
