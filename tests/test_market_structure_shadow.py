@@ -97,3 +97,19 @@ def test_shadow_covers_all_four_signal_families_including_reversal():
     assert all(item["is_win_probability"] is False for item in result["opportunity_scan"])
     assert all(item["is_filter"] is False for item in result["opportunity_scan"])
     assert all(item["signal_modified"] is False for item in result["candidate_reviews"])
+
+
+def test_reversal_shadow_scan_detects_m15_sweep_reclaim_evidence():
+    m15 = [
+        {"open": 1.1000, "high": 1.1010, "low": 1.0990, "close": 1.1001}
+        for _ in range(30)
+    ]
+    m15[-1] = {
+        "open": 1.1000, "high": 1.1008, "low": 1.0980, "close": 1.1005
+    }
+    rows = {timeframe: _bars() for timeframe in ("M5", "M15", "H1", "H4", "D1")}
+    rows["M15"] = m15
+    result = analyze_market_structure_shadow(rows, [], {})
+    reversal = next(item for item in result["opportunity_scan"] if item["cycle"] == "REVERSAL")
+    assert "M15_BUY_SWEEP_RECLAIM_WITH_REJECTION_WICK" in reversal["observations"]
+    assert reversal["is_live_signal"] is False
