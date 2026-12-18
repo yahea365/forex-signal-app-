@@ -57,6 +57,11 @@ class DukascopyProbeAuditTests(unittest.TestCase):
         self.assertAlmostEqual(bars[0]["high"],1.0016)
         self.assertEqual(MODULE.aggregate_m1_to_m15(rows[:-1]),[])
 
+    def test_usdjpy_without_repository_pair_is_reported_not_crashed(self):
+        result=MODULE.compare_with_repository_m15("usdjpy","bid",[],.01)
+        self.assertEqual(result["status"],"NO_REPOSITORY_HISTORY")
+        self.assertIsNone(result["repository_file"])
+
     def test_percentile_uses_nearest_rank(self):
         self.assertEqual(MODULE.percentile([1,2,3,4],.95),4)
         self.assertIsNone(MODULE.percentile([],.95))
