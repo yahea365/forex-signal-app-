@@ -202,7 +202,7 @@ jobs:
           gradle --no-daemon assembleOnlineRelease \
             -PfxApplicationId=app.elia.quant \
             -PfxAppName="ELIA QUANT" \
-            -PfxVersionCode=33 -PfxVersionName=1.4.4 \
+            -PfxVersionCode=34 -PfxVersionName=1.4.5 \
             -PfxApiBaseUrl="$ELIA_QUANT_ANDROID_API_BASE_URL"
 
       - name: Audit online APK and checksum
