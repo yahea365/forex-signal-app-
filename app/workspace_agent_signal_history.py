@@ -264,6 +264,8 @@ def get_workspace_agent_signal_performance() -> dict[str, Any]:
         by_horizon: dict[str, dict] = {}
         by_engine: dict[str, dict] = {}
         r_values: list[float] = []
+        touch_r_values: list[float] = []
+        planned_rr: dict[int, list[float]] = {1: [], 2: [], 3: []}
 
         def bucket(target: dict, key: str) -> dict:
             return target.setdefault(key, {"total": 0, "wins": 0, "losses": 0, "pending": 0,
@@ -278,6 +280,19 @@ def get_workspace_agent_signal_performance() -> dict[str, Any]:
             highest = int(review.get("highest_target_reached") or 0)
             horizon = str(item.get("horizon") or item.get("card_type") or "UNKNOWN").upper()
             engine = str(row["engine_id"] or item.get("engine_id") or item.get("engine") or "UNKNOWN")
+            try:
+                entry, stop = float(item.get("entry")), float(item.get("stop_loss"))
+                targets = [float(x) for x in (item.get("take_profits") or [])]
+                risk = abs(entry - stop)
+                if risk > 0:
+                    for idx, target_price in enumerate(targets[:3], start=1):
+                        planned_rr[idx].append(abs(target_price - entry) / risk)
+                    if status == "TP3_REACHED" and len(targets) >= 3:
+                        touch_r_values.append(abs(targets[2] - entry) / risk)
+                    elif status == "STOP_LOSS":
+                        touch_r_values.append(-1.0)
+            except (TypeError, ValueError, OverflowError):
+                pass
             for target in (totals, bucket(by_horizon, horizon), bucket(by_engine, engine)):
                 target["total"] += 1
                 target["tp1"] += int(highest >= 1)
@@ -313,6 +328,12 @@ def get_workspace_agent_signal_performance() -> dict[str, Any]:
             "win_rate_pct": round(totals["wins"] / (totals["wins"] + totals["losses"]) * 100, 2)
                 if totals["wins"] + totals["losses"] else None,
             "average_realized_r": round(sum(r_values) / len(r_values), 4) if r_values else None,
+            "average_touch_r_proxy": round(sum(touch_r_values) / len(touch_r_values), 4) if touch_r_values else None,
+            "average_planned_rr_tp1": round(sum(planned_rr[1]) / len(planned_rr[1]), 4) if planned_rr[1] else None,
+            "average_planned_rr_tp2": round(sum(planned_rr[2]) / len(planned_rr[2]), 4) if planned_rr[2] else None,
+            "average_planned_rr_tp3": round(sum(planned_rr[3]) / len(planned_rr[3]), 4) if planned_rr[3] else None,
+            "average_profit_loss": None,
+            "profit_loss_note": "No broker execution/fill ledger is connected; monetary P/L is not asserted from candle touches.",
             "by_horizon": by_horizon, "by_engine": by_engine,
             "research_excluded": db.execute(
                 "SELECT COUNT(*) FROM workspace_agent_signal_history WHERE workspace_project_id=? AND source='WORKSPACE_AGENT' AND performance_eligible=0",
