@@ -8,7 +8,8 @@ sys.path.insert(0,str(ROOT/"scripts"))
 import workspace_four_family_lab as lab
 import workspace_indicator_sweep as sweep
 OUT=ROOT/"research-artifacts"
-FAMILY_TIMEFRAME={"SCALP":"M15","SWING":"H1","MULTI_DAY":"H4","FUTURE_TURNING_POINT":"H1"}
+FAMILY_TIMEFRAMES={"SCALP":("M15",),"SWING":("H4","D1"),"MULTI_DAY":("H4","D1"),"FUTURE_TURNING_POINT":("H1","H4")}
+FAMILY_TIMEFRAME=FAMILY_TIMEFRAMES
 STRATEGIES={
  "SCALP":["EMA_CROSS","BB_MEAN_REVERT","BB_SQUEEZE_BREAK","STOCH_TREND","RSI_REVERSAL","MACD_TREND","PRICE_BREAKOUT"],
  "SWING":["EMA_PULLBACK","MACD_TREND","STOCH_TREND","ADX_DI_TREND","FIB_PULLBACK","PRICE_BREAKOUT","EMA_CROSS","BB_MEAN_REVERT"],
@@ -20,7 +21,7 @@ PARAMS=[
  {"fast":12,"slow":26,"trend":150,"rsi_low":35,"rsi_high":65,"lookback":50,"fib":.382,"hold":16,"sl":1.8,"rr":2.0}]
 def run_family(family):
  report={"schema_version":"1.0","research_only":True,"execution_enabled":False,"family":family,
-  "timeframes_by_symbol":FAMILY_TIMEFRAME[family],"results":[],"data_audit":[],"holdout_used":False,
+  "timeframes_by_symbol":list(FAMILY_TIMEFRAMES[family]),"results":[],"data_audit":[],"holdout_used":False,
   "methodology":"Only this family is run per invocation. Closed-bar signal; next-bar bid/ask execution; stop-first ambiguous same-bar outcome; chronological three-fold walk-forward; cost cases are sensitivity assumptions; all tested configurations and failures are retained.",
   "limitations":["No verified M1/M5 source; scalp currently limited to M15 proxy, not a genuine tick/M1 scalp test.",
   "Raw source provenance and flat-bar issue remain unresolved; current results cannot be promoted.",
@@ -33,23 +34,24 @@ def run_family(family):
   if not audit["valid"] or len(pairs)<5000:
    report["limitations"].append(f"{sym}: data integrity/coverage failed; results blocked.")
    continue
-  tf=FAMILY_TIMEFRAME[family];data=lab.resample(pairs,tf)
-  for strategy in STRATEGIES[family]:
-   for pi,p in enumerate(PARAMS):
-    sig,atr=sweep.signals(data,family,strategy,p)
-    for cost in lab.COST_CASES:
-     folds=[];n=len(data);warm=int(n*.2);fold=max(1,int(n*.2))
-     for fi in range(3):
-      st=warm+fi*fold;en=min(n,warm+(fi+1)*fold)
-      ts=lab.simulate(data,sig,atr,pip,cost,p["hold"],p["sl"],p["rr"],st,en,3.0)
-      folds.append(lab.metrics(ts))
-     vals=[x["expectancy_pips"] for x in folds if x["expectancy_pips"] is not None]
-     report["results"].append({"symbol":sym,"family":family,"timeframe":tf,"strategy":strategy,
-      "param_id":f"P{pi+1}","params":p,"cost_case":cost["name"],"folds":folds,
-      "trade_count":sum(x["trades"] for x in folds),
-      "mean_fold_expectancy_pips":statistics.mean(vals) if vals else None,
-      "all_folds_positive":len(folds)==3 and all((x["expectancy_pips"] or 0)>0 and x["trades"]>=5 for x in folds),
-      "status":"RESEARCH_ONLY_NO_HOLDOUT"})
+  for tf in FAMILY_TIMEFRAMES[family]:
+   data=lab.resample(pairs,tf)
+   for strategy in STRATEGIES[family]:
+    for pi,p in enumerate(PARAMS):
+     sig,atr=sweep.signals(data,family,strategy,p)
+     for cost in lab.COST_CASES:
+      folds=[];n=len(data);warm=int(n*.2);fold=max(1,int(n*.2))
+      for fi in range(3):
+       st=warm+fi*fold;en=min(n,warm+(fi+1)*fold)
+       ts=lab.simulate(data,sig,atr,pip,cost,p["hold"],p["sl"],p["rr"],st,en,3.0)
+       folds.append(lab.metrics(ts))
+      vals=[x["expectancy_pips"] for x in folds if x["expectancy_pips"] is not None]
+      report["results"].append({"symbol":sym,"family":family,"timeframe":tf,"strategy":strategy,
+       "param_id":f"P{pi+1}","params":p,"cost_case":cost["name"],"folds":folds,
+       "trade_count":sum(x["trades"] for x in folds),
+       "mean_fold_expectancy_pips":statistics.mean(vals) if vals else None,
+       "all_folds_positive":len(folds)==3 and all((x["expectancy_pips"] or 0)>0 and x["trades"]>=5 for x in folds),
+       "status":"RESEARCH_ONLY_NO_HOLDOUT"})
  report["summary"]={"family":family,"test_rows":len(report["results"]),
   "positive_all_folds":sum(x["all_folds_positive"] and x["trade_count"]>=30 for x in report["results"]),
   "holdout_used":False,"promotion_allowed":False}
