@@ -117,6 +117,30 @@ def _timeframe_analysis(rows: list[dict[str, float]]) -> dict[str, Any]:
     swings = _swings(rows)
     atr = _atr(rows)
     phase = _phase(rows, atr)
+    reversal_evidence = {"buy_sweep_reclaim": False, "sell_sweep_reclaim": False,
+                         "lower_wick_fraction": None, "upper_wick_fraction": None}
+    if len(rows) >= 9:
+        last_bar = rows[-1]
+        previous_window = rows[-9:-1]
+        prior_low = min(row["low"] for row in previous_window)
+        prior_high = max(row["high"] for row in previous_window)
+        candle_range = max(last_bar["high"] - last_bar["low"], 1e-12)
+        lower_wick = min(last_bar["open"], last_bar["close"]) - last_bar["low"]
+        upper_wick = last_bar["high"] - max(last_bar["open"], last_bar["close"])
+        lower_fraction = max(0.0, lower_wick / candle_range)
+        upper_fraction = max(0.0, upper_wick / candle_range)
+        reversal_evidence = {
+            "buy_sweep_reclaim": bool(last_bar["low"] < prior_low
+                                      and last_bar["close"] > prior_low
+                                      and last_bar["close"] > last_bar["open"]
+                                      and lower_fraction >= 0.30),
+            "sell_sweep_reclaim": bool(last_bar["high"] > prior_high
+                                       and last_bar["close"] < prior_high
+                                       and last_bar["close"] < last_bar["open"]
+                                       and upper_fraction >= 0.30),
+            "lower_wick_fraction": round(lower_fraction, 4),
+            "upper_wick_fraction": round(upper_fraction, 4),
+        }
     trend = "UNKNOWN"
     if e20 is not None and e50 is not None:
         trend = "UP" if last > e20 > e50 else "DOWN" if last < e20 < e50 else "MIXED"
@@ -130,6 +154,7 @@ def _timeframe_analysis(rows: list[dict[str, float]]) -> dict[str, Any]:
         "distance_to_ema20_atr": round((last - e20) / atr, 4) if e20 is not None and atr else None,
         "distance_to_ema50_atr": round((last - e50) / atr, 4) if e50 is not None and atr else None,
         "trend_context": trend,
+        "reversal_evidence": reversal_evidence,
         "atr": round(atr, 8) if atr is not None else None,
         "recent_swing_highs": [round(x, 8) for x in swings["highs"]],
         "recent_swing_lows": [round(x, 8) for x in swings["lows"]],
@@ -263,6 +288,11 @@ def _opportunity_scan(frames: dict[str, dict[str, Any]]) -> list[dict[str, Any]]
                 if phases[0] in ("PULLBACK", "CONSOLIDATION"):
                     observations.append("H4_REENTRY_OR_BASE_PHASE")
             else:
+                reversal = (selected[0].get("reversal_evidence") or {})
+                if reversal.get("buy_sweep_reclaim"):
+                    observations.append("M15_BUY_SWEEP_RECLAIM_WITH_REJECTION_WICK")
+                if reversal.get("sell_sweep_reclaim"):
+                    observations.append("M15_SELL_SWEEP_RECLAIM_WITH_REJECTION_WICK")
                 if trends[0] != trends[1] and "UNKNOWN" not in trends[:2]:
                     observations.append("M15_H1_TREND_DIVERGENCE")
                 if phases[0] in ("TRANSITION", "PULLBACK"):
