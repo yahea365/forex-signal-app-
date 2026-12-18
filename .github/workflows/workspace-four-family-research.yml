@@ -114,10 +114,10 @@ jobs:
         run: python -m unittest discover -s tests -p "test_workspace_dukascopy_probe_audit.py" -v
       - name: Install pinned public-data downloader
         run: npm install --global dukascopy-node@1.52.0
-      - name: Download one M1 trading day for bid and ask
+      - name: Download multiweek M1 bid and ask history for scalp research
         env:
-          PROBE_DATE: "2026-11-03"
-          PROBE_TO: "2026-11-04"
+          PROBE_DATE: "2026-10-01"
+          PROBE_TO: "2026-12-01"
         run: |
           mkdir -p ./dukascopy-probe
           for symbol in eurusd gbpusd usdjpy; do
@@ -127,11 +127,11 @@ jobs:
           done
       - name: Audit timestamps, OHLC, flat bars, volume and bid-ask spread
         run: python scripts/workspace_dukascopy_probe_audit.py ./dukascopy-probe
-      - name: Upload immutable one-day source sample and audit
+      - name: Upload immutable multiweek source sample and audit
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: WORKSPACE_DUKASCOPY_M1_ONE_DAY_PROBE
+          name: WORKSPACE_DUKASCOPY_M1_MULTIWEEK_PROBE
           path: dukascopy-probe/
           if-no-files-found: warn
           retention-days: 14
