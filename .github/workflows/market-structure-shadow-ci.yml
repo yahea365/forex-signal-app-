@@ -28,4 +28,4 @@ jobs:
       - name: Compile application
         run: python -m compileall -q app
       - name: Run shadow regression tests
-        run: python -m pytest -q tests/test_market_structure_shadow.py tests/test_quant_adaptive_scalp_levels.py --disable-warnings
+        run: python -m pytest -q --disable-warnings --maxfail=1
