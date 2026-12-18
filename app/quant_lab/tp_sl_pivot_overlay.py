@@ -66,10 +66,10 @@ def calculate_levels(
 ) -> dict[str, Any]:
     """Return a copied signal with only SL/TP prices changed when data is valid."""
     result = dict(signal)
-    if signal.get("status") != "SIGNAL":
+    if signal.get("status") not in (None, "SIGNAL"):
         return result
 
-    side = str(signal.get("side", "")).upper()
+    side = str(signal.get("side") or signal.get("direction") or "").upper()
     if side not in ("BUY", "SELL"):
         return result
 
