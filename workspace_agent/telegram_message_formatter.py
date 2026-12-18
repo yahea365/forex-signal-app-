@@ -74,12 +74,12 @@ def format_signal_message(item: Mapping[str, Any]) -> str:
         f"🕒 {_safe(_timestamp(item), limit=48)}",
         f"<b>{horizon}  ·  {tier_label} {tier}</b>",
         f"<i>{_safe(label, 'فرصت آزمایشی', 100)}</i>",
-        f"📍 <b>ENTRY</b>  <code>{_price(entry_value, symbol_raw)}</code>",
+        f"📍 <b>ENTRY</b>  <b>{_price(entry_value, symbol_raw)}</b>",
     ]
     for index, value in enumerate(targets):
-        lines.append(f"{('🟩', '🟢', '💚')[index]} <b>TP{index + 1}</b>  <code>{_price(value, symbol_raw)}</code>")
+        lines.append(f"{('🟩', '🟢', '💚')[index]} <b>TP{index + 1}</b>  <b>{_price(value, symbol_raw)}</b>")
     lines.extend([
-        f"🔴 <b>STOP LOSS</b>  <code>{_price(stop_value, symbol_raw)}</code>",
+        f"🔴 <b>STOP LOSS</b>  <b>{_price(stop_value, symbol_raw)}</b>",
         "<i>RESEARCH_ONLY · آزمایشی · بدون اجرای خودکار</i>",
         "━━━━━━━━━━━━━━━━━━",
     ])
