@@ -549,7 +549,7 @@ function renderWorkspaceAgentPerformance(data){
  const host=$('workspaceAgentPerformance');if(!host)return;
  if(!data||typeof data!=='object'){host.innerHTML='<div class="empty">گزارش عملکرد Workspace در دسترس نیست.</div>';return;}
  const total=Number(data.total||0),wins=Number(data.wins||0),losses=Number(data.losses||0),pending=Number(data.pending||0);
- const pct=Number.isFinite(Number(data.win_rate_pct))?Number(data.win_rate_pct).toFixed(2)+'%':'—';
+ const pct=data.win_rate_pct==null?'—':(Number.isFinite(Number(data.win_rate_pct))?Number(data.win_rate_pct).toFixed(2)+'%':'—');
  const metric=(label,value)=>'<div class="wa-performance-metric"><small>'+label+'</small><strong>'+escapeHtml(String(value))+'</strong></div>';
  host.innerHTML='<div class="wa-performance-grid">'+metric('کل رکوردهای واجد شرایط',total)+metric('نرخ برد تأییدشده',pct)+metric('اهداف کامل',wins)+metric('حدضرر کامل',losses)+metric('در انتظار نتیجه',pending)+metric('خارج از آمار پژوهشی',Number(data.research_excluded||0))+'</div><div class="history-meta">'+escapeHtml(data.profit_loss_note||'لمس سطح با کندل، اجرای واقعی بروکر را اثبات نمی‌کند.')+'</div>';
 }
