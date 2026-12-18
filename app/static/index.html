@@ -1322,7 +1322,7 @@ $('eliaEightCoreRefresh')?.addEventListener('click',()=>{const b=$('eliaV3Run');
  const write=x=>{try{localStorage.setItem(KEY,JSON.stringify(x))}catch{}};
  const fingerprint=el=>{const t=(el.innerText||el.textContent||'').trim().replace(/\\s+/g,' ').slice(0,900);return t?('sig-'+Array.from(t).reduce((a,ch)=>((a*31)+ch.charCodeAt(0))|0,7).toString(36)):''};
  const scan=()=>{
-  const saved=read(),now=Date.now(),dest=getHistoryHost();if(!dest)return;
+  let saved=read();const now=Date.now(),dest=getHistoryHost();if(!dest)return;
   activeHosts.forEach(id=>{const host=document.getElementById(id);if(!host)return;
    [...host.children].forEach(card=>{
     if(card.dataset.autoArchived==='1'||card.classList.contains('empty'))return;
