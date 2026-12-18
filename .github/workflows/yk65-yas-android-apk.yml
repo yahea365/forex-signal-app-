@@ -16,6 +16,7 @@ on:
       - "scripts/audit_native_bundle.py"
       - "scripts/audit_android_apk.py"
       - ".github/workflows/yk65-yas-android-apk.yml"
+      - ".github/workflows/backend-ci.yml"
   workflow_dispatch:
 
 permissions:
