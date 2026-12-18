@@ -545,17 +545,38 @@ function renderWorkspaceAgentHistory(history){
  const markup=(signalHtml||'<div class="empty">هنوز سیگنالی در تاریخچه Workspace Agent ثبت نشده است.</div>')+(alertHtml||'');
  hosts.forEach(host=>host.innerHTML=markup);
 }
+function renderWorkspaceAgentPerformance(data){
+ const host=$('workspaceAgentPerformance');if(!host)return;
+ if(!data||typeof data!=='object'){host.textContent='گزارش عملکرد در دسترس نیست.';return;}
+ const value=(v,suffix='')=>v===null||v===undefined?'—':String(v)+suffix;
+ host.textContent='تعداد موارد واجد شرایط: '+value(data.total)+' · برد کامل: '+value(data.wins)+' · زیان: '+value(data.losses)+' · در انتظار: '+value(data.pending)+' · نرخ برد: '+value(data.win_rate_pct,'%')+' · موارد پژوهشی خارج از آمار: '+value(data.research_excluded)+' · سود و زیان پولی: محاسبه نمی‌شود (داده اجرای بروکر متصل نیست).';
+}
 async function loadWorkspaceAgent(force=false){
  if(workspaceAgentBusy||document.hidden)return;
  if(!force&&Date.now()-workspaceAgentLoadedAt<15000)return;
  workspaceAgentBusy=true;
  try{
-  const [payload,history]=await Promise.all([
+  const [payload,history,ledger,performance]=await Promise.all([
    api('/api/quant/research-agent/cards'),
-   api('/api/quant/research-agent/history?limit=100')
+   api('/api/quant/research-agent/history?limit=100'),
+   api('/api/quant/research-agent/signal-history?limit=100'),
+   api('/api/quant/research-agent/performance')
   ]);
   renderWorkspaceAgent(payload);
-  renderWorkspaceAgentHistory(history);
+  const legacySignals=Array.isArray(history?.signals)?history.signals:[];
+  const durableSignals=(Array.isArray(ledger?.items)?ledger.items:[]).map(item=>({
+   signal_id:item.signal_id,symbol:item.symbol,direction:item.direction,
+   horizon:item.horizon||item.card_type,first_seen_ms:item.generated_at_ms,
+   last_seen_ms:item.review?.updated_at_ms||item.archived_at_ms||item.generated_at_ms,
+   data:{...item,review:item.review||{}}
+  }));
+  const mergedSignals=new Map();
+  [...legacySignals,...durableSignals].forEach(item=>{
+   const id=String(item.signal_id||item.data?.signal_id||'');
+   if(id)mergedSignals.set(id,item);
+  });
+  renderWorkspaceAgentHistory({...history,signals:[...mergedSignals.values()]});
+  renderWorkspaceAgentPerformance(performance);
   workspaceAgentLoadedAt=Date.now();
  }catch(e){
   $('workspaceAgentStatus').textContent='دریافت اطلاعات Agent ناموفق بود: '+e.message;
