@@ -20,7 +20,7 @@ checks = {
     "automatic archive waits five minutes": "AUTO_SIGNAL_ARCHIVE_DELAY_MS=300000" in JS,
     "server Workspace archive waits five minutes": "ARCHIVE_AFTER_MS = 300_000" in HISTORY_SOURCE,
     "dedicated Workspace history page exists": 'data-tab="workspace-history"' in HTML and 'id="panel-workspace-history"' in HTML,
-    "Workspace page displays only new signal candidates": "const activeCards=cards.filter(card=>" in JS and "AUTO_SIGNAL_ARCHIVE_DELAY_MS" in JS,
+    "Workspace page displays only new signal candidates": "const cards=sourceCards.filter(card=>" in JS and "AUTO_SIGNAL_ARCHIVE_DELAY_MS" in JS,
     "Workspace auto archive excludes core signals": "const hostIds=['workspaceAgentCards']" in JS and 'data-archive-kind="workspace-agent"' in JS,
     "live signal cards are tagged for archive": 'data-auto-archive="true"' in JS and "archiveLiveSignalCards" in JS,
     "signal diagnostics are wired": "function renderSignalDiagnostics" in JS and "renderSignalDiagnostics(analysis,lastAnalysisAtMs)" in JS and "engine_diagnostics" in JS,
