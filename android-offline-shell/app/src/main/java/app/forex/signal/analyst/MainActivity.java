@@ -17,11 +17,16 @@ import android.net.Uri;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
 
 import androidx.work.Constraints;
 import androidx.work.ExistingPeriodicWorkPolicy;
@@ -63,8 +68,8 @@ public final class MainActivity extends Activity {
         webView.setBackgroundColor(0xFF0B1220);
         webView.getSettings().setJavaScriptEnabled(true);
         webView.getSettings().setDomStorageEnabled(true);
-        // Online UI assets are served by the isolated Quant API; always fetch the latest
-        // HTML/JS/CSS on launch so a navigation fix is not hidden by stale WebView cache.
+        // Keep the HTTPS backend as the document origin so API fetches remain same-origin,
+        // but serve the 1.4.6 HTML/CSS/JS from this APK to prevent stale server UI fallback.
         webView.getSettings().setCacheMode(onlineBuild ? android.webkit.WebSettings.LOAD_NO_CACHE : android.webkit.WebSettings.LOAD_DEFAULT);
         if (onlineBuild) {
             // Refresh the online UI automatically; users should never need to clear app cache manually.
@@ -83,6 +88,14 @@ public final class MainActivity extends Activity {
         webView.addJavascriptInterface(new AndroidNotificationBridge(), "FXAndroidBridge");
         webView.setWebChromeClient(new WebChromeClient());
         webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                return interceptPackagedUiAsset(request.getUrl());
+            }
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, String url) {
+                return interceptPackagedUiAsset(Uri.parse(url == null ? "" : url));
+            }
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 return !isPackagedAsset(request.getUrl());
@@ -111,12 +124,68 @@ public final class MainActivity extends Activity {
         WorkManager.getInstance(getApplicationContext()).enqueueUniquePeriodicWork("elia-quant-background-signal-notifications", ExistingPeriodicWorkPolicy.KEEP, request);
     }
 
+    private boolean isSameOnlineOrigin(Uri uri) {
+        return onlineBuild && uri != null && "https".equals(uri.getScheme()) &&
+            onlineOrigin.getHost().equalsIgnoreCase(uri.getHost()) &&
+            onlineOrigin.getPort() == uri.getPort() && uri.getUserInfo() == null;
+    }
+
+    /**
+     * Pin only the UI shell to the assets shipped in this APK. All /api/* requests
+     * and all non-allowlisted paths continue to the HTTPS backend on the same origin.
+     */
+    private WebResourceResponse interceptPackagedUiAsset(Uri uri) {
+        if (!isSameOnlineOrigin(uri)) return null;
+        String path = uri.getPath();
+        if (path == null || path.isEmpty()) path = "/";
+        final String assetPath;
+        final String mimeType;
+        final String encoding;
+        switch (path) {
+            case "/":
+            case "/index.html":
+                assetPath = "www/index.html";
+                mimeType = "text/html";
+                encoding = "UTF-8";
+                break;
+            case "/static/quant.css":
+                assetPath = "www/static/quant.css";
+                mimeType = "text/css";
+                encoding = "UTF-8";
+                break;
+            case "/static/quant.js":
+                assetPath = "www/static/quant.js";
+                mimeType = "application/javascript";
+                encoding = "UTF-8";
+                break;
+            case "/static/runtime-config.js":
+                assetPath = "www/static/runtime-config.js";
+                mimeType = "application/javascript";
+                encoding = "UTF-8";
+                break;
+            case "/static/Vazirmatn.woff2":
+                assetPath = "www/static/Vazirmatn.woff2";
+                mimeType = "font/woff2";
+                encoding = null;
+                break;
+            default:
+                return null;
+        }
+        try {
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Cache-Control", "no-store, no-cache, must-revalidate");
+            headers.put("Pragma", "no-cache");
+            headers.put("X-Content-Type-Options", "nosniff");
+            InputStream body = getAssets().open(assetPath);
+            return new WebResourceResponse(mimeType, encoding, 200, "OK", headers, body);
+        } catch (IOException error) {
+            return null;
+        }
+    }
+
     private boolean isPackagedAsset(Uri uri) {
         if (onlineBuild) {
-            return uri != null && "https".equals(uri.getScheme()) &&
-                onlineOrigin.getHost().equalsIgnoreCase(uri.getHost()) &&
-                onlineOrigin.getPort() == uri.getPort() &&
-                uri.getUserInfo() == null;
+            return isSameOnlineOrigin(uri);
         }
         if (uri == null || !"file".equals(uri.getScheme()) || uri.getAuthority() != null) return false;
         String decoded = Uri.decode(uri.getPath() == null ? "" : uri.getPath());
