@@ -244,7 +244,8 @@ def test_workspace_ingest_widens_candidate_for_live_cards_and_history(tmp_path, 
     assert candidate["take_profits"][0] > 1.10040
     assert candidate["tp_sl_adjustment"]["scope"] == "WORKSPACE_AGENT_ONLY"
 
-    history = client.get("/api/quant/research-agent/signal-history?limit=20").json()
+    from workspace_agent_signal_history import get_workspace_agent_signal_history
+    history = get_workspace_agent_signal_history(limit=20)
     archived = next(item for item in history["items"] if item["signal_id"] == "workspace-tp-sl-1")
     assert archived["stop_loss"] == candidate["stop_loss"]
     assert archived["take_profits"] == candidate["take_profits"]
