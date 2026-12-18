@@ -5,6 +5,7 @@ on:
     branches:
       - fix/elia-146-live-quote-review-balanced-horizons-20261218
       - fix/elia-quant-146-market-feed-agent-null-20261218
+      - fix/elia-quant-146-workspace-tp-sl-only-20261218-v2
     paths:
       - "app/workspace_agent_signal_history.py"
       - "app/api_server.py"
