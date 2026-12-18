@@ -29,51 +29,75 @@ def _ema(values: list[float], period: int) -> float | None:
 
 
 def _rsi(values: list[float], period: int = 14) -> float | None:
+    """Wilder RSI using recursive average gain/loss, not a simple rolling mean."""
     if len(values) <= period:
         return None
     changes = [values[i] - values[i - 1] for i in range(1, len(values))]
-    gains = [max(0.0, x) for x in changes[-period:]]
-    losses = [max(0.0, -x) for x in changes[-period:]]
-    gain, loss = mean(gains), mean(losses)
-    if loss == 0:
-        return 100.0 if gain else 50.0
-    return 100.0 - 100.0 / (1.0 + gain / loss)
+    avg_gain = mean(max(0.0, x) for x in changes[:period])
+    avg_loss = mean(max(0.0, -x) for x in changes[:period])
+    for change in changes[period:]:
+        avg_gain = (avg_gain * (period - 1) + max(0.0, change)) / period
+        avg_loss = (avg_loss * (period - 1) + max(0.0, -change)) / period
+    if avg_loss == 0:
+        return 100.0 if avg_gain else 50.0
+    return 100.0 - 100.0 / (1.0 + avg_gain / avg_loss)
+
+
+def _true_ranges(rows: list[dict]) -> list[float]:
+    values = []
+    for i in range(1, len(rows)):
+        row, prev = rows[i], rows[i - 1]
+        values.append(max(row["high"] - row["low"],
+                          abs(row["high"] - prev["close"]),
+                          abs(row["low"] - prev["close"])))
+    return values
 
 
 def _atr(rows: list[dict], period: int = 14) -> float | None:
-    if len(rows) <= period:
+    tr = _true_ranges(rows)
+    if len(tr) < period:
         return None
-    tr = []
-    for i in range(1, len(rows)):
-        row, prev = rows[i], rows[i - 1]
-        tr.append(max(row["high"] - row["low"],
-                      abs(row["high"] - prev["close"]),
-                      abs(row["low"] - prev["close"])))
-    return mean(tr[-period:])
+    value = mean(tr[:period])
+    for current in tr[period:]:
+        value = (value * (period - 1) + current) / period
+    return value
 
 
 def _adx(rows: list[dict], period: int = 14) -> float | None:
-    if len(rows) <= period + 1:
+    """Canonical Wilder-smoothed ADX; requires enough bars for DX and ADX seeds."""
+    if len(rows) < (2 * period + 1):
         return None
-    plus, minus, trs = [], [], []
+    plus_dm, minus_dm, tr = [], [], []
     for i in range(1, len(rows)):
         cur, prev = rows[i], rows[i - 1]
         up = cur["high"] - prev["high"]
         down = prev["low"] - cur["low"]
-        plus.append(up if up > down and up > 0 else 0.0)
-        minus.append(down if down > up and down > 0 else 0.0)
-        trs.append(max(cur["high"] - cur["low"],
-                       abs(cur["high"] - prev["close"]),
-                       abs(cur["low"] - prev["close"])))
-    dx = []
-    for i in range(len(trs) - period, len(trs)):
-        tr = sum(trs[max(0, i - period + 1):i + 1])
-        if tr <= 0:
+        plus_dm.append(up if up > down and up > 0 else 0.0)
+        minus_dm.append(down if down > up and down > 0 else 0.0)
+        tr.append(max(cur["high"] - cur["low"],
+                      abs(cur["high"] - prev["close"]),
+                      abs(cur["low"] - prev["close"])))
+    smooth_tr = sum(tr[:period])
+    smooth_plus = sum(plus_dm[:period])
+    smooth_minus = sum(minus_dm[:period])
+    dx_values = []
+    for i in range(period - 1, len(tr)):
+        if i >= period:
+            smooth_tr = smooth_tr - smooth_tr / period + tr[i]
+            smooth_plus = smooth_plus - smooth_plus / period + plus_dm[i]
+            smooth_minus = smooth_minus - smooth_minus / period + minus_dm[i]
+        if smooth_tr <= 0:
+            dx_values.append(0.0)
             continue
-        pdi = 100 * sum(plus[max(0, i - period + 1):i + 1]) / tr
-        mdi = 100 * sum(minus[max(0, i - period + 1):i + 1]) / tr
-        dx.append(100 * abs(pdi - mdi) / (pdi + mdi) if pdi + mdi else 0.0)
-    return mean(dx) if dx else None
+        pdi = 100.0 * smooth_plus / smooth_tr
+        mdi = 100.0 * smooth_minus / smooth_tr
+        dx_values.append(100.0 * abs(pdi - mdi) / (pdi + mdi) if pdi + mdi else 0.0)
+    if len(dx_values) < period:
+        return None
+    adx = mean(dx_values[:period])
+    for dx in dx_values[period:]:
+        adx = (adx * (period - 1) + dx) / period
+    return adx
 
 
 def _correlation(a: list[float], b: list[float]) -> float | None:
