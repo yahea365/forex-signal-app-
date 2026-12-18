@@ -16,7 +16,7 @@ from statistics import mean
 from typing import Any, Sequence
 
 SUPPORTED = {"EURUSD", "GBPUSD", "USDJPY"}
-MODEL_VERSION = "elia-quant-fx-moe-v1.1"
+MODEL_VERSION = "elia-quant-fx-moe-v1.2"
 
 
 def _num(value: Any, default: float = 0.0) -> float:
