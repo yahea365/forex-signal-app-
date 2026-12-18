@@ -9,7 +9,7 @@ from .market_intelligence import build_market_intelligence
 from .research_director import generate_research_hypotheses, select_methods
 from .daily_audit import build_daily_audit
 from .daily_audit_schedule import due_audit_day
-from .tool_inventor import invent_research_tools
+from .tool_inventor import invent_research_tools, evaluate_invented_tools
 from .cards import build_workspace_cards
 from .report import build_report
 from .store import ResearchStore
@@ -121,6 +121,7 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
             context_gaps=feed_gaps,
             regime="TRANSITION" if regime_instability else "MIXED_OR_UNKNOWN",
         )
+        evaluated_research_tools = evaluate_invented_tools(generated_research_tools, intelligence_results)
         method_selection = select_methods([], session=None, regime=None)
         all_results.append({
             "engine_id": "AUTONOMOUS_RESEARCH_DIRECTOR",
@@ -136,6 +137,8 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                 "research_hypotheses": research_hypotheses,
                 "generated_research_tools": generated_research_tools,
                 "generated_research_tool_count": len(generated_research_tools),
+                "evaluated_research_tool_values": evaluated_research_tools,
+                "evaluated_research_tool_value_count": sum(1 for item in evaluated_research_tools if item.get("value") is not None),
                 "regime_instability_observed": regime_instability,
                 "feed_gaps": sorted(set(feed_gaps)),
                 "session_state": "UNKNOWN_UNTIL_UTC_SESSION_CLASSIFIER_IS_VALIDATED",
