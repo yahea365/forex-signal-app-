@@ -297,6 +297,17 @@ def test_live_bid_quote_records_buy_targets_and_preserves_them_when_stop_later_h
     assert item["review"]["status"] == "TP2_REACHED"
     assert item["review"]["execution_result_confirmed"] is False
 
+    # A later closed-OHLC worker update must not overwrite live TP1/TP2 evidence.
+    history.record_workspace_agent_signals({"signal_reviews": [{
+        "signal_id": "live-buy-1", "status": "WAITING_FOR_CLOSED_BAR",
+        "highest_target_reached": 0, "stop_loss_touched": False,
+        "method": "CLOSED_OHLC_PROXY"
+    }]})
+    preserved = history.get_workspace_agent_signal_history()["items"][0]["review"]
+    assert preserved["method"] == "LIVE_BID_ASK_QUOTE"
+    assert preserved["highest_target_reached"] == 2
+    assert preserved["targets_touched"] == [1, 2]
+
     later = now + 1000
     history.review_workspace_signals_live({
         "EURUSD": {"bid": 1.0988, "ask": 1.0989, "timestamp_ms": later}
