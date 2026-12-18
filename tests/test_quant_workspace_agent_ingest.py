@@ -11,6 +11,7 @@ client=TestClient(quant_api.app,base_url="https://elia-staging.example.test")
 
 def setup_ingest(tmp_path,monkeypatch):
     monkeypatch.setenv("ELIA_RESEARCH_INGEST_TOKEN","test-ingest-token")
+    monkeypatch.setenv("FX_APP_DB_PATH",str(tmp_path/"workspace-history.sqlite3"))
     monkeypatch.setattr(quant_api,"_WORKSPACE_AGENT_CARDS_PATH",tmp_path/"agent-cards.json")
     monkeypatch.setattr(quant_api,"_WORKSPACE_AGENT_HISTORY_PATH",tmp_path/"agent-history.json")
 
@@ -40,7 +41,15 @@ def test_workspace_agent_ingest_is_token_scoped_research_only_and_readable(tmp_p
         headers={"X-Elia-Research-Ingest":"test-ingest-token"})
     assert saved.status_code==200
     assert saved.json()["stored"]==12
+    assert saved.json()["workspace_history"]["upserted"]==12
     assert saved.json()["execution_enabled"] is False
+    history=client.get("/api/quant/research-agent/signal-history?limit=300")
+    assert history.status_code==200
+    assert history.json()["count"]==12
+    assert all(item["source"]=="WORKSPACE_AGENT" for item in history.json()["items"])
+    assert all(item["review"]["status"]=="OBSERVATION_ONLY" for item in history.json()["items"])
+    performance=client.get("/api/quant/research-agent/performance")
+    assert performance.status_code==200 and performance.json()["total"]==0
     read=client.get("/api/quant/research-agent/cards")
     assert read.status_code==200
     assert read.json()["state"]=="AVAILABLE"
@@ -107,3 +116,30 @@ def test_workspace_agent_ingest_persists_all_three_signal_tiers_and_history(tmp_
     assert by_id["forming-1"]["data"]["entry"] is None
     assert by_id["forming-1"]["data"]["take_profits"]==[]
     assert history["execution_enabled"] is False
+
+
+
+def test_workspace_live_cards_filter_by_signal_age_while_history_keeps_all(tmp_path,monkeypatch):
+    setup_ingest(tmp_path,monkeypatch)
+    now=int(time.time()*1000)
+    body=payload()
+    body["generated_at_ms"]=now
+    body["cards"][0]["facts"]["candidate"]={
+        "candidate_id":"workspace:old-card","direction":"BUY",
+        "signal_created_ms":now-240_000,"entry":1.1,"stop_loss":1.099,
+        "take_profits":[1.101,1.102,1.103]
+    }
+    response=client.post("/api/quant/research-agent/ingest",json=body,
+        headers={"X-Elia-Research-Ingest":"test-ingest-token"})
+    assert response.status_code==200,response.text
+    live=client.get("/api/quant/research-agent/cards").json()
+    assert live["total_cards"]==12
+    assert live["fresh_card_count"]==11
+    assert live["archived_card_count"]==1
+    assert len(live["cards"])==11
+    history=client.get("/api/quant/research-agent/signal-history?limit=300").json()
+    assert history["count"]==12
+    assert any(item["signal_id"]=="workspace:old-card" for item in history["items"])
+    old=next(item for item in history["items"] if item["signal_id"]=="workspace:old-card")
+    assert old["archive_state"]=="ARCHIVED"
+    assert old["review"]["status"]=="WAITING_FOR_CLOSED_BAR"
