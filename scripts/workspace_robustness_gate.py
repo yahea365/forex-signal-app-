@@ -25,7 +25,7 @@ def evaluate(report):
     rows = report.get("strategies", [])
     groups = defaultdict(list)
     for row in rows:
-        key = (row.get("symbol"), row.get("family"), row.get("strategy"), row.get("param_id"))
+        key = (row.get("symbol"), row.get("family"), row.get("timeframe"), row.get("strategy"), row.get("param_id"))
         groups[key].append(row)
     scored = []
     for key, scenarios in groups.items():
