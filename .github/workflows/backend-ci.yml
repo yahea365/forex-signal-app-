@@ -45,6 +45,9 @@ jobs:
       - name: Compile Python modules
         run: python -m compileall -q app scripts
 
+      - name: Run focused TP/SL regression tests
+        run: python -m pytest -q tests/test_tp_sl_pivot_overlay.py
+
       - name: Run complete test suite
         run: python -m pytest -q --disable-warnings --maxfail=1
 
