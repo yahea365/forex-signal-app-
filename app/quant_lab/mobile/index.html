@@ -20,7 +20,7 @@
 <section class="hero">
  <h1>موتور پژوهشی هشت‌هسته‌ای</h1>
  <p>اسکالپ، سوئینگ، چندروزه، برگشت روند، آمار و احتمال، هوش مصنوعی، DXY و اخبار اقتصادی. خروجی‌ها پژوهشی‌اند و هیچ معامله‌ای به‌صورت خودکار اجرا نمی‌شود.</p>
- <div class="row wrap-actions"><button id="checkServer" class="btn secondary">بررسی سرور</button><button id="testNotification" class="btn secondary" onclick="testNativeNotification()">فعال‌سازی اعلان‌ها</button></div>
+ <div class="row wrap-actions"><button id="checkServer" class="btn secondary">بررسی سرور</button><button id="historyQuickButton" class="btn secondary" type="button">📚 تاریخچه سیگنال‌ها</button><button id="testNotification" class="btn secondary" onclick="testNativeNotification()">فعال‌سازی اعلان‌ها</button></div>
  <div class="small" id="buildMode">حالت برنامه: در حال خواندن تنظیمات</div>
 </section>
 
@@ -79,7 +79,7 @@
  </div>
 </section>
 <section id="panel-signals" role="tabpanel" data-panel="signals" hidden>
- <div class="panel"><h2>سیگنال‌های زنده و خودکار</h2><p class="muted">سیگنال‌های هشت هسته، ورود، حد ضرر، اهداف و دلایل تصمیم. این خروجی پژوهشی است.</p><div class="row"><button id="scanMarketNow" class="btn primary">بررسی بازار و سیگنال‌یابی</button><span id="scanNowStatus" class="small">اسکن خودکار فعال است</span></div><div id="signalsPageOutput" class="empty">در انتظار تحلیل خودکار سرور…</div></div>
+ <div class="panel"><h2>سیگنال‌های زنده و خودکار</h2><p class="muted">سیگنال‌های هشت هسته، ورود، حد ضرر، اهداف و دلایل تصمیم. این خروجی پژوهشی است.</p><div class="row"><button id="scanMarketNow" class="btn primary">بررسی بازار و سیگنال‌یابی</button><span id="scanNowStatus" class="small">اسکن خودکار فعال است</span></div><div id="signalsPageOutput" class="empty">در انتظار تحلیل خودکار سرور…</div><div id="signalEngineDiagnostics" class="info" role="status" aria-live="polite">در انتظار وضعیت آخرین تحلیل موتور سیگنال…</div></div>
 </section>
 <section id="panel-scalping" role="tabpanel" data-panel="scalping" hidden>
  <div class="panel"><h2>موتور مستقل اسکالپ · ELIA QUANT</h2><p class="muted">تحلیل M15/H1، فیلتر اسپرد و سشن و خبر، اهداف پویا، رهگیری فرضی TP/SL، MFE/MAE و Expectancy. این موتور پژوهشی است و سفارش واقعی ارسال نمی‌کند.</p><div class="row"><button id="refreshScalping" class="btn primary">به‌روزرسانی موتور اسکالپ</button><span id="scalpingHealth" class="small">در انتظار اسکن</span></div><div id="scalpingOutput" class="empty">پس از اسکن خودکار سرور، تصمیم و علت WAIT/NO_TRADE نمایش داده می‌شود.</div><div id="scalpingHistory" class="empty">تاریخچه معاملات فرضی اسکالپ</div></div>
@@ -135,8 +135,13 @@
  <div class="panel">
   <h2>تاریخچه خودکار سیگنال‌ها</h2>
   <p class="muted">ثبت سمت سرور و ارزیابی پیوسته با قیمت قابل‌خروج (BUY با Bid و SELL با Ask). وضعیت‌ها: باز، TP1، TP2، TP3، حد ضرر یا پایان اعتبار. سیگنال تکراری فعال ثبت نمی‌شود.</p>
-  <div class="row"><button id="refreshSignalHistory" class="btn primary">به‌روزرسانی تاریخچه</button><span id="signalHistorySummary" class="small">در انتظار داده</span></div>
+  <div class="row"><button id="refreshSignalHistory" class="btn primary">به‌روزرسانی تاریخچه</button><button id="refreshAllHistory" class="btn secondary" type="button">به‌روزرسانی همه سوابق</button><span id="signalHistorySummary" class="small">در انتظار داده</span></div>
   <div id="signalHistoryList" class="empty">تاریخچه هنوز بارگذاری نشده است.</div>
+ </div>
+ <div class="panel">
+  <h2>کارت‌های منتقل‌شده خودکار</h2>
+  <p class="muted">کارت‌های معتبر پس از سه دقیقه از بخش زنده به این قسمت منتقل می‌شوند. نتیجه واقعی لمس TP/SL از تاریخچه سمت سرور و کندل‌های معتبر خوانده می‌شود؛ کارت پژوهشی به‌معنی معامله اجراشده نیست.</p>
+  <div id="autoArchivedSignalCards" class="empty">هنوز کارتی به تاریخچه خودکار منتقل نشده است.</div>
  </div>
  <div class="panel">
   <h2>تاریخچه Workspace Agent · بررسی لمس اهداف و حد ضرر</h2>
