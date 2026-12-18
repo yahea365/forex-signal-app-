@@ -156,7 +156,7 @@ jobs:
           retention-days: 30
 
       - name: Generate online web assets
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/work/eu-gu-strengths-from-usdjpy-baseline' }}
+        if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/work/eu-gu-strengths-from-usdjpy-baseline' || github.ref == 'refs/heads/release/elia-quant-1.4.3-workspace-history-20261218') }}
         env:
           FX_NATIVE_API_BASE_URL: ${{ env.ELIA_QUANT_ANDROID_API_BASE_URL }}
           FX_NATIVE_OFFLINE_SHELL: "false"
@@ -196,7 +196,7 @@ jobs:
           PY
 
       - name: Build online APK only with configured Quant HTTPS backend
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/work/eu-gu-strengths-from-usdjpy-baseline' }}
+        if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/work/eu-gu-strengths-from-usdjpy-baseline' || github.ref == 'refs/heads/release/elia-quant-1.4.3-workspace-history-20261218') }}
         working-directory: android-offline-shell
         run: |
           gradle --no-daemon assembleOnlineRelease \
@@ -206,7 +206,7 @@ jobs:
             -PfxApiBaseUrl="$ELIA_QUANT_ANDROID_API_BASE_URL"
 
       - name: Audit online APK and checksum
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/work/eu-gu-strengths-from-usdjpy-baseline' }}
+        if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/work/eu-gu-strengths-from-usdjpy-baseline' || github.ref == 'refs/heads/release/elia-quant-1.4.3-workspace-history-20261218') }}
         run: |
           python scripts/audit_android_apk.py \
             android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk \
@@ -216,7 +216,7 @@ jobs:
 
 
       - name: Upload ELIA QUANT online APK
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/work/eu-gu-strengths-from-usdjpy-baseline' }}
+        if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/work/eu-gu-strengths-from-usdjpy-baseline' || github.ref == 'refs/heads/release/elia-quant-1.4.3-workspace-history-20261218') }}
         uses: actions/upload-artifact@v4
         with:
           name: elia-quant-android-online-apk
@@ -227,7 +227,7 @@ jobs:
           retention-days: 30
 
       - name: Install online APK on Android 14 emulator (required for audit candidate)
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/work/eu-gu-strengths-from-usdjpy-baseline' }}
+        if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/work/eu-gu-strengths-from-usdjpy-baseline' || github.ref == 'refs/heads/release/elia-quant-1.4.3-workspace-history-20261218') }}
         # Candidate branch must prove an actual Android 14 install; production branch
         # keeps its historical best-effort emulator policy.
         continue-on-error: false
