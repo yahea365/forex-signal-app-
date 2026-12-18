@@ -1,0 +1,27 @@
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+HTML = (ROOT / "app/quant_lab/mobile/index.html").read_text(encoding="utf-8")
+JS = (ROOT / "app/quant_lab/mobile/static/quant.js").read_text(encoding="utf-8")
+CSS = (ROOT / "app/quant_lab/mobile/static/quant.css").read_text(encoding="utf-8")
+
+checks = {
+    "history tab exists": 'data-tab="history"' in HTML and 'id="panel-history"' in HTML,
+    "home history shortcut exists": 'data-home-tab="history"' in HTML and 'id="historyQuickButton"' in HTML,
+    "server history output exists": 'id="signalHistoryList"' in HTML and 'id="workspaceAgentHistoryPage"' in HTML,
+    "automatic archive container exists": 'id="autoArchivedSignalCards"' in HTML,
+    "history tab loads server history": "if(name==='history'){loadSignalHistory()" in JS,
+    "scan history loads on navigation": "if(name==='scan-history')loadScanHistory()" in JS,
+    "automatic archive waits three minutes": "AUTO_SIGNAL_ARCHIVE_DELAY_MS=180000" in JS,
+    "live signal cards are tagged for archive": 'data-auto-archive="true"' in JS and "archiveLiveSignalCards" in JS,
+    "signal diagnostics are wired": "function renderSignalDiagnostics" in JS and "renderSignalDiagnostics(analysis,lastAnalysisAtMs)" in JS,
+    "signal cards are viewport constrained": ".signal-card,.card,.wa-signal-ticket{width:100%;overflow:hidden" in CSS,
+    "small-screen signal grid collapses": "@media(max-width:520px)" in CSS and ".signal-grid{grid-template-columns:minmax(0,1fr)}" in CSS,
+}
+
+failed = [name for name, ok in checks.items() if not ok]
+for name, ok in checks.items():
+    print(("PASS" if ok else "FAIL") + " - " + name)
+if failed:
+    raise SystemExit("Mobile UI contract audit failed: " + ", ".join(failed))
+print(f"Mobile UI contract audit passed ({len(checks)} checks).")
