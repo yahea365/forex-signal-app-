@@ -60,7 +60,7 @@ from provider_control_plane_steps1111_1260 import ProviderControlPlane  # noqa: 
 from request_throttle import SlidingWindowLimiter  # noqa: E402
 from durable_request_throttle import SQLiteSlidingWindowLimiter  # noqa: E402
 from workspace_agent_store import save_workspace_agent_snapshot, get_workspace_agent_snapshot, get_workspace_agent_history  # noqa: E402
-from workspace_agent_signal_history import record_workspace_agent_signals, get_workspace_agent_signal_history  # noqa: E402
+from workspace_agent_signal_history import (record_workspace_agent_signals, get_workspace_agent_signal_history, get_workspace_agent_signal_performance)  # noqa: E402
 
 app = FastAPI(title="FX Market Analyst API", version="0.1.0", docs_url="/api/docs")
 _MARKET_SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY")
@@ -2050,6 +2050,15 @@ def research_agent_signal_history(limit: int = 100, symbol: str | None = None):
         return get_workspace_agent_signal_history(limit, symbol)
     except (TypeError, ValueError, OverflowError):
         raise HTTPException(status_code=400, detail="Invalid history parameters.")
+
+
+@app.get("/api/quant/research-agent/performance")
+def research_agent_signal_performance():
+    """Workspace-only performance; unvalidated research/test candidates are excluded."""
+    try:
+        return get_workspace_agent_signal_performance()
+    except (TypeError, ValueError, OverflowError):
+        raise HTTPException(status_code=400, detail="Workspace performance is unavailable.")
 
 
 @app.get("/api/quant/research-agent/cards")
