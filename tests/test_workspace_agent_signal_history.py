@@ -88,12 +88,12 @@ def test_historical_review_updates_existing_card_after_candidate_disappears(tmp_
     assert item["review"]["status"] == "TP1_REACHED"
 
 
-def test_workspace_history_archives_after_three_minutes_with_provenance(tmp_path, monkeypatch):
+def test_workspace_history_archives_after_five_minutes_with_provenance(tmp_path, monkeypatch):
     monkeypatch.setenv("FX_APP_DB_PATH", str(tmp_path / "history.sqlite3"))
     monkeypatch.setenv("ELIA_WORKSPACE_PROJECT_ID", "workspace-test")
     import app.workspace_agent_signal_history as history
     importlib.reload(history)
-    old = int(time.time() * 1000) - 240_000
+    old = int(time.time() * 1000) - 360_000
     history.record_workspace_agent_signals({"generated_at_ms": old, "cards": [{
         "symbol":"EURUSD","card_type":"SWING","facts":{"candidate":{
             "candidate_id":"demo:archive-1","direction":"BUY","horizon":"SWING",
@@ -212,7 +212,7 @@ def test_workspace_history_does_not_count_partial_tp_as_full_win(tmp_path, monke
     assert p["sl"] == 1
 
 
-def test_history_includes_fresh_workspace_cards_before_three_minute_archive(tmp_path, monkeypatch):
+def test_history_hides_fresh_workspace_cards_until_five_minute_archive(tmp_path, monkeypatch):
     monkeypatch.setenv("FX_APP_DB_PATH", str(tmp_path / "history.sqlite3"))
     import app.workspace_agent_signal_history as history
     importlib.reload(history)
@@ -224,9 +224,5 @@ def test_history_includes_fresh_workspace_cards_before_three_minute_archive(tmp_
         }}
     }]})
     result = history.get_workspace_agent_signal_history()
-    assert result["count"] == 1
-    item = result["items"][0]
-    assert item["signal_id"] == "demo:fresh-history"
-    assert item["archive_state"] == "ACTIVE"
-    assert item["archived_at_ms"] is None
-    assert item["review"]["status"] == "WAITING_FOR_CLOSED_BAR"
+    assert result["count"] == 0
+    assert result["items"] == []
