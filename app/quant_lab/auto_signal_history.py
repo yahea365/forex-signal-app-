@@ -254,7 +254,7 @@ def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = 
         events = con.execute("SELECT * FROM signal_events ORDER BY created_ms DESC LIMIT ?",
                              (max(1, min(int(limit), 100)),)).fetchall()
         # Aggregate each signal-producing engine independently across the full archive.
-        all_rows = con.execute("SELECT engine,cycle,status,current_target,raw_json FROM signals").fetchall()
+        all_rows = con.execute("SELECT engine,cycle,status,current_target,raw_json,direction,entry,outcome_price FROM signals").fetchall()
         engine_stats: dict[str, dict[str, Any]] = {}
         for record in all_rows:
             try:
@@ -297,6 +297,8 @@ def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = 
                 "sl_before_tp1": 0, "expired_before_tp1": 0,
                 "sl_before_tp2": 0, "expired_before_tp2": 0,
                 "sl_before_tp3": 0, "expired_before_tp3": 0,
+                "gross_positive_closes": 0, "gross_negative_closes": 0,
+                "gross_breakeven_closes": 0,
             } for name in family_names
         }
         for record in all_rows:
@@ -327,6 +329,18 @@ def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = 
             stats["expired_before_tp2"] += int(status == "EXPIRED" and target < 2)
             stats["sl_before_tp3"] += int(status == "SL" and target < 3)
             stats["expired_before_tp3"] += int(status == "EXPIRED" and target < 3)
+            if status in ("SL", "TP3_DONE", "EXPIRED", "EXIT_BY_COMMITTEE"):
+                try:
+                    entry_price = float(record["entry"])
+                    outcome_price = float(record["outcome_price"])
+                    direction = str(record["direction"] or "").upper()
+                    signed_move = (outcome_price - entry_price) * (1.0 if direction == "BUY" else -1.0)
+                    if direction in ("BUY", "SELL") and math.isfinite(signed_move):
+                        stats["gross_positive_closes"] += int(signed_move > 0)
+                        stats["gross_negative_closes"] += int(signed_move < 0)
+                        stats["gross_breakeven_closes"] += int(signed_move == 0)
+                except (TypeError, ValueError, OverflowError):
+                    pass
         for stats in family_stats.values():
             decisive_tp1 = stats["tp1_reached"] + stats["sl_before_tp1"] + stats["expired_before_tp1"]
             decisive_tp2 = stats["tp2_reached"] + stats["sl_before_tp2"] + stats["expired_before_tp2"]
@@ -341,7 +355,17 @@ def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = 
                 round(100 * stats["tp3_completed"] / decisive_tp3, 2) if decisive_tp3 else None
             )
             stats["resolved_for_tp1_rate"] = decisive_tp1
+            gross_resolved = (stats["gross_positive_closes"] + stats["gross_negative_closes"]
+                              + stats["gross_breakeven_closes"])
+            stats["gross_resolved_count"] = gross_resolved
+            stats["gross_directional_win_rate_pct"] = (
+                round(100 * stats["gross_positive_closes"] / gross_resolved, 2)
+                if gross_resolved else None
+            )
+            stats["gross_win_rate_includes_costs"] = False
+            stats["gross_win_rate_definition"] = "closed signal outcomes versus entry price before spread/commission/slippage/swap"
             stats["sample_sufficiency"] = "INSUFFICIENT_SAMPLE" if decisive_tp1 < 30 else "DESCRIPTIVE_ONLY"
+            stats["gross_sample_sufficiency"] = "INSUFFICIENT_SAMPLE" if gross_resolved < 30 else "DESCRIPTIVE_ONLY"
             stats["win_rate_is_calibrated"] = False
 
         items = []
