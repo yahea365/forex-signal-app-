@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 WORKSPACE_PROJECT_ID = os.environ.get("ELIA_WORKSPACE_PROJECT_ID", "ELIA_WORKSPACE_AGENT").strip() or "ELIA_WORKSPACE_AGENT"
-ARCHIVE_AFTER_MS = 180_000
+ARCHIVE_AFTER_MS = 300_000
 _ALLOWED_SYMBOLS = {"EURUSD", "GBPUSD", "USDJPY"}
 
 
@@ -271,12 +271,12 @@ def get_workspace_agent_signal_history(limit: int = 100, symbol: str | None = No
         )
         if symbol:
             rows = db.execute(
-                "SELECT * FROM workspace_agent_signal_history WHERE workspace_project_id=? AND source='WORKSPACE_AGENT' AND symbol=? ORDER BY generated_at_ms DESC LIMIT ?",
+                "SELECT * FROM workspace_agent_signal_history WHERE workspace_project_id=? AND source='WORKSPACE_AGENT' AND archived_at_ms IS NOT NULL AND symbol=? ORDER BY generated_at_ms DESC LIMIT ?",
                 (WORKSPACE_PROJECT_ID, symbol.upper(), limit),
             ).fetchall()
         else:
             rows = db.execute(
-                "SELECT * FROM workspace_agent_signal_history WHERE workspace_project_id=? AND source='WORKSPACE_AGENT' ORDER BY generated_at_ms DESC LIMIT ?",
+                "SELECT * FROM workspace_agent_signal_history WHERE workspace_project_id=? AND source='WORKSPACE_AGENT' AND archived_at_ms IS NOT NULL ORDER BY generated_at_ms DESC LIMIT ?",
                 (WORKSPACE_PROJECT_ID, limit),
             ).fetchall()
         db.commit()
