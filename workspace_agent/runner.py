@@ -6,6 +6,7 @@ from .backtest import evaluate_ema_baseline
 from .data_provider import EliaQuantReadOnlyClient, DataProviderError
 from .engines import run_engines
 from .market_intelligence import build_market_intelligence
+from .research_director import generate_research_hypotheses, select_methods
 from .cards import build_workspace_cards
 from .report import build_report
 from .store import ResearchStore
@@ -90,7 +91,48 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                 "card":card,
             } for card in symbol_cards])
         # Cross-symbol and multi-timeframe intelligence runs after the complete read-only snapshot is assembled.
-        all_results.extend(build_market_intelligence(bars_by_symbol, context))
+        intelligence_results = build_market_intelligence(bars_by_symbol, context)
+        all_results.extend(intelligence_results)
+        coverage = next((item.get("facts", {}) for item in intelligence_results
+                         if item.get("engine_id") == "MARKET_INTELLIGENCE_CONTEXT_COVERAGE"), {})
+        feed_gaps = list(coverage.get("external_feeds_not_connected") or [])
+        if coverage.get("dxy_status") != "AVAILABLE":
+            feed_gaps.append("DXY_VALIDATED_FEED")
+        observed_regimes = [
+            frame.get("regime")
+            for item in intelligence_results
+            if item.get("engine_id") == "MARKET_INTELLIGENCE_PRICE_ACTION"
+            for frame in (item.get("facts", {}).get("timeframes") or {}).values()
+            if frame.get("regime") in {"TRENDING", "RANGING", "TRANSITION"}
+        ]
+        regime_instability = "TRANSITION" in observed_regimes or len(set(observed_regimes)) > 1
+        research_hypotheses = generate_research_hypotheses({
+            "feed_gaps": feed_gaps,
+            "regime_instability": regime_instability,
+            "family": "ALL_FAMILIES",
+            "session": "UNKNOWN",
+            "regime": "MIXED_OR_UNKNOWN",
+        })
+        method_selection = select_methods([], session=None, regime=None)
+        all_results.append({
+            "engine_id": "AUTONOMOUS_RESEARCH_DIRECTOR",
+            "symbol": "FX_UNIVERSE",
+            "horizon": "ALL",
+            "status": "AVAILABLE",
+            "evidence_state": "RESEARCH_ONLY",
+            "decision": "OBSERVE_AND_PROPOSE_ONLY",
+            "facts": {
+                "method_selection": method_selection,
+                "validated_candidate_registry_count": 0,
+                "candidate_registry_state": "NOT_YET_CONNECTED",
+                "research_hypotheses": research_hypotheses,
+                "regime_instability_observed": regime_instability,
+                "feed_gaps": sorted(set(feed_gaps)),
+                "session_state": "UNKNOWN_UNTIL_UTC_SESSION_CLASSIFIER_IS_VALIDATED",
+                "live_change_allowed": False,
+                "execution_enabled": False,
+            },
+        })
         store.save_engine_results(run_id,all_results)
         app_scan_result = None
         if settings.signal_sink_enabled:
