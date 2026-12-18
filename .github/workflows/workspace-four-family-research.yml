@@ -83,14 +83,6 @@ jobs:
         run: python scripts/workspace_robustness_gate.py
       - name: Measure signal-frequency versus quality frontier
         run: python scripts/workspace_signal_frequency_frontier.py
-      - name: Run focused family — SCALP
-        run: python scripts/workspace_family_first_runner.py --family SCALP
-      - name: Run focused family — SWING
-        run: python scripts/workspace_family_first_runner.py --family SWING
-      - name: Run focused family — MULTI_DAY
-        run: python scripts/workspace_family_first_runner.py --family MULTI_DAY
-      - name: Run focused family — FUTURE_TURNING_POINT
-        run: python scripts/workspace_family_first_runner.py --family FUTURE_TURNING_POINT
       - name: Upload research evidence
         uses: actions/upload-artifact@v4
         with:
@@ -104,14 +96,35 @@ jobs:
             research-artifacts/flat_bar_sensitivity.json
             research-artifacts/flat_bar_session_audit.json
             research-artifacts/statistical_validation_report.json
-            research-artifacts/family_scalp_research.json
-            research-artifacts/family_swing_research.json
-            research-artifacts/family_multi_day_research.json
-            research-artifacts/family_future_turning_point_research.json
             research-artifacts/signal_frequency_frontier.json
           if-no-files-found: error
           retention-days: 30
 
+  family-research-parallel:
+    name: Research ${{ matrix.family }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        family: [SCALP, SWING, MULTI_DAY, FUTURE_TURNING_POINT]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run isolated family research worker
+        run: python scripts/workspace_family_first_runner.py --family "${{ matrix.family }}"
+      - name: Upload family-specific research evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: WORKSPACE_FAMILY_${{ matrix.family }}
+          path: research-artifacts/family_*.json
+          if-no-files-found: error
+          retention-days: 30
   dukascopy-probe:
     runs-on: ubuntu-latest
     timeout-minutes: 45
