@@ -60,6 +60,29 @@ class FlatBarDiagnosticTests(unittest.TestCase):
             result=json.loads(out.read_text())["symbols"]["TEST"]
             self.assertEqual(result["max_consecutive_both_flat_m15"],1)
 
+    def test_sunday_flat_concentration_is_separated_from_weekday_maintenance(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);bid=root/"bid.csv";ask=root/"ask.csv";out=root/"report.json"
+            bid_rows=[];ask_rows=[]
+            sunday=1733011200000
+            for i in range(10):
+                ts=sunday+i*900000
+                if i<9:
+                    bid_rows.append([ts,1,1,1,1]);ask_rows.append([ts,1.1,1.1,1.1,1.1])
+                else:
+                    bid_rows.append([ts,1,1.01,.99,1.005]);ask_rows.append([ts,1.1,1.11,1.09,1.105])
+            monday=sunday+86400000
+            for i in range(5):
+                ts=monday+i*900000
+                bid_rows.append([ts,1,1.01,.99,1.005]);ask_rows.append([ts,1.1,1.11,1.09,1.105])
+            write_csv(bid,bid_rows);write_csv(ask,ask_rows)
+            MODULE.HISTORY=root;MODULE.OUT=out;MODULE.SOURCES={"TEST":("bid.csv","ask.csv")}
+            MODULE.run()
+            result=json.loads(out.read_text())["symbols"]["TEST"]
+            self.assertEqual(result["sunday_both_flat_ratio"],.9)
+            self.assertEqual(result["weekday_only_both_flat_ratio"],0)
+            self.assertIn("LIKELY_SUNDAY_MARKET_CLOSURE",result["flat_source_classification"])
+
     def test_missing_source_is_reported_not_silently_skipped(self):
         with tempfile.TemporaryDirectory() as temp:
             MODULE.HISTORY = Path(temp)
