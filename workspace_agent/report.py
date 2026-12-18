@@ -25,7 +25,7 @@ def build_report(run_id: int, results: list[dict], context: dict | None=None, ba
             lines.append(f"- {item['engine_id']}: {summary} [{item['evidence_state']}]")
     intelligence = [x for x in results if str(x.get("engine_id", "")).startswith("MARKET_INTELLIGENCE_")]
     if intelligence:
-        lines.append("\\nهوش بازار چندتایم‌فریمی (تشخیصی؛ بدون رأی معاملاتی):")
+        lines.append("\nهوش بازار چندتایم‌فریمی (تشخیصی؛ بدون رأی معاملاتی):")
         for item in intelligence:
             facts = item.get("facts") if isinstance(item.get("facts"), dict) else {}
             if item.get("engine_id") == "MARKET_INTELLIGENCE_PRICE_ACTION":
