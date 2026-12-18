@@ -54,6 +54,48 @@ def load(path):
       "last_timestamp_ms":ordered[-1]["timestamp"] if ordered else None,
       "status":"PASS_SAMPLE_PARSE" if ordered and malformed==0 and duplicates==0 else "REVIEW_REQUIRED"}
 
+def aggregate_m1_to_m15(rows):
+    from collections import defaultdict
+    buckets=defaultdict(list)
+    for row in rows:
+        start=(row["timestamp"]//900000)*900000
+        buckets[start].append(row)
+    result=[]
+    for start,items in sorted(buckets.items()):
+        items.sort(key=lambda x:x["timestamp"])
+        if len(items)!=15 or any(items[i]["timestamp"]-items[i-1]["timestamp"]!=60000 for i in range(1,15)):
+            continue
+        result.append({"timestamp":start,"open":items[0]["open"],
+          "high":max(x["high"] for x in items),"low":min(x["low"] for x in items),
+          "close":items[-1]["close"]})
+    return result
+
+def compare_with_repository_m15(symbol,side,sample_rows,pip):
+    import sys
+    sys.path.insert(0,str(ROOT/"scripts"))
+    import workspace_four_family_lab as lab
+    pair=lab.PAIRS[symbol.upper()]
+    file_name=pair[0] if side=="bid" else pair[1]
+    repo_rows=lab.read_csv(lab.HISTORY/file_name)
+    sample_bars=aggregate_m1_to_m15(sample_rows)
+    repo_by_time={x["ts"]:x for x in repo_rows}
+    matches=[]
+    for sample in sample_bars:
+        current=repo_by_time.get(sample["timestamp"])
+        if current:
+            matches.append({field:abs(sample[field]-current[field])/pip
+              for field in ("open","high","low","close")})
+    fields={}
+    for field in ("open","high","low","close"):
+        values=[x[field] for x in matches]
+        fields[field]={"median_abs_diff_pips":__import__("statistics").median(values) if values else None,
+          "p95_abs_diff_pips":percentile(values,.95),
+          "max_abs_diff_pips":max(values) if values else None,
+          "bars_over_0_1_pip":sum(x>.1 for x in values)}
+    return {"repository_file":file_name,"sample_m15_bars":len(sample_bars),
+      "overlapping_m15_bars":len(matches),"fields":fields,
+      "status":"COMPARISON_AVAILABLE" if matches else "NO_OVERLAP"}
+
 def main():
     report={"schema_version":"1.0","research_only":True,"execution_enabled":False,
       "source":"Dukascopy public data accessed through dukascopy-node CLI",
@@ -64,12 +106,12 @@ def main():
       "Do not merge with existing repository data until provenance, OHLC conventions, and overlapping-price differences are reviewed."]}
     failed=False
     for symbol,pip in SYMBOLS.items():
-        sides={};side_rows={};symbol_failed=False
+        sides={};side_rows={};raw_side_rows={};symbol_failed=False
         for side in SIDES:
             path=DATA_DIR/f"{symbol}-m1-{side}-{PROBE_DATE.isoformat()}-{NEXT_DATE.isoformat()}.csv"
             if not path.exists():
                 raise FileNotFoundError(f"Expected download missing: {path}")
-            rows,audit=load(path);sides[side]=audit;side_rows[side]={r["timestamp"]:r for r in rows}
+            rows,audit=load(path);sides[side]=audit;raw_side_rows[side]=rows;side_rows[side]={r["timestamp"]:r for r in rows}
             symbol_failed |= audit["status"]!="PASS_SAMPLE_PARSE"
         common=sorted(set(side_rows["bid"])&set(side_rows["ask"]))
         spreads=[];crossed=0
@@ -77,7 +119,7 @@ def main():
             bid=side_rows["bid"][stamp];ask=side_rows["ask"][stamp]
             if ask["open"]<bid["open"] or ask["close"]<bid["close"]:crossed+=1
             spreads.append((ask["close"]-bid["close"])/pip)
-        report["symbols"][symbol]={"bid":sides["bid"],"ask":sides["ask"],
+        cross_source={side:compare_with_repository_m15(symbol,side,raw_side_rows[side],pip) for side in SIDES}\n        report["symbols"][symbol]={"bid":sides["bid"],"ask":sides["ask"],"repository_m15_comparison":cross_source,
           "matched_timestamps":len(common),"unmatched_bid":len(side_rows["bid"])-len(common),
           "unmatched_ask":len(side_rows["ask"])-len(common),"crossed_open_or_close":crossed,
           "median_close_spread_pips":__import__("statistics").median(spreads) if spreads else None,
