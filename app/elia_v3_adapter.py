@@ -54,7 +54,10 @@ except ImportError:
 
 TIMEFRAMES = {"M5": "m5", "M15": "m15", "H1": "h1", "H4": "h4", "D1": "d1"}
 SUPPORTED_SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY")
-from .quant_lab.tp_sl_pivot_overlay import calculate_levels as _calculate_tp_sl_levels
+try:
+    from quant_lab.tp_sl_pivot_overlay import calculate_levels as _calculate_tp_sl_levels
+except ImportError:
+    from .quant_lab.tp_sl_pivot_overlay import calculate_levels as _calculate_tp_sl_levels
 TP_SL_OVERLAY_COMMISSION_PIPS = float(os.getenv("ELIA_TP_SL_COMMISSION_PIPS", "0"))
 TP_SL_OVERLAY_SLIPPAGE_PIPS = float(os.getenv("ELIA_TP_SL_SLIPPAGE_PIPS", "0"))
 TP_SL_OVERLAY_TIMEFRAMES = {"SCALP": "M5", "SWING": "H1", "MULTI_DAY": "D1", "REVERSAL": "M15"}
