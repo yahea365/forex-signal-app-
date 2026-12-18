@@ -191,6 +191,80 @@ def _cycle_timeout_for_signal(signal: dict[str, Any]) -> tuple[str, int]:
     return "SCALP", 90
 
 
+
+def _apply_market_structure_levels(signal: dict[str, Any], review: dict[str, Any] | None,
+                                  spread_price: float | None, symbol: str) -> dict[str, Any]:
+    """Apply confirmed structure levels only when geometry and spread guards pass."""
+    import math
+    audit = {"state": "NOT_APPLIED", "reason": "NO_MATCHED_STRUCTURE_REVIEW",
+             "method": "CONFIRMED_SWING_STRUCTURE_WITH_GEOMETRY_GUARDS",
+             "execution_enabled": False}
+    signal["market_structure_live_overlay"] = audit
+    if not isinstance(review, dict):
+        return signal
+    direction = str(signal.get("direction") or "").upper()
+    if direction not in ("BUY", "SELL"):
+        audit["reason"] = "INVALID_DIRECTION"
+        return signal
+    try:
+        entry = float(signal["entry"])
+        old_stop = float(signal["stop_loss"])
+        old_targets = [float(x) for x in (signal.get("take_profits") or [])]
+        stop = float(review["structural_stop_candidate"])
+        target = float(review["next_structure_target_candidate"])
+        values = [entry, old_stop, stop, target, *old_targets]
+        if not old_targets or not all(math.isfinite(x) and x > 0 for x in values):
+            raise ValueError("invalid prices")
+    except (KeyError, TypeError, ValueError, OverflowError):
+        audit["reason"] = "MISSING_OR_INVALID_STRUCTURAL_LEVELS"
+        return signal
+    buy = direction == "BUY"
+    if not ((stop < entry < target) if buy else (target < entry < stop)):
+        audit["reason"] = "STRUCTURAL_LEVELS_NOT_DIRECTIONAL"
+        return signal
+    if not ((old_stop < entry and all(x > entry for x in old_targets)) if buy
+            else (old_stop > entry and all(x < entry for x in old_targets))):
+        audit["reason"] = "ORIGINAL_LEVELS_NOT_DIRECTIONAL"
+        return signal
+    risk = abs(entry - old_stop)
+    new_risk = abs(entry - stop)
+    reward = abs(old_targets[0] - entry)
+    new_reward = abs(target - entry)
+    if risk <= 0 or reward <= 0:
+        audit["reason"] = "ORIGINAL_GEOMETRY_INVALID"
+        return signal
+    risk_ratio = new_risk / risk
+    if not 0.75 <= risk_ratio <= 1.25:
+        audit.update({"reason": "STRUCTURAL_RISK_OUTSIDE_75_125_PERCENT",
+                      "risk_ratio": round(risk_ratio, 4)})
+        return signal
+    if new_reward < reward * 0.90:
+        audit["reason"] = "STRUCTURAL_TARGET_SHRINKS_REWARD"
+        return signal
+    spread = max(0.0, float(spread_price or 0.0))
+    if new_reward < max(spread * 3.0, 1e-12):
+        audit["reason"] = "STRUCTURAL_TARGET_TOO_CLOSE_TO_SPREAD"
+        return signal
+    rr = new_reward / new_risk
+    if rr < 1.15:
+        audit.update({"reason": "STRUCTURAL_REWARD_RISK_BELOW_1_15",
+                      "reward_risk": round(rr, 4)})
+        return signal
+    farther = [x for x in old_targets if (x > target if buy else x < target)]
+    targets = [target] + sorted(set(farther), reverse=not buy)
+    signal["stop_loss"] = round(stop, 8)
+    signal["take_profits"] = [round(x, 8) for x in targets[:3]]
+    audit.update({
+        "state": "APPLIED", "reason": "STRUCTURAL_LEVELS_PASSED_GEOMETRY_AND_SPREAD_GUARDS",
+        "original_stop_loss": round(old_stop, 8), "structural_stop_loss": round(stop, 8),
+        "original_take_profits": old_targets, "structural_take_profit_1": round(target, 8),
+        "risk_ratio_vs_original": round(risk_ratio, 4), "structural_reward_risk": round(rr, 4),
+        "spread_price": round(spread, 8), "cycle": str(signal.get("cycle") or "").upper(),
+        "execution_enabled": False,
+    })
+    signal["market_structure_live_overlay"] = audit
+    return signal
+
 def _repair_usdjpy_directional_levels(signal: dict[str, Any], symbol: str) -> dict[str, Any]:
     """Repair inverted USDJPY stop/target geometry at the final signal boundary.
 
