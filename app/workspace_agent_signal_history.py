@@ -126,7 +126,7 @@ def record_workspace_agent_signals(payload: dict[str, Any]) -> dict[str, int]:
             "direction": direction,
             "horizon": candidate.get("horizon") or card.get("card_type"),
             "card_type": str(card.get("card_type") or candidate.get("horizon") or "").upper(),
-            "engine_id": str(candidate.get("engine_id") or candidate.get("engine") or card.get("card_type") or ""),
+            "engine_id": str(candidate.get("engine_id") or candidate.get("engine") or candidate.get("signal_type") or card.get("card_type") or ""),
             "generated_at_ms": _to_ms(candidate.get("generated_at_ms") or candidate.get("source_candle_ts"), generated),
             "workspace_project_id": WORKSPACE_PROJECT_ID,
             "source": "WORKSPACE_AGENT",
