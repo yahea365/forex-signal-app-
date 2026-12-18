@@ -534,58 +534,56 @@ def build_readonly_snapshot() -> dict[str, Any]:
     }
     timeout = httpx.Timeout(12.0, connect=5.0)
     with httpx.Client(timeout=timeout, follow_redirects=False) as client:
-        # The existing ELIA TRADE endpoints are GET-only and return audited,
-        # closed OHLC bars; each symbol/timeframe is handled independently.
-        for symbol in SYMBOLS:
-            report["candles"][symbol] = {}
-            if symbol == "USDJPY":
-                # ELIA TRADE exposes EURUSD/GBPUSD candles only. USDJPY is
-                # supplied by the independent Dukascopy M15 history path below;
-                # M5 is optional only when the Dukascopy tick-derived history is stale or unavailable.
-                for timeframe in TIMEFRAMES:
-                    report["candles"][symbol][timeframe] = {
-                        "state": "UNAVAILABLE" if timeframe == "M5" else "PENDING_FALLBACK",
-                        "count": 0,
-                        "reason": "USDJPY M5 uses genuine Dukascopy tick-derived candles when fresh; otherwise it remains optional",
-                    }
-                continue
-            for timeframe in TIMEFRAMES:
-                try:
-                    data = _get_json(client, base + "/api/candles",
-                                     {"symbol": symbol, "timeframe": timeframe, "limit": 300},
-                                     extra_headers=readonly_headers)
-                    rows = data.get("candles")
-                    if data.get("valid") is True and isinstance(rows, list):
-                        clean = []
-                        duration = FRAME_MS[timeframe]
-                        for row in rows:
-                            if not isinstance(row, dict):
-                                continue
-                            try:
-                                ts = int(row["ts"])
-                                o, h, low, c = (float(row[k]) for k in
-                                                ("open", "high", "low", "close"))
-                            except (KeyError, TypeError, ValueError, OverflowError):
-                                continue
-                            if (ts > 0 and 0 < low <= min(o, c) <= max(o, c) <= h
-                                    and ts + duration <= now_ms):
-                                clean.append({"ts": ts, "open": o, "high": h,
-                                              "low": low, "close": c, "complete": True})
-                        clean.sort(key=lambda x: x["ts"])
-                        # Do not synthesize missing frames or fill from another timeframe.
-                        snapshot["bars"][symbol][timeframe] = clean[-300:]
+        # Optional read-only mirror candles. If absent/unavailable, independent
+        # BiQuote/Dukascopy sources below still run and no legacy app is required.
+        if base and readonly_token:
+            for symbol in SYMBOLS:
+                report["candles"][symbol] = {}
+                if symbol == "USDJPY":
+                    for timeframe in TIMEFRAMES:
                         report["candles"][symbol][timeframe] = {
-                            "state": "READY" if clean else "EMPTY",
-                            "count": len(clean), "source": data.get("source"),
-                            "last_bar_ts": clean[-1]["ts"] if clean else None,
+                            "state": "UNAVAILABLE" if timeframe == "M5" else "PENDING_FALLBACK",
+                            "count": 0,
+                            "reason": "USDJPY candles use genuine Dukascopy tick history when available",
                         }
-                    else:
+                    continue
+                for timeframe in TIMEFRAMES:
+                    try:
+                        data = _get_json(
+                            client, base + "/api/candles",
+                            {"symbol": symbol, "timeframe": timeframe, "limit": 300},
+                            extra_headers=readonly_headers,
+                        )
+                        rows = data.get("candles")
+                        if data.get("valid") is True and isinstance(rows, list):
+                            clean = []
+                            duration = FRAME_MS[timeframe]
+                            for row in rows:
+                                if not isinstance(row, dict):
+                                    continue
+                                try:
+                                    ts = int(row["ts"])
+                                    o, h, low, close = (float(row[k]) for k in ("open", "high", "low", "close"))
+                                except (KeyError, TypeError, ValueError, OverflowError):
+                                    continue
+                                if ts > 0 and 0 < low <= min(o, close) <= max(o, close) <= h and ts + duration <= now_ms:
+                                    clean.append({"ts": ts, "open": o, "high": h, "low": low, "close": close, "complete": True})
+                            clean.sort(key=lambda x: x["ts"])
+                            snapshot["bars"][symbol][timeframe] = clean[-300:]
+                            report["candles"][symbol][timeframe] = {
+                                "state": "READY" if clean else "EMPTY",
+                                "count": len(clean), "source": data.get("source"),
+                                "last_bar_ts": clean[-1]["ts"] if clean else None,
+                            }
+                        else:
+                            report["candles"][symbol][timeframe] = {
+                                "state": "UNAVAILABLE", "count": 0,
+                                "reason": data.get("message", "منبع کندل معتبر در دسترس نیست"),
+                            }
+                    except Exception as exc:
                         report["candles"][symbol][timeframe] = {
-                            "state": "UNAVAILABLE", "count": 0,
-                            "reason": data.get("message", "منبع کندل معتبر در دسترس نیست")}
-                except Exception as exc:
-                    report["candles"][symbol][timeframe] = {
-                        "state": "ERROR", "count": 0, "reason": type(exc).__name__}
+                            "state": "ERROR", "count": 0, "reason": type(exc).__name__,
+                        }
 
         # DXY is fetched independently from the same read-only BiQuote feed.
         # ELIA TRADE's legacy market-context route is not guaranteed to expose DXY.
