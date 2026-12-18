@@ -27,3 +27,18 @@ Only the additive FX MoE Swing and Multi-Day overlay is tuned here. The Scalp en
 The minimum bar setting is bounded to 30–500 and the score threshold to 0.00–0.95. A zero score is always ignored because it has no directional information. Defaults reduce the previous 35-bar / 0.20-score cutoffs; this is intentionally more permissive, not stricter. Missing DXY, news, or volume experts remain non-veto conditions.
 
 These settings are independent per horizon. Changing Swing does not change Multi-Day, and neither changes Scalp. The diagnostics response reports the active settings. Tuning must be evaluated against historical and out-of-sample results before any production change.
+
+## Horizon-specific Meta-Controller promotion
+
+The promotion gate also has independent settings so a Swing/Multi-Day candidate is not generated permissively and then hidden by the Scalp promotion threshold.
+
+| Environment variable | Default | Meaning |
+|---|---:|---|
+| `ELIA_QUANT_SWING_ACTIVE_SCORE_THRESHOLD` | 2.30 | Swing promotion score |
+| `ELIA_QUANT_SWING_ACTIVE_UNCERTAINTY_MAX` | 0.75 | Maximum Swing uncertainty |
+| `ELIA_QUANT_SWING_REQUIRE_CORROBORATION` | false | Require a second technical engine for Swing |
+| `ELIA_QUANT_MULTI_DAY_ACTIVE_SCORE_THRESHOLD` | 2.30 | Multi-Day promotion score |
+| `ELIA_QUANT_MULTI_DAY_ACTIVE_UNCERTAINTY_MAX` | 0.75 | Maximum Multi-Day uncertainty |
+| `ELIA_QUANT_MULTI_DAY_REQUIRE_CORROBORATION` | false | Require a second technical engine for Multi-Day |
+
+Scalp continues to use the existing `ELIA_QUANT_ACTIVE_SCORE_THRESHOLD`, `ELIA_QUANT_ACTIVE_UNCERTAINTY_MAX`, and `ELIA_QUANT_ACTIVE_REQUIRE_CORROBORATION` settings (defaults 3.50, 0.50, and true). No automatic execution is enabled by promotion; this only affects visibility/state in the signal review workflow. Existing hard integrity checks remain in force for every horizon.
