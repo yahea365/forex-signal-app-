@@ -42,6 +42,7 @@ def _connect():
     for name, declaration in migrations.items():
         if name not in columns:
             db.execute(f"ALTER TABLE workspace_agent_signal_history ADD COLUMN {name} {declaration}")
+    db.execute("CREATE TABLE IF NOT EXISTS workspace_agent_history_meta (meta_key TEXT PRIMARY KEY, meta_value TEXT NOT NULL)")
     db.execute("CREATE INDEX IF NOT EXISTS idx_workspace_signal_history_time ON workspace_agent_signal_history(generated_at_ms DESC)")
     db.execute("CREATE INDEX IF NOT EXISTS idx_workspace_signal_history_project ON workspace_agent_signal_history(workspace_project_id,source,generated_at_ms DESC)")
     # Safe legacy recovery: old card records carried card_type + RESEARCH_ONLY;
@@ -213,7 +214,54 @@ def record_workspace_agent_signals(payload: dict[str, Any]) -> dict[str, int]:
             "execution_enabled": False}
 
 
+
+
+def _backfill_workspace_snapshots() -> None:
+    """Recover Workspace-native candidates from the retained legacy snapshots once."""
+    db = _connect()
+    try:
+        state = db.execute(
+            "SELECT meta_value FROM workspace_agent_history_meta WHERE meta_key='snapshot_backfill_last_id'"
+        ).fetchone()
+        last_id = int(state["meta_value"]) if state else 0
+        rows = db.execute(
+            "SELECT id,generated_at_ms,payload_json FROM workspace_agent_snapshots WHERE id>? ORDER BY id ASC",
+            (last_id,),
+        ).fetchall()
+    except sqlite3.OperationalError:
+        db.close()
+        return
+    finally:
+        try:
+            db.close()
+        except Exception:
+            pass
+    max_id = last_id
+    for row in rows:
+        max_id = max(max_id, int(row["id"]))
+        try:
+            payload = json.loads(row["payload_json"])
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(payload, dict):
+            continue
+        payload.setdefault("generated_at_ms", row["generated_at_ms"])
+        record_workspace_agent_signals(payload)
+    if max_id > last_id:
+        db = _connect()
+        try:
+            db.execute(
+                "INSERT INTO workspace_agent_history_meta(meta_key,meta_value) VALUES('snapshot_backfill_last_id',?) "
+                "ON CONFLICT(meta_key) DO UPDATE SET meta_value=excluded.meta_value",
+                (str(max_id),),
+            )
+            db.commit()
+        finally:
+            db.close()
+
+
 def get_workspace_agent_signal_history(limit: int = 100, symbol: str | None = None) -> dict[str, Any]:
+    _backfill_workspace_snapshots()
     limit = max(1, min(300, int(limit)))
     now = int(time.time() * 1000)
     db = _connect()
@@ -258,6 +306,7 @@ def get_workspace_agent_signal_history(limit: int = 100, symbol: str | None = No
 
 def get_workspace_agent_signal_performance() -> dict[str, Any]:
     """Compute metrics only from explicitly approved, non-research Workspace outputs."""
+    _backfill_workspace_snapshots()
     db = _connect()
     try:
         rows = db.execute(
