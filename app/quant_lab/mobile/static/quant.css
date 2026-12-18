@@ -848,3 +848,35 @@ body[data-theme="light-premium"] .home-page-tile small{color:#60748d}
 .signal-card .signal-grid span{font-size:14px!important;padding:8px!important;border-radius:9px!important;background:rgba(4,17,31,.45)!important}
 
 /* ELIA QUANT 1.4.1 signal-card and TP/SL history release build marker */
+
+
+/* ELIA QUANT 1.4.3 mobile card containment and history archive */
+html,body{width:100%;max-width:100%;overflow-x:hidden}
+.shell,main,[data-panel],.panel,.signal-card,.card,.wa-signal-ticket,#signalsPageOutput,#workspaceAgentCards,#workspaceAgentSignalCards,#signalHistoryList,#autoArchivedSignalCards{box-sizing:border-box;min-width:0;max-width:100%}
+.shell{width:100%}
+main{width:100%;min-width:0}
+.signal-card,.card,.wa-signal-ticket{width:100%;overflow:hidden;overflow-wrap:anywhere}
+.signal-head{min-width:0;flex-wrap:wrap}
+.signal-head>*{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.signal-grid{grid-template-columns:repeat(2,minmax(0,1fr));min-width:0}
+.signal-grid>*{min-width:0;overflow-wrap:anywhere;word-break:break-word}
+.small,.detail,.reason,.history-item,.history-meta{max-width:100%;min-width:0;overflow-wrap:anywhere;word-break:break-word}
+.grid,.grid.two,.wa-signal-grid{min-width:0;max-width:100%}
+.wa-signal-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
+.wa-signal-ticket{width:100%}
+.wa-ticket-head,.wa-ticket-foot{min-width:0;flex-wrap:wrap}
+.wa-ticket-head>*{min-width:0;overflow-wrap:anywhere}
+.wa-ticket-levels{grid-template-columns:repeat(2,minmax(0,1fr))}
+.wa-ticket-level{min-width:0}
+.wa-ticket-level b{overflow-wrap:anywhere;word-break:break-word}
+.auto-archive-list{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.auto-archive-item{min-width:0;max-width:100%;overflow:hidden;border:1px solid var(--line);border-radius:13px;padding:9px;margin:9px 0;background:rgba(6,18,31,.55)}
+.auto-archive-note{font-size:10px;line-height:1.8;color:var(--muted);padding:7px 4px 0;overflow-wrap:anywhere}
+@media(max-width:520px){
+ .signal-grid{grid-template-columns:minmax(0,1fr)}
+ .signal-card,.card,.wa-signal-ticket{padding:10px}
+ .signal-head strong{font-size:12px}
+ .wa-signal-grid{grid-template-columns:minmax(0,1fr)}
+ .tabs{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .tabs button{min-width:0;overflow-wrap:anywhere}
+}
