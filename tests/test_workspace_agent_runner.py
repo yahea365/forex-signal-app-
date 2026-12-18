@@ -50,7 +50,7 @@ def test_runner_persists_results_and_only_sends_new_core_signals(tmp_path):
         result=run_once(settings,client=FakeClient(),store=store,
             sender=lambda message:(sent.append(message) or {"status":"sent"}))
     assert result["status"]=="COMPLETED"
-    assert result["result_count"]==8
+    assert result["result_count"]==12
     assert result["backtest_count"]==2
     assert result["delivery"]["status"]=="sent"
     assert len(sent)==1 and "ورود:" in sent[0] and "حدضرر:" in sent[0]
@@ -98,7 +98,7 @@ def test_usdjpy_research_uses_verified_three_decimal_closed_candles(tmp_path):
     assert client.requested==[("USDJPY","M15")]
     assert result["status"]=="COMPLETED"
     assert result["errors"]==[]
-    assert result["result_count"]==8
+    assert result["result_count"]==11
 
 
 def test_report_delivery_is_deduplicated_and_rate_limited(tmp_path):
