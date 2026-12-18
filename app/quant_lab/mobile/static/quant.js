@@ -36,7 +36,7 @@ function activeTab(name){
   panel.setAttribute('aria-hidden',selected?'false':'true');
  });
  document.body.dataset.activeTab=name;
- if(name==='workspace-agent')loadWorkspaceAgent(true).catch(()=>{});
+ if(name==='workspace-agent'||name==='workspace-history')loadWorkspaceAgent(true).catch(()=>{});
  if(name==='history'){loadSignalHistory().catch(()=>{});loadWorkspaceAgent(true).catch(()=>{});renderAutoArchivedSignals();}
  if(name==='scan-history')loadScanHistory().catch(()=>{});
  return true;
@@ -370,7 +370,7 @@ setInterval(loadLatestMarketData,20000);
 setInterval(loadLatestAutomaticSignals,20000);
 setInterval(loadSignalHistory,20000);
 setInterval(loadScanHistory,60000);
-setInterval(()=>{if(!document.hidden&&['workspace-agent','history'].includes(document.body.dataset.activeTab))loadWorkspaceAgent()},30000);
+setInterval(()=>{if(!document.hidden&&['workspace-agent','workspace-history','history'].includes(document.body.dataset.activeTab))loadWorkspaceAgent()},30000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){loadLatestMarketData();loadLatestAutomaticSignals();loadSignalHistory();loadScanHistory();if(['workspace-agent','history'].includes(document.body.dataset.activeTab))loadWorkspaceAgent(true);}});
 
 
