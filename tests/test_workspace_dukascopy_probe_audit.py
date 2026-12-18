@@ -57,6 +57,19 @@ class DukascopyProbeAuditTests(unittest.TestCase):
         self.assertAlmostEqual(bars[0]["high"],1.0016)
         self.assertEqual(MODULE.aggregate_m1_to_m15(rows[:-1]),[])
 
+    def test_m1_to_m5_aggregation_rejects_missing_minute(self):
+        rows=[]
+        for i in (0,1,2,4):
+            close=1.0+i*.0001
+            rows.append({"timestamp":1793664000000+i*60000,"open":close,
+              "high":close+.0002,"low":close-.0002,"close":close+.00005})
+        self.assertEqual(MODULE.aggregate_m1(rows,5),[])
+        rows.insert(3,{"timestamp":1793664000000+3*60000,"open":1.0003,
+          "high":1.0005,"low":1.0001,"close":1.00035})
+        bars=MODULE.aggregate_m1(rows,5)
+        self.assertEqual(len(bars),1)
+        self.assertEqual(bars[0]["timestamp"],1793664000000)
+
     def test_usdjpy_without_repository_pair_is_reported_not_crashed(self):
         result=MODULE.compare_with_repository_m15("usdjpy","bid",[],.01)
         self.assertEqual(result["status"],"NO_REPOSITORY_HISTORY")
