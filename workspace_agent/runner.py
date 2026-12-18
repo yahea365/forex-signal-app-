@@ -9,6 +9,7 @@ from .cards import build_workspace_cards
 from .report import build_report
 from .store import ResearchStore
 from .telegram_delivery import send_research_report, verify_telegram_destination, TelegramDeliveryError
+from .telegram_message_formatter import format_signal_message
 from .signal_sink import fetch_elia_quant_signals
 from .protection import evaluate_protection_alerts
 from .card_sink import publish_workspace_cards
@@ -25,38 +26,8 @@ def _telegram_price(value, symbol: str) -> str:
 
 
 def _telegram_signal_card(item: dict) -> str:
-    """Compact HTML card formatting only; never changes the signal or its levels."""
-    raw_symbol = str(item.get("symbol") or "—")
-    symbol = html.escape(raw_symbol)
-    direction = "BUY" if str(item.get("direction") or "").upper() == "BUY" else "SELL"
-    horizon = html.escape(str(item.get("horizon") or "—"))
-    tier = html.escape(str(item.get("tier") or "FORMING"))
-    tier_index = int(item.get("tier_index") or 3)
-    entry = html.escape(_telegram_price(item.get("entry"), raw_symbol))
-    stop = html.escape(_telegram_price(item.get("stop_loss"), raw_symbol))
-    targets = item.get("take_profits") if isinstance(item.get("take_profits"), list) else []
-    is_reversal = item.get("alert_type") == "TYPE4_RESEARCH_CANDIDATE" or "REVERSAL" in str(item.get("horizon") or "").upper()
-    label = "نامزد پژوهشی نوع چهارم / برگشت احتمالی" if is_reversal else "فرصت آزمایشی"
-    raw_stamp = item.get("generated_at_ms") or item.get("signal_created_ms") or item.get("created_ms")
-    try:
-        stamp = int(raw_stamp or 0)
-        if stamp and stamp < 10**12:
-            stamp *= 1000
-        created_at = __import__("datetime").datetime.fromtimestamp(
-            stamp / 1000, tz=__import__("datetime").timezone.utc
-        ).strftime("%Y-%m-%d %H:%M:%S UTC") if stamp > 0 else "زمان ثبت نشده"
-    except (TypeError, ValueError, OverflowError, OSError):
-        created_at = "زمان ثبت نشده"
-    direction_icon = "🔵" if direction == "BUY" else "🔴"
-    lines = ["━━━━━━━━━━━━━━━━━━", f"{direction_icon} <b>{symbol}</b>  <b>{direction}</b>",
-        f"🕒 <b>{created_at}</b>",
-        f"<code>{'REVERSAL' if is_reversal else horizon}</code>  ·  رده {tier_index} {tier}",
-        f"<i>{label}</i>", f"📍 <b>ENTRY</b>  <b>{entry}</b>"]
-    for index, value in enumerate(targets[:3], start=1):
-        shade = ("🟩", "🟢", "💚")[index - 1]
-        lines.append(f"{shade} <b>TP{index}</b>  <b>{html.escape(_telegram_price(value, raw_symbol))}</b>")
-    lines.extend([f"🔴 <b>STOP LOSS</b>  <b>{stop}</b>", "<i>RESEARCH_ONLY · آزمایشی · بدون اجرای خودکار</i>"])
-    return "\n".join(lines)
+    """Compatibility wrapper: every signal uses the canonical Telegram renderer."""
+    return format_signal_message(item)
 
 log=logging.getLogger("elia.workspace_agent")
 
