@@ -384,7 +384,14 @@ function workspaceAgentPrice(value,symbol){
 }
 function renderWorkspaceAgent(payload){
  const host=$('workspaceAgentCards'),signalHost=$('workspaceAgentSignalCards');
- const cards=Array.isArray(payload?.cards)?payload.cards:[];
+ const sourceCards=Array.isArray(payload?.cards)?payload.cards:[];
+  const cards=sourceCards.filter(card=>{
+   const candidate=card&&card.facts&&typeof card.facts==='object'&&card.facts.candidate&&typeof card.facts.candidate==='object'?card.facts.candidate:null;
+   if(!candidate)return false;
+   let issued=Number(candidate.generated_at_ms||candidate.signal_created_ms||candidate.created_ms||card.generated_at_ms||payload?.generated_at_ms||0);
+   if(issued>0&&issued<1e12)issued*=1000;
+   return Number.isFinite(issued)&&issued>0&&Date.now()-issued<AUTO_SIGNAL_ARCHIVE_DELAY_MS;
+  });
  const state=String(payload?.state||'WAIT');
  const age=payload?.age_ms==null?'—':Math.round(Number(payload.age_ms)/1000)+' ثانیه';
  $('workspaceAgentStatus').textContent='وضعیت کارت‌ها: '+state+' · چرخه: '+(payload?.run_id??'—')+' · تازگی: '+age+' · زمان تولید: '+(payload?.generated_at_ms?new Date(payload.generated_at_ms).toLocaleString('fa-IR'):'—')+' · اجرای خودکار: غیرفعال';
@@ -401,7 +408,7 @@ function renderWorkspaceAgent(payload){
  }).join('<br>'):'در حال حاضر رویداد HIGH با زمان/داده معتبر دریافت نشده است.';
  $('workspaceAgentContext').innerHTML='<b>زمینه کلان فقط از داده‌های HIGH</b><div class="small">DXY: '+escapeHtml(dxyValue)+' · وضعیت: '+escapeHtml(firstFacts.dxy_status||'نامشخص')+' · منبع: '+escapeHtml(firstFacts.dxy_source||'—')+'</div><div class="small">'+macroText+'</div>';
  if(!cards.length){
-  host.innerHTML='<div class="empty">هنوز کارت معتبر از Worker دریافت نشده است؛ اتصال یا تازگی داده باید بررسی شود.</div>';
+  host.innerHTML='<div class="empty">در پنج دقیقه اخیر سیگنال جدیدی از Workspace صادر نشده است؛ کارت‌های قدیمی در تاریخچه WORKSPACE بررسی می‌شوند.</div>';
  }else{
   host.innerHTML=cards.map(card=>{
    const f=card.facts&&typeof card.facts==='object'?card.facts:{};
@@ -576,6 +583,7 @@ async function loadWorkspaceAgent(force=false){
  }finally{workspaceAgentBusy=false}
 }
 $('workspaceAgentRefresh')?.addEventListener('click',()=>loadWorkspaceAgent(true));
+ $('workspaceHistoryRefresh')?.addEventListener('click',()=>loadWorkspaceAgent(true));
 
 function renderAnalysis(r){for(const [sym,prefix] of [['EURUSD','eur'],['GBPUSD','gbp'],['USDJPY','jpy']]){const item=((r.symbols||{})[sym]||{});const signals=item.signals||[];const decisions=((r.meta_governance||{}).decisions||[]).filter(d=>d.symbol===sym);const vetoes=decisions.filter(d=>d.decision==='VETOED');$(prefix+'State').textContent=signals.length?signals.map(s=>s.direction+' · '+(s.cycle||s.engine||'SETUP')).join(' | '):'WAIT · سیگنال تأییدشده‌ای وجود ندارد';const metaNote=vetoes.length?' · وتو: '+vetoes.length+' ('+vetoes.map(v=>(v.reason_codes||[]).join('/')).join('، ')+')':'';const motorSummary=sym==='USDJPY'?' · موتورها: '+Object.entries((item.usd_jpy_engines||{}).motors||{}).map(([id,m])=>id.replace('USDJPY-','')+': '+(m.available?'فعال':'داده ناکافی')).join(' | '):'';$(prefix+'Detail').textContent=((item.blocked_reasons||[]).join(' | ')||'وضعیت: '+(item.market_status||item.status||'نامشخص')+' · تعداد سیگنال: '+signals.length)+metaNote+motorSummary;}renderSignalPage(r,lastAnalysisAtMs);}
 
