@@ -156,3 +156,54 @@ def test_signal_reader_does_not_promote_accepted_candidate_with_incomplete_level
         opener=lambda *a, **k: Response(data),
     )
     assert "accepted-without-levels" not in {x["signal_id"] for x in result["signal_cards"]}
+
+
+def test_signal_reader_keeps_advisory_only_review_candidate_visible():
+    data = payload()
+    data["symbols"]["USDJPY"]["signals"].append({
+        "signal_id": "news-advisory-review",
+        "engine": "SCALP",
+        "direction": "BUY",
+        "entry": 155.0,
+        "stop_loss": 154.8,
+        "take_profits": [155.2, 155.4],
+        "meta_decision": {
+            "state": "REVIEW",
+            "reason_codes": ["UNRESOLVED_HIGH_IMPACT_RELEASE", "STRONG_MTF_OPPOSITION"],
+            "execution_enabled": False,
+        },
+        "execution_enabled": False,
+    })
+    result = fetch_elia_quant_signals(
+        "https://elia-quant.example/api/quant/research-agent/signals",
+        "secret",
+        opener=lambda *a, **k: Response(data),
+    )
+    review = next(x for x in result["signal_cards"] if x["signal_id"] == "news-advisory-review")
+    assert review["tier"] == "VALID"
+    assert review["meta_state"] == "READY_FOR_TEAM_REVIEW"
+    assert set(review["reason_codes"]) == {"UNRESOLVED_HIGH_IMPACT_RELEASE", "STRONG_MTF_OPPOSITION"}
+
+
+def test_signal_reader_does_not_promote_non_advisory_review_candidate():
+    data = payload()
+    data["symbols"]["USDJPY"]["signals"].append({
+        "signal_id": "uncertainty-review",
+        "engine": "SCALP",
+        "direction": "BUY",
+        "entry": 155.0,
+        "stop_loss": 154.8,
+        "take_profits": [155.2, 155.4],
+        "meta_decision": {
+            "state": "REVIEW",
+            "reason_codes": ["HIGH_MODEL_UNCERTAINTY_REVIEW"],
+            "execution_enabled": False,
+        },
+        "execution_enabled": False,
+    })
+    result = fetch_elia_quant_signals(
+        "https://elia-quant.example/api/quant/research-agent/signals",
+        "secret",
+        opener=lambda *a, **k: Response(data),
+    )
+    assert "uncertainty-review" not in {x["signal_id"] for x in result["signal_cards"]}
