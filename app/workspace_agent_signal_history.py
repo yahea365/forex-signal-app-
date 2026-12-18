@@ -183,8 +183,30 @@ def record_workspace_agent_signals(payload: dict[str, Any]) -> dict[str, int]:
             review = old_review if isinstance(old_review, dict) and old_review else (
                 item.get("review") if isinstance(item.get("review"), dict) else {}
             )
-            if review:
-                item["review"] = review
+            has_valid_levels = False
+            try:
+                entry = float(item.get("entry"))
+                stop = float(item.get("stop_loss"))
+                targets = [float(x) for x in (item.get("take_profits") or [])]
+                direction = str(item.get("direction") or "").upper()
+                has_valid_levels = bool(
+                    entry > 0 and stop > 0 and 1 <= len(targets) <= 3
+                    and all(x > 0 for x in targets)
+                    and ((direction == "BUY" and stop < entry and all(x > entry for x in targets))
+                         or (direction == "SELL" and stop > entry and all(x < entry for x in targets)))
+                )
+            except (TypeError, ValueError, OverflowError):
+                has_valid_levels = False
+            if not has_valid_levels:
+                item.update({"entry": None, "stop_loss": None, "take_profits": [],
+                             "performance_eligible": False})
+                review = {"status": "OBSERVATION_ONLY", "terminal": True,
+                          "note": "این خروجی مشاهده پژوهشی است و سطوح معتبر ورود/حدضرر/اهداف برای ارزیابی TP/SL ندارد."}
+            elif not review:
+                review = {"status": "WAITING_FOR_CLOSED_BAR", "terminal": False,
+                          "method": "CLOSED_OHLC_PROXY",
+                          "note": "نامزد در دفتر تاریخچه ثبت شد؛ تا دریافت کندل بسته و معتبر، نتیجه TP/SL باز می‌ماند."}
+            item["review"] = review
             db.execute("""INSERT INTO workspace_agent_signal_history
                 (signal_id,symbol,direction,generated_at_ms,payload_json,review_json,updated_at_ms,
                  workspace_project_id,source,archived_at_ms,performance_eligible,engine_id)
