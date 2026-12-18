@@ -68,7 +68,7 @@ def test_shadow_uses_distinct_horizons_for_scalp_swing_and_multi_day():
     rows = {timeframe: _bars() for timeframe in ("M5", "M15", "H1", "H4", "D1")}
     result = analyze_market_structure_shadow(rows, candidates, {})
     reviews = result["candidate_reviews"]
-    assert reviews[0]["analysis_timeframes"] == ["M15", "H1"]
+    assert reviews[0]["analysis_timeframes"] == ["M5", "M15", "H1"]
     assert reviews[1]["analysis_timeframes"] == ["H1", "H4"]
     assert reviews[2]["analysis_timeframes"] == ["H4", "D1"]
     assert all(item["signal_modified"] is False for item in reviews)
