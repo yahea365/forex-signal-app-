@@ -64,5 +64,8 @@ def test_history_reports_all_four_signal_families_separately(tmp_path):
         assert family["total"] == 1
         assert family["stop_losses"] == 1
         assert family["tp1_hit_rate_pct"] == 0.0
+        assert family["gross_directional_win_rate_pct"] == 0.0
+        assert family["gross_win_rate_includes_costs"] is False
+        assert family["gross_sample_sufficiency"] == "INSUFFICIENT_SAMPLE"
         assert family["sample_sufficiency"] == "INSUFFICIENT_SAMPLE"
         assert family["win_rate_is_calibrated"] is False
