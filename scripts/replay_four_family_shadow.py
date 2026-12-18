@@ -166,6 +166,7 @@ def replay_symbol(symbol: str, bid_path: Path, ask_path: Path) -> dict:
     priced = defaultdict(int)
     unpriced = defaultdict(int)
     trades_by_family = defaultdict(list)
+    trades_by_fold = defaultdict(list)
     right_censored = defaultdict(int)
     next_allowed: dict[tuple[str, str], int] = {}
     raw_events = []
@@ -238,9 +239,11 @@ def replay_symbol(symbol: str, bid_path: Path, ask_path: Path) -> dict:
                     continue
 
                 priced[family] += 1
-                horizon_bars = HORIZON_MINUTES[family]  # 1 M15 bar per 15 min; corrected below
                 horizon_bars = HORIZON_MINUTES[family] // 15
-                future_end = min(fold_end, i + 1 + horizon_bars + 1)
+                if i + 1 + horizon_bars + 1 > fold_end:
+                    right_censored[family] += 1
+                    continue
+                future_end = i + 1 + horizon_bars + 1
                 future_bid, future_ask = bid[i + 1:future_end], ask[i + 1:future_end]
                 trade = _evaluate(
                     family, direction, entry, float(stop), float(target),
@@ -250,7 +253,9 @@ def replay_symbol(symbol: str, bid_path: Path, ask_path: Path) -> dict:
                     right_censored[family] += 1
                     continue
                 trade["evidence"] = candidate["evidence"]
+                trade["fold"] = f"F{fold + 1}"
                 trades_by_family[family].append(trade)
+                trades_by_fold[(family, f"F{fold + 1}")].append(trade)
                 next_allowed[cooldown_key] = trade["exit_time_ms"]
 
     output = {}
@@ -269,6 +274,10 @@ def replay_symbol(symbol: str, bid_path: Path, ask_path: Path) -> dict:
             "candidates_without_valid_structural_levels": unpriced[family],
             "right_censored_candidates": right_censored[family],
             "metrics": _metrics(trades),
+            "by_fold": {
+                f"F{fold_index + 1}": _metrics(trades_by_fold[(family, f"F{fold_index + 1}")])
+                for fold_index in range(FOLDS)
+            },
             "trades": trades,
         }
     return {
