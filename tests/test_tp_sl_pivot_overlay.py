@@ -38,6 +38,17 @@ class PivotOverlayTests(unittest.TestCase):
         self.assertEqual(result["tp_sl_overlay"]["status"], "APPLIED")
         self.assertNotEqual(result["stop_loss"], original["stop_loss"])
 
+    def test_active_adapter_schema_uses_direction_without_status_field(self):
+        original = {
+            "direction": "BUY", "entry": 1.1000,
+            "stop_loss": 1.0994, "take_profits": [1.1006, 1.1012, 1.1018],
+            "signal_id": "engine-signal",
+        }
+        result = calculate_levels(original, candles(), symbol="EURUSD")
+        self.assertEqual(result["direction"], "BUY")
+        self.assertEqual(result["signal_id"], "engine-signal")
+        self.assertEqual(result["tp_sl_overlay"]["status"], "APPLIED")
+
     def test_sell_stop_and_targets_are_on_correct_sides(self):
         result = calculate_levels(self.signal("SELL"), candles(), symbol="EURUSD")
         self.assertGreater(result["stop_loss"], result["entry"])
