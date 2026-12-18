@@ -278,6 +278,7 @@ def get_workspace_agent_signal_performance() -> dict[str, Any]:
             except (TypeError, ValueError): review = {}
             status = str(review.get("status") or "PENDING").upper()
             highest = int(review.get("highest_target_reached") or 0)
+            terminal = bool(review.get("terminal"))
             horizon = str(item.get("horizon") or item.get("card_type") or "UNKNOWN").upper()
             engine = str(row["engine_id"] or item.get("engine_id") or item.get("engine") or "UNKNOWN")
             try:
@@ -299,9 +300,9 @@ def get_workspace_agent_signal_performance() -> dict[str, Any]:
                 target["tp2"] += int(highest >= 2)
                 target["tp3"] += int(highest >= 3)
                 target["sl"] += int(status == "STOP_LOSS" or status.startswith("STOP_AFTER_TP"))
-                if status.startswith("TP") and ("REACHED" in status or "HIT" in status):
+                if terminal and status.startswith("TP") and ("REACHED" in status or "HIT" in status):
                     target["wins"] += 1
-                elif status == "STOP_LOSS":
+                elif terminal and status == "STOP_LOSS":
                     target["losses"] += 1
                 elif status.startswith("STOP_AFTER_TP"):
                     # Partial target(s) were reached before the stop; keep separate
