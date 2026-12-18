@@ -1,6 +1,7 @@
 import importlib.util
-import unittest
+import unittest,sys
 from pathlib import Path
+sys.path.insert(0,str(Path(__file__).parents[1]/"scripts"))
 SCRIPT=Path(__file__).parents[1]/"scripts"/"workspace_indicator_sweep.py"
 spec=importlib.util.spec_from_file_location("sweep",SCRIPT)
 sweep=importlib.util.module_from_spec(spec);spec.loader.exec_module(sweep)
