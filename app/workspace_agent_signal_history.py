@@ -264,7 +264,7 @@ def get_workspace_agent_signal_performance() -> dict[str, Any]:
             "WHERE workspace_project_id=? AND source='WORKSPACE_AGENT' AND performance_eligible=1",
             (WORKSPACE_PROJECT_ID,),
         ).fetchall()
-        totals = {"total": 0, "wins": 0, "losses": 0, "pending": 0, "ambiguous": 0,
+        totals = {"total": 0, "wins": 0, "losses": 0, "pending": 0, "expired": 0, "ambiguous": 0, "partial_stop": 0,
                   "tp1": 0, "tp2": 0, "tp3": 0, "sl": 0}
         by_horizon: dict[str, dict] = {}
         by_engine: dict[str, dict] = {}
@@ -310,12 +310,14 @@ def get_workspace_agent_signal_performance() -> dict[str, Any]:
                 elif terminal and status == "STOP_LOSS":
                     target["losses"] += 1
                 elif status.startswith("STOP_AFTER_TP"):
-                    # Partial target(s) were reached before the stop; keep separate
-                    # from a clean full win/loss until a position-sizing policy exists.
-                    target["pending"] += 1
+                    # Partial target(s) were reached before the stop; do not call it
+                    # a clean win/loss without a validated partial-close policy.
+                    target["partial_stop"] += 1
                 elif status == "AMBIGUOUS_SAME_CANDLE":
                     target["pending"] += 1
-                    target["ambiguous"] = target.get("ambiguous", 0) + 1
+                    target["ambiguous"] += 1
+                elif status == "EXPIRED":
+                    target["expired"] += 1
                 else:
                     target["pending"] += 1
             r = review.get("realized_r_multiple")
