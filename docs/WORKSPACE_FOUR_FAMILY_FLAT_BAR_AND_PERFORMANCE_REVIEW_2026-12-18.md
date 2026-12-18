@@ -76,7 +76,7 @@ A dedicated experiment completed in [CI run 50366566789](https://github.com/yahe
 | GBPUSD | Exclude flat | 50,074 | -1.073 | -1.259 | -3.400 | +0.852 | 0 |
 | GBPUSD | Retain flat | 59,352 | -0.801 | -1.959 | +0.476 | +0.455 | 0 |
 
-The table reports each family’s best mean fold expectancy from the baseline experiment; positive averages still failed at least one fold. The treatment changes the apparent expectancy materially, but neither version produces a candidate positive across all folds. The comparison must be interpreted as sensitivity, not proof that either treatment is correct.
+The table reports each family’s best mean fold expectancy from the initial sensitivity run (SCALP M15, SWING H1, MULTI_DAY H4, reversal H1); positive averages still failed at least one fold. A corrected multi-timeframe grid now tests SWING and MULTI_DAY at H4/D1 and reversal at H1/H4; its full rerun is tracked separately. The treatment changes the apparent expectancy materially, but neither version produces a candidate positive across all folds. The comparison must be interpreted as sensitivity, not proof that either treatment is correct.
 
 ## 6. Important limitations still open
 - No verified native M1/M5 source: genuine scalp performance is untested.
