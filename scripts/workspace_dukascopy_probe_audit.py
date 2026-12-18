@@ -119,7 +119,8 @@ def main():
             bid=side_rows["bid"][stamp];ask=side_rows["ask"][stamp]
             if ask["open"]<bid["open"] or ask["close"]<bid["close"]:crossed+=1
             spreads.append((ask["close"]-bid["close"])/pip)
-        cross_source={side:compare_with_repository_m15(symbol,side,raw_side_rows[side],pip) for side in SIDES}\n        report["symbols"][symbol]={"bid":sides["bid"],"ask":sides["ask"],"repository_m15_comparison":cross_source,
+        cross_source={side:compare_with_repository_m15(symbol,side,raw_side_rows[side],pip) for side in SIDES}
+        report["symbols"][symbol]={"bid":sides["bid"],"ask":sides["ask"],"repository_m15_comparison":cross_source,
           "matched_timestamps":len(common),"unmatched_bid":len(side_rows["bid"])-len(common),
           "unmatched_ask":len(side_rows["ask"])-len(common),"crossed_open_or_close":crossed,
           "median_close_spread_pips":__import__("statistics").median(spreads) if spreads else None,
