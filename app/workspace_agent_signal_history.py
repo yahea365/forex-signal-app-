@@ -95,6 +95,104 @@ def _performance_eligible(candidate: dict, card: dict) -> bool:
     )
 
 
+
+def _merge_review(existing: dict[str, Any], incoming: dict[str, Any]) -> dict[str, Any]:
+    """Merge quote and candle reviews without allowing a weaker proxy to erase touches."""
+    old_method = str(existing.get("method") or "").upper()
+    new_method = str(incoming.get("method") or "").upper()
+    if old_method != "LIVE_BID_ASK_QUOTE" and new_method != "LIVE_BID_ASK_QUOTE":
+        return incoming
+
+    def highest(item: dict[str, Any]) -> int:
+        values = []
+        try:
+            values.append(int(item.get("highest_target_reached") or 0))
+        except (TypeError, ValueError, OverflowError):
+            pass
+        status = str(item.get("status") or "").upper()
+        for candidate in (status,):
+            if candidate.startswith("TP") and candidate[2:3] in {"1", "2", "3"}:
+                values.append(int(candidate[2]))
+            if candidate.startswith("STOP_AFTER_TP") and candidate[len("STOP_AFTER_TP"):len("STOP_AFTER_TP")+1] in {"1", "2", "3"}:
+                values.append(int(candidate[len("STOP_AFTER_TP")]))
+        touched = item.get("targets_touched")
+        if isinstance(touched, list):
+            for value in touched:
+                try:
+                    number = int(value)
+                    if 1 <= number <= 3:
+                        values.append(number)
+                except (TypeError, ValueError, OverflowError):
+                    continue
+        return max(0, min(3, max(values or [0])))
+
+    old_high = highest(existing)
+    new_high = highest(incoming)
+    high = max(old_high, new_high)
+    stop_hit = (
+        existing.get("stop_loss_touched") is True
+        or incoming.get("stop_loss_touched") is True
+        or str(existing.get("status") or "").upper() == "STOP_LOSS"
+        or str(incoming.get("status") or "").upper() == "STOP_LOSS"
+        or str(existing.get("status") or "").upper().startswith("STOP_AFTER_TP")
+        or str(incoming.get("status") or "").upper().startswith("STOP_AFTER_TP")
+    )
+    old_status = str(existing.get("status") or "").upper()
+    new_status = str(incoming.get("status") or "").upper()
+    expired = old_status == "EXPIRED" or new_status == "EXPIRED"
+    if expired:
+        status = "EXPIRED"
+    elif stop_hit:
+        status = "STOP_AFTER_TP" + str(high) if high else "STOP_LOSS"
+    elif high >= 3:
+        status = "TP3_REACHED"
+    elif high:
+        status = "TP" + str(high) + "_REACHED"
+    else:
+        status = new_status or old_status or "OPEN"
+
+    touched = set(range(1, high + 1))
+    for item in (existing, incoming):
+        values = item.get("targets_touched")
+        if isinstance(values, list):
+            for value in values:
+                try:
+                    number = int(value)
+                    if 1 <= number <= 3:
+                        touched.add(number)
+                except (TypeError, ValueError, OverflowError):
+                    continue
+
+    sequence = []
+    seen = set()
+    for item in (existing, incoming):
+        events = item.get("event_sequence")
+        if not isinstance(events, list):
+            continue
+        for event in events:
+            if not isinstance(event, dict):
+                continue
+            key = (str(event.get("event") or event.get("type") or ""),
+                   str(event.get("target") or ""), str(event.get("timestamp_ms") or event.get("ts_ms") or ""))
+            if key not in seen:
+                seen.add(key)
+                sequence.append(event)
+
+    live = incoming if new_method == "LIVE_BID_ASK_QUOTE" else existing
+    merged = {**existing, **incoming, **live}
+    merged.update({
+        "status": status,
+        "highest_target_reached": high,
+        "targets_touched": sorted(touched),
+        "stop_loss_touched": stop_hit,
+        "terminal": bool(expired or stop_hit or high >= 3),
+        "method": "LIVE_BID_ASK_QUOTE",
+        "event_sequence": sequence[-24:],
+        "execution_result_confirmed": False,
+    })
+    return merged
+
+
 def record_workspace_agent_signals(payload: dict[str, Any]) -> dict[str, int]:
     """Upsert only Workspace-authored card candidates; core feed is never admitted."""
     if not isinstance(payload, dict):
@@ -229,9 +327,16 @@ def record_workspace_agent_signals(payload: dict[str, Any]) -> dict[str, int]:
                 ).fetchone()
                 if row is None:
                     continue
+                try:
+                    existing_review = json.loads(row["review_json"] or "{}")
+                except (TypeError, ValueError):
+                    existing_review = {}
+                if not isinstance(existing_review, dict):
+                    existing_review = {}
+                merged_review = _merge_review(existing_review, review)
                 db.execute(
                     "UPDATE workspace_agent_signal_history SET review_json=?,updated_at_ms=? WHERE signal_id=? AND source='WORKSPACE_AGENT' AND workspace_project_id=?",
-                    (json.dumps(review, ensure_ascii=False, separators=(",", ":")), now, sid, WORKSPACE_PROJECT_ID),
+                    (json.dumps(merged_review, ensure_ascii=False, separators=(",", ":")), now, sid, WORKSPACE_PROJECT_ID),
                 )
 
         # Archive is a presentation transition only; it never stops outcome review.
@@ -247,6 +352,229 @@ def record_workspace_agent_signals(payload: dict[str, Any]) -> dict[str, int]:
             "excluded_core_signals": len(payload.get("active_signals", [])) if isinstance(payload.get("active_signals"), list) else 0,
             "execution_enabled": False}
 
+
+
+def _quote_timestamp_ms(quote: dict[str, Any], now_ms: int) -> tuple[int | None, int | None]:
+    """Return provider quote timestamp and age; never treat an undated quote as fresh."""
+    from datetime import datetime
+    for key in ("timestamp_ms", "ts_ms", "time_ms", "updated_at_ms", "timestamp", "ts", "time"):
+        value = quote.get(key)
+        if value in (None, ""):
+            continue
+        try:
+            if isinstance(value, str) and ("T" in value or "-" in value):
+                parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                stamp = int(parsed.timestamp() * 1000)
+            else:
+                stamp = int(float(value))
+                if stamp < 10**12:
+                    stamp *= 1000
+            if stamp > 0:
+                return stamp, max(0, now_ms - stamp)
+        except (TypeError, ValueError, OverflowError):
+            continue
+    try:
+        age = float(quote.get("data_age_seconds"))
+        if age >= 0 and age < float("inf"):
+            age_ms = int(age * 1000)
+            return now_ms - age_ms, age_ms
+    except (TypeError, ValueError, OverflowError):
+        pass
+    return None, None
+
+
+def review_workspace_signals_live(
+    quotes: dict[str, Any], now_ms: int | None = None, max_age_ms: int | None = None,
+) -> dict[str, int]:
+    """Update Workspace-only TP/SL touches from fresh executable-side Bid/Ask quotes.
+
+    BUY exits are evaluated on Bid; SELL exits are evaluated on Ask. Missing,
+    malformed, or stale quotes are ignored and never converted into a no-touch.
+    This is a quote-touch audit, not proof of broker fills or monetary P/L.
+    """
+    now = int(now_ms or time.time() * 1000)
+    if max_age_ms is None:
+        try:
+            max_age_ms = max(5_000, min(180_000, int(os.environ.get("ELIA_SIGNAL_REVIEW_MAX_QUOTE_AGE_MS", "90000"))))
+        except (TypeError, ValueError, OverflowError):
+            max_age_ms = 90_000
+    if not isinstance(quotes, dict):
+        return {"reviewed": 0, "stale_or_invalid": 0, "execution_enabled": False}
+
+    db = _connect()
+    reviewed = stale = 0
+    try:
+        rows = db.execute(
+            "SELECT signal_id,symbol,direction,generated_at_ms,payload_json,review_json "
+            "FROM workspace_agent_signal_history WHERE source='WORKSPACE_AGENT' "
+            "AND workspace_project_id=?",
+            (WORKSPACE_PROJECT_ID,),
+        ).fetchall()
+        for row in rows:
+            symbol = str(row["symbol"] or "").upper()
+            quote = quotes.get(symbol)
+            if not isinstance(quote, dict):
+                continue
+            try:
+                bid, ask = float(quote.get("bid")), float(quote.get("ask"))
+            except (TypeError, ValueError, OverflowError):
+                stale += 1
+                continue
+            if not (0 < bid <= ask and bid < float("inf") and ask < float("inf")):
+                stale += 1
+                continue
+            quote_ts, quote_age = _quote_timestamp_ms(quote, now)
+            if quote_ts is None or quote_age is None or quote_age > max_age_ms or quote_ts > now + 5_000:
+                stale += 1
+                continue
+
+            try:
+                payload = json.loads(row["payload_json"] or "{}")
+                review = json.loads(row["review_json"] or "{}")
+            except (TypeError, ValueError):
+                stale += 1
+                continue
+            if not isinstance(payload, dict) or not isinstance(review, dict):
+                stale += 1
+                continue
+            previous_status = str(review.get("status") or "").upper()
+            # TP1/TP2 are milestones, not terminal states: keep following the
+            # signal until TP3, SL, or its explicit expiry is reached.
+            if (review.get("terminal") is True and
+                    (previous_status == "TP3_REACHED" or previous_status == "STOP_LOSS"
+                     or previous_status.startswith("STOP_AFTER_TP") or previous_status == "EXPIRED")):
+                continue
+            if quote_ts < int(row["generated_at_ms"] or 0):
+                stale += 1
+                continue
+            try:
+                expires_minutes = float(payload.get("expires_minutes") or 0)
+            except (TypeError, ValueError, OverflowError):
+                expires_minutes = 0
+            expiry_ms = (int(row["generated_at_ms"]) + int(expires_minutes * 60_000)
+                         if expires_minutes > 0 else None)
+            if expiry_ms is not None and quote_ts > expiry_ms:
+                try:
+                    expiry_highest = max(0, min(3, int(review.get("highest_target_reached") or 0)))
+                except (TypeError, ValueError, OverflowError):
+                    expiry_highest = 0
+                expired_review = {
+                    **review, "status": "EXPIRED", "terminal": True,
+                    "highest_target_reached": expiry_highest,
+                    "stop_loss_touched": review.get("stop_loss_touched") is True,
+                    "method": "LIVE_BID_ASK_QUOTE", "quote_timestamp_ms": quote_ts,
+                    "quote_age_ms": quote_age, "updated_at_ms": now,
+                    "execution_result_confirmed": False,
+                    "note": "مهلت سیگنال پیش از این مظنه پایان یافته است؛ لمس‌های قبلی حفظ شده‌اند.",
+                }
+                db.execute(
+                    "UPDATE workspace_agent_signal_history SET review_json=?,updated_at_ms=? "
+                    "WHERE signal_id=? AND source='WORKSPACE_AGENT' AND workspace_project_id=?",
+                    (json.dumps(expired_review, ensure_ascii=False, separators=(",", ":")),
+                     now, row["signal_id"], WORKSPACE_PROJECT_ID),
+                )
+                reviewed += 1
+                continue
+            direction = str(row["direction"] or "").upper()
+            if direction not in {"BUY", "SELL"}:
+                continue
+            # A BUY is closed on Bid; a SELL is closed on Ask.
+            exit_side = "BID" if direction == "BUY" else "ASK"
+            price = bid if direction == "BUY" else ask
+            try:
+                entry = float(payload.get("entry"))
+                stop = float(payload.get("stop_loss"))
+                targets = [float(x.get("price") if isinstance(x, dict) else x)
+                           for x in (payload.get("take_profits") or [])[:3]]
+            except (TypeError, ValueError, OverflowError):
+                stale += 1
+                continue
+            if entry <= 0 or stop <= 0 or not targets:
+                stale += 1
+                continue
+            valid_levels = (
+                stop < entry and all(x > entry for x in targets) if direction == "BUY"
+                else stop > entry and all(x < entry for x in targets)
+            )
+            if not valid_levels:
+                stale += 1
+                continue
+
+            touched = set()
+            raw_touched = review.get("targets_touched")
+            if isinstance(raw_touched, list):
+                touched.update(int(x) for x in raw_touched
+                               if str(x).isdigit() and 1 <= int(x) <= 3)
+            try:
+                previous_highest = max(0, min(3, int(review.get("highest_target_reached") or 0)))
+            except (TypeError, ValueError, OverflowError):
+                previous_highest = 0
+            touched.update(range(1, previous_highest + 1))
+            highest = max(touched, default=0)
+            events = list(review.get("event_sequence") or []) if isinstance(review.get("event_sequence"), list) else []
+            event_keys = set()
+            for event in events:
+                if not isinstance(event, dict):
+                    continue
+                try:
+                    event_keys.add((str(event.get("event")), int(event.get("target", 0) or 0)))
+                except (TypeError, ValueError, OverflowError):
+                    continue
+            for index, target in enumerate(targets, start=1):
+                hit = price >= target if direction == "BUY" else price <= target
+                if hit and index not in touched:
+                    touched.add(index)
+                    highest = max(highest, index)
+                    key = ("TP", index)
+                    if key not in event_keys:
+                        events.append({"event": "TP", "target": index, "timestamp_ms": quote_ts,
+                                       "price": price, "quote_side": exit_side})
+                        event_keys.add(key)
+
+            stop_hit = price <= stop if direction == "BUY" else price >= stop
+            stop_was_hit = review.get("stop_loss_touched") is True
+            if stop_hit and not stop_was_hit:
+                events.append({"event": "SL", "timestamp_ms": quote_ts,
+                               "price": price, "quote_side": exit_side})
+            stop_touched = stop_was_hit or stop_hit
+            if stop_touched:
+                status = "STOP_AFTER_TP" + str(highest) if highest else "STOP_LOSS"
+                terminal = True
+            elif highest >= 3:
+                status, terminal = "TP3_REACHED", True
+            elif highest:
+                status, terminal = "TP" + str(highest) + "_REACHED", False
+            else:
+                status, terminal = "OPEN", False
+
+            updated = {
+                **review,
+                "status": status,
+                "highest_target_reached": highest,
+                "targets_touched": sorted(touched),
+                "stop_loss_touched": stop_touched,
+                "terminal": terminal,
+                "method": "LIVE_BID_ASK_QUOTE",
+                "quote_timestamp_ms": quote_ts,
+                "quote_age_ms": quote_age,
+                "quote_side": exit_side,
+                "last_price": price,
+                "updated_at_ms": now,
+                "execution_result_confirmed": False,
+                "note": "لمس سطح با مظنه زنده سمت قابل‌بستن؛ به معنی اجرای سفارش یا سود قطعی بروکر نیست.",
+                "event_sequence": events[-24:],
+            }
+            db.execute(
+                "UPDATE workspace_agent_signal_history SET review_json=?,updated_at_ms=? "
+                "WHERE signal_id=? AND source='WORKSPACE_AGENT' AND workspace_project_id=?",
+                (json.dumps(updated, ensure_ascii=False, separators=(",", ":")),
+                 now, row["signal_id"], WORKSPACE_PROJECT_ID),
+            )
+            reviewed += 1
+        db.commit()
+    finally:
+        db.close()
+    return {"reviewed": reviewed, "stale_or_invalid": stale, "execution_enabled": False}
 
 def get_workspace_agent_signal_history(limit: int = 100, symbol: str | None = None) -> dict[str, Any]:
     limit = max(1, min(300, int(limit)))
