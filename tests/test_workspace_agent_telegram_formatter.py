@@ -34,7 +34,7 @@ def test_reversal_candidate_keeps_missing_prices_blank():
     })
     assert "REVERSAL" in message
     assert "نامزد پژوهشی نوع چهارم" in message
-    assert "<code>—</code>" in message
+    assert "<b>—</b>" in message
     assert "SELL" in message
 
 def test_dynamic_html_is_escaped_and_unknown_direction_is_not_sell():
