@@ -102,11 +102,11 @@ def signals(pairs,family,strategy,params):
    if (adxv[i] or 0)>=params.get("adx_min",25) and up>dn and uptrend:side=1
    elif (adxv[i] or 0)>=params.get("adx_min",25) and dn>up and downtrend:side=-1
   elif strategy=="PRICE_BREAKOUT":
-   hi=max(h[i-lookback:i]);ll=min(lo[i-lookback:i])
+   hi=max(h[i-look:i]);ll=min(lo[i-look:i])
    if c[i]>hi and uptrend:side=1
    elif c[i]<ll and downtrend:side=-1
   elif strategy=="FIB_PULLBACK":
-   hi=max(h[i-lookback:i]);ll=min(lo[i-lookback:i]);swing=hi-ll;f=params.get("fib",.618)
+   hi=max(h[i-look:i]);ll=min(lo[i-look:i]);swing=hi-ll;f=params.get("fib",.618)
    if swing>=3*atr[i] and uptrend and lo[i]<=hi-f*swing+.15*atr[i] and c[i]>hi-f*swing and c[i]>bid[i]["open"]:side=1
    elif swing>=3*atr[i] and downtrend and h[i]>=ll+f*swing-.15*atr[i] and c[i]<ll+f*swing and c[i]<bid[i]["open"]:side=-1
   elif strategy=="RSI_REVERSAL":
