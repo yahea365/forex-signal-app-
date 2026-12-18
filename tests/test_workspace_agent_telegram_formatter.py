@@ -15,7 +15,7 @@ def test_standard_colored_signal_card(direction, icon):
         "entry": 1.07296, "take_profits": [1.07328, 1.07359, 1.07390],
         "stop_loss": 1.07265, "execution_enabled": False,
     })
-    assert f"{icon} <b>EURUSD  {direction}</b>" in message
+    assert f"{icon} <b>EURUSD</b>  <b>{direction}</b>" in message
     assert "🟩 <b>TP1</b>" in message
     assert "🟢 <b>TP2</b>" in message
     assert "💚 <b>TP3</b>" in message
