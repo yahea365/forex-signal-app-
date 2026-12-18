@@ -570,7 +570,7 @@ class ModelPredictRequest(BaseModel):
 def eight_core_analysis(request: SnapshotRequest) -> dict[str, Any]:
     """Run the copied eight-core signal/research stack in this isolated service.
 
-    It consumes the same audited snapshot contract as ELIA TRADE, but remains
+    It consumes the same audited market snapshot contract as ELIA QUANT, but remains
     research-only here: no broker access, no orders, and no production writes.
     """
     try:
@@ -590,7 +590,7 @@ def eight_core_analysis(request: SnapshotRequest) -> dict[str, Any]:
 
 @app.get("/api/quant/market-data")
 def quant_market_data() -> dict[str, Any]:
-    """Fetch a fresh read-only mirror of ELIA TRADE market data for this session."""
+    """Return the latest validated read-only ELIA QUANT market-data snapshot."""
     result = build_readonly_snapshot()
     if result.get("state") in ("NOT_CONFIGURED", "INVALID_CONFIGURATION"):
         raise HTTPException(status_code=503, detail=result.get("reason", "منبع داده تنظیم نشده است."))
