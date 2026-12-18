@@ -122,7 +122,7 @@ jobs:
           mkdir -p ./dukascopy-probe
           for symbol in eurusd gbpusd usdjpy; do
             for side in bid ask; do
-              dukascopy-node -i "$symbol" -from "$PROBE_DATE" -to "$PROBE_TO" -t m1 -f csv -v -p "$side" --directory ./dukascopy-probe --retries 3 --retry-on-empty --batch-pause 2000
+              dukascopy-node -i "$symbol" -from "$PROBE_DATE" -to "$PROBE_TO" -t m1 -f csv -v -p "$side" --directory ./dukascopy-probe --retries 3 --retry-on-empty --no-fail-after-retries --batch-pause 2000
             done
           done
       - name: Audit timestamps, OHLC, flat bars, volume and bid-ask spread
