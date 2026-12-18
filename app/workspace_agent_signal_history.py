@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 WORKSPACE_PROJECT_ID = os.environ.get("ELIA_WORKSPACE_PROJECT_ID", "ELIA_WORKSPACE_AGENT").strip() or "ELIA_WORKSPACE_AGENT"
-ARCHIVE_AFTER_MS = 180_000
+ARCHIVE_AFTER_MS = 300_000
 _ALLOWED_SYMBOLS = {"EURUSD", "GBPUSD", "USDJPY"}
 
 
@@ -126,7 +126,7 @@ def record_workspace_agent_signals(payload: dict[str, Any]) -> dict[str, int]:
             "horizon": candidate.get("horizon") or card.get("card_type"),
             "card_type": str(card.get("card_type") or candidate.get("horizon") or "").upper(),
             "engine_id": str(candidate.get("engine_id") or candidate.get("engine") or card.get("card_type") or ""),
-            "generated_at_ms": _to_ms(candidate.get("generated_at_ms") or candidate.get("source_candle_ts"), generated),
+            "generated_at_ms": _to_ms(candidate.get("generated_at_ms") or candidate.get("signal_created_ms") or candidate.get("created_ms") or card.get("generated_at_ms"), generated),
             "workspace_project_id": WORKSPACE_PROJECT_ID,
             "source": "WORKSPACE_AGENT",
             "evidence_state": str(card.get("evidence_state") or "RESEARCH_ONLY"),
