@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""Second-stage isolated indicator and price-action sweep; never touches live Workspace."""
+import json, statistics, hashlib
+from pathlib import Path
+import workspace_four_family_lab as lab
+
+ROOT=Path(__file__).resolve().parents[1]
+OUT=ROOT/"research-artifacts"/"indicator_sweep_report.json"
+
+def sma(v,n):
+ out=[None]*len(v)
+ for i in range(n-1,len(v)):out[i]=sum(v[i-n+1:i+1])/n
+ return out
+
+def std(v,n):
+ out=[None]*len(v)
+ for i in range(n-1,len(v)):
+  m=sum(v[i-n+1:i+1])/n
+  out[i]=(sum((x-m)**2 for x in v[i-n+1:i+1])/n)**.5
+ return out
+
+def macd(v,fast=12,slow=26,signal=9):
+ a=lab.ema(v,fast);b=lab.ema(v,slow)
+ line=[None if x is None or y is None else x-y for x,y in zip(a,b)]
+ valid=[x for x in line if x is not None]
+ # align EMA signal to non-null MACD segment
+ sig=[None]*len(v)
+ if valid:
+  ss=lab.ema(valid,signal);j=0
+  for i,x in enumerate(line):
+   if x is not None:sig[i]=ss[j];j+=1
+ return line,sig
+
+def adx(rows,n=14):
+ h=[x["high"] for x in rows];l=[x["low"] for x in rows];c=[x["close"] for x in rows]
+ plus=[0.0]*len(rows);minus=[0.0]*len(rows);tr=[0.0]*len(rows)
+ for i in range(1,len(rows)):
+  up=h[i]-h[i-1];dn=l[i-1]-l[i]
+  plus[i]=up if up>dn and up>0 else 0
+  minus[i]=dn if dn>up and dn>0 else 0
+  tr[i]=max(h[i]-l[i],abs(h[i]-c[i-1]),abs(l[i]-c[i-1]))
+ def roll(v):
+  o=[None]*len(v)
+  for i in range(n,len(v)):
+   o[i]=sum(v[i-n+1:i+1])
+  return o
+ trn=roll(tr);pn=roll(plus);mn=roll(minus);dx=[None]*len(rows)
+ for i in range(len(rows)):
+  if trn[i] and trn[i]>0:
+   p=100*pn[i]/trn[i];m=100*mn[i]/trn[i]
+   dx[i]=100*abs(p-m)/(p+m) if p+m else 0
+ out=[None]*len(rows)
+ for i in range(2*n,len(rows)):
+  vals=[x for x in dx[i-n+1:i+1] if x is not None]
+  if len(vals)==n:out[i]=sum(vals)/n
+ return out
+
+def stochastic(rows,n=14,smooth=3):
+ k=[None]*len(rows);d=[None]*len(rows)
+ for i in range(n-1,len(rows)):
+  hh=max(x["high"] for x in rows[i-n+1:i+1]);ll=min(x["low"] for x in rows[i-n+1:i+1])
+  k[i]=50 if hh==ll else 100*(rows[i]["close"]-ll)/(hh-ll)
+ for i in range(n+smooth-2,len(rows)):
+  vals=k[i-smooth+1:i+1]
+  if all(x is not None for x in vals):d[i]=sum(vals)/smooth
+ return k,d
+
+def signals(pairs,family,strategy,params):
+ bid=[x[0] for x in pairs];ask=[x[1] for x in pairs];c=[x["close"] for x in bid]
+ h=[x["high"] for x in bid];lo=[x["low"] for x in bid]
+ n=len(c);sig=[0]*n;atr=lab.atr(bid,14)
+ ef=lab.ema(c,params.get("fast",9));es=lab.ema(c,params.get("slow",21));trend=lab.ema(c,params.get("trend",200))
+ rr=lab.rsi(c,14);ml,ms=macd(c);adxv=adx(bid);sk,sd=stochastic(bid)
+ mid=sma(c,20);dev=std(c,20);upper=[None if m is None or z is None else m+2*z for m,z in zip(mid,dev)];lower=[None if m is None or z is None else m-2*z for m,z in zip(mid,dev)]
+ look=params.get("lookback",20);rlo=params.get("rsi_low",30);rhi=params.get("rsi_high",70)
+ for i in range(205,n-1):
+  if atr[i] is None or atr[i]<=0 or rr[i] is None:continue
+  side=0;uptrend=trend[i] is not None and c[i]>trend[i];downtrend=trend[i] is not None and c[i]<trend[i]
+  if strategy=="EMA_CROSS":
+   if ef[i]>es[i] and ef[i-1]<=es[i-1] and (uptrend or family=="SCALP"):side=1
+   elif ef[i]<es[i] and ef[i-1]>=es[i-1] and (downtrend or family=="SCALP"):side=-1
+  elif strategy=="EMA_PULLBACK":
+   if ef[i]>es[i] and c[i]>trend[i] and lo[i]<=ef[i]+.2*atr[i] and c[i]>ef[i] and rr[i]>45:side=1
+   elif ef[i]<es[i] and c[i]<trend[i] and h[i]>=ef[i]-.2*atr[i] and c[i]<ef[i] and rr[i]<55:side=-1
+  elif strategy=="BB_MEAN_REVERT":
+   if c[i]<=lower[i] and rr[i]<rlo and c[i]>bid[i]["open"]:side=1
+   elif c[i]>=upper[i] and rr[i]>rhi and c[i]<bid[i]["open"]:side=-1
+  elif strategy=="BB_SQUEEZE_BREAK":
+   width=(upper[i]-lower[i])/mid[i] if mid[i] else 1
+   prevwidth=(upper[i-1]-lower[i-1])/mid[i-1] if mid[i-1] else 1
+   if width<params.get("squeeze",.012) and prevwidth>=width and c[i]>upper[i]:side=1
+   elif width<params.get("squeeze",.012) and prevwidth>=width and c[i]<lower[i]:side=-1
+  elif strategy=="MACD_TREND":
+   if ml[i] is not None and ms[i] is not None and ml[i]>ms[i] and ml[i-1] is not None and ms[i-1] is not None and ml[i-1]<=ms[i-1] and uptrend and (adxv[i] or 0)>=params.get("adx_min",20):side=1
+   elif ml[i] is not None and ms[i] is not None and ml[i]<ms[i] and ml[i-1] is not None and ms[i-1] is not None and ml[i-1]>=ms[i-1] and downtrend and (adxv[i] or 0)>=params.get("adx_min",20):side=-1
+  elif strategy=="STOCH_TREND":
+   if sk[i] is not None and sd[i] is not None and sk[i-1] is not None and sd[i-1] is not None and sk[i]>sd[i] and sk[i-1]<=sd[i-1] and sk[i]<25 and uptrend:side=1
+   elif sk[i] is not None and sd[i] is not None and sk[i-1] is not None and sd[i-1] is not None and sk[i]<sd[i] and sk[i-1]>=sd[i-1] and sk[i]>75 and downtrend:side=-1
+  elif strategy=="ADX_DI_TREND":
+   # DI direction from recent high/low directional expansion, ADX acts only as strength gate.
+   up=sum(max(0,h[j]-h[j-1]) for j in range(i-13,i+1));dn=sum(max(0,lo[j-1]-lo[j]) for j in range(i-13,i+1))
+   if (adxv[i] or 0)>=params.get("adx_min",25) and up>dn and uptrend:side=1
+   elif (adxv[i] or 0)>=params.get("adx_min",25) and dn>up and downtrend:side=-1
+  elif strategy=="PRICE_BREAKOUT":
+   hi=max(h[i-lookback:i]);ll=min(lo[i-lookback:i])
+   if c[i]>hi and uptrend:side=1
+   elif c[i]<ll and downtrend:side=-1
+  elif strategy=="FIB_PULLBACK":
+   hi=max(h[i-lookback:i]);ll=min(lo[i-lookback:i]);swing=hi-ll;f=params.get("fib",.618)
+   if swing>=3*atr[i] and uptrend and lo[i]<=hi-f*swing+.15*atr[i] and c[i]>hi-f*swing and c[i]>bid[i]["open"]:side=1
+   elif swing>=3*atr[i] and downtrend and h[i]>=ll+f*swing-.15*atr[i] and c[i]<ll+f*swing and c[i]<bid[i]["open"]:side=-1
+  elif strategy=="RSI_REVERSAL":
+   if rr[i]<=rlo and c[i]>bid[i]["open"] and c[i]>c[i-1]:side=1
+   elif rr[i]>=rhi and c[i]<bid[i]["open"] and c[i]<c[i-1]:side=-1
+  sig[i]=side
+ return sig,atr
+
+def run():
+ report={"research_only":True,"execution_enabled":False,"stage":"indicator-price-action-sweep","strategies":[],
+ "methodology":"Signals use completed bars only and are entered next bar open; Bid/Ask execution spread embedded; costs are sensitivity assumptions; same-bar SL/TP worst-case stop-first; chronological walk-forward; no live signal or order side effects."}
+ grids={
+ "SCALP":["EMA_CROSS","BB_MEAN_REVERT","BB_SQUEEZE_BREAK","STOCH_TREND","RSI_REVERSAL"],
+ "SWING":["EMA_PULLBACK","MACD_TREND","STOCH_TREND","ADX_DI_TREND","FIB_PULLBACK","PRICE_BREAKOUT"],
+ "MULTI_DAY":["MACD_TREND","ADX_DI_TREND","EMA_PULLBACK","PRICE_BREAKOUT","FIB_PULLBACK"],
+ "FUTURE_TURNING_POINT":["BB_MEAN_REVERT","RSI_REVERSAL","FIB_PULLBACK","STOCH_TREND"]}
+ params=[{"fast":9,"slow":21,"trend":200,"rsi_low":30,"rsi_high":70,"lookback":20,"fib":.618,"hold":4,"sl":1.2,"rr":1.5},
+ {"fast":5,"slow":20,"trend":200,"rsi_low":25,"rsi_high":75,"lookback":30,"fib":.5,"hold":8,"sl":1.5,"rr":1.8},
+ {"fast":12,"slow":26,"trend":150,"rsi_low":35,"rsi_high":65,"lookback":50,"fib":.382,"hold":16,"sl":1.8,"rr":2.0}]
+ for sym,(bf,af,pip) in lab.PAIRS.items():
+  pairs=lab.align(lab.read_csv(lab.HISTORY/bf),lab.read_csv(lab.HISTORY/af))
+  for fam,strategies in grids.items():
+   tf={"SCALP":"M15","SWING":"H1","MULTI_DAY":"H4","FUTURE_TURNING_POINT":"H1"}[fam]
+   data=lab.resample(pairs,tf)
+   for strat in strategies:
+    for pi,p in enumerate(params):
+     sig,aa=signals(data,fam,strat,p)
+     for cost in lab.COST_CASES:
+      folds=[];n=len(data);warm=int(n*.2);fold=max(1,int(n*.2))
+      for fi in range(3):
+       st=warm+fi*fold;en=min(n,warm+(fi+1)*fold)
+       ts=lab.simulate(data,sig,aa,pip,cost,p["hold"],p["sl"],p["rr"],st,en,3.0)
+       folds.append(lab.metrics(ts))
+      vals=[x["expectancy_pips"] for x in folds if x["expectancy_pips"] is not None]
+      report["strategies"].append({"symbol":sym,"family":fam,"timeframe":tf,"strategy":strat,"param_id":f"P{pi+1}","params":p,"cost":cost["name"],"folds":folds,"trades":sum(x["trades"] for x in folds),"mean_walk_forward_expectancy":statistics.mean(vals) if vals else None,"status":"RESEARCH_ONLY"})
+ report["summary"]={"count":len(report["strategies"]),"candidate_positive_all_folds":sum(1 for x in report["strategies"] if x["trades"]>=30 and x["mean_walk_forward_expectancy"] is not None and all((f["expectancy_pips"] or 0)>0 and f["trades"]>=5 for f in x["folds"])),"holdout_used":False}
+ report["limitations"]=["Available source history is M15 only; SCALP cannot be honestly tested on M1/M5. Higher bars are resampled only from complete M15 intervals.","Source provider provenance and 15.6% flat-bar rate require audit.","No verified USDJPY, DXY, news timestamps, real broker commission/slippage/swap, latency or tick-volume data.","Indicator grid is exploratory and subject to multiple-testing; no operational deployment or live execution allowed."]
+ payload=json.dumps(report,ensure_ascii=False,indent=2);report["sha256"]=hashlib.sha256(payload.encode()).hexdigest()
+ OUT.parent.mkdir(exist_ok=True);OUT.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
+ print(json.dumps(report["summary"]|{"file":str(OUT),"sha256":report["sha256"]},indent=2))
+if __name__=="__main__":run()
