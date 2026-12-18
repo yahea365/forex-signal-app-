@@ -87,9 +87,10 @@ def signal_series(family,pairs,fast=12,slow=26,rsi_low=30,rsi_high=70,lookback=2
    if c[i]>max(h[i-lookback:i]) and ef[i]>es[i]:side=1
    elif c[i]<min(l[i-lookback:i]) and ef[i]<es[i]:side=-1
   elif family=="FUTURE_TURNING_POINT":
-   hi=max(h[i-lookback:i]);lo=min(l[i-lookback:i])
-   if rr[i]<=rsi_low and c[i]>bid[i]["open"] and l[i]<=lo+fib*aa[i]:side=1
-   elif rr[i]>=rsi_high and c[i]<bid[i]["open"] and h[i]>=hi-fib*aa[i]:side=-1
+   hi=max(h[i-lookback:i]);lo=min(l[i-lookback:i]);swing=hi-lo
+   fib_buy=hi-fib*swing;fib_sell=lo+fib*swing
+   if swing>=3*aa[i] and rr[i]<=rsi_low and l[i]<=fib_buy+.10*aa[i] and c[i]>fib_buy and c[i]>bid[i]["open"]:side=1
+   elif swing>=3*aa[i] and rr[i]>=rsi_high and h[i]>=fib_sell-.10*aa[i] and c[i]<fib_sell and c[i]<bid[i]["open"]:side=-1
   sig[i]=side
  return sig,aa
 def simulate(pairs,signals,atrs,pip,cost,hold_bars,sl_atr,rr_multiple,start,end,max_entry_spread_pips=None):
@@ -133,14 +134,16 @@ def experiment(sym,pairs,pip,tf,family):
   for cost in COST_CASES:
    for spread_cap in (1.5,3.0,None):
     fs=[]
-   for fi in range(3):
+    for fi in range(3):
      st=warm+fi*fold;en=min(n,warm+(fi+1)*fold)
      fs.append(metrics(simulate(pairs,sig,aa,pip,cost,cfg["hold"],cfg["sl"],cfg["rr"],st,en,spread_cap)))
     valid=[x["expectancy_pips"] for x in fs if x["expectancy_pips"] is not None]
     rows.append({"symbol":sym,"family":family,"timeframe":tf,"config_id":f"C{ci+1}","config":cfg,
-     "cost_case":cost["name"],"max_entry_spread_pips":spread_cap,"folds":fs,"walk_forward_expectancy_pips":statistics.mean(valid) if valid else None,
+     "cost_case":cost["name"],"max_entry_spread_pips":spread_cap,"folds":fs,
+     "walk_forward_expectancy_pips":statistics.mean(valid) if valid else None,
      "walk_forward_trades":sum(x["trades"] for x in fs)})
- eligible=[x for x in rows if x["walk_forward_trades"]>=30 and x["walk_forward_expectancy_pips"] is not None and all((f["expectancy_pips"] or 0)>0 and f["trades"]>=5 for f in x["folds"])]
+ eligible=[x for x in rows if x["walk_forward_trades"]>=30 and x["walk_forward_expectancy_pips"] is not None
+           and all((f["expectancy_pips"] or 0)>0 and f["trades"]>=5 for f in x["folds"])]
  eligible.sort(key=lambda x:(x["walk_forward_expectancy_pips"],x["walk_forward_trades"]),reverse=True)
  for x in rows:x["candidate_status"]="SHORTLIST" if x in eligible[:1] else "REJECT_OR_INSUFFICIENT"
  return rows
