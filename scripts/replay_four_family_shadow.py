@@ -22,7 +22,9 @@ for import_path in (str(REPO_ROOT), str(SCRIPT_DIR)):
         sys.path.insert(0, import_path)
 
 from replay_eu_gu_overlay import Bar, load_csv, join_bid_ask
-from app.quant_lab.market_structure_shadow import analyze_market_structure_shadow
+from app.quant_lab.market_structure_shadow import (
+    _candidate_review, _opportunity_scan, _timeframe_analysis,
+)
 
 M15_MS = 15 * 60_000
 TIMEFRAME_MS = {"H1": 60 * 60_000, "H4": 4 * 60 * 60_000, "D1": 24 * 60 * 60_000}
@@ -177,10 +179,12 @@ def replay_symbol(symbol: str, bid_path: Path, ask_path: Path) -> dict:
     right_censored = defaultdict(int)
     next_allowed: dict[tuple[str, str], int] = {}
     raw_events = []
+    frame_cache = {"M5": _timeframe_analysis([])}
+    frame_cache_keys: dict[str, tuple[int, int | None]] = {}
 
     # M15-only data cannot substantiate the M5 input required by the live SCALP
     # generator; no M5 candles are fabricated and SCALP remains unavailable.
-    start = 0
+    # Cache higher-timeframe analysis until a newly completed bar arrives.
     for i in range(len(bid) - 2):
         current, current_ask = bid[i], ask[i]
         decision_time = current.time + M15_MS
@@ -190,15 +194,23 @@ def replay_symbol(symbol: str, bid_path: Path, ask_path: Path) -> dict:
         if next_bid.time - current.time != M15_MS:
             continue
 
-        frames = {"M15": _frame_dict(bid[max(0, i - 300):i + 1])}
+        m15_rows = bid[max(0, i - 300):i + 1]
+        m15_key = (len(m15_rows), m15_rows[-1].time if m15_rows else None)
+        if frame_cache_keys.get("M15") != m15_key:
+            frame_cache["M15"] = _timeframe_analysis(_frame_dict(m15_rows))
+            frame_cache_keys["M15"] = m15_key
+
         enough = True
         for tf in ("H1", "H4", "D1"):
-            end_times = derived_end[tf]
-            stop = bisect_right(end_times, decision_time)
+            stop = bisect_right(derived_end[tf], decision_time)
             rows = derived[tf][max(0, stop - 240):stop]
-            frames[tf] = _frame_dict(rows)
             if len(rows) < 20:
                 enough = False
+                continue
+            key = (stop, rows[-1].time if rows else None)
+            if frame_cache_keys.get(tf) != key:
+                frame_cache[tf] = _timeframe_analysis(_frame_dict(rows))
+                frame_cache_keys[tf] = key
         if not enough:
             continue
 
@@ -211,12 +223,13 @@ def replay_symbol(symbol: str, bid_path: Path, ask_path: Path) -> dict:
                     "id": f"{symbol}-{family}-{direction}-{decision_time}",
                     "cycle": family, "direction": direction, "entry": entry,
                 })
-        analysis = analyze_market_structure_shadow(
-            frames, signals=review_inputs,
-            quote={"bid": current.close, "ask": current_ask.close},
-        )
-        scans = {x["cycle"]: x for x in analysis["opportunity_scan"]}
-        reviews = {(x["cycle"], x["direction"]): x for x in analysis["candidate_reviews"]}
+        spread = current_ask.close - current.close
+        scans = {x["cycle"]: x for x in _opportunity_scan(frame_cache)}
+        reviews = {
+            (x["cycle"], x["direction"]): x
+            for x in (_candidate_review(signal, frame_cache, spread)
+                      for signal in review_inputs)
+        }
 
         fold = min(FOLDS - 1, i // fold_size)
         fold_end = min(len(bid), (fold + 1) * fold_size)
