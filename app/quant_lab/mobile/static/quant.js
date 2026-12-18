@@ -411,7 +411,7 @@ function renderWorkspaceAgent(payload){
   const values=(e.actual!=null?'واقعی '+e.actual:'')+(e.forecast!=null?' · پیش‌بینی '+e.forecast:'')+(e.previous!=null?' · قبلی '+e.previous:'');
   return escapeHtml(currency+' '+label+' · '+stamp+(values?' · '+values:''));
  }).join('<br>'):'در حال حاضر رویداد HIGH با زمان/داده معتبر دریافت نشده است.';
- const contextHost=$('workspaceAgentContext');setAgentHTML(contextHost,'<b>زمینه کلان فقط از داده‌های معتبر DXY و رویدادهای HIGH</b><div class="small">DXY: '+escapeHtml(dxyValue)+' · وضعیت: '+escapeHtml(firstFacts.dxy_status||'نامشخص')+' · منبع: '+escapeHtml(firstFacts.dxy_source||'—')+'</div><div class="small">'+macroText+'</div>';
+ const contextHost=$('workspaceAgentContext');setAgentHTML(contextHost,'<b>زمینه کلان فقط از داده‌های معتبر DXY و رویدادهای HIGH</b><div class="small">DXY: '+escapeHtml(dxyValue)+' · وضعیت: '+escapeHtml(firstFacts.dxy_status||'نامشخص')+' · منبع: '+escapeHtml(firstFacts.dxy_source||'—')+'</div><div class="small">'+macroText+'</div>');
  if(!cards.length){
   setAgentHTML(host,'<div class="empty">در پنج دقیقه اخیر سیگنال جدیدی از Workspace صادر نشده است؛ کارت‌های قدیمی در تاریخچه WORKSPACE بررسی می‌شوند.</div>');
  }else{
