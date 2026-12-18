@@ -41,6 +41,6 @@ The promotion gate also has independent settings so a Swing/Multi-Day candidate 
 | `ELIA_QUANT_MULTI_DAY_ACTIVE_UNCERTAINTY_MAX` | 0.75 | Maximum Multi-Day uncertainty |
 | `ELIA_QUANT_MULTI_DAY_REQUIRE_CORROBORATION` | false | Require a second technical engine for Multi-Day |
 
-Scalp continues to use the existing `ELIA_QUANT_ACTIVE_SCORE_THRESHOLD`, `ELIA_QUANT_ACTIVE_UNCERTAINTY_MAX`, and `ELIA_QUANT_ACTIVE_REQUIRE_CORROBORATION` settings (defaults 3.50, 0.50, and true). No automatic execution is enabled by promotion; this only affects visibility/state in the signal review workflow. Existing hard integrity checks remain in force for every horizon.
+Scalp continues to use the existing `ELIA_QUANT_ACTIVE_SCORE_THRESHOLD` and `ELIA_QUANT_ACTIVE_UNCERTAINTY_MAX` settings (defaults 3.50 and 0.50) and retains its original two-engine corroboration requirement unchanged. No automatic execution is enabled by promotion; this only affects visibility/state in the signal review workflow. Existing hard integrity checks remain in force for every horizon.
 
 The quote review runs whenever the validated market snapshot refreshes (default market poll interval: 60 seconds, subject to provider freshness) and again when the history endpoint is read. It is current-quote based, not closed-candle based, but it is not a broker tick-by-tick fill feed. Stale or undated quotes are ignored.
