@@ -2035,8 +2035,11 @@ def research_agent_ingest(payload: dict, request: Request):
     if getattr(request.state, "auth_role", None) != "research_ingest_only":
         raise HTTPException(status_code=401, detail="Workspace Agent ingest authentication required.")
     try:
-        result = save_workspace_agent_snapshot(payload)
-        history_result = record_workspace_agent_signals(payload)
+        # Apply the widen-only overlay only to Workspace cards, then persist the same values
+        # to the live Workspace snapshot and its separate history ledger.
+        workspace_payload = apply_workspace_tp_sl_overlay(payload)
+        result = save_workspace_agent_snapshot(workspace_payload)
+        history_result = record_workspace_agent_signals(workspace_payload)
     except (TypeError, ValueError, OverflowError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)[:180])
     return {"ok": True, **result, "history": history_result, "source": "ELIA_WORKSPACE_AGENT", "execution_enabled": False}
