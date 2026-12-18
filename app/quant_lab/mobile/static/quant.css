@@ -880,3 +880,9 @@ main{width:100%;min-width:0}
  .tabs{grid-template-columns:repeat(3,minmax(0,1fr))}
  .tabs button{min-width:0;overflow-wrap:anywhere}
 }
+
+.wa-performance-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
+.wa-performance-metric{min-width:0;border:1px solid var(--line);border-radius:12px;padding:10px;background:rgba(7,22,38,.68)}
+.wa-performance-metric small{display:block;color:var(--muted);font-size:11px;line-height:1.6}
+.wa-performance-metric strong{display:block;margin-top:4px;font-size:17px;direction:ltr;text-align:right;overflow-wrap:anywhere}
+@media(min-width:640px){.wa-performance-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
