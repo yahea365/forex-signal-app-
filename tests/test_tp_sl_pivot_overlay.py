@@ -65,6 +65,18 @@ class PivotOverlayTests(unittest.TestCase):
             free["take_profits"][0] - 1.1,
         )
 
+    def test_existing_large_levels_are_never_tightened(self):
+        original = {
+            "status": "SIGNAL", "side": "BUY", "entry": 1.1000,
+            "stop_loss": 1.0950, "take_profits": [1.1100, 1.1200, 1.1300],
+            "signal_id": "keep-id",
+        }
+        result = calculate_levels(original, candles(), symbol="EURUSD")
+        self.assertLessEqual(result["stop_loss"], original["stop_loss"])
+        for new, old in zip(result["take_profits"], original["take_profits"]):
+            self.assertGreaterEqual(new, old)
+        self.assertTrue(result["tp_sl_overlay"]["widen_only"])
+
     def test_non_signal_is_untouched(self):
         original = {"status": "WAIT", "message": "wait"}
         self.assertEqual(calculate_levels(original, candles(), symbol="EURUSD"), original)
