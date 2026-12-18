@@ -557,6 +557,11 @@ def _candidate(market: Any, symbol: str, cycle: str, experts: dict[str, dict[str
         "take_profits": risk["take_profits"],
         "expires_minutes": 1440 if cycle == "SWING" else 5 * 24 * 60,
         "score": round(2.0 + 3.0 * abs(score), 2),
+        "uncertainty": round(max(blend["aleatoric_uncertainty"], blend["epistemic_uncertainty"]), 4),
+        "uncertainty_components": {
+            "aleatoric": blend["aleatoric_uncertainty"],
+            "epistemic": blend["epistemic_uncertainty"],
+        },
         "confidence_label": "امتیاز پژوهشی MoE؛ احتمال برد کالیبره‌شده نیست",
         "aligned_with_macro_trend": None,
         "rationale": rationale,
