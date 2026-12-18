@@ -16,4 +16,11 @@ def test_android_bundle_displays_the_packaged_release_version():
     assert "نسخه 1.4.1 · تحلیل" not in source
     assert "quant.js?v=1.4.5" in source
     workflow = (ROOT / ".github" / "workflows" / "elia-quant-android.yml").read_text(encoding="utf-8")
-    assert "-PfxVersionCode=34 -PfxVersionName=1.4.5" in workflow
+    assert workflow.count("-PfxVersionCode=34 -PfxVersionName=1.4.5") == 2
+
+
+def test_all_mobile_assets_use_the_same_release_cache_key():
+    source = (ROOT / "app" / "quant_lab" / "mobile" / "index.html").read_text(encoding="utf-8")
+    assert 'quant.css?v=1.4.5' in source
+    assert 'runtime-config.js?v=1.4.5' in source
+    assert 'quant.js?v=1.4.5' in source
