@@ -176,13 +176,20 @@ def signals(pairs,family,strategy,params):
  rsi_bull,rsi_bear=divergence_flags(bid,rr)
  macd_bull,macd_bear=divergence_flags(bid,macd_hist)
  look=params.get("lookback",20);rlo=params.get("rsi_low",30);rhi=params.get("rsi_high",70)
- start_index=365 if strategy=="BASE_150_365" else 205\n for i in range(start_index,n-1):
+ start_index=365 if strategy=="BASE_150_365" else 205
+ for i in range(start_index,n-1):
   if atr[i] is None or atr[i]<=0 or rr[i] is None:continue
   side=0;uptrend=trend[i] is not None and c[i]>trend[i];downtrend=trend[i] is not None and c[i]<trend[i]
   if strategy=="EMA_CROSS":
    if ef[i]>es[i] and ef[i-1]<=es[i-1] and (uptrend or family=="SCALP"):side=1
    elif ef[i]<es[i] and ef[i-1]>=es[i-1] and (downtrend or family=="SCALP"):side=-1
-  elif strategy=="EMA_50_100_STACK":\n   if ema50[i] is not None and ema100[i] is not None and ema200[i] is not None and c[i]>ema200[i] and ema50[i]>ema100[i]>ema200[i]:side=1\n   elif ema50[i] is not None and ema100[i] is not None and ema200[i] is not None and c[i]<ema200[i] and ema50[i]<ema100[i]<ema200[i]:side=-1\n  elif strategy=="BASE_150_365":\n   if base150[i] is not None and base365[i] is not None and c[i]>base150[i]>base365[i]:side=1\n   elif base150[i] is not None and base365[i] is not None and c[i]<base150[i]<base365[i]:side=-1\n  elif strategy=="EMA_PULLBACK":
+  elif strategy=="EMA_50_100_STACK":
+   if ema50[i] is not None and ema100[i] is not None and ema200[i] is not None and c[i]>ema200[i] and ema50[i]>ema100[i]>ema200[i]:side=1
+   elif ema50[i] is not None and ema100[i] is not None and ema200[i] is not None and c[i]<ema200[i] and ema50[i]<ema100[i]<ema200[i]:side=-1
+  elif strategy=="BASE_150_365":
+   if base150[i] is not None and base365[i] is not None and c[i]>base150[i]>base365[i]:side=1
+   elif base150[i] is not None and base365[i] is not None and c[i]<base150[i]<base365[i]:side=-1
+  elif strategy=="EMA_PULLBACK":
    if ef[i]>es[i] and c[i]>trend[i] and lo[i]<=ef[i]+.2*atr[i] and c[i]>ef[i] and rr[i]>45:side=1
    elif ef[i]<es[i] and c[i]<trend[i] and h[i]>=ef[i]-.2*atr[i] and c[i]<ef[i] and rr[i]<55:side=-1
   elif strategy=="BB_MEAN_REVERT":
