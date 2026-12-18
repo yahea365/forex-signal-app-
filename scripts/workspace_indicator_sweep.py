@@ -129,10 +129,11 @@ def run():
  for sym,(bf,af,pip) in lab.PAIRS.items():
   pairs=lab.align(lab.read_csv(lab.HISTORY/bf),lab.read_csv(lab.HISTORY/af))
   for fam,strategies in grids.items():
-   tf={"SCALP":"M15","SWING":"H1","MULTI_DAY":"H4","FUTURE_TURNING_POINT":"H1"}[fam]
-   data=lab.resample(pairs,tf)
-   for strat in strategies:
-    for pi,p in enumerate(params):
+   timeframes={"SCALP":("M15",),"SWING":("H4","D1"),"MULTI_DAY":("H4","D1"),"FUTURE_TURNING_POINT":("H1","H4")}[fam]
+   for tf in timeframes:
+    data=lab.resample(pairs,tf)
+    for strat in strategies:
+     for pi,p in enumerate(params):
      sig,aa=signals(data,fam,strat,p)
      for cost in lab.COST_CASES:
       folds=[];n=len(data);warm=int(n*.2);fold=max(1,int(n*.2))
