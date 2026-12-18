@@ -285,6 +285,18 @@ body[data-screen-theme="light-premium"] .elia-card-size-actions button{backgroun
 
 /* Workspace Agent premium signal cards */
 .wa-signal-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(255px,1fr));gap:13px;margin:12px 0}.wa-signal-card{border:1px solid var(--line);border-radius:18px;padding:17px;background:linear-gradient(145deg,#12253b,#091626);box-shadow:0 12px 30px #0003}.wa-signal-card.buy{border-color:#469fff88}.wa-signal-card.sell{border-color:#ff5b7088}.wa-card-head{display:flex;justify-content:space-between;align-items:center}.wa-symbol{font-size:22px;font-weight:900;direction:ltr;color:#8bc8ff}.wa-signal-card.sell .wa-symbol{color:#ff9aa7}.wa-direction{font-weight:900;padding:7px 12px;border-radius:10px;direction:ltr}.wa-direction.buy{background:#2d8ff533;color:#83c2ff}.wa-direction.sell{background:#f5495d33;color:#ff8997}.wa-time{font-size:11px;color:var(--muted);margin:10px 0}.wa-levels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.wa-level{padding:10px;border:1px solid var(--line);border-radius:11px;background:#030d1860}.wa-level small{display:block;color:var(--muted);font-size:10px}.wa-level strong{display:block;font-size:15px;direction:ltr;text-align:right;margin-top:5px}.wa-level.entry{border-color:#ffd07866}.wa-level.entry small{color:#ffd078}.wa-level.target{border-color:#39d79a66}.wa-level.target small{color:#55dda9}.wa-level.stop{border-color:#ff5b7066}.wa-level.stop small{color:#ff8997}.wa-meta{display:flex;justify-content:space-between;gap:8px;margin-top:12px;font-size:11px;color:var(--muted)}.wa-history-item{padding:13px 0;border-bottom:1px solid var(--line)}.wa-history-top{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}.wa-outcome-tp{color:#54dfa7}.wa-outcome-sl{color:#ff8493}.wa-outcome-open{color:#ffd078}.wa-outcome-ambiguous{color:#c4a4ff}@media(max-width:480px){.wa-signal-grid{grid-template-columns:1fr}}
+
+/* 1.4.2 mobile signal-card containment: slimmer cards and no left/right viewport spill. */
+html,body{width:100%;max-width:100%;overflow-x:hidden}
+.wrap,.screen,[data-screen],#cards,#signalHistory,.signal-ticket,.signal-ticket-head,.signal-ticket-levels{min-width:0;max-width:100%}
+#cards{width:100%;padding-inline:0}
+.signal-ticket{width:100%;margin-inline:0;padding:clamp(10px,2.7vw,15px)!important;box-sizing:border-box;overflow-wrap:anywhere}
+.signal-ticket-head{gap:7px;flex-wrap:wrap}
+.signal-ticket-pair{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.signal-ticket-levels{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.signal-ticket-level{min-width:0;padding:8px 5px!important}
+.signal-ticket-level b,.signal-ticket-entry strong{font-variant-numeric:tabular-nums;overflow-wrap:anywhere;word-break:break-word}
+@media(max-width:390px){.wrap{padding-inline:9px}.signal-ticket{padding:10px!important}.signal-ticket-pair{font-size:21px!important}.signal-ticket-levels{gap:5px}.signal-ticket-level{padding:7px 4px!important}.signal-ticket-level b{font-size:12px!important}}
 </style></head>
 <body><main class="wrap">
 <header class="top"><div class="brand-lockup"><span class="brand-emblem" aria-hidden="true"><svg viewBox="0 0 48 48"><defs><linearGradient id="eliaMark" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#70e7c2"/><stop offset="1" stop-color="#65aaff"/></linearGradient></defs><path d="M24 3 43 14v20L24 45 5 34V14z" fill="#102b40" stroke="url(#eliaMark)" stroke-width="1.8"/><path d="M13 29V19l7-5 7 4v11m-14-6 7 4 14-9M20 14v16m7-12v12" fill="none" stroke="url(#eliaMark)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div><div class="brand">ELIA QUANT</div><div class="sub">هوشمندی بازار · تحلیل و هشدار حرفه‌ای</div></div></div><div class="header-actions"><button type="button" class="home-corner-btn" id="homeCornerBtn" hidden aria-label="بازگشت به خانه">⌂ <span>خانه</span></button><div class="pill" id="connection">API: بررسی نشده</div></div><label class="theme-picker" for="eliaThemeSelect"><span>🎨 تم</span><select id="eliaThemeSelect" aria-label="انتخاب پوسته"><option value="dark-pro">Dark Pro · مشکی طلایی</option><option value="midnight-blue">Midnight Blue · آبی نئونی</option><option value="light-premium">Light Premium · روشن</option></select></label></header>
@@ -1298,4 +1310,35 @@ $('eliaEightCoreRefresh')?.addEventListener('click',()=>{const b=$('eliaV3Run');
  }
 })();
 
+
+/* Signal lifecycle: after 3 minutes, move active Workspace/core cards into the History screen.
+   Server-backed history/review stays authoritative; this UI archive only relocates the card. */
+(()=>{
+ const ARCHIVE_AFTER_MS=180000,KEY='elia_quant_signal_archive_v1';
+ const activeHosts=['workspaceAgentSignalCards','workspaceAgentCards','cards'];
+ const historyHosts=['signalHistory','workspaceAgentHistory'];
+ const getHistoryHost=()=>document.getElementById('signalHistory')||document.getElementById('workspaceAgentHistory');
+ const read=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'{}')}catch{return {}}};
+ const write=x=>{try{localStorage.setItem(KEY,JSON.stringify(x))}catch{}};
+ const fingerprint=el=>{const t=(el.innerText||el.textContent||'').trim().replace(/\\s+/g,' ').slice(0,900);return t?('sig-'+Array.from(t).reduce((a,ch)=>((a*31)+ch.charCodeAt(0))|0,7).toString(36)):''};
+ const scan=()=>{
+  let saved=read();const now=Date.now(),dest=getHistoryHost();if(!dest)return;
+  activeHosts.forEach(id=>{const host=document.getElementById(id);if(!host)return;
+   [...host.children].forEach(card=>{
+    if(card.dataset.autoArchived==='1'||card.classList.contains('empty'))return;
+    const fp=fingerprint(card);if(!fp)return;
+    if(!saved[fp])saved[fp]={firstSeen:now,archived:false};
+    const entry=saved[fp];if(entry.archived){card.hidden=true;return;}
+    if(now-Number(entry.firstSeen||now)<ARCHIVE_AFTER_MS)return;
+    const archived=card.cloneNode(true);archived.dataset.autoArchived='1';archived.classList.add('elia-auto-archived');
+    const note=document.createElement('div');note.className='history-outcome';note.dataset.state='pending';
+    note.innerHTML='<strong>به تاریخچه منتقل شد</strong> · '+new Date(now).toLocaleString('fa-IR')+'<br>بررسی TP/SL با سوابق معتبر و کندل‌های بسته انجام می‌شود؛ این نتیجه اجرای بروکر نیست.';
+    archived.appendChild(note);dest.prepend(archived);card.hidden=true;entry.archived=true;entry.archivedAt=now;
+   });
+  });
+  const keys=Object.keys(saved);if(keys.length>500)saved=Object.fromEntries(keys.slice(-400).map(k=>[k,saved[k]]));write(saved);
+ };
+ activeHosts.forEach(id=>{const h=document.getElementById(id);if(h)new MutationObserver(scan).observe(h,{childList:true,subtree:true});});
+ scan();setInterval(scan,15000);
+})();
 </script></body></html>
