@@ -28,6 +28,7 @@
  <button type="button" class="active" data-tab="analysis" role="tab" aria-selected="true">خانه</button>
  <button type="button" data-tab="signals" role="tab" aria-selected="false">سیگنال‌ها</button>
  <button type="button" data-tab="workspace-agent" role="tab" aria-selected="false">🤖 Workspace Agent</button>
+ <button type="button" data-tab="workspace-history" role="tab" aria-selected="false">📚 تاریخچه WORKSPACE</button>
  <button type="button" data-tab="scalping" role="tab" aria-selected="false">موتور اسکالپ</button>
  <button type="button" data-tab="forecast" role="tab" aria-selected="false">پیش‌بینی آماری</button>
  <button type="button" data-tab="models" role="tab" aria-selected="false">هوش پیش‌بینی</button>
@@ -48,7 +49,8 @@
   <div class="home-pages-heading"><div><h2>همه بخش‌های ELIA QUANT</h2><p>برای ورود به هر بخش، کارت مربوطه را انتخاب کن.</p></div><span>۱۶ بخش تخصصی</span></div>
   <div class="home-page-grid" aria-label="فهرست کامل صفحات برنامه">
    <button type="button" class="home-page-tile" data-home-tab="signals"><span class="home-tile-icon">🎯</span><span><b>سیگنال‌ها</b><small>ورود، حد ضرر و اهداف</small></span><i>←</i></button>
-   <button type="button" class="home-page-tile" data-home-tab="workspace-agent"><span class="home-tile-icon">🤖</span><span><b>Workspace Agent</b><small>چهار موتور پژوهشی و هشدارهای تازه</small></span><i>←</i></button>
+   <button type="button" class="home-page-tile" data-home-tab="workspace-agent"><span class="home-tile-icon">🤖</span><span><b>Workspace Agent</b><small>کارت‌های جدید پنج دقیقه نخست</small></span><i>←</i></button>
+   <button type="button" class="home-page-tile" data-home-tab="workspace-history"><span class="home-tile-icon">📚</span><span><b>تاریخچه WORKSPACE</b><small>انتقال پس از ۵ دقیقه و پیگیری TP/SL</small></span><i>←</i></button>
    <button type="button" class="home-page-tile" data-home-tab="scalping"><span class="home-tile-icon">⚡</span><span><b>موتور اسکالپ</b><small>تحلیل کوتاه‌مدت و نتیجه‌ها</small></span><i>←</i></button>
    <button type="button" class="home-page-tile" data-home-tab="forecast"><span class="home-tile-icon">📊</span><span><b>پیش‌بینی آماری</b><small>چشم‌انداز چندافقی بازار</small></span><i>←</i></button>
    <button type="button" class="home-page-tile" data-home-tab="models"><span class="home-tile-icon">🧠</span><span><b>هوش پیش‌بینی</b><small>مدل‌ها و آمادگی هوش مصنوعی</small></span><i>←</i></button>
@@ -116,13 +118,21 @@
   <div id="workspaceAgentStatus" class="info" aria-live="polite">در انتظار دریافت وضعیت Worker…</div>
   <div id="workspaceAgentContext" class="info">زمینه DXY و رویدادهای اقتصادی بااهمیت پس از دریافت داده نمایش داده می‌شود.</div>
   <div class="row"><button id="workspaceAgentRefresh" class="btn secondary" type="button">به‌روزرسانی وضعیت و کارت‌ها</button></div>
-  <h3>همه سیگنال‌های موتور اصلی ELIA QUANT · رده ۱ قوی، ۲ معتبر، ۳ در حال شکل‌گیری</h3>
-  <div id="workspaceAgentSignalCards" class="empty">در انتظار چرخه تحلیل معتبر…</div>
+  <h3>کارت‌های جدید Workspace · فقط پنج دقیقه نخست پس از صدور</h3>
+  <p class="muted">پس از پنج دقیقه کارت از این صفحه پنهان و به تاریخچه WORKSPACE منتقل می‌شود. فقط سیگنال‌های ساخته‌شده توسط همین پروژه در تاریخچه ثبت می‌شوند.</p>
   <h3>چهار خروجی مستقل برای هر جفت‌ارز</h3>
   <div id="workspaceAgentCards" class="grid two"><div class="empty">کارت‌های پژوهشی پس از اتصال Worker نمایش داده می‌شوند.</div></div>
-  <h3>تاریخچه و ممیزی سیگنال‌ها</h3>
-  <div id="workspaceAgentHistory" class="empty">تاریخچه پس از دریافت داده نمایش داده می‌شود.</div>
   <div class="info">حالت اجرا فقط تحلیل و هشدار است؛ معامله خودکار غیرفعال است. داده ناقص یا قدیمی با وضعیت WAIT / STALE نمایش داده می‌شود و هیچ قیمت یا کندل مصنوعی ساخته نمی‌شود.</div>
+ </div>
+</section>
+<section id="panel-workspace-history" role="tabpanel" data-panel="workspace-history" hidden>
+ <div class="panel">
+  <h2>📚 تاریخچه WORKSPACE · پیگیری لمس TP / SL</h2>
+  <p class="muted">فقط سیگنال‌های پروژه Workspace Agent؛ کارت‌ها پنج دقیقه پس از زمان صدور از صفحه Workspace خارج می‌شوند. نتیجه با کندل‌های بسته و معتبر ارزیابی می‌شود. لمس قیمت به‌معنی اجرای واقعی بروکر نیست و برخورد TP و SL در یک کندل مبهم ثبت می‌شود.</p>
+  <div class="row"><button id="workspaceHistoryRefresh" class="btn primary" type="button">به‌روزرسانی تاریخچه WORKSPACE</button></div>
+  <div id="workspaceAgentPerformance" class="empty">در حال محاسبه عملکرد مستقل Workspace…</div>
+  <div id="workspaceAgentHistoryPage" class="empty">در انتظار دریافت تاریخچه Workspace…</div>
+  <div class="panel"><h3>کارت‌های منتقل‌شده محلی</h3><div id="autoArchivedSignalCards" class="empty">هنوز کارتی به تاریخچه منتقل نشده است.</div></div>
  </div>
 </section>
 <section id="panel-scan-history" role="tabpanel" data-panel="scan-history" hidden>
@@ -139,15 +149,6 @@
   <div id="signalHistoryList" class="empty">تاریخچه هنوز بارگذاری نشده است.</div>
  </div>
  <div class="panel">
-  <h2>کارت‌های منتقل‌شده خودکار</h2>
-  <p class="muted">کارت‌های معتبر پس از سه دقیقه از بخش زنده به این قسمت منتقل می‌شوند. نتیجه واقعی لمس TP/SL از تاریخچه سمت سرور و کندل‌های معتبر خوانده می‌شود؛ کارت پژوهشی به‌معنی معامله اجراشده نیست.</p>
-  <div id="autoArchivedSignalCards" class="empty">هنوز کارتی به تاریخچه خودکار منتقل نشده است.</div>
- </div>
- <div class="panel">
-  <h2>تاریخچه Workspace Agent · بررسی لمس اهداف و حد ضرر</h2>
-  <p class="muted">نتیجه بر اساس کندل‌های بسته و معتبر است. اگر TP و SL در یک کندل لمس شوند، وضعیت مبهم ثبت می‌شود؛ این گزارش تأیید اجرای واقعی بروکر نیست.</p>
-  <div id="workspaceAgentPerformance" class="empty">در حال محاسبه عملکرد مستقل Workspace…</div><div id="workspaceAgentHistoryPage" class="empty">در انتظار دریافت تاریخچه Workspace Agent…</div>
- </div>
 <div class="panel ledger-embedded">
  <div class="panel">
   <h2>دفتر ثبت و ارزیابی پیش‌بینی‌ها</h2>
