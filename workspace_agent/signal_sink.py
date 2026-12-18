@@ -62,10 +62,10 @@ def fetch_elia_quant_signals(
 ) -> dict:
     """Read the current automatic ELIA QUANT analysis; never trigger scans or orders.
 
-    Demo mode retains ACTIVE, WATCHLIST and RESEARCH_ONLY candidates with valid
-    geometry so the team can compare strong, valid and forming opportunities.
-    REJECTED/BLOCKED, missing-meta and stale cards remain excluded. Nothing here
-    enables execution.
+    Demo mode retains ACTIVE, WATCHLIST, RESEARCH_ONLY, ACCEPTED and advisory-only
+    REVIEW candidates. ACCEPTED/advisory REVIEW map to READY_FOR_TEAM_REVIEW, not
+    ACTIVE, and require complete valid geometry. REJECTED/BLOCKED, incomplete
+    non-advisory review, missing-meta and stale cards remain excluded.
     """
     parsed = urlsplit(str(url or "").strip())
     if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
