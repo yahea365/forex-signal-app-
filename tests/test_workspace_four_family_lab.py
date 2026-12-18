@@ -33,6 +33,11 @@ class ResearchLabTests(unittest.TestCase):
   self.assertEqual(len(kept),1)
   self.assertEqual(kept[0][0]["open"],1.0)
   self.assertEqual(b["high"],b["low"])
+ def test_metrics_preserve_ordered_net_trade_returns(self):
+  trades=[{"net_pips":2.0,"gross_pips":2.5,"reason":"TP","entry_spread_pips":.5},{"net_pips":-1.0,"gross_pips":-.5,"reason":"SL","entry_spread_pips":.5}]
+  result=lab.metrics(trades)
+  self.assertEqual(result["trade_net_pips"],[2.0,-1.0])
+  self.assertEqual(result["trades"],2)
  def test_execution_disabled_and_unverified_usdjpy_excluded(self):
   self.assertNotIn("USDJPY",lab.PAIRS)
   self.assertEqual(lab.FAMILIES,("SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"))
