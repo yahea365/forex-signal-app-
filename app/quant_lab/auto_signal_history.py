@@ -228,11 +228,45 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                 if recent and now - int(recent["created_ms"]) < cooldown * 60_000:
                     continue
                 ident = str(uuid.uuid4())
+                # Persist the read-only market snapshot beside the archived signal.
+                # This is an audit annotation only; the live signal payload and levels
+                # used above remain untouched.
+                stored_signal = dict(sig)
+                shadow = item.get("market_structure_shadow") if isinstance(item, dict) else None
+                if isinstance(shadow, dict):
+                    reviews = shadow.get("candidate_reviews") or []
+                    matched_review = None
+                    for review in reviews:
+                        if not isinstance(review, dict):
+                            continue
+                        if review.get("signal_id") and str(review.get("signal_id")) == str(sig.get("id") or sig.get("signal_id")):
+                            matched_review = review
+                            break
+                    if matched_review is None:
+                        for review in reviews:
+                            if not isinstance(review, dict):
+                                continue
+                            try:
+                                same_entry = abs(float(review.get("entry_price")) - entry) <= max(abs(entry) * 1e-8, 1e-10)
+                            except (TypeError, ValueError):
+                                same_entry = False
+                            if (str(review.get("cycle") or "").upper() == cycle
+                                    and str(review.get("direction") or "").upper() == direction
+                                    and same_entry):
+                                matched_review = review
+                                break
+                    opportunity = next((candidate for candidate in (shadow.get("opportunity_scan") or [])
+                                        if isinstance(candidate, dict)
+                                        and str(candidate.get("cycle") or "").upper() == cycle), None)
+                    if matched_review is not None:
+                        stored_signal["market_structure_shadow"] = matched_review
+                    if opportunity is not None:
+                        stored_signal["market_structure_opportunity"] = opportunity
                 con.execute("""INSERT INTO signals(id,created_ms,updated_ms,symbol,cycle,engine,direction,entry,
                   stop_loss,take_profits_json,current_target,status,fingerprint,raw_json)
                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                   (ident, now, now, symbol, cycle, engine, direction, entry, stop,
-                   json.dumps(targets), 0, "OPEN", fp, json.dumps(sig, ensure_ascii=False)))
+                   json.dumps(targets), 0, "OPEN", fp, json.dumps(stored_signal, ensure_ascii=False)))
                 created.append({"id": ident, "symbol": symbol, "cycle": cycle, "engine": engine,
                                 "direction": direction, "entry": entry, "stop_loss": stop,
                                 "take_profits": targets, "status": "OPEN", "created_ms": now})
@@ -385,7 +419,9 @@ def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = 
               "model_version": raw.get("model_version"), "motor_observers": raw.get("motor_observers") or [],
               "entry": r["entry"], "stop_loss": r["stop_loss"], "take_profits": json.loads(r["take_profits_json"]),
               "current_target": r["current_target"], "status": r["status"], "outcome_price": r["outcome_price"],
-              "reason": r["reason"], "exit_committee": raw.get("exit_committee") or {}})
+              "reason": r["reason"], "exit_committee": raw.get("exit_committee") or {},
+              "market_structure_shadow": raw.get("market_structure_shadow"),
+              "market_structure_opportunity": raw.get("market_structure_opportunity")})
     finally:
         con.close()
     return {"total": total, "open": open_count, "items": items,
