@@ -12,6 +12,8 @@ on:
       - "app/quant_lab/observer.py"
       - "app/quant_lab/forward_ledger.py"
       - "app/quant_lab/predictive_models.py"
+      - "scripts/replay_four_family_shadow.py"
+      - "tests/test_four_family_shadow_replay.py"
       - "tests/test_market_structure_shadow.py"
       - "tests/test_quant_auto_signal_history.py"
       - "tests/test_quant_meta_controller.py"
