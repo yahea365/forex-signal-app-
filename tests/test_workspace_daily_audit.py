@@ -49,6 +49,7 @@ class DailyAuditTests(unittest.TestCase):
             {"signal_id": "overlap", "signal_created_ms": ts, "horizon": "SCALP", "status": "TP1_REACHED"}
         ], day="2026-12-18")
         self.assertIn("LONDON_NEW_YORK_OVERLAP", result["session_reports"])
+        self.assertIn("SCALP|LONDON_NEW_YORK_OVERLAP", result["family_session_reports"])
         self.assertTrue(result["session_classification"].startswith("APPROXIMATE"))
 
     def test_duplicate_signal_id_counted_once(self):
