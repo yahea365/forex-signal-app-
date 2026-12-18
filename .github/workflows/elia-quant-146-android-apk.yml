@@ -111,7 +111,7 @@ jobs:
         with:
           name: ELIA_QUANT_1.4.6_LiveStructure_Android_APK
           path: |
-            build/delivery/ELIA_QUANT_1.4.6_online.apk
+            build/delivery/ELIA_QUANT_1.4.6_LiveStructure_online.apk
             build/delivery/apk-audit.json
             build/delivery/SHA256SUMS.txt
           if-no-files-found: error
