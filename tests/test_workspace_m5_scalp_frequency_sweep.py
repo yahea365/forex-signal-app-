@@ -1,4 +1,7 @@
+import sys
 import unittest
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from workspace_m5_scalp_frequency_sweep import daily_signal_frequency
 
 
