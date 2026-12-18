@@ -93,8 +93,12 @@ jobs:
             --app-id "$FX_ANDROID_APPLICATION_ID" \
             --sdk "$ANDROID_SDK_ROOT" \
             --require-internet | tee build/delivery/apk-audit.json
-          aapt dump badging "$APK" | grep -F "package: name='$FX_ANDROID_APPLICATION_ID' versionCode='$FX_ANDROID_VERSION_CODE' versionName='$FX_ANDROID_VERSION_NAME-online'"
-          apksigner verify --verbose "$APK"
+          AAPT="$(find "$ANDROID_SDK_ROOT/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          APKSIGNER="$(find "$ANDROID_SDK_ROOT/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$AAPT"
+          test -x "$APKSIGNER"
+          "$AAPT" dump badging "$APK" | grep -F "package: name='$FX_ANDROID_APPLICATION_ID' versionCode='$FX_ANDROID_VERSION_CODE' versionName='$FX_ANDROID_VERSION_NAME-online'"
+          "$APKSIGNER" verify --verbose "$APK"
           sha256sum "$APK" | tee build/delivery/SHA256SUMS.txt
           cp "$APK" build/delivery/ELIA_QUANT_1.4.6_online.apk
           cat build/delivery/SHA256SUMS.txt
