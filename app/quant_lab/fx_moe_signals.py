@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections import Counter
 from math import isfinite, log, sqrt
+import os
 from statistics import mean
 from typing import Any, Sequence
 
@@ -270,7 +271,7 @@ def _historical_excursions(bars: Sequence[Any], direction: str, holding: int) ->
 
 def _risk_plan(bars: Sequence[Any], direction: str, holding: int,
                price_decimals: int = 5) -> dict[str, Any] | None:
-    if len(bars) < 35:
+    if len(bars) < 30:
         return None
     entry = _num(getattr(bars[-1], "close", 0))
     atr = _atr(bars)
@@ -433,11 +434,35 @@ def _swing_reversal_confirmation(market: Any, direction: str) -> dict[str, Any]:
     }
 
 
+
+def _horizon_filter_settings(cycle: str) -> dict[str, float | int]:
+    """Independent, environment-tunable sensitivity for Swing and Multi-Day.
+
+    Defaults are deliberately permissive; these settings never alter SCALP.
+    """
+    horizon = str(cycle or "").upper()
+    if horizon not in {"SWING", "MULTI_DAY"}:
+        raise ValueError("Only SWING and MULTI_DAY have overlay filter settings.")
+    prefix = "ELIA_QUANT_" + horizon
+    try:
+        min_bars = int(os.environ.get(prefix + "_MIN_BARS", "30"))
+    except (TypeError, ValueError, OverflowError):
+        min_bars = 30
+    try:
+        score_min = float(os.environ.get(prefix + "_SCORE_MIN", "0.10"))
+    except (TypeError, ValueError, OverflowError):
+        score_min = 0.10
+    return {
+        "min_bars": max(30, min(500, min_bars)),
+        "score_min": max(0.0, min(0.95, score_min)),
+    }
+
 def _candidate(market: Any, symbol: str, cycle: str, experts: dict[str, dict[str, Any]],
                snapshot: dict[str, Any]) -> dict[str, Any] | None:
     h1, h4, d1 = market.h1, market.h4, market.d1
+    settings = _horizon_filter_settings(cycle)
     if cycle == "SWING":
-        if len(h1) < 35 or len(h4) < 35:
+        if len(h1) < int(settings["min_bars"]) or len(h4) < int(settings["min_bars"]):
             return None
         main_bars, aux_bars, holding = h1, h4, 24
         trend_mix = .35 * _num(_trend_expert(h4).get("score")) + .30 * _num(_trend_expert(h1).get("score"))
@@ -455,7 +480,7 @@ def _candidate(market: Any, symbol: str, cycle: str, experts: dict[str, dict[str
         }
         regime = _regime(_trend_expert(h4), _trend_expert(h1))
     else:
-        if len(h4) < 35 or len(d1) < 35:
+        if len(h4) < int(settings["min_bars"]) or len(d1) < int(settings["min_bars"]):
             return None
         main_bars, aux_bars, holding = d1, h4, 5
         t4, td = _trend_expert(h4), _trend_expert(d1)
@@ -491,7 +516,7 @@ def _candidate(market: Any, symbol: str, cycle: str, experts: dict[str, dict[str
     # spread cut-off that could silence otherwise useful Quant setups.
     cost_factor = 1.0 / (1.0 + 0.75 * spread_to_atr)
     score = raw_score * cost_factor
-    if abs(score) < 0.20:
+    if abs(score) < float(settings["score_min"]) or abs(score) < 1e-12:
         return None
     # Use executable side for the displayed entry, then recalculate levels from
     # the quote rather than a candle close.
@@ -545,7 +570,8 @@ def _candidate(market: Any, symbol: str, cycle: str, experts: dict[str, dict[str
         "source": "QUANT_FX_MOE",
         "model_version": MODEL_VERSION, "execution_enabled": False,
         "moe": {"score": score, "raw_score": round(raw_score, 4), "cost_factor": round(cost_factor, 4),
-                "spread_to_atr": round(spread_to_atr, 4), "regime": regime, "active_experts": blend["active"],
+                "spread_to_atr": round(spread_to_atr, 4), "regime": regime,
+                "filter_settings": settings, "active_experts": blend["active"],
                 "coverage": blend["coverage"], "aleatoric_uncertainty": blend["aleatoric_uncertainty"],
                 "epistemic_uncertainty": blend["epistemic_uncertainty"],
                 "expert_scores": {k: v.get("score") for k, v in combined_experts.items()},
@@ -607,6 +633,11 @@ def enrich_fx_moe(market: Any, result: dict[str, Any], snapshot: dict[str, Any],
                          "training_status": "NO_REVIEWED_OUTCOME_FIT",
                          "note": "وزن‌ها با رژیم تغییر می‌کنند؛ تا جمع‌آوری نتیجهٔ معاملات، آموزش آنلاین انجام نشده است."},
         "signal_filters": "No unanimous-expert gate; DXY/news disagreement is advisory only.",
+        "horizon_filter_settings": {
+            "SWING": _horizon_filter_settings("SWING"),
+            "MULTI_DAY": _horizon_filter_settings("MULTI_DAY"),
+            "SCALP": "UNCHANGED_BASELINE_ENGINE",
+        },
         "execution_enabled": False,
     }
     added = []
