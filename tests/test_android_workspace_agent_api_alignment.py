@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_android_workspace_agent_uses_existing_history_api_route():
     source = (ROOT / "app" / "quant_lab" / "mobile" / "static" / "quant.js").read_text(encoding="utf-8")
     assert "/api/quant/research-agent/history?limit=100" in source
-    assert "/api/quant/research-agent/signal-history?limit=100" in source
+    assert "/api/quant/research-agent/signal-history?limit=300" in source
     assert "renderWorkspaceAgentHistory({...history,signals:undefined,items:Array.isArray(signalHistory?.items)" in source
 
 
