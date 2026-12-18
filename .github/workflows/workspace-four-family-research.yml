@@ -6,9 +6,11 @@ on:
       - research/workspace-four-family-lab-20261218
     paths:
       - "scripts/workspace_four_family_lab.py"
-      - "scripts/workspace_indicator_sweep.py"\n      - "scripts/workspace_robustness_gate.py"
+      - "scripts/workspace_indicator_sweep.py"
+      - "scripts/workspace_robustness_gate.py"
       - "tests/test_workspace_four_family_lab.py"
-      - "tests/test_workspace_indicator_sweep.py"\n      - "tests/test_workspace_robustness_gate.py"
+      - "tests/test_workspace_indicator_sweep.py"
+      - "tests/test_workspace_robustness_gate.py"
       - "history/**"
       - ".github/workflows/workspace-four-family-research.yml"
 jobs:
@@ -23,19 +25,22 @@ jobs:
         with:
           python-version: "3.12"
       - name: Compile isolated research code
-        run: python -m compileall -q scripts/workspace_four_family_lab.py scripts/workspace_indicator_sweep.py tests/test_workspace_four_family_lab.py tests/test_workspace_indicator_sweep.py
+        run: python -m compileall -q scripts/workspace_four_family_lab.py scripts/workspace_indicator_sweep.py scripts/workspace_robustness_gate.py tests/test_workspace_four_family_lab.py tests/test_workspace_indicator_sweep.py tests/test_workspace_robustness_gate.py
       - name: Run unit tests
         run: python -m unittest discover -s tests -p "test_workspace_four_family_lab.py" -v && python -m unittest discover -s tests -p "test_workspace_indicator_sweep.py" -v && python -m unittest discover -s tests -p "test_workspace_robustness_gate.py" -v
       - name: Run baseline historical experiments
         run: python scripts/workspace_four_family_lab.py
       - name: Run expanded indicator and price-action sweep
         run: python scripts/workspace_indicator_sweep.py
-      - name: Apply conservative cross-cost robustness gate\n        run: python scripts/workspace_robustness_gate.py\n      - name: Upload research evidence
+      - name: Apply conservative cross-cost robustness gate
+        run: python scripts/workspace_robustness_gate.py
+      - name: Upload research evidence
         uses: actions/upload-artifact@v4
         with:
           name: WORKSPACE_FOUR_FAMILY_INDICATOR_SWEEP
           path: |
             research-artifacts/four_family_research_report.json
-            research-artifacts/indicator_sweep_report.json\n            research-artifacts/robustness_gate_report.json\n            research-artifacts/robustness_gate_report.json
+            research-artifacts/indicator_sweep_report.json
+            research-artifacts/robustness_gate_report.json
           if-no-files-found: error
           retention-days: 30
