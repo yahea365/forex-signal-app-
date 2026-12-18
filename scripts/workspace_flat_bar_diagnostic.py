@@ -31,6 +31,9 @@ def load(path):
 def utc_hour(ts):
     return datetime.fromtimestamp(ts / 1000, tz=timezone.utc).hour
 
+def utc_weekday(ts):
+    return datetime.fromtimestamp(ts / 1000, tz=timezone.utc).strftime("%A")
+
 def run():
     report = {"research_only": True, "execution_enabled": False, "purpose": "Classify flat bars; do not infer vendor error or alter source rows.", "symbols": {}}
     for symbol, (bid_name, ask_name) in SOURCES.items():
@@ -47,20 +50,30 @@ def run():
         bid_only = [ts for ts in common if bid[ts]["flat"] and not ask[ts]["flat"]]
         ask_only = [ts for ts in common if ask[ts]["flat"] and not bid[ts]["flat"]]
         flat_hour = Counter(utc_hour(ts) for ts in both_flat)
+        weekday_totals = Counter(utc_weekday(ts) for ts in common)
+        weekday_both_flat = Counter(utc_weekday(ts) for ts in both_flat)
+        weekday_order = ("Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday")
+        weekday_rates = {day: {"matched_bars":weekday_totals[day],"both_flat_bars":weekday_both_flat[day],
+          "both_flat_ratio":weekday_both_flat[day]/weekday_totals[day] if weekday_totals[day] else None}
+          for day in weekday_order}
+        weekend_flat = weekday_both_flat["Saturday"]+weekday_both_flat["Sunday"]
         side_hour = {
             "bid_flat": dict(sorted(Counter(utc_hour(ts) for ts in bid_flat).items())),
             "ask_flat": dict(sorted(Counter(utc_hour(ts) for ts in ask_flat).items())),
             "both_flat": dict(sorted(flat_hour.items())),
         }
         spread_at_both_flat = [(ask[ts]["c"] - bid[ts]["c"]) for ts in both_flat]
-        streaks, streak = [], 0
+        streaks, streak, previous_ts = [], 0, None
         for ts in common:
+            if previous_ts is not None and ts-previous_ts != 900000:
+                if streak: streaks.append(streak)
+                streak=0
             if bid[ts]["flat"] and ask[ts]["flat"]:
                 streak += 1
             else:
-                if streak:
-                    streaks.append(streak)
+                if streak: streaks.append(streak)
                 streak = 0
+            previous_ts=ts
         if streak:
             streaks.append(streak)
         report["symbols"][symbol] = {
@@ -71,11 +84,15 @@ def run():
             "both_sides_flat_count": len(both_flat), "bid_only_flat_count": len(bid_only), "ask_only_flat_count": len(ask_only),
             "both_flat_ratio_of_matched": len(both_flat) / len(common) if common else None,
             "both_flat_utc_hour_counts": dict(sorted(flat_hour.items())),
+            "both_flat_utc_weekday_counts": {day:weekday_both_flat[day] for day in weekday_order},
+            "utc_weekday_flat_rates": weekday_rates,
+            "weekend_both_flat_count": weekend_flat,
+            "weekend_share_of_both_flat": weekend_flat/len(both_flat) if both_flat else None,
             "side_flat_utc_hour_counts": side_hour,
             "max_consecutive_both_flat_m15": max(streaks, default=0),
             "both_flat_streaks_over_4": sum(n > 4 for n in streaks),
             "spread_close_at_both_flat_median_raw_price": statistics.median(spread_at_both_flat) if spread_at_both_flat else None,
-            "flat_source_classification": "UNRESOLVED; UTC hour counts are descriptive and not proof of market closure or bad data",
+            "flat_source_classification": "UNRESOLVED; weekday/weekend and UTC-hour counts are descriptive, not proof of market closure or bad data",
         }
     report["overall_status"] = "REVIEW_REQUIRED"
     OUT.parent.mkdir(exist_ok=True)
