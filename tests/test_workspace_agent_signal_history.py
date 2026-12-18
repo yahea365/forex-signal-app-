@@ -363,7 +363,8 @@ def test_live_review_continues_after_tp2_and_preserves_prior_target_on_expiry(tm
         }}}],
         "signal_reviews": [{"signal_id": "live-tp2-terminal-flag", "status": "TP2_REACHED",
             "highest_target_reached": 2, "targets_touched": [1, 2],
-            "stop_loss_touched": False, "terminal": True}]
+            "stop_loss_touched": False, "terminal": True,
+            "method": "LIVE_BID_ASK_QUOTE"}]
     })
     history.review_workspace_signals_live({
         "EURUSD": {"bid": 1.1031, "ask": 1.1032, "timestamp_ms": now}
@@ -385,7 +386,8 @@ def test_live_review_continues_after_tp2_and_preserves_prior_target_on_expiry(tm
         }}}],
         "signal_reviews": [{"signal_id": "live-expired-after-tp1", "status": "TP1_REACHED",
             "highest_target_reached": 1, "targets_touched": [1],
-            "stop_loss_touched": False, "terminal": True}]
+            "stop_loss_touched": False, "terminal": True,
+            "method": "LIVE_BID_ASK_QUOTE"}]
     })
     history.review_workspace_signals_live({
         "GBPUSD": {"bid": 1.2840, "ask": 1.2841, "timestamp_ms": now}
