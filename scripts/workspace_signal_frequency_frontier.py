@@ -61,10 +61,14 @@ def daily_signal_counts(pairs, signals):
     for pair in pairs:
         day = datetime.fromtimestamp(pair[0]["ts"] / 1000, tz=timezone.utc).date().isoformat()
         counts.setdefault(day, 0)
+    previous_side = 0
     for i, side in enumerate(signals):
-        if side:
+        # Trend-state strategies can repeat BUY/SELL on every bar. Count only
+        # a new setup transition, not every candle spent in the same state.
+        if side and side != previous_side:
             day = datetime.fromtimestamp(pairs[i][0]["ts"] / 1000, tz=timezone.utc).date().isoformat()
             counts[day] += 1
+        previous_side = side
     return dict(sorted(counts.items()))
 
 
