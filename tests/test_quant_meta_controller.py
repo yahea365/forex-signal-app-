@@ -365,3 +365,14 @@ def test_upcoming_high_impact_news_warning_does_not_veto_technical_candidate(mon
     assert result["summary"]["active"] == 1
     assert kept["risk_governance"]["risk_budget_multiplier"] == 0.5
     assert "HIGH_IMPACT_NEWS_UPCOMING_REVIEW" in kept["risk_governance"]["soft_vetoes"]
+
+
+def test_every_retained_signal_has_explicit_no_execution_contract():
+    signals = [_sig(), _sig("SELL", 1.1000, 1.1020, [1.0980, 1.0960, 1.0940])]
+    symbols = {"EURUSD": {"signals": signals}}
+    result = apply_meta_controller(symbols, {"quotes": {}}, 1000, prior_signals={})
+    retained = symbols["EURUSD"]["signals"]
+    assert retained
+    assert all(item.get("execution_enabled") is False for item in retained)
+    assert all(item["meta_decision"].get("execution_enabled") is False for item in retained)
+    assert result["execution_enabled"] is False
