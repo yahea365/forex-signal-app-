@@ -46,7 +46,8 @@ def format_signal_message(item: Mapping[str, Any]) -> str:
     symbol = _safe(symbol_raw, limit=20)
     direction = str(item.get("direction") or item.get("side") or "UNKNOWN").upper()
     direction_icon = {"BUY": "🔵", "SELL": "🔴"}.get(direction, "⚪")
-    horizon_raw = str(item.get("horizon") or item.get("cycle") or item.get("timeframe") or "—").upper()
+    horizon_source = str(item.get("horizon") or item.get("cycle") or item.get("timeframe") or "—")
+    horizon_raw = horizon_source.upper() if horizon_source.upper() in {"SCALP", "SWING", "MULTI_DAY", "REVERSAL"} else horizon_source
     is_reversal = item.get("alert_type") == "TYPE4_RESEARCH_CANDIDATE" or "REVERSAL" in horizon_raw
     if is_reversal:
         horizon_raw = "REVERSAL"
@@ -69,7 +70,7 @@ def format_signal_message(item: Mapping[str, Any]) -> str:
     targets = [value for value in targets if value is not None][:3]
     lines = [
         "━━━━━━━━━━━━━━━━━━",
-        f"{direction_icon} <b>{symbol}  {_safe(direction, limit=12)}</b>",
+        f"{direction_icon} <b>{symbol}</b>  <b>{_safe(direction, limit=12)}</b>",
         f"🕒 {_safe(_timestamp(item), limit=48)}",
         f"<b>{horizon}  ·  {tier_label} {tier}</b>",
         f"<i>{_safe(label, 'فرصت آزمایشی', 100)}</i>",
