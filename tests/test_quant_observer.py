@@ -118,7 +118,7 @@ def test_observer_uses_candle_ranges_and_stop_wins_same_bar(tmp_path):
 def test_observer_uses_cycle_timeout_for_counterfactuals_even_when_watchlisted(tmp_path):
     import sqlite3
     db = str(tmp_path / "cycle-timeouts.sqlite3")
-    expected = {"SCALP": 90, "SWING": 2880, "MULTI_DAY": 10080}
+    expected = {"SCALP": 90, "SWING": 2880, "MULTI_DAY": 10080, "REVERSAL": 240}
     created = 1_700_000_000_000
     for i, (cycle, minutes) in enumerate(expected.items()):
         analysis = _analysis("WATCHLIST")

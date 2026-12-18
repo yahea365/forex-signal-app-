@@ -15,7 +15,7 @@ def bars(n=100, start=1.1000):
 
 class PivotOverlayTests(unittest.TestCase):
     def signal(self, side="BUY"):
-        return {"status":"SIGNAL","side":side,"entry":1.1000,
+        return {"status":"SIGNAL","side":side,"entry":bars()[-1]["close"],
                 "stop_loss":0.999,"take_profits":[1.101,1.102,1.103],
                 "signal_id":"stable-id"}
 
@@ -36,7 +36,7 @@ class PivotOverlayTests(unittest.TestCase):
         free=calculate_levels(self.signal(),bars(),symbol="EURUSD",mode="SCALP")
         charged=calculate_levels(self.signal(),bars(),symbol="EURUSD",mode="SCALP",
                                  spread_pips=1.0,commission_pips=1.0,slippage_pips=1.0)
-        self.assertGreater(charged["take_profits"][0]-1.1,free["take_profits"][0]-1.1)
+        self.assertGreater(charged["take_profits"][0]-free["entry"],free["take_profits"][0]-free["entry"])
 
     def test_insufficient_data_keeps_original_levels(self):
         s=self.signal()

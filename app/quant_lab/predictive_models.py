@@ -1,4 +1,4 @@
-"""Optional research model toolkit for three independent FX horizons.
+"""Optional research model toolkit for four independent FX signal families.
 
 No trained weights are bundled. Training is chronological and explicitly
 separate from live inference. PyTorch/XGBoost are optional dependencies.
@@ -13,6 +13,7 @@ CYCLE_CONFIG = {
     "SCALP": {"timeframe": "M15", "lookback": 96, "horizon_bars": 3},
     "SWING": {"timeframe": "H1", "lookback": 120, "horizon_bars": 8},
     "MULTI_DAY": {"timeframe": "D1", "lookback": 90, "horizon_bars": 5},
+    "REVERSAL": {"timeframe": "M15", "lookback": 96, "horizon_bars": 16},
 }
 FEATURE_NAMES = ("return_1", "return_3", "range_pct", "body_pct", "rsi14",
                  "atr14_pct", "ema_gap_12_26", "momentum_10", "volume_change",

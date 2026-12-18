@@ -215,7 +215,7 @@ def attach_eight_core(
         )
         cycle_features = {
             cycle: build_cycle_features(snapshot, symbol, cycle)
-            for cycle in ("SCALP", "SWING", "MULTI_DAY")
+            for cycle in ("SCALP", "SWING", "MULTI_DAY", "REVERSAL")
         }
 
         result["eight_core"] = {

@@ -223,16 +223,50 @@ def update_signal_history(analysis: dict[str, Any], snapshot: dict[str, Any],
                 existing = con.execute("SELECT id FROM signals WHERE fingerprint=? AND status IN ('OPEN','TP1','TP2')", (fp,)).fetchone()
                 if existing:
                     continue
-                cooldown = 15 if "SCALP" in cycle else 240 if "SWING" in cycle else 1440
+                cooldown = 15 if "SCALP" in cycle else 240 if "SWING" in cycle or "REVERSAL" in cycle else 1440
                 recent = con.execute("SELECT created_ms FROM signals WHERE fingerprint=? ORDER BY created_ms DESC LIMIT 1", (fp,)).fetchone()
                 if recent and now - int(recent["created_ms"]) < cooldown * 60_000:
                     continue
                 ident = str(uuid.uuid4())
+                # Persist the read-only market snapshot beside the archived signal.
+                # This is an audit annotation only; the live signal payload and levels
+                # used above remain untouched.
+                stored_signal = dict(sig)
+                shadow = item.get("market_structure_shadow") if isinstance(item, dict) else None
+                if isinstance(shadow, dict):
+                    reviews = shadow.get("candidate_reviews") or []
+                    matched_review = None
+                    for review in reviews:
+                        if not isinstance(review, dict):
+                            continue
+                        if review.get("signal_id") and str(review.get("signal_id")) == str(sig.get("id") or sig.get("signal_id")):
+                            matched_review = review
+                            break
+                    if matched_review is None:
+                        for review in reviews:
+                            if not isinstance(review, dict):
+                                continue
+                            try:
+                                same_entry = abs(float(review.get("entry_price")) - entry) <= max(abs(entry) * 1e-8, 1e-10)
+                            except (TypeError, ValueError):
+                                same_entry = False
+                            if (str(review.get("cycle") or "").upper() == cycle
+                                    and str(review.get("direction") or "").upper() == direction
+                                    and same_entry):
+                                matched_review = review
+                                break
+                    opportunity = next((candidate for candidate in (shadow.get("opportunity_scan") or [])
+                                        if isinstance(candidate, dict)
+                                        and str(candidate.get("cycle") or "").upper() == cycle), None)
+                    if matched_review is not None:
+                        stored_signal["market_structure_shadow"] = matched_review
+                    if opportunity is not None:
+                        stored_signal["market_structure_opportunity"] = opportunity
                 con.execute("""INSERT INTO signals(id,created_ms,updated_ms,symbol,cycle,engine,direction,entry,
                   stop_loss,take_profits_json,current_target,status,fingerprint,raw_json)
                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                   (ident, now, now, symbol, cycle, engine, direction, entry, stop,
-                   json.dumps(targets), 0, "OPEN", fp, json.dumps(sig, ensure_ascii=False)))
+                   json.dumps(targets), 0, "OPEN", fp, json.dumps(stored_signal, ensure_ascii=False)))
                 created.append({"id": ident, "symbol": symbol, "cycle": cycle, "engine": engine,
                                 "direction": direction, "entry": entry, "stop_loss": stop,
                                 "take_profits": targets, "status": "OPEN", "created_ms": now})
@@ -254,7 +288,7 @@ def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = 
         events = con.execute("SELECT * FROM signal_events ORDER BY created_ms DESC LIMIT ?",
                              (max(1, min(int(limit), 100)),)).fetchall()
         # Aggregate each signal-producing engine independently across the full archive.
-        all_rows = con.execute("SELECT engine,cycle,status,current_target,raw_json FROM signals").fetchall()
+        all_rows = con.execute("SELECT engine,cycle,status,current_target,raw_json,direction,entry,outcome_price FROM signals").fetchall()
         engine_stats: dict[str, dict[str, Any]] = {}
         for record in all_rows:
             try:
@@ -286,6 +320,88 @@ def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = 
             resolved = stats["tp3_completed"] + stats["stop_losses"]
             stats["tp3_completion_rate_pct"] = round(100 * stats["tp3_completed"] / resolved, 1) if resolved else None
 
+        # Family-level outcomes are reported separately for all four required
+        # horizons. TP1 hit rate is not presented as a generic win rate.
+        family_names = ("SCALP", "SWING", "MULTI_DAY", "REVERSAL")
+        family_stats: dict[str, dict[str, Any]] = {
+            name: {
+                "cycle": name, "total": 0, "open": 0, "tp1_reached": 0,
+                "tp2_reached": 0, "tp3_completed": 0, "stop_losses": 0,
+                "expired": 0, "invalidated": 0, "exit_by_committee": 0,
+                "sl_before_tp1": 0, "expired_before_tp1": 0,
+                "sl_before_tp2": 0, "expired_before_tp2": 0,
+                "sl_before_tp3": 0, "expired_before_tp3": 0,
+                "gross_positive_closes": 0, "gross_negative_closes": 0,
+                "gross_breakeven_closes": 0,
+            } for name in family_names
+        }
+        for record in all_rows:
+            cycle = str(record["cycle"] or record["engine"] or "SCALP").upper()
+            if "MULTI" in cycle or "POSITION" in cycle or "DAY" in cycle:
+                cycle = "MULTI_DAY"
+            elif "REVERSAL" in cycle or "REVERSE" in cycle:
+                cycle = "REVERSAL"
+            elif "SWING" in cycle:
+                cycle = "SWING"
+            else:
+                cycle = "SCALP"
+            stats = family_stats[cycle]
+            status = str(record["status"] or "").upper()
+            target = int(record["current_target"] or 0)
+            stats["total"] += 1
+            stats["open"] += int(status in ("OPEN", "TP1", "TP2"))
+            stats["tp1_reached"] += int(target >= 1)
+            stats["tp2_reached"] += int(target >= 2)
+            stats["tp3_completed"] += int(status == "TP3_DONE" or target >= 3)
+            stats["stop_losses"] += int(status == "SL")
+            stats["expired"] += int(status == "EXPIRED")
+            stats["invalidated"] += int(status == "INVALIDATED")
+            stats["exit_by_committee"] += int(status == "EXIT_BY_COMMITTEE")
+            stats["sl_before_tp1"] += int(status == "SL" and target < 1)
+            stats["expired_before_tp1"] += int(status == "EXPIRED" and target < 1)
+            stats["sl_before_tp2"] += int(status == "SL" and target < 2)
+            stats["expired_before_tp2"] += int(status == "EXPIRED" and target < 2)
+            stats["sl_before_tp3"] += int(status == "SL" and target < 3)
+            stats["expired_before_tp3"] += int(status == "EXPIRED" and target < 3)
+            if status in ("SL", "TP3_DONE", "EXPIRED", "EXIT_BY_COMMITTEE"):
+                try:
+                    entry_price = float(record["entry"])
+                    outcome_price = float(record["outcome_price"])
+                    direction = str(record["direction"] or "").upper()
+                    signed_move = (outcome_price - entry_price) * (1.0 if direction == "BUY" else -1.0)
+                    if direction in ("BUY", "SELL") and math.isfinite(signed_move):
+                        stats["gross_positive_closes"] += int(signed_move > 0)
+                        stats["gross_negative_closes"] += int(signed_move < 0)
+                        stats["gross_breakeven_closes"] += int(signed_move == 0)
+                except (TypeError, ValueError, OverflowError):
+                    pass
+        for stats in family_stats.values():
+            decisive_tp1 = stats["tp1_reached"] + stats["sl_before_tp1"] + stats["expired_before_tp1"]
+            decisive_tp2 = stats["tp2_reached"] + stats["sl_before_tp2"] + stats["expired_before_tp2"]
+            decisive_tp3 = stats["tp3_completed"] + stats["sl_before_tp3"] + stats["expired_before_tp3"]
+            stats["tp1_hit_rate_pct"] = (
+                round(100 * stats["tp1_reached"] / decisive_tp1, 2) if decisive_tp1 else None
+            )
+            stats["tp2_hit_rate_pct"] = (
+                round(100 * stats["tp2_reached"] / decisive_tp2, 2) if decisive_tp2 else None
+            )
+            stats["tp3_completion_rate_pct"] = (
+                round(100 * stats["tp3_completed"] / decisive_tp3, 2) if decisive_tp3 else None
+            )
+            stats["resolved_for_tp1_rate"] = decisive_tp1
+            gross_resolved = (stats["gross_positive_closes"] + stats["gross_negative_closes"]
+                              + stats["gross_breakeven_closes"])
+            stats["gross_resolved_count"] = gross_resolved
+            stats["gross_directional_win_rate_pct"] = (
+                round(100 * stats["gross_positive_closes"] / gross_resolved, 2)
+                if gross_resolved else None
+            )
+            stats["gross_win_rate_includes_costs"] = False
+            stats["gross_win_rate_definition"] = "closed signal outcomes versus entry price before spread/commission/slippage/swap"
+            stats["sample_sufficiency"] = "INSUFFICIENT_SAMPLE" if decisive_tp1 < 30 else "DESCRIPTIVE_ONLY"
+            stats["gross_sample_sufficiency"] = "INSUFFICIENT_SAMPLE" if gross_resolved < 30 else "DESCRIPTIVE_ONLY"
+            stats["win_rate_is_calibrated"] = False
+
         items = []
         for r in rows:
             try:
@@ -303,11 +419,14 @@ def list_signal_history(limit: int = 100, since_ms: int = 0, path: str | None = 
               "model_version": raw.get("model_version"), "motor_observers": raw.get("motor_observers") or [],
               "entry": r["entry"], "stop_loss": r["stop_loss"], "take_profits": json.loads(r["take_profits_json"]),
               "current_target": r["current_target"], "status": r["status"], "outcome_price": r["outcome_price"],
-              "reason": r["reason"], "exit_committee": raw.get("exit_committee") or {}})
+              "reason": r["reason"], "exit_committee": raw.get("exit_committee") or {},
+              "market_structure_shadow": raw.get("market_structure_shadow"),
+              "market_structure_opportunity": raw.get("market_structure_opportunity")})
     finally:
         con.close()
     return {"total": total, "open": open_count, "items": items,
             "engine_stats": sorted(engine_stats.values(), key=lambda x: x["motor_id"]),
+            "signal_family_stats": [family_stats[name] for name in family_names],
             "events": [{"id": e["id"], "created_ms": e["created_ms"], "symbol": e["symbol"],
               "signal_id": e["signal_id"], "event": e["event_type"],
               "previous_direction": e["previous_direction"], "proposed_direction": e["proposed_direction"],

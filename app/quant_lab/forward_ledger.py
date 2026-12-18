@@ -32,7 +32,7 @@ def record_forecast(payload: dict[str,Any], path: str|None=None) -> dict[str,Any
         symbol=str(payload["symbol"]).upper(); cycle=str(payload["cycle"]).upper()
         horizon=str(payload["horizon"]); price=float(payload["reference_price"])
         probs=payload["probabilities"]; created=int(payload.get("created_ms") or time.time()*1000)
-        if symbol not in ("EURUSD","GBPUSD","USDJPY") or cycle not in ("SCALP","SWING","MULTI_DAY") or not math.isfinite(price) or price<=0: raise ValueError()
+        if symbol not in ("EURUSD","GBPUSD","USDJPY") or cycle not in ("SCALP","SWING","MULTI_DAY","REVERSAL") or not math.isfinite(price) or price<=0: raise ValueError()
         pip_size = 0.01 if symbol == "USDJPY" else 0.0001
         if not isinstance(probs,dict) or set(probs)!={"DOWN","FLAT","UP"}: raise ValueError()
         p={k:float(probs[k]) for k in probs}

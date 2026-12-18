@@ -11,13 +11,20 @@ class ForecastCalibrationTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.old = os.environ.get("FX_FORECAST_DB_PATH")
-        os.environ["FX_FORECAST_DB_PATH"] = str(Path(self.tmp.name) / "calibration.sqlite3")
+        self.old_app = os.environ.get("FX_APP_DB_PATH")
+        isolated_db = str(Path(self.tmp.name) / "calibration.sqlite3")
+        os.environ["FX_FORECAST_DB_PATH"] = isolated_db
+        os.environ["FX_APP_DB_PATH"] = isolated_db
 
     def tearDown(self):
         if self.old is None:
             os.environ.pop("FX_FORECAST_DB_PATH", None)
         else:
             os.environ["FX_FORECAST_DB_PATH"] = self.old
+        if self.old_app is None:
+            os.environ.pop("FX_APP_DB_PATH", None)
+        else:
+            os.environ["FX_APP_DB_PATH"] = self.old_app
         self.tmp.cleanup()
 
     def snapshot(self, count=8):
