@@ -96,12 +96,23 @@ def save_workspace_agent_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
     if generated_at_ms <= 0:
         raise ValueError("Workspace Agent generated_at_ms must be positive.")
     status = str(payload.get("status") or "PARTIAL")[:32]
+    raw_reviews = payload.get("signal_reviews")
+    if raw_reviews is not None and (not isinstance(raw_reviews, list) or len(raw_reviews) > 500):
+        raise ValueError("Workspace Agent signal reviews must be a bounded list.")
+    # Keep only Workspace-native outcome records. ELIA QUANT core reviews
+    # never enter the Workspace snapshot or its recovery path.
+    workspace_reviews = [
+        review for review in (raw_reviews or [])
+        if isinstance(review, dict)
+        and str(review.get("signal_id") or "").startswith(("demo:", "type4:"))
+    ]
     normalized = {
         "contract_version": "elia-workspace-cards.v1",
         "run_id": run_id,
         "generated_at_ms": generated_at_ms,
         "status": status,
         "cards": clean,
+        "signal_reviews": workspace_reviews,
         "execution_enabled": False,
     }
     encoded = json.dumps(normalized, ensure_ascii=False, separators=(",", ":"))
