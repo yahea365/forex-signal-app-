@@ -554,6 +554,14 @@ class ResearchStore:
                 (int(time.time()*1000), audit_day),
             )
 
+    def completed_daily_audit_days(self, limit: int = 14) -> set[str]:
+        with self._connection() as db:
+            rows = db.execute(
+                "SELECT audit_day FROM daily_audit_runs WHERE status='COMPLETED' ORDER BY audit_day DESC LIMIT ?",
+                (max(1, min(int(limit), 90)),),
+            ).fetchall()
+        return {str(row[0]) for row in rows}
+
     def summary(self) -> dict[str,Any]:
         with self._connection() as db:
             return {"runs":db.execute("SELECT COUNT(*) FROM runs").fetchone()[0],
