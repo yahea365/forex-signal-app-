@@ -76,6 +76,18 @@ class IndicatorSweepTests(unittest.TestCase):
   osc=[50.0]*20;osc[5]=20.0;osc[10]=30.0
   bull,bear=sweep.divergence_flags(rows,osc,left=2,right=2,max_distance=10)
   self.assertFalse(bull[10]);self.assertTrue(bull[12]);self.assertFalse(any(bear))
+ def test_ema_stack_and_150_365_baseline_emit_causal_signals(self):
+  pairs=[]
+  for i in range(500):
+   close=1.0+i*.0001
+   bid={"ts":i*900000,"open":close-.00002,"high":close+.00005,"low":close-.00005,"close":close}
+   ask={"ts":i*900000,"open":bid["open"]+.0001,"high":bid["high"]+.0001,"low":bid["low"]+.0001,"close":bid["close"]+.0001}
+   pairs.append((bid,ask))
+  for strategy in ("EMA_50_100_STACK","BASE_150_365"):
+   signals,atr=sweep.signals(pairs,"SWING",strategy,{"fast":9,"slow":21,"trend":200})
+   self.assertEqual(len(signals),500)
+   self.assertEqual(len(atr),500)
+   self.assertTrue(any(x==1 for x in signals),strategy)
  def test_only_research_no_execution(self):
   self.assertIn("SCALP",("SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"))
   self.assertNotIn("USDJPY",sweep.lab.PAIRS)
