@@ -1,4 +1,4 @@
-name: ELIA QUANT 1.4.6 Android APK
+name: ELIA QUANT 1.4.6 Android APK — Live Structure Overlay
 
 on:
   push:
@@ -6,6 +6,9 @@ on:
       - fix/elia-quant-146-market-feed-agent-null-20261218
     paths:
       - "app/quant_lab/mobile/**"
+      - "app/elia_v3_adapter.py"
+      - "app/quant_lab/**"
+      - "tests/test_live_market_structure_overlay.py"
       - "android-offline-shell/**"
       - ".github/workflows/elia-quant-146-android-apk.yml"
   workflow_dispatch:
@@ -26,7 +29,7 @@ jobs:
       FX_ANDROID_API_BASE_URL: https://elia-quant-1-3-7-staging-production.up.railway.app
       FX_ANDROID_APPLICATION_ID: app.elia.quant
       FX_ANDROID_VERSION_NAME: "1.4.6"
-      FX_ANDROID_VERSION_CODE: "29"
+      FX_ANDROID_VERSION_CODE: "30"
     steps:
       - name: Checkout exact source commit
         uses: actions/checkout@v4
@@ -100,13 +103,13 @@ jobs:
           "$AAPT" dump badging "$APK" | grep -F "package: name='$FX_ANDROID_APPLICATION_ID' versionCode='$FX_ANDROID_VERSION_CODE' versionName='$FX_ANDROID_VERSION_NAME-online'"
           "$APKSIGNER" verify --verbose "$APK"
           sha256sum "$APK" | tee build/delivery/SHA256SUMS.txt
-          cp "$APK" build/delivery/ELIA_QUANT_1.4.6_online.apk
+          cp "$APK" build/delivery/ELIA_QUANT_1.4.6_LiveStructure_online.apk
           cat build/delivery/SHA256SUMS.txt
 
       - name: Upload installable APK and audit evidence
         uses: actions/upload-artifact@v4
         with:
-          name: ELIA_QUANT_1.4.6_Android_APK
+          name: ELIA_QUANT_1.4.6_LiveStructure_Android_APK
           path: |
             build/delivery/ELIA_QUANT_1.4.6_online.apk
             build/delivery/apk-audit.json
