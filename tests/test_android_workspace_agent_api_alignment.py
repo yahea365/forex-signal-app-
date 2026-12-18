@@ -24,3 +24,12 @@ def test_all_mobile_assets_use_the_same_release_cache_key():
     assert 'quant.css?v=1.4.5' in source
     assert 'runtime-config.js?v=1.4.5' in source
     assert 'quant.js?v=1.4.5' in source
+
+
+def test_workspace_history_has_its_own_navigation_page():
+    source = (ROOT / "app" / "quant_lab" / "mobile" / "index.html").read_text(encoding="utf-8")
+    script = (ROOT / "app" / "quant_lab" / "mobile" / "static" / "quant.js").read_text(encoding="utf-8")
+    assert 'data-tab="workspace-history"' in source
+    assert 'id="panel-workspace-history"' in source
+    assert "if(name==='workspace-agent'||name==='workspace-history')" in script
+    assert "['workspace-agent','workspace-history','history']" in script
