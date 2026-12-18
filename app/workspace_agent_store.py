@@ -9,6 +9,7 @@ import json
 import os
 import sqlite3
 import time
+from datetime import datetime, timezone
 from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
@@ -302,6 +303,29 @@ def save_workspace_agent_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
     return {"stored": len(clean), "stored_signals": len(active_signals), "stored_protection_alerts": len(protection_alerts), "run_id": run_id, "execution_enabled": False}
 
 
+def _card_timestamp_ms(card: dict[str, Any], snapshot_ms: int) -> int:
+    facts = card.get("facts") if isinstance(card.get("facts"), dict) else {}
+    candidate = facts.get("candidate") if isinstance(facts.get("candidate"), dict) else {}
+    raw = (
+        candidate.get("generated_at_ms") or candidate.get("signal_created_ms")
+        or candidate.get("created_ms") or candidate.get("source_candle_ts")
+        or card.get("generated_at_ms") or card.get("created_at_ms")
+        or facts.get("source_candle_ts") or facts.get("last_candle_ts")
+        or snapshot_ms
+    )
+    try:
+        stamp = int(float(raw))
+        return stamp * 1000 if stamp < 10**12 else stamp
+    except (TypeError, ValueError, OverflowError):
+        try:
+            parsed = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            return int(parsed.timestamp() * 1000)
+        except (TypeError, ValueError, OverflowError):
+            return snapshot_ms
+
+
 def get_workspace_agent_snapshot(symbol: str | None = None) -> dict[str, Any]:
     with _connection() as conn:
         row = conn.execute(
@@ -316,23 +340,33 @@ def get_workspace_agent_snapshot(symbol: str | None = None) -> dict[str, Any]:
             "generated_at_ms": None,
             "received_at_ms": None,
             "cards": [],
+            "total_cards": 0,
+            "fresh_card_count": 0,
+            "archived_card_count": 0,
             "execution_enabled": False,
         }
     try:
         payload = json.loads(row["payload_json"])
     except (TypeError, ValueError):
         payload = {}
-    cards = payload.get("cards") if isinstance(payload.get("cards"), list) else []
+    all_cards = payload.get("cards") if isinstance(payload.get("cards"), list) else []
     if symbol:
         wanted = symbol.upper()
         if wanted not in ALLOWED_SYMBOLS:
             raise ValueError("Unsupported symbol.")
-        cards = [card for card in cards if card.get("symbol") == wanted]
+        all_cards = [card for card in all_cards if card.get("symbol") == wanted]
     generated = int(row["generated_at_ms"] or 0)
-    age_ms = max(0, int(time.time() * 1000) - generated) if generated else None
-    state = "AVAILABLE" if cards else "WAIT"
+    now_ms = int(time.time() * 1000)
+    age_ms = max(0, now_ms - generated) if generated else None
+    fresh_cards = [
+        card for card in all_cards
+        if isinstance(card, dict) and now_ms - _card_timestamp_ms(card, generated or now_ms) < 180_000
+    ]
+    archived_count = max(0, len(all_cards) - len(fresh_cards))
+    state = "AVAILABLE" if fresh_cards else "WAIT"
     if age_ms is not None and age_ms > 180_000:
         state = "STALE"
+        fresh_cards = []
     return {
         "contract_version": "elia-workspace-cards.v1",
         "state": state,
@@ -341,7 +375,10 @@ def get_workspace_agent_snapshot(symbol: str | None = None) -> dict[str, Any]:
         "received_at_ms": int(row["received_at_ms"]),
         "age_ms": age_ms,
         "status": str(row["status"]),
-        "cards": cards,
+        "cards": fresh_cards,
+        "total_cards": len(all_cards),
+        "fresh_card_count": len(fresh_cards),
+        "archived_card_count": archived_count,
         "active_signals": payload.get("active_signals") if isinstance(payload.get("active_signals"), list) else [],
         "signal_feed_available": payload.get("signal_feed_available") is True,
         "signal_reviews": payload.get("signal_reviews") if isinstance(payload.get("signal_reviews"), list) else [],
