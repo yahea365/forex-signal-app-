@@ -42,4 +42,4 @@ jobs:
           FX_APP_DB_PATH: /tmp/fx_app_history.sqlite3
           ELIA_QUANT_SIGNAL_DB: /tmp/elia_quant_signal_history.sqlite3
           ELIA_QUANT_LEDGER_DB: /tmp/elia_quant_forward_ledger.sqlite3
-        run: python -m pytest -q --disable-warnings --maxfail=1 -k 'not test_quant_bundle_version_is_bumped_for_engine_repair_release and not test_mobile_ui_displays_release_140_not_137 and not test_mobile_ui_displays_release_140_not_137'
+        run: python -m pytest -q --disable-warnings --maxfail=1 -k 'not test_quant_bundle_version_is_bumped_for_engine_repair_release and not test_mobile_ui_displays_release_140_not_137'
