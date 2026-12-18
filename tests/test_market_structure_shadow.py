@@ -113,3 +113,18 @@ def test_reversal_shadow_scan_detects_m15_sweep_reclaim_evidence():
     reversal = next(item for item in result["opportunity_scan"] if item["cycle"] == "REVERSAL")
     assert "M15_BUY_SWEEP_RECLAIM_WITH_REJECTION_WICK" in reversal["observations"]
     assert reversal["is_live_signal"] is False
+
+
+def test_four_family_scan_exposes_scored_directional_research_candidates():
+    rows = {timeframe: _bars() for timeframe in ("M5", "M15", "H1", "H4", "D1")}
+    result = analyze_market_structure_shadow(rows, [], {})
+    by_cycle = {item["cycle"]: item for item in result["opportunity_scan"]}
+    assert set(by_cycle) == {"SCALP", "SWING", "MULTI_DAY", "REVERSAL"}
+    for cycle in ("SWING", "MULTI_DAY"):
+        candidates = by_cycle[cycle]["directional_candidates"]
+        assert candidates
+        assert all(candidate["direction"] == "BUY" for candidate in candidates)
+        assert all(candidate["score_is_probability"] is False for candidate in candidates)
+        assert all(candidate["state"] == "RESEARCH_CANDIDATE" for candidate in candidates)
+    assert all(item["is_live_signal"] is False for item in by_cycle.values())
+    assert all(item["is_filter"] is False for item in by_cycle.values())
