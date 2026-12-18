@@ -36,6 +36,28 @@ def _family(item: dict[str, Any]) -> str:
     return "UNKNOWN"
 
 
+def _session_for_timestamp(created_ms: int) -> str:
+    """Approximate FX sessions using IANA local clocks; DST is handled automatically."""
+    instant = datetime.fromtimestamp(created_ms / 1000, tz=timezone.utc)
+    tokyo = instant.astimezone(ZoneInfo("Asia/Tokyo")).hour
+    london = instant.astimezone(ZoneInfo("Europe/London")).hour
+    new_york = instant.astimezone(ZoneInfo("America/New_York")).hour
+    asia_on = 9 <= tokyo < 18
+    london_on = 8 <= london < 17
+    ny_on = 8 <= new_york < 17
+    if london_on and ny_on:
+        return "LONDON_NEW_YORK_OVERLAP"
+    if asia_on and london_on:
+        return "ASIA_LONDON_OVERLAP"
+    if london_on:
+        return "LONDON"
+    if ny_on:
+        return "NEW_YORK"
+    if asia_on:
+        return "ASIA"
+    return "OFF_PEAK_OR_ROLLOVER"
+
+
 def _outcome(status: str, highest_target: int) -> str:
     value = status.upper()
     if value.startswith("TP") and "REACHED" in value:
@@ -113,6 +135,7 @@ def build_daily_audit(
             "highest_target_reached": highest,
             "execution_result_confirmed": item.get("execution_result_confirmed") is True,
             "method": item.get("method") or "UNKNOWN",
+            "session": _session_for_timestamp(created),
         })
 
     family_reports: dict[str, Any] = {}
@@ -143,6 +166,23 @@ def build_daily_audit(
             ),
         }
         all_rows.extend(rows)
+
+    session_groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in all_rows:
+        session_groups[row["session"]].append(row)
+    session_reports = {}
+    for session, rows in sorted(session_groups.items()):
+        counts: dict[str, int] = defaultdict(int)
+        for row in rows:
+            counts[row["outcome"]] += 1
+        resolved = counts["TARGET_REACHED"] + counts["STOP_LOSS"] + counts["PARTIAL_THEN_STOP"]
+        session_reports[session] = {
+            "signals_created": len(rows),
+            "outcomes": dict(sorted(counts.items())),
+            "resolved_proxy_count": resolved,
+            "proxy_target_rate": round(counts["TARGET_REACHED"] / resolved, 4) if resolved else None,
+            "execution_result_confirmed_count": sum(1 for row in rows if row["execution_result_confirmed"]),
+        }
 
     proposals = []
     for family, report in family_reports.items():
@@ -177,6 +217,8 @@ def build_daily_audit(
         "audit_day": day,
         "timezone": timezone_name,
         "family_reports": family_reports,
+        "session_reports": session_reports,
+        "session_classification": "APPROXIMATE_IANA_LOCAL_MARKET_HOURS_NOT_LIQUIDITY_MEASUREMENT",
         "signals_audited": len(all_rows),
         "excluded_missing_or_out_of_day_timestamp": excluded,
         "proposals": proposals,
