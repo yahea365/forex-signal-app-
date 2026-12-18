@@ -106,9 +106,10 @@ def adx(rows,n=14):
 
 def stochastic(rows,n=14,smooth=3):
  k=[None]*len(rows);d=[None]*len(rows)
+ highs=[x["high"] for x in rows];lows=[x["low"] for x in rows]
+ hh=rolling_extreme(highs,n,True);ll=rolling_extreme(lows,n,False)
  for i in range(n-1,len(rows)):
-  hh=max(x["high"] for x in rows[i-n+1:i+1]);ll=min(x["low"] for x in rows[i-n+1:i+1])
-  k[i]=50 if hh==ll else 100*(rows[i]["close"]-ll)/(hh-ll)
+  k[i]=50 if hh[i]==ll[i] else 100*(rows[i]["close"]-ll[i])/(hh[i]-ll[i])
  for i in range(n+smooth-2,len(rows)):
   vals=k[i-smooth+1:i+1]
   if all(x is not None for x in vals):d[i]=sum(vals)/smooth
