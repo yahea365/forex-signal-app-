@@ -651,9 +651,26 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
                 "Q-MOE" if str(sig.get("source") or "").upper() == "QUANT_FX_MOE"
                 else "CORE-" + cycle
             ))
+            pip_size = 0.01 if symbol.endswith("JPY") else 0.0001
+            structure_reviews = (result.get("market_structure_shadow") or {}).get("candidate_reviews") or []
+            signal_entry = float(sig.get("entry") or 0.0)
+            matched_structure = next((
+                review for review in structure_reviews
+                if isinstance(review, dict)
+                and str(review.get("cycle") or "").upper() == str(sig.get("cycle") or "").upper()
+                and str(review.get("direction") or "").upper() == str(sig.get("direction") or "").upper()
+                and review.get("entry_price") is not None
+                and abs(float(review["entry_price"]) - signal_entry)
+                    <= max(abs(signal_entry) * 1e-8, pip_size * 0.1)
+            ), None)
+            _apply_market_structure_levels(
+                sig, matched_structure,
+                (spread_pips * pip_size) if spread_pips is not None else None,
+                symbol,
+            )
             sig["governance"] = assess_signal(
                 sig, bars, news, symbol, now_ms, spread_pips,
-                pip_size=(0.01 if symbol.endswith("JPY") else 0.0001)
+                pip_size=pip_size
             )
             direction = sig.get("direction")
             dxy_aligned = None
