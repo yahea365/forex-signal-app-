@@ -44,7 +44,7 @@ class FlatBarDiagnosticTests(unittest.TestCase):
             self.assertEqual(result["bid_only_flat_count"], 1)
             self.assertEqual(result["ask_only_flat_count"], 0)
             self.assertEqual(result["max_consecutive_both_flat_m15"], 2)
-            self.assertEqual(result["both_flat_utc_hour_counts"], {0: 2})
+            self.assertEqual(result["both_flat_utc_hour_counts"], {"0": 2})
             self.assertEqual(result["status"], "DIAGNOSTIC_ONLY")
 
     def test_missing_source_is_reported_not_silently_skipped(self):
