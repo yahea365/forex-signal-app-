@@ -57,3 +57,18 @@ def test_shadow_handles_missing_history_without_rejecting_candidates():
     assert review["primary_trend_context"] == "UNKNOWN"
     assert review["structural_stop_candidate"] is None
     assert result["signal_gating_enabled"] is False
+
+
+def test_shadow_uses_distinct_horizons_for_scalp_swing_and_multi_day():
+    candidates = [
+        {"cycle": "SCALP", "direction": "BUY", "entry": 1.12},
+        {"cycle": "SWING", "direction": "SELL", "entry": 1.12},
+        {"cycle": "MULTI_DAY", "direction": "BUY", "entry": 1.12},
+    ]
+    rows = {timeframe: _bars() for timeframe in ("M5", "M15", "H1", "H4", "D1")}
+    result = analyze_market_structure_shadow(rows, candidates, {})
+    reviews = result["candidate_reviews"]
+    assert reviews[0]["analysis_timeframes"] == ["M15", "H1"]
+    assert reviews[1]["analysis_timeframes"] == ["H1", "H4"]
+    assert reviews[2]["analysis_timeframes"] == ["H4", "D1"]
+    assert all(item["signal_modified"] is False for item in reviews)
