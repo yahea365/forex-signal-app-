@@ -39,3 +39,30 @@ def test_scan_history_is_persistent_and_deduplicated(tmp_path):
     assert second["recorded"] is False
     assert history["total"] == 1
     assert history["items"][0]["signal_count"] == 1
+
+
+def test_history_reports_all_four_signal_families_separately(tmp_path):
+    db = str(tmp_path / "four-families.sqlite3")
+    signals = []
+    for family in ("SCALP", "SWING", "MULTI_DAY", "REVERSAL"):
+        signals.append({
+            "engine": family, "cycle": family, "direction": "BUY",
+            "entry": 1.1000, "stop_loss": 1.0980,
+            "take_profits": [1.1020, 1.1040, 1.1060],
+            "expires_minutes": 1440,
+        })
+    analysis = {"symbols": {"EURUSD": {"signals": signals}}}
+    created = update_signal_history(analysis, _snapshot(), db)
+    assert created["created_count"] == 4
+
+    empty_analysis = {"symbols": {"EURUSD": {"signals": []}}}
+    update_signal_history(empty_analysis, _snapshot(1.0979), db)
+    history = list_signal_history(path=db)
+    by_family = {item["cycle"]: item for item in history["signal_family_stats"]}
+    assert set(by_family) == {"SCALP", "SWING", "MULTI_DAY", "REVERSAL"}
+    for family in by_family.values():
+        assert family["total"] == 1
+        assert family["stop_losses"] == 1
+        assert family["tp1_hit_rate_pct"] == 0.0
+        assert family["sample_sufficiency"] == "INSUFFICIENT_SAMPLE"
+        assert family["win_rate_is_calibrated"] is False
