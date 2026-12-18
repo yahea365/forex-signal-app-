@@ -449,7 +449,7 @@ class ResearchStore:
                     ORDER BY updated_at_ms DESC LIMIT 500
                   )
             """)
-            rows=db.execute("SELECT signal_id,review_json FROM signal_outcome_reviews ORDER BY updated_at_ms DESC LIMIT 100").fetchall()
+            rows=db.execute("SELECT signal_id,review_json FROM signal_outcome_reviews ORDER BY updated_at_ms DESC LIMIT 2000").fetchall()
         output=[]
         for signal_id,raw in rows:
             try:item=json.loads(raw)
