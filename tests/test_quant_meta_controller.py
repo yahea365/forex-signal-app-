@@ -429,7 +429,9 @@ def _seed_executable_reversal_outcomes(db, count):
 
     con = _connect(db)
     try:
+        offset = con.execute("SELECT COUNT(*) FROM observer_candidates WHERE engine='CORE-REVERSAL'").fetchone()[0]
         for index in range(count):
+            sequence = offset + index
             con.execute(
                 """INSERT INTO observer_candidates
                    (candidate_id, scan_signature, created_ms, symbol, cycle, engine,
@@ -437,11 +439,11 @@ def _seed_executable_reversal_outcomes(db, count):
                     reason_codes_json, engines_available_json, outcome, outcome_price,
                     outcome_at_ms, mfe_pips, mae_pips, expiry_ms, raw_json)
                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                (f"reversal-{index}", f"reversal-scan-{index}", 1_700_000_000_000 + index,
+                (f"reversal-{sequence}", f"reversal-scan-{sequence}", 1_700_000_000_000 + sequence,
                  "EURUSD", "REVERSAL", "CORE-REVERSAL", "BUY", 1.1000, 1.0980,
                  json.dumps([1.1020, 1.1040, 1.1060]), "WATCHLIST", "[]", "{}",
                  "TP1" if index % 2 == 0 else "SL", 1.1020 if index % 2 == 0 else 1.0980,
-                 1_700_000_000_100 + index, 20.0, 20.0, 1_700_000_240_000,
+                 1_700_000_000_100 + sequence, 20.0, 20.0, 1_700_000_240_000,
                  json.dumps({"counterfactual_quality": "EXECUTABLE_BID_ASK"}))
             )
         con.commit()
