@@ -22,6 +22,10 @@ class ResearchLabTests(unittest.TestCase):
    a={"ts":i*900000,"open":1.0002,"high":1.0022,"low":.9982,"close":1.0002};pairs.append((b,a))
   ts=lab.simulate(pairs,[0,1,0,0,0,0,0,0],[.001]*8,.0001,{"commission_rt_pips":0,"slippage_rt_pips":0,"swap_pips_per_day":0},2,1,1,0,7)
   self.assertEqual(len(ts),1);self.assertEqual(ts[0]["reason"],"AMBIGUOUS_WORST_CASE");self.assertLessEqual(ts[0]["net_pips"],0)
+ def test_flat_bars_are_excluded_from_alignment(self):
+  b={"ts":1,"open":1.0,"high":1.0,"low":1.0,"close":1.0}
+  a={"ts":1,"open":1.0001,"high":1.0001,"low":1.0001,"close":1.0001}
+  self.assertEqual(lab.align([b],[a]),[])
  def test_execution_disabled_and_unverified_usdjpy_excluded(self):
   self.assertNotIn("USDJPY",lab.PAIRS)
   self.assertEqual(lab.FAMILIES,("SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"))
