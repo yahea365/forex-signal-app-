@@ -128,5 +128,5 @@ The next isolated research revision adds:
 
 These are newly coded research hypotheses. Their performance is not yet tested in CI and they are not validated or approved.
 
-## 10. Decision
+## 12. Decision
 Current status: **NO-GO for strategy approval**. The workflow and research code can run, but current evidence does not establish a robust, cost-aware edge in any of the four families. Continue with the flat-bar treatment comparison, then statistical uncertainty and multiple-testing controls, then obtain better source data and repeat family-specific research. No method is promoted to the operational architecture.
