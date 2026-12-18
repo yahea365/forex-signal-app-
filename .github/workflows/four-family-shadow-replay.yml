@@ -1,0 +1,47 @@
+name: ELIA QUANT four-family shadow historical replay
+
+on:
+  push:
+    branches: ["feature/elia-quant-1.4.6-market-structure-shadow"]
+    paths:
+      - "scripts/replay_four_family_shadow.py"
+      - "scripts/replay_eu_gu_overlay.py"
+      - "app/quant_lab/market_structure_shadow.py"
+      - "history/eurusd-m15-bid-2024-12-01-2026-12-05T07-08.csv"
+      - "history/eurusd-m15-ask-2y.csv"
+      - "history/gbpusd-m15-bid-2024-12-01-2026-12-05T07-10.csv"
+      - "history/gbpusd-m15-ask-2y.csv"
+      - "tests/test_four_family_shadow_replay.py"
+      - ".github/workflows/four-family-shadow-replay.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  historical-shadow-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-app.txt
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && python -m pip install -r requirements-app.txt Pillow
+      - name: Run replay unit tests
+        run: python -m pytest -q tests/test_four_family_shadow_replay.py tests/test_market_structure_shadow.py
+      - name: Compile replay and application
+        run: python -m compileall -q app scripts
+      - name: Run causal BID ASK shadow replay
+        run: python scripts/replay_four_family_shadow.py --history-dir history --output artifacts/four_family_shadow_replay.json
+      - name: Upload reproducible replay report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: elia-quant-four-family-shadow-replay
+          path: artifacts/four_family_shadow_replay.json
+          if-no-files-found: warn
+          retention-days: 30
