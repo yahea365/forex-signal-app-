@@ -178,7 +178,6 @@ def replay_symbol(symbol: str, bid_path: Path, ask_path: Path) -> dict:
     trades_by_fold = defaultdict(list)
     right_censored = defaultdict(int)
     next_allowed: dict[tuple[str, str], int] = {}
-    raw_events = []
     frame_cache = {"M5": _timeframe_analysis([])}
     frame_cache_keys: dict[str, tuple[int, int | None]] = {}
 
@@ -203,12 +202,12 @@ def replay_symbol(symbol: str, bid_path: Path, ask_path: Path) -> dict:
         enough = True
         for tf in ("H1", "H4", "D1"):
             stop = bisect_right(derived_end[tf], decision_time)
-            rows = derived[tf][max(0, stop - 240):stop]
-            if len(rows) < 20:
+            if stop < 20:
                 enough = False
                 continue
-            key = (stop, rows[-1].time if rows else None)
+            key = (stop, derived[tf][stop - 1].time)
             if frame_cache_keys.get(tf) != key:
+                rows = derived[tf][max(0, stop - 240):stop]
                 frame_cache[tf] = _timeframe_analysis(_frame_dict(rows))
                 frame_cache_keys[tf] = key
         if not enough:
@@ -251,11 +250,6 @@ def replay_symbol(symbol: str, bid_path: Path, ask_path: Path) -> dict:
                 )
                 if not valid:
                     unpriced[family] += 1
-                    raw_events.append({
-                        "family": family, "direction": direction, "signal_time_ms": decision_time,
-                        "state": "CANDIDATE_NO_VALID_STRUCTURAL_STOP_AND_TARGET",
-                        "evidence": candidate["evidence"],
-                    })
                     continue
 
                 priced[family] += 1
