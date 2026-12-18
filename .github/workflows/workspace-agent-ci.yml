@@ -2,9 +2,12 @@ name: ELIA Workspace Agent isolated tests
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, "feature/elia-forex-research-agent-staging-20261217"]
     paths:
       - "workspace_agent/**"
+      - "app/workspace_agent_signal_history.py"
+      - "app/api_server.py"
+      - "app/static/index.html"
       - "tests/test_workspace_agent_*.py"
       - ".github/workflows/workspace-agent-ci.yml"
   push:

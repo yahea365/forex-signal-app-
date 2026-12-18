@@ -230,7 +230,7 @@ class ResearchStore:
             supplied_ids = {str(x.get("signal_id") or "").strip() for x in signals_to_review if isinstance(x,dict)}
             # Continue tracking earlier Workspace Agent candidates after they leave the latest candidate list.
             pending_rows = db.execute(
-                "SELECT review_json FROM signal_outcome_reviews WHERE terminal=0 ORDER BY updated_at_ms DESC LIMIT 1000"
+                "SELECT review_json FROM signal_outcome_reviews WHERE terminal=0 ORDER BY updated_at_ms DESC"
             ).fetchall()
             for (raw_pending,) in pending_rows:
                 try:
@@ -245,9 +245,12 @@ class ResearchStore:
                 signals_to_review.append({
                     "signal_id": pending_id, "symbol": pending.get("symbol"),
                     "direction": pending.get("direction"), "horizon": pending.get("horizon"),
+                    "timeframe": pending.get("timeframe"),
+                    "workspace_project_id": pending.get("workspace_project_id"),
                     "entry": pending.get("entry"), "stop_loss": pending.get("stop_loss"),
                     "take_profits": pending.get("take_profits") or [],
                     "signal_created_ms": pending.get("signal_created_ms"),
+                    "expires_at_ms": pending.get("expires_at_ms"),
                 })
                 supplied_ids.add(pending_id)
             for signal in signals_to_review:
@@ -260,7 +263,8 @@ class ResearchStore:
                 if not signal_id or symbol not in {"EURUSD","GBPUSD","USDJPY"} or side not in {"BUY","SELL"}:
                     continue
                 active_ids.add(signal_id)
-                timeframe=frame_by_horizon.get(horizon,"H1")
+                supplied_timeframe=str(signal.get("timeframe") or "").upper()
+                timeframe=supplied_timeframe if supplied_timeframe in {"M5","M15","H1","H4","D1"} else frame_by_horizon.get(horizon,"H1")
                 try:
                     entry=float(signal["entry"]); stop=float(signal["stop_loss"])
                     targets=[float(x) for x in signal.get("take_profits",[])]
@@ -335,7 +339,9 @@ class ResearchStore:
                                 review={"method":"CLOSED_OHLC_PROXY","status":status,
                                     "timeframe":timeframe,"ambiguous":True,
                                     "bar_ts":stamp,"stop_touched":True,
+                                    "stop_event":{"bar_ts":stamp,"price":stop,"ambiguous":True},
                                     "targets_touched":hit_indices,
+                                    "target_events":list(review.get("target_events") or []),
                                     "note":"در یک کندل هم حدضرر و هم حداقل یک هدف لمس شده؛ ترتیب برخورد معلوم نیست.",
                                     "execution_result_confirmed":False}
                                 last_checked=stamp
@@ -346,21 +352,35 @@ class ResearchStore:
                                 review={"method":"CLOSED_OHLC_PROXY","status":status,
                                     "timeframe":timeframe,"bar_ts":stamp,
                                     "highest_target_before_stop":highest,
+                                    "target_events":list(review.get("target_events") or []),
+                                    "stop_event":{"bar_ts":stamp,"price":stop,"confirmed_by":"CLOSED_OHLC"},
                                     "execution_result_confirmed":False,
                                     "note":"برخورد بر اساس OHLC؛ قیمت اجرای Bid/Ask یا هزینه بروکر تأیید نشده است."}
                                 last_checked=stamp
                                 break
                             if hit_indices:
+                                events=list(review.get("target_events") or [])
+                                recorded={int(x.get("target") or 0) for x in events if isinstance(x,dict)}
+                                for target_index in sorted(hit_indices):
+                                    if target_index not in recorded:
+                                        events.append({"target":target_index,"price":targets[target_index-1],
+                                            "bar_ts":stamp,"confirmed_by":"CLOSED_OHLC"})
+                                review["target_events"]=events
                                 highest=max(highest,max(hit_indices))
                                 status=f"TP{highest}_REACHED"
-                                if highest>=3:
+                                if highest>=len(targets):
                                     terminal=1
                             else:
                                 status="OPEN" if highest==0 else f"TP{highest}_REACHED"
                             last_checked=stamp
+                            events=list(review.get("target_events") or [])
+                            by_target={int(x.get("target") or 0):x for x in events if isinstance(x,dict)}
                             review={"method":"CLOSED_OHLC_PROXY","status":status,
                                 "timeframe":timeframe,"last_checked_bar_ts":last_checked,
-                                "highest_target_reached":highest,"terminal":bool(terminal),
+                                "highest_target_reached":highest,"target_events":events,
+                                "tp1":by_target.get(1),"tp2":by_target.get(2),"tp3":by_target.get(3),
+                                "stop_event":review.get("stop_event"),
+                                "terminal":bool(terminal),
                                 "execution_result_confirmed":False,
                                 "note":"ردیابی کندل بسته‌شده؛ نتیجه اجرایی واقعی پس از اسپرد/لغزش/کمیسیون اثبات نشده است."}
                             if terminal: break
@@ -368,9 +388,25 @@ class ResearchStore:
                             status="WAITING_FOR_CLOSED_BAR"
                             review={"method":"CLOSED_OHLC_PROXY","status":status,
                                     "timeframe":timeframe,"execution_result_confirmed":False}
+                raw_expiry=signal.get("expires_at_ms") or signal.get("valid_until_ms")
+                try: expiry=int(raw_expiry) if raw_expiry is not None else 0
+                except (TypeError,ValueError,OverflowError): expiry=0
+                if expiry and expiry<10**12: expiry*=1000
+                if expiry and not terminal and int(last_checked or 0)>=expiry:
+                    status="EXPIRED"
+                    terminal=1
+                    review.update({"status":status,"expired_at_ms":expiry,
+                        "note":"انقضای صریح ثبت‌شده پس از آخرین کندل معتبر؛ هدف یا حدضرر پیش از انقضا تأیید نشد."})
+                events=list(review.get("target_events") or [])
+                by_target={int(x.get("target") or 0):x for x in events if isinstance(x,dict)}
                 review.update({"signal_id":signal_id,"symbol":symbol,"direction":side,
                     "horizon":horizon,"entry":entry,"stop_loss":stop,"take_profits":targets,
-                    "highest_target_reached":int(highest or 0),"terminal":bool(terminal),
+                    "highest_target_reached":int(highest or 0),"target_events":events,
+                    "tp1":by_target.get(1),"tp2":by_target.get(2),"tp3":by_target.get(3),
+                    "workspace_project_id":signal.get("workspace_project_id") or review.get("workspace_project_id"),
+                    "expires_at_ms":expiry or review.get("expires_at_ms"),
+                    "source":"WORKSPACE_AGENT" if signal_id.startswith(("demo:","type4:")) else "ELIA_QUANT_BRIDGE",
+                    "terminal":bool(terminal),
                     "updated_at_ms":now,"signal_created_ms":created or None,"execution_enabled":False})
                 db.execute("""
                     INSERT INTO signal_outcome_reviews(signal_id,symbol,timeframe,status,highest_target,
@@ -385,7 +421,9 @@ class ResearchStore:
             if signal_feed_available:
                 rows=db.execute("SELECT signal_id,status,highest_target,terminal,review_json FROM signal_outcome_reviews WHERE terminal=0").fetchall()
                 for signal_id,status,highest,terminal,raw in rows:
-                    if signal_id in active_ids:
+                    if signal_id in active_ids or signal_id.startswith(("demo:", "type4:")):
+                        # Workspace candidate outcomes have their own history ledger;
+                        # never expire or relabel them as ELIA QUANT core signals.
                         continue
                     try: review=json.loads(raw)
                     except (TypeError,ValueError): review={}
@@ -395,11 +433,16 @@ class ResearchStore:
                         "updated_at_ms":now,"execution_enabled":False})
                     db.execute("UPDATE signal_outcome_reviews SET status=?,review_json=?,updated_at_ms=? WHERE signal_id=?",
                         (status,json.dumps(review,ensure_ascii=False,separators=(",",":")),now,signal_id))
+            # Workspace outcomes remain reviewable indefinitely; only prune the
+            # bounded ELIA QUANT bridge review cache.
             db.execute("""
                 DELETE FROM signal_outcome_reviews
-                WHERE signal_id NOT IN (
-                    SELECT signal_id FROM signal_outcome_reviews ORDER BY updated_at_ms DESC LIMIT 500
-                )
+                WHERE signal_id NOT LIKE 'demo:%' AND signal_id NOT LIKE 'type4:%'
+                  AND signal_id NOT IN (
+                    SELECT signal_id FROM signal_outcome_reviews
+                    WHERE signal_id NOT LIKE 'demo:%' AND signal_id NOT LIKE 'type4:%'
+                    ORDER BY updated_at_ms DESC LIMIT 500
+                  )
             """)
             rows=db.execute("SELECT signal_id,review_json FROM signal_outcome_reviews ORDER BY updated_at_ms DESC LIMIT 100").fetchall()
         output=[]
