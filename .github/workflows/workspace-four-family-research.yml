@@ -1,3 +1,4 @@
+# Trigger full isolated research validation after single-family runner import fix.
 name: Workspace Four-Family Research Lab
 on:
   workflow_dispatch:
