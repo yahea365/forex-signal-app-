@@ -57,6 +57,14 @@ def run():
           "both_flat_ratio":weekday_both_flat[day]/weekday_totals[day] if weekday_totals[day] else None}
           for day in weekday_order}
         weekend_flat = weekday_both_flat["Saturday"]+weekday_both_flat["Sunday"]
+        sunday_flat_hours = dict(sorted(Counter(utc_hour(ts) for ts in both_flat if utc_weekday(ts)=="Sunday").items()))
+        weekday_total=sum(weekday_totals[d] for d in ("Monday","Tuesday","Wednesday","Thursday","Friday"))
+        weekday_flat=sum(weekday_both_flat[d] for d in ("Monday","Tuesday","Wednesday","Thursday","Friday"))
+        sunday_ratio=weekday_both_flat["Sunday"]/weekday_totals["Sunday"] if weekday_totals["Sunday"] else None
+        weekday_flat_ratio=weekday_flat/weekday_total if weekday_total else None
+        weekend_share=weekend_flat/len(both_flat) if both_flat else None
+        closure_pattern=bool(sunday_ratio is not None and sunday_ratio>=.80 and weekend_share is not None and weekend_share>=.90 and weekday_flat_ratio is not None and weekday_flat_ratio<=.02)
+        flat_classification=("LIKELY_SUNDAY_MARKET_CLOSURE_PLUS_MINOR_WEEKDAY_MAINTENANCE; confirm provider/session calendar" if closure_pattern else "UNRESOLVED; weekday/weekend and UTC-hour counts are descriptive, not proof of market closure or bad data")
         side_hour = {
             "bid_flat": dict(sorted(Counter(utc_hour(ts) for ts in bid_flat).items())),
             "ask_flat": dict(sorted(Counter(utc_hour(ts) for ts in ask_flat).items())),
@@ -87,12 +95,16 @@ def run():
             "both_flat_utc_weekday_counts": {day:weekday_both_flat[day] for day in weekday_order},
             "utc_weekday_flat_rates": weekday_rates,
             "weekend_both_flat_count": weekend_flat,
-            "weekend_share_of_both_flat": weekend_flat/len(both_flat) if both_flat else None,
+            "weekend_share_of_both_flat": weekend_share,
+            "sunday_both_flat_ratio": sunday_ratio,
+            "sunday_flat_utc_hour_counts": sunday_flat_hours,
+            "weekday_only_both_flat_count": weekday_flat,
+            "weekday_only_both_flat_ratio": weekday_flat_ratio,
             "side_flat_utc_hour_counts": side_hour,
             "max_consecutive_both_flat_m15": max(streaks, default=0),
             "both_flat_streaks_over_4": sum(n > 4 for n in streaks),
             "spread_close_at_both_flat_median_raw_price": statistics.median(spread_at_both_flat) if spread_at_both_flat else None,
-            "flat_source_classification": "UNRESOLVED; weekday/weekend and UTC-hour counts are descriptive, not proof of market closure or bad data",
+            "flat_source_classification": flat_classification,
         }
     report["overall_status"] = "REVIEW_REQUIRED"
     OUT.parent.mkdir(exist_ok=True)
