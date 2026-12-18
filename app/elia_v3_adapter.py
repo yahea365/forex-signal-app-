@@ -644,7 +644,7 @@ def run_v3(snapshot: dict[str, Any] | None) -> dict[str, Any]:
         "portfolio_correlation_matrix": portfolio_analysis.get("portfolio_correlation_matrix", {}),
         "engine_version": "v4.0",
         "ensemble_version": "elia-eight-core-v1",
-        "quant_moe_version": "elia-quant-fx-moe-v1.0",
+        "quant_moe_version": "elia-quant-fx-moe-v1.2",
         "usd_jpy_engine_version": "elia-quant-usdjpy-v1.0",
         "eight_core": eight_core_summary,
         "generated_at": datetime.now(timezone.utc).isoformat(),
