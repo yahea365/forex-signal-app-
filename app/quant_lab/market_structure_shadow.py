@@ -249,7 +249,7 @@ def _candidate_review(signal: dict[str, Any], frames: dict[str, dict[str, Any]],
 
 
 def _opportunity_scan(frames: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
-    """Describe setup evidence across all four signal families; never emit trades."""
+    """Rank observable setup evidence; outputs are not live signals or probabilities."""
     definitions = {
         "SCALP": ["M5", "M15", "H1"],
         "SWING": ["H1", "H4"],
@@ -264,10 +264,97 @@ def _opportunity_scan(frames: dict[str, dict[str, Any]]) -> list[dict[str, Any]]
         trends = [frame.get("trend_context", "UNKNOWN") for frame in selected]
         phases = [(frame.get("phase") or {}).get("state", "UNKNOWN") for frame in selected]
         observations: list[str] = []
-        if not ready:
-            state = "INSUFFICIENT_HISTORY"
-        else:
-            state = "OBSERVATION_ONLY"
+        directional: list[dict[str, Any]] = []
+        if ready:
+            primary = selected[0]
+            close = primary.get("last_close")
+            atr = primary.get("atr")
+            ema20 = primary.get("ema20")
+            swings_high = primary.get("recent_swing_highs") or []
+            swings_low = primary.get("recent_swing_lows") or []
+            reversal = primary.get("reversal_evidence") or {}
+            for direction in ("BUY", "SELL"):
+                evidence: list[str] = []
+                score = 0
+                aligned_trend = all(
+                    trend == ("UP" if direction == "BUY" else "DOWN")
+                    for trend in trends if trend in ("UP", "DOWN")
+                ) and any(trend in ("UP", "DOWN") for trend in trends)
+                if aligned_trend:
+                    evidence.append("MULTI_TIMEFRAME_TREND_ALIGNMENT")
+                    score += 2
+                if cycle == "SCALP":
+                    if phases[0] == "PULLBACK" and (
+                        primary.get("phase", {}).get("impulse_direction") ==
+                        ("BUY" if direction == "BUY" else "SELL")
+                    ):
+                        evidence.append("M5_PULLBACK_IN_TREND_DIRECTION")
+                        score += 2
+                    if phases[0] == "IMPULSE" and (
+                        primary.get("phase", {}).get("impulse_direction") == direction
+                    ):
+                        evidence.append("M5_ACTIVE_IMPULSE")
+                        score += 1
+                elif cycle == "SWING":
+                    if phases[0] == "PULLBACK" and (
+                        primary.get("phase", {}).get("impulse_direction") == direction
+                    ):
+                        evidence.append("H1_PULLBACK_IN_SWING_DIRECTION")
+                        score += 2
+                    if phases[0] == "IMPULSE" and primary.get("phase", {}).get("impulse_direction") == direction:
+                        evidence.append("H1_SWING_IMPULSE")
+                        score += 1
+                elif cycle == "MULTI_DAY":
+                    if phases[0] in ("PULLBACK", "CONSOLIDATION") and (
+                        trends[0] == ("UP" if direction == "BUY" else "DOWN")
+                    ):
+                        evidence.append("H4_REENTRY_OR_BASE_IN_D1_CONTEXT")
+                        score += 2
+                    if trends[0] == trends[1] == ("UP" if direction == "BUY" else "DOWN"):
+                        evidence.append("H4_D1_DIRECTIONAL_ALIGNMENT")
+                        score += 2
+                else:
+                    sweep = reversal.get("buy_sweep_reclaim") if direction == "BUY" else reversal.get("sell_sweep_reclaim")
+                    if sweep:
+                        evidence.append("M15_LIQUIDITY_SWEEP_RECLAIM")
+                        score += 3
+                    if phases[0] == "TRANSITION":
+                        evidence.append("M15_TRANSITION_PHASE")
+                        score += 1
+                    if trends[0] != trends[1] and "UNKNOWN" not in trends[:2]:
+                        evidence.append("M15_H1_TREND_DIVERGENCE")
+                        score += 1
+                if close is not None and atr and ema20 is not None:
+                    distance = (close - ema20) / atr
+                    if abs(distance) <= 0.5:
+                        evidence.append("PRICE_NEAR_EMA20_WITHIN_HALF_ATR")
+                        score += 1
+                else:
+                    distance = None
+                if close is not None and atr:
+                    levels = swings_low if direction == "BUY" else swings_high
+                    valid_levels = [level for level in levels
+                                    if (level <= close if direction == "BUY" else level >= close)]
+                    if valid_levels:
+                        nearest = max(valid_levels) if direction == "BUY" else min(valid_levels)
+                        level_distance = abs(close - nearest) / atr
+                        if level_distance <= 0.5:
+                            evidence.append("PRICE_NEAR_CONFIRMED_SWING_STRUCTURE")
+                            score += 2
+                    else:
+                        level_distance = None
+                else:
+                    level_distance = None
+                if evidence:
+                    directional.append({
+                        "direction": direction,
+                        "evidence": evidence,
+                        "evidence_score": score,
+                        "score_is_probability": False,
+                        "ema20_distance_atr": round(distance, 4) if distance is not None else None,
+                        "nearest_swing_distance_atr": round(level_distance, 4) if level_distance is not None else None,
+                        "state": "RESEARCH_CANDIDATE",
+                    })
             if cycle == "SCALP":
                 if phases[0] == "PULLBACK":
                     observations.append("M5_PULLBACK_PHASE")
@@ -288,7 +375,6 @@ def _opportunity_scan(frames: dict[str, dict[str, Any]]) -> list[dict[str, Any]]
                 if phases[0] in ("PULLBACK", "CONSOLIDATION"):
                     observations.append("H4_REENTRY_OR_BASE_PHASE")
             else:
-                reversal = (selected[0].get("reversal_evidence") or {})
                 if reversal.get("buy_sweep_reclaim"):
                     observations.append("M15_BUY_SWEEP_RECLAIM_WITH_REJECTION_WICK")
                 if reversal.get("sell_sweep_reclaim"):
@@ -301,6 +387,9 @@ def _opportunity_scan(frames: dict[str, dict[str, Any]]) -> list[dict[str, Any]]
                     observations.append("H1_H4_TREND_DIVERGENCE")
             if not observations:
                 observations.append("NO_CLEAR_SETUP_PATTERN_IN_CURRENT_SNAPSHOT")
+            state = "OBSERVATION_ONLY"
+        else:
+            state = "INSUFFICIENT_HISTORY"
         scans.append({
             "cycle": cycle,
             "analysis_timeframes": timeframes,
@@ -308,6 +397,8 @@ def _opportunity_scan(frames: dict[str, dict[str, Any]]) -> list[dict[str, Any]]
             "trend_context": dict(zip(timeframes, trends)),
             "phase_context": dict(zip(timeframes, phases)),
             "observations": observations,
+            "directional_candidates": directional,
+            "candidate_count": len(directional),
             "is_live_signal": False,
             "is_win_probability": False,
             "is_filter": False,
