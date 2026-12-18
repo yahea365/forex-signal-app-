@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """Strict market-snapshot gateway for the conservative FX signal engines.
 
-TP/SL sizing is isolated post-processing: it may alter exit price levels only.
+This is an offline/backend integration layer only. It does not fetch prices,
+news or DXY and never places orders. Missing, stale or unattributed external
+context is converted to WAIT before the strategy engine is called.
 """
 from __future__ import annotations
 from typing import Any
 import time
 import math
-import os
 import signal_engine_v2
 from market_context_gate_v1 import validate_dxy_context, evaluate_news_context
-from app.quant_lab.tp_sl_pivot_overlay import calculate_levels
 
 MAX_QUOTE_AGE_MS = 30_000
 MAX_DXY_AGE_MS = 60 * 60_000
@@ -19,10 +19,6 @@ SUPPORTED = ("EURUSD", "GBPUSD")
 MODES = ("SCALP", "SWING")
 PIP = {"EURUSD": 0.0001, "GBPUSD": 0.0001}
 SPREAD_CAP_PIPS = {"EURUSD": 0.8, "GBPUSD": 1.2}
-# Level-only overlay: enabled for existing SIGNAL outputs, never used as an entry filter.
-TP_SL_PIVOT_OVERLAY_ENABLED = os.getenv("ELIA_TP_SL_PIVOT_OVERLAY", "1").strip() == "1"
-TP_SL_OVERLAY_COMMISSION_PIPS = float(os.getenv("ELIA_TP_SL_COMMISSION_PIPS", "0"))
-TP_SL_OVERLAY_SLIPPAGE_PIPS = float(os.getenv("ELIA_TP_SL_SLIPPAGE_PIPS", "0"))
 
 
 def _wait(reason: str) -> dict[str, Any]:
@@ -88,18 +84,7 @@ def analyze_one(symbol: str, mode: str, snapshot: dict[str, Any], now_ms: int | 
     payload, rejected = _prepare_payload(symbol, mode, snapshot, now_ms)
     if rejected:
         return rejected
-    # Signal generation is unchanged. TP/SL overlay runs only after a SIGNAL exists.
     result = signal_engine_v2.analyze(payload)
-    if TP_SL_PIVOT_OVERLAY_ENABLED and result.get("status") == "SIGNAL":
-        timeframe = "M15" if mode == "SCALP" else "H1"
-        bars = payload.get("bars", {}).get(timeframe)
-        spread_pips = (float(snapshot["quotes"][symbol]["ask"]) -
-                       float(snapshot["quotes"][symbol]["bid"])) / PIP[symbol]
-        result = calculate_levels(
-            result, bars, symbol=symbol, spread_pips=spread_pips,
-            commission_pips=TP_SL_OVERLAY_COMMISSION_PIPS,
-            slippage_pips=TP_SL_OVERLAY_SLIPPAGE_PIPS, pip_size=PIP[symbol],
-        )
     result["data_sources"] = {
         "quote": snapshot["quotes"][symbol]["source"],
         "dxy": snapshot["dxy"]["source"],
