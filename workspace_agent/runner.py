@@ -309,7 +309,7 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
             delivery={"status":"dry_run","pending_signal_events":len(pending_signal_cards),"pending_protection_alerts":len(pending_protection_alerts)}
         elif not settings.telegram_enabled:
             delivery={"status":"disabled","pending_signal_events":len(pending_signal_cards),"pending_protection_alerts":len(pending_protection_alerts)}
-        elif not pending_signal_cards and not pending_protection_alerts:
+        elif not pending_signal_cards and not pending_protection_alerts and not nightly_finalized:
             delivery={"status":"no_new_signal","active_signals":active_signals}
         else:
             alert_blocks=[]
