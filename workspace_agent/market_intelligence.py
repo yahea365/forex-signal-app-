@@ -12,6 +12,7 @@ from typing import Any
 
 
 TIMEFRAMES = ("M5", "M15", "H1", "H4", "D1")
+TIMEFRAME_MS = {"M5": 300_000, "M15": 900_000, "H1": 3_600_000, "H4": 14_400_000, "D1": 86_400_000}
 
 
 def _finite(values: list[float]) -> bool:
@@ -171,14 +172,16 @@ def _frame_features(rows: list[dict]) -> dict:
     }
 
 
-def _aligned_returns(frames: dict[str, list[dict]]) -> dict[str, dict[int, float]]:
+def _aligned_returns(frames: dict[str, list[dict]], timeframe: str) -> dict[str, dict[int, float]]:
+    """Emit returns only across adjacent candles with the exact timeframe interval."""
+    interval = TIMEFRAME_MS[timeframe]
     out = {}
     for symbol, rows in frames.items():
         by_ts = {}
         previous = None
         for row in rows:
             ts, close = int(row["ts"]), float(row["close"])
-            if previous and previous[1] > 0:
+            if previous and previous[1] > 0 and ts - previous[0] == interval:
                 by_ts[ts] = close / previous[1] - 1
             previous = (ts, close)
         out[symbol] = by_ts
@@ -214,7 +217,7 @@ def build_market_intelligence(bars_by_symbol: dict[str, dict[str, list[dict]]],
     for timeframe in TIMEFRAMES:
         frames = {symbol: values.get(timeframe, []) for symbol, values in bars_by_symbol.items()
                   if values.get(timeframe)}
-        aligned = _aligned_returns(frames)
+        aligned = _aligned_returns(frames, timeframe)
         symbols = sorted(aligned)
         matrix = {}
         for i, left in enumerate(symbols):
@@ -232,7 +235,8 @@ def build_market_intelligence(bars_by_symbol: dict[str, dict[str, list[dict]]],
                 "decision": "OBSERVE_ONLY",
                 "facts": {"timeframe": timeframe, "symbols": symbols,
                           "aligned_return_correlation": matrix,
-                          "sample_method": "EXACT_COMMON_CANDLE_CLOSE_TIMESTAMPS",
+                          "sample_method": "EXACT_COMMON_CANDLE_CLOSE_TIMESTAMPS_AND_ADJACENT_BARS",
+                          "missing_bar_policy": "DROP_RETURN_AFTER_GAP",
                           "minimum_pair_observations": 20,
                           "probabilities_calibrated": False},
             })
