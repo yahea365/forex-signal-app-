@@ -75,7 +75,7 @@ def test_calibration_refuses_insufficient_or_leaky_random_split_data():
 def test_mobile_ui_displays_release_140_not_137():
     from pathlib import Path
     html = (Path(__file__).resolve().parents[1] / "app/quant_lab/mobile/index.html").read_text(encoding="utf-8")
-    assert "نسخه 1.4.3" in html
+    assert "نسخه 1.4.6" in html
     assert "نسخه 1.3.7" not in html
 
 
