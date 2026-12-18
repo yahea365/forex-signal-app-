@@ -20,6 +20,9 @@ def build_report(run_id: int, results: list[dict], context: dict | None=None, ba
                 summary=f"DXY={facts.get('value')} valid={facts.get('valid')} (context only)"
             elif item["engine_id"]=="CONTEXT_NEWS_MACRO":
                 summary=f"HIGH_news={facts.get('high_impact_news_count',0)} HIGH_macro={facts.get('high_impact_indicator_count',0)} (context only)"
+            elif item["engine_id"]=="AUTONOMOUS_RESEARCH_DIRECTOR":
+                hypotheses=facts.get("research_hypotheses") if isinstance(facts.get("research_hypotheses"),list) else []
+                summary=f"روش‌های تأییدشده={facts.get('validated_candidate_registry_count',0)} · فرضیه‌های تازه={len(hypotheses)} · انتخاب زنده غیرفعال"
             else:
                 summary=f"status={item['status']}"
             lines.append(f"- {item['engine_id']}: {summary} [{item['evidence_state']}]")
