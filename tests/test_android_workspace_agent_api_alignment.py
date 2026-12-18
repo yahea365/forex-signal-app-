@@ -11,8 +11,8 @@ def test_android_workspace_agent_uses_existing_history_api_route():
 
 def test_android_bundle_displays_the_packaged_release_version():
     source = (ROOT / "app" / "quant_lab" / "mobile" / "index.html").read_text(encoding="utf-8")
-    assert "نسخه 1.4.3 · تحلیل" in source
+    assert "نسخه 1.4.5 · تحلیل" in source
     assert "نسخه 1.4.1 · تحلیل" not in source
-    assert "quant.js?v=1.4.3" in source
+    assert "quant.js?v=1.4.5" in source
     workflow = (ROOT / ".github" / "workflows" / "elia-quant-android.yml").read_text(encoding="utf-8")
-    assert "-PfxVersionCode=32 -PfxVersionName=1.4.3" in workflow
+    assert "-PfxVersionCode=34 -PfxVersionName=1.4.5" in workflow
