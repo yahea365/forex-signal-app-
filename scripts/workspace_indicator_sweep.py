@@ -154,6 +154,18 @@ def signals(pairs,family,strategy,params):
   elif strategy=="RSI_REVERSAL":
    if rr[i]<=rlo and c[i]>bid[i]["open"] and c[i]>c[i-1]:side=1
    elif rr[i]>=rhi and c[i]<bid[i]["open"] and c[i]<c[i-1]:side=-1
+  elif strategy=="ICHIMOKU_TREND":
+   cloud_i=i-26
+   if cloud_i>=0 and span_a[cloud_i] is not None and span_b[cloud_i] is not None and tenkan[i] is not None and kijun[i] is not None:
+    cloud_top=max(span_a[cloud_i],span_b[cloud_i]);cloud_bottom=min(span_a[cloud_i],span_b[cloud_i])
+    if c[i]>cloud_top and tenkan[i]>kijun[i] and c[i]>c[i-26]:side=1
+    elif c[i]<cloud_bottom and tenkan[i]<kijun[i] and c[i]<c[i-26]:side=-1
+  elif strategy=="RSI_DIVERGENCE":
+   if rsi_bull[i] and c[i]>bid[i]["open"]:side=1
+   elif rsi_bear[i] and c[i]<bid[i]["open"]:side=-1
+  elif strategy=="DIVERGENCE_CONFLUENCE":
+   if rsi_bull[i] and macd_bull[i] and c[i]>bid[i]["open"] and c[i]>c[i-1]:side=1
+   elif rsi_bear[i] and macd_bear[i] and c[i]<bid[i]["open"] and c[i]<c[i-1]:side=-1
   sig[i]=side
  return sig,atr
 
