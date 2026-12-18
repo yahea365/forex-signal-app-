@@ -498,15 +498,28 @@ function renderSignalDiagnostics(analysis,updatedAtMs){
  const symbols=analysis.symbols&&typeof analysis.symbols==='object'?analysis.symbols:{};
  const rows=Object.entries(symbols).flatMap(([symbol,item])=>(Array.isArray(item?.signals)?item.signals:[]).map(signal=>({...signal,symbol:signal.symbol||symbol})));
  const decisions=Array.isArray(analysis.meta_governance?.decisions)?analysis.meta_governance.decisions:[];
- const counts={},reasons={};
+ const meta=analysis.meta_governance?.summary||{};
+ const counts={},reasons={},engineLines=[];
  for(const item of decisions){const state=String(item.decision||item.state||'UNKNOWN').toUpperCase();counts[state]=(counts[state]||0)+1;for(const code of (Array.isArray(item.reason_codes)?item.reason_codes:[])){const key=String(code);reasons[key]=(reasons[key]||0)+1;}}
- for(const [symbol,item] of Object.entries(symbols)){for(const code of (Array.isArray(item?.blocked_reasons)?item.blocked_reasons:[])){const key=symbol+': '+String(code);reasons[key]=(reasons[key]||0)+1;}}
+ for(const [symbol,item] of Object.entries(symbols)){
+  for(const code of (Array.isArray(item?.blocked_reasons)?item.blocked_reasons:[])){const key=symbol+': '+String(code);reasons[key]=(reasons[key]||0)+1;}
+  const engines=item?.engine_diagnostics&&typeof item.engine_diagnostics==='object'?item.engine_diagnostics:{};
+  for(const [engine,result] of Object.entries(engines)){
+   if(!result||typeof result!=='object')continue;
+   const state=String(result.status||result.state||'—');
+   const why=Array.isArray(result.reasons)?result.reasons:Array.isArray(result.reason_codes)?result.reason_codes:[];
+   if(state!=='SIGNAL'||why.length)engineLines.push(symbol+' '+engine+': '+state+(why.length?' — '+why.slice(0,2).join('؛ '):''));
+  }
+ }
  const topReasons=Object.entries(reasons).sort((a,b)=>b[1]-a[1]).slice(0,6).map(([name,count])=>escapeHtml(name)+' ('+count+')').join(' · ');
  const stamp=updatedAtMs?new Date(Number(updatedAtMs)).toLocaleString('fa-IR'):'نامشخص';
  const age=updatedAtMs?Math.max(0,Math.round((Date.now()-Number(updatedAtMs))/60000))+' دقیقه قبل':'نامشخص';
  const stateLine=Object.entries(counts).map(([name,count])=>escapeHtml(name)+': '+count).join(' · ')||'هنوز تصمیم ممیزی‌شده‌ای گزارش نشده است';
- const pairLine=['EURUSD','GBPUSD','USDJPY'].map(symbol=>{const item=symbols[symbol]||{};return symbol+': '+(Array.isArray(item.signals)?item.signals.length:0)+' سیگنال';}).join(' · ');
- host.innerHTML='<b>ممیزی تولید سیگنال · بدون ساخت سیگنال مصنوعی</b><div class="small">آخرین تحلیل: '+escapeHtml(stamp)+' · '+escapeHtml(age)+'</div><div class="small">'+escapeHtml(pairLine)+' · کل خروجی‌ها: '+rows.length+'</div><div class="small">تصمیم‌های Meta-Controller: '+stateLine+'</div><div class="small">علت‌های WAIT / رد / محدودیت: '+(topReasons||'در پاسخ فعلی علت مشخصی ثبت نشده است')+'</div>'+(rows.length?'':'<div class="small wait">در آخرین تحلیل، سیگنال واجد شرایطی برای نمایش وجود ندارد. این وضعیت به معنی توقف Worker نیست؛ علت‌ها در خطوط بالا آمده‌اند.</div>');
+ const pairLine=['EURUSD','GBPUSD','USDJPY'].map(symbol=>{const item=symbols[symbol]||{};return symbol+': '+(Array.isArray(item.signals)?item.signals.length:0)+' سیگنال · '+String(item.market_status||item.status||'WAIT');}).join(' · ');
+ const metaLine='ورودی Meta: '+(meta.received??'—')+' · پذیرفته: '+(meta.accepted??'—')+' · فعال: '+(meta.active??'—')+' · واچ‌لیست: '+(meta.watchlist??'—')+' · بازبینی: '+(meta.review??'—')+' · رد: '+(meta.vetoed??'—');
+ const engineLine=engineLines.slice(0,8).map(x=>escapeHtml(x)).join(' | ');
+ const rawCount=Number(analysis.summary?.signals??rows.length);
+ host.innerHTML='<b>ممیزی تولید سیگنال · بدون ساخت سیگنال مصنوعی</b><div class="small">آخرین تحلیل: '+escapeHtml(stamp)+' · '+escapeHtml(age)+'</div><div class="small">'+escapeHtml(pairLine)+' · خروجی خام موتور: '+rawCount+'</div><div class="small">'+escapeHtml(metaLine)+'</div><div class="small">تصمیم‌های Meta-Controller: '+stateLine+'</div><div class="small">علت‌های WAIT / رد / محدودیت: '+(topReasons||'در پاسخ فعلی علت مشخصی ثبت نشده است')+'</div><div class="small">وضعیت موتورهای مستقل: '+(engineLine||'جزئیات تشخیصی موتور در پاسخ فعلی موجود نیست')+'</div>'+(rawCount?'':'<div class="small wait">در آخرین تحلیل، هیچ نامزد سیگنالی از موتورهای فنی بیرون نیامده است. ابتدا علت‌های هر موتور و کفایت داده بررسی شود؛ هیچ شرطی برای تولید اجباری سیگنال حذف نمی‌شود.</div>');
 }
 function workspaceAgentDateTime(value){
  let n=Number(value||0);if(!Number.isFinite(n)||n<=0)return 'زمان ثبت نشده';if(n<1e12)n*=1000;
