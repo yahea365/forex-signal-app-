@@ -140,7 +140,11 @@ def signals(pairs,family,strategy,params):
    elif sk[i] is not None and sd[i] is not None and sk[i-1] is not None and sd[i-1] is not None and sk[i]<sd[i] and sk[i-1]>=sd[i-1] and sk[i]>75 and downtrend:side=-1
   elif strategy=="ADX_DI_TREND":
    # DI direction from recent high/low directional expansion, ADX acts only as strength gate.
-   up=sum(max(0,h[j]-h[j-1]) for j in range(i-13,i+1));dn=sum(max(0,lo[j-1]-lo[j]) for j in range(i-13,i+1))
+   up=dn=0.0
+   for j in range(i-13,i+1):
+    upmove=h[j]-h[j-1];downmove=lo[j-1]-lo[j]
+    up+=upmove if upmove>downmove and upmove>0 else 0.0
+    dn+=downmove if downmove>upmove and downmove>0 else 0.0
    if (adxv[i] or 0)>=params.get("adx_min",25) and up>dn and uptrend:side=1
    elif (adxv[i] or 0)>=params.get("adx_min",25) and dn>up and downtrend:side=-1
   elif strategy=="PRICE_BREAKOUT":
@@ -158,8 +162,8 @@ def signals(pairs,family,strategy,params):
    cloud_i=i-26
    if cloud_i>=0 and span_a[cloud_i] is not None and span_b[cloud_i] is not None and tenkan[i] is not None and kijun[i] is not None:
     cloud_top=max(span_a[cloud_i],span_b[cloud_i]);cloud_bottom=min(span_a[cloud_i],span_b[cloud_i])
-    if c[i]>cloud_top and tenkan[i]>kijun[i] and c[i]>c[i-26]:side=1
-    elif c[i]<cloud_bottom and tenkan[i]<kijun[i] and c[i]<c[i-26]:side=-1
+    if c[i]>cloud_top and tenkan[i]>kijun[i] and c[i]>h[i-26]:side=1
+    elif c[i]<cloud_bottom and tenkan[i]<kijun[i] and c[i]<lo[i-26]:side=-1
   elif strategy=="RSI_DIVERGENCE":
    if rsi_bull[i] and c[i]>bid[i]["open"]:side=1
    elif rsi_bear[i] and c[i]<bid[i]["open"]:side=-1
