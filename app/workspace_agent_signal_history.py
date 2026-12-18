@@ -274,6 +274,7 @@ def get_workspace_agent_signal_performance() -> dict[str, Any]:
 
         def bucket(target: dict, key: str) -> dict:
             return target.setdefault(key, {"total": 0, "wins": 0, "losses": 0, "pending": 0,
+                                           "expired": 0, "ambiguous": 0, "partial_stop": 0,
                                            "tp1": 0, "tp2": 0, "tp3": 0, "sl": 0})
 
         for row in rows:
