@@ -23,9 +23,11 @@ def hac_one_sided_p(values):
     for k in range(lag+1):
         gamma.append(sum(centered[i]*centered[i-k] for i in range(k,n))/n)
     long_run=gamma[0]+2*sum((1-k/(lag+1))*gamma[k] for k in range(1,lag+1))
-    variance=max(long_run,0.0)/n
-    if variance<=0:
-        return (0.0 if mean>0 else 1.0), mean, 0.0
+    # A non-positive HAC long-run variance is not evidence of zero uncertainty.
+    # Fail closed rather than converting a degenerate estimate into p=0.
+    if not math.isfinite(long_run) or long_run<=0:
+        return 1.0, mean, None
+    variance=long_run/n
     se=math.sqrt(variance)
     z=mean/se
     p=0.5*math.erfc(z/math.sqrt(2))
