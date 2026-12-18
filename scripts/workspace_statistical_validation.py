@@ -63,7 +63,7 @@ def run():
     by_family=defaultdict(list)
     for row in rows:
         cost=row.get("cost")
-        key=(row.get("symbol"),row.get("family"),row.get("strategy"),row.get("param_id"))
+        key=(row.get("symbol"),row.get("family"),row.get("timeframe"),row.get("strategy"),row.get("param_id"))
         fold_results=[]
         for fi,fold in enumerate(row.get("folds",[])):
             values=fold.get("trade_net_pips")
@@ -79,7 +79,7 @@ def run():
                   "inference_eligible":len(values)>=MIN_TRADES}
             fold_results.append(item)
             by_family[(cost,fi)].append(item)
-        results.append({"symbol":key[0],"family":key[1],"strategy":key[2],"param_id":key[3],
+        results.append({"symbol":key[0],"family":key[1],"timeframe":key[2],"strategy":key[3],"param_id":key[4],
                         "cost":cost,"folds":fold_results})
     for group in by_family.values():
         holm_adjust(group)
@@ -94,9 +94,9 @@ def run():
                 f["holm_adjusted_p"]<ALPHA for f in row["folds"]))
     grouped=defaultdict(dict)
     for row in results:
-        key=(row["symbol"],row["family"],row["strategy"],row["param_id"])
+        key=(row["symbol"],row["family"],row["timeframe"],row["strategy"],row["param_id"])
         grouped[key][row["cost"]]=row["statistical_screen_pass"]
-    robust=[{"symbol":k[0],"family":k[1],"strategy":k[2],"param_id":k[3]}
+    robust=[{"symbol":k[0],"family":k[1],"timeframe":k[2],"strategy":k[3],"param_id":k[4]}
             for k,costs in grouped.items()
             if len(costs)==3 and all(costs.values())]
     summary={
