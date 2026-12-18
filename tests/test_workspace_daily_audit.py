@@ -52,7 +52,7 @@ class DailyAuditTests(unittest.TestCase):
     def test_unknown_family_not_misclassified_into_known_family(self):
         ts = int(datetime(2026, 12, 18, 12, 0, tzinfo=ZoneInfo("Europe/Berlin")).timestamp() * 1000)
         result = build_daily_audit([
-            {"signal_id": "x", "signal_created_ms": ts, "horizon": "REVERSAL", "status": "OPEN"}
+            {"signal_id": "x", "signal_created_ms": ts, "horizon": "MISC", "status": "OPEN"}
         ], day="2026-12-18")
         self.assertEqual(result["signals_audited"], 0)
         self.assertEqual(result["excluded_missing_or_out_of_day_timestamp"], 1)
