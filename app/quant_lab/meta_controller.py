@@ -32,7 +32,15 @@ def _validate_candidate(signal: dict[str, Any]) -> tuple[list[str], list[str]]:
         elif entry is not None and direction == "BUY" and (any(x <= entry for x in parsed) or parsed != sorted(parsed)): hard.append("INVALID_TARGETS")
         elif entry is not None and direction == "SELL" and (any(x >= entry for x in parsed) or parsed != sorted(parsed, reverse=True)): hard.append("INVALID_TARGETS")
     uncertainty = _number(signal.get("uncertainty"))
-    if uncertainty is not None and uncertainty > 0.60: soft.append("HIGH_MODEL_UNCERTAINTY_REVIEW")
+    cycle = str(signal.get("cycle") or signal.get("engine") or "SCALP").upper()
+    if "MULTI" in cycle or "POSITION" in cycle:
+        uncertainty_limit = _env_float("ELIA_QUANT_MULTI_DAY_ACTIVE_UNCERTAINTY_MAX", 0.75, 0.0, 1.0)
+    elif "SWING" in cycle:
+        uncertainty_limit = _env_float("ELIA_QUANT_SWING_ACTIVE_UNCERTAINTY_MAX", 0.75, 0.0, 1.0)
+    else:
+        uncertainty_limit = _env_float("ELIA_QUANT_ACTIVE_UNCERTAINTY_MAX", 0.60, 0.0, 1.0)
+    if uncertainty is not None and uncertainty > uncertainty_limit:
+        soft.append("HIGH_MODEL_UNCERTAINTY_REVIEW")
     return hard, soft
 
 def _env_float(name: str, default: float, lower: float, upper: float) -> float:
