@@ -545,17 +545,28 @@ function renderWorkspaceAgentHistory(history){
  const markup=(signalHtml||'<div class="empty">هنوز سیگنالی در تاریخچه Workspace Agent ثبت نشده است.</div>')+(alertHtml||'');
  hosts.forEach(host=>host.innerHTML=markup);
 }
+function renderWorkspaceAgentPerformance(data){
+ const host=$('workspaceAgentPerformance');if(!host)return;
+ if(!data||typeof data!=='object'){host.innerHTML='<div class="empty">گزارش عملکرد Workspace در دسترس نیست.</div>';return;}
+ const total=Number(data.total||0),wins=Number(data.wins||0),losses=Number(data.losses||0),pending=Number(data.pending||0);
+ const pct=data.win_rate_pct==null?'—':(Number.isFinite(Number(data.win_rate_pct))?Number(data.win_rate_pct).toFixed(2)+'%':'—');
+ const metric=(label,value)=>'<div class="wa-performance-metric"><small>'+label+'</small><strong>'+escapeHtml(String(value))+'</strong></div>';
+ host.innerHTML='<div class="wa-performance-grid">'+metric('کل رکوردهای واجد شرایط',total)+metric('نرخ برد تأییدشده',pct)+metric('اهداف کامل',wins)+metric('حدضرر کامل',losses)+metric('در انتظار نتیجه',pending)+metric('خارج از آمار پژوهشی',Number(data.research_excluded||0))+'</div><div class="history-meta">'+escapeHtml(data.profit_loss_note||'لمس سطح با کندل، اجرای واقعی بروکر را اثبات نمی‌کند.')+'</div>';
+}
 async function loadWorkspaceAgent(force=false){
  if(workspaceAgentBusy||document.hidden)return;
  if(!force&&Date.now()-workspaceAgentLoadedAt<15000)return;
  workspaceAgentBusy=true;
  try{
-  const [payload,history]=await Promise.all([
+  const [payload,history,signalHistory,performance]=await Promise.all([
    api('/api/quant/research-agent/cards'),
-   api('/api/quant/research-agent/history?limit=100')
+   api('/api/quant/research-agent/history?limit=100'),
+   api('/api/quant/research-agent/signal-history?limit=100'),
+   api('/api/quant/research-agent/performance')
   ]);
   renderWorkspaceAgent(payload);
-  renderWorkspaceAgentHistory(history);
+  renderWorkspaceAgentHistory({...history,signals:undefined,items:Array.isArray(signalHistory?.items)?signalHistory.items:[]});
+  renderWorkspaceAgentPerformance(performance);
   workspaceAgentLoadedAt=Date.now();
  }catch(e){
   $('workspaceAgentStatus').textContent='دریافت اطلاعات Agent ناموفق بود: '+e.message;
