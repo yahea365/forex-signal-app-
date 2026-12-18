@@ -14,6 +14,12 @@ class StatisticalValidationTests(unittest.TestCase):
         self.assertIsNone(se)
         self.assertIsNone(MODULE.block_bootstrap_ci([1.0]*10,1))
 
+    def test_degenerate_positive_hac_variance_fails_closed(self):
+        p,mean,se=MODULE.hac_one_sided_p([1.0]*30)
+        self.assertEqual(p,1.0)
+        self.assertEqual(mean,1.0)
+        self.assertIsNone(se)
+
     def test_hac_detects_direction_not_just_win_rate(self):
         positive=[1.0,1.2,.8,1.1,.9]*10
         negative=[-1.0,-1.2,-.8,-1.1,-.9]*10
