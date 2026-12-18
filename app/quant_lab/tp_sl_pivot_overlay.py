@@ -107,16 +107,43 @@ def calculate_levels(
         pivot = min(candidates) if candidates else max(x["high"] for x in rows[-12:])
 
     buffer = max(0.25 * atr, 1.5 * float(pip))
-    stop = pivot - buffer if side == "BUY" else pivot + buffer
-    risk = entry - stop if side == "BUY" else stop - entry
-    if not math.isfinite(risk) or risk <= 0:
+    pivot_stop = pivot - buffer if side == "BUY" else pivot + buffer
+    pivot_risk = entry - pivot_stop if side == "BUY" else pivot_stop - entry
+    if not math.isfinite(pivot_risk) or pivot_risk <= 0:
         result["tp_sl_overlay"] = {"status": "UNCHANGED_INVALID_PIVOT_RISK"}
         return result
 
+    # Strictly widen-or-preserve: never move an existing stop closer to entry
+    # or shorten an existing target distance.
+    try:
+        old_stop = float(signal.get("stop_loss"))
+        old_stop_distance = (entry - old_stop) if side == "BUY" else (old_stop - entry)
+        if not math.isfinite(old_stop_distance) or old_stop_distance < 0:
+            old_stop_distance = 0.0
+    except (TypeError, ValueError):
+        old_stop_distance = 0.0
+    risk = max(pivot_risk, old_stop_distance)
+    stop = entry - risk if side == "BUY" else entry + risk
+
+    old_targets = []
+    raw_targets = signal.get("take_profits")
+    if isinstance(raw_targets, list):
+        for value in raw_targets:
+            try:
+                distance = (entry - float(value)) if side == "SELL" else (float(value) - entry)
+                if math.isfinite(distance) and distance > 0:
+                    old_targets.append(distance)
+            except (TypeError, ValueError):
+                continue
     cost_price = sum(float(x) for x in costs) * float(pip)
     direction = 1.0 if side == "BUY" else -1.0
     ratios = (1.8, 2.6, 3.4)
-    targets = [entry + direction * (risk * ratio + cost_price) for ratio in ratios]
+    calculated = [risk * ratio + cost_price for ratio in ratios]
+    target_distances = [
+        max(calculated[i], old_targets[i] if i < len(old_targets) else 0.0)
+        for i in range(3)
+    ]
+    targets = [entry + direction * distance for distance in target_distances]
     digits = 3 if float(pip) >= 0.001 else 5
     result["stop_loss"] = round(stop, digits)
     result["take_profits"] = [round(x, digits) for x in targets]
@@ -128,6 +155,8 @@ def calculate_levels(
         "atr14": round(atr, 6),
         "stop_buffer": round(buffer, 6),
         "risk_distance": round(risk, 6),
+        "pivot_risk_distance": round(pivot_risk, 6),
+        "widen_only": True,
         "reward_r_multiples": list(ratios),
         "round_trip_cost_pips": round(sum(float(x) for x in costs), 4),
         "direction_entry_and_signal_identity_unchanged": True,
