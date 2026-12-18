@@ -88,5 +88,21 @@ The table reports each family’s best mean fold expectancy from the baseline ex
 - No block-bootstrap confidence intervals, multiple-testing correction, or formal Probability of Backtest Overfitting assessment yet.
 - The current ADX/DI, RSI and ATR calculations are research implementations and need formula-level parity checks against reference definitions before any production-like interpretation.
 
-## 7. Decision
+
+
+## 8. Statistical uncertainty and multiple-testing screen
+A fold-level statistical screen was added and completed in [CI run 50366871463](https://github.com/yahea365/forex-signal-app-/actions/runs/50366871463). It uses per-trade net returns, Newey-West/HAC one-sided inference, circular moving-block percentile confidence intervals (400 resamples), and Holm correction within each cost-scenario × chronological-fold family.
+
+- Sweep rows analyzed: 360.
+- Fold samples eligible for inference (at least 20 trades): 951 of 1,080.
+- Ineligible low-sample folds: 129.
+- Rows passing the statistical screen: 0.
+- Cross-cost statistical robust candidates: 0.
+
+The result reinforces the no-go decision. The HAC p-values use an asymptotic normal approximation and the bootstrap intervals are finite-resample sensitivity estimates; this is not a substitute for an untouched final holdout or independent provider/broker data.
+
+## 9. Timeframe coverage correction
+A subsequent code review found the first exploratory sweep had used H1 as the swing proxy. The research grid has now been expanded to use H4 and D1 proxies for SWING and MULTI_DAY, and H1/H4 for FUTURE_TURNING_POINT; SCALP remains M15-only because M1/M5 source history is unavailable. The robustness and statistical grouping keys now include timeframe, so H4 and D1 results cannot be incorrectly pooled. This expanded grid is being re-run and its result is not yet available.
+
+## 10. Decision
 Current status: **NO-GO for strategy approval**. The workflow and research code can run, but current evidence does not establish a robust, cost-aware edge in any of the four families. Continue with the flat-bar treatment comparison, then statistical uncertainty and multiple-testing controls, then obtain better source data and repeat family-specific research. No method is promoted to the operational architecture.
