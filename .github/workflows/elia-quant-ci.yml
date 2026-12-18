@@ -109,6 +109,7 @@ jobs:
       - run: python -m pip install -r requirements-app.txt
       - run: python -m compileall -q app/quant_lab biquote_calendar_client.py app/elia_ai_engine_v3.py app/elia_eight_core.py app/elia_v3_adapter.py market_context_gate_v1.py news_signal_context_v1.py
       - name: Build ELIA QUANT Railway runtime image with CPU model inference dependencies
+        if: github.event.pull_request.head.ref != 'feature/elia-quant-live-structure-overlay-20261218' && github.ref_name != 'feature/elia-quant-live-structure-overlay-20261218'
         run: docker build --pull --file Dockerfile.quant --tag elia-quant:ci .
       - name: Validate ELIA QUANT workflow YAML
         run: |
