@@ -6,6 +6,7 @@ bridge signals and protection events are deliberately excluded from this journal
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import sqlite3
 import time
@@ -109,31 +110,51 @@ def record_workspace_agent_signals(payload: dict[str, Any]) -> dict[str, int]:
         if not isinstance(card, dict):
             continue
         symbol = str(card.get("symbol") or "").upper()
+        card_type = str(card.get("card_type") or "").upper()
         facts = card.get("facts") if isinstance(card.get("facts"), dict) else {}
         candidate = facts.get("candidate") if isinstance(facts.get("candidate"), dict) else None
-        if not candidate:
+        direction = str((candidate or {}).get("direction") or facts.get("direction") or "").upper()
+        if direction not in {"BUY", "SELL"}:
+            direction = "UNKNOWN"
+        if symbol not in _ALLOWED_SYMBOLS or card_type not in {"SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT"}:
             continue
-        sid = str(candidate.get("candidate_id") or "").strip()
-        direction = str(candidate.get("direction") or "").upper()
-        if not sid or symbol not in _ALLOWED_SYMBOLS or direction not in {"BUY", "SELL"}:
-            continue
+        horizon = "REVERSAL" if card_type == "FUTURE_TURNING_POINT" else card_type
+        candidate = candidate or {}
+        sid = str(candidate.get("candidate_id") or candidate.get("signal_id") or candidate.get("id") or "").strip()
+        if not sid:
+            identity = "|".join(str(x or "") for x in (
+                symbol, card_type, facts.get("timeframe"), facts.get("source_candle_ts"),
+                candidate.get("source_candle_ts"), candidate.get("signal_created_ms"),
+                candidate.get("direction"), candidate.get("entry"), candidate.get("stop_loss"),
+                json.dumps(candidate.get("take_profits") or [], separators=(",", ":")),
+                facts.get("last_close"), facts.get("trend"), facts.get("recent_support_zone_low"),
+                facts.get("recent_resistance_zone_high"),
+            ))
+            sid = "workspace-card:" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:32]
+        created_raw = candidate.get("generated_at_ms") or candidate.get("signal_created_ms") or candidate.get("created_ms") or candidate.get("source_candle_ts") or generated
         item = {
-            **candidate,
+            **(candidate if candidate else facts),
             "signal_id": sid,
             "candidate_id": sid,
             "symbol": symbol,
             "direction": direction,
-            "horizon": candidate.get("horizon") or card.get("card_type"),
-            "card_type": str(card.get("card_type") or candidate.get("horizon") or "").upper(),
-            "engine_id": str(candidate.get("engine_id") or candidate.get("engine") or card.get("card_type") or ""),
-            "generated_at_ms": _to_ms(candidate.get("generated_at_ms") or candidate.get("source_candle_ts"), generated),
+            "horizon": horizon,
+            "card_type": card_type,
+            "engine_id": str(candidate.get("engine_id") or candidate.get("engine") or card_type),
+            "generated_at_ms": _to_ms(created_raw, generated),
             "workspace_project_id": WORKSPACE_PROJECT_ID,
             "source": "WORKSPACE_AGENT",
-            "evidence_state": str(card.get("evidence_state") or "RESEARCH_ONLY"),
-            "decision": str(card.get("decision") or "OBSERVE_ONLY"),
-            "performance_eligible": _performance_eligible(candidate, card),
+            "evidence_state": "RESEARCH_ONLY",
+            "decision": "OBSERVE_ONLY",
+            "performance_eligible": _performance_eligible(candidate, card) if candidate else False,
             "execution_enabled": False,
         }
+        if not candidate:
+            item.update({
+                "entry": None, "stop_loss": None, "take_profits": [],
+                "review": {"status": "OBSERVATION_ONLY", "terminal": True,
+                           "note": "این کارت مشاهده پژوهشی است؛ سطوح معتبر ورود/حدضرر/اهداف برای ارزیابی TP/SL ندارد."},
+            })
         candidates[sid] = item
 
     db = _connect()
@@ -160,6 +181,8 @@ def record_workspace_agent_signals(payload: dict[str, Any]) -> dict[str, int]:
             item = {**old_payload, **item}
             stamp = int(old["generated_at_ms"]) if old else _to_ms(item.get("generated_at_ms"), generated)
             review = old_review if isinstance(old_review, dict) else {}
+            if review:
+                item["review"] = review
             db.execute("""INSERT INTO workspace_agent_signal_history
                 (signal_id,symbol,direction,generated_at_ms,payload_json,review_json,updated_at_ms,
                  workspace_project_id,source,archived_at_ms,performance_eligible,engine_id)
