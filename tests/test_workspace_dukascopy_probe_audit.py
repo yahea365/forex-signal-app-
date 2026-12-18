@@ -43,6 +43,20 @@ class DukascopyProbeAuditTests(unittest.TestCase):
             self.assertEqual(audit["malformed_rows"],1)
             self.assertEqual(audit["status"],"REVIEW_REQUIRED")
 
+    def test_m1_to_m15_aggregation_requires_all_fifteen_contiguous_bars(self):
+        rows=[]
+        for i in range(15):
+            close=1.0+i*.0001
+            rows.append({"timestamp":1793664000000+i*60000,"open":close,
+              "high":close+.0002,"low":close-.0002,"close":close+.00005})
+        bars=MODULE.aggregate_m1_to_m15(rows)
+        self.assertEqual(len(bars),1)
+        self.assertEqual(bars[0]["timestamp"],1793664000000)
+        self.assertAlmostEqual(bars[0]["open"],1.0)
+        self.assertAlmostEqual(bars[0]["close"],1.00145)
+        self.assertAlmostEqual(bars[0]["high"],1.0016)
+        self.assertEqual(MODULE.aggregate_m1_to_m15(rows[:-1]),[])
+
     def test_percentile_uses_nearest_rank(self):
         self.assertEqual(MODULE.percentile([1,2,3,4],.95),4)
         self.assertIsNone(MODULE.percentile([],.95))
