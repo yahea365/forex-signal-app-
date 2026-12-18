@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Audit a one-day Dukascopy Node bid/ask M1 sample; never modifies source history."""
+"""Audit a multiweek Dukascopy Node bid/ask M1 sample; never modifies source history."""
 from __future__ import annotations
 import csv, hashlib, json, math, os, sys
 from datetime import date, datetime, timezone
