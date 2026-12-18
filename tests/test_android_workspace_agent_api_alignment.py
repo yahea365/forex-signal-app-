@@ -22,7 +22,7 @@ def test_android_workspace_cards_are_limited_to_the_first_five_minutes():
     source = (ROOT / "app" / "quant_lab" / "mobile" / "static" / "quant.js").read_text(encoding="utf-8")
     assert "AUTO_SIGNAL_ARCHIVE_DELAY_MS=300000" in source
     assert "age<AUTO_SIGNAL_ARCHIVE_DELAY_MS" in source
-    assert "host.innerHTML=cards.map(card=>" in source
+    assert "setAgentHTML(host,cards.map(card=>" in source
 
 
 def test_online_android_uses_packaged_146_ui_with_live_api_origin():
@@ -39,7 +39,7 @@ def test_online_android_uses_packaged_146_ui_with_live_api_origin():
 def test_android_bundle_displays_the_packaged_release_version():
     html = (ROOT / "app" / "quant_lab" / "mobile" / "index.html").read_text(encoding="utf-8")
     workflow = (ROOT / ".github" / "workflows" / "elia-quant-android.yml").read_text(encoding="utf-8")
-    assert "نسخه 1.4.6 · تحلیل" in html
-    assert "نسخه 1.4.3 · تحلیل" not in html
-    assert "quant.js?v=1.4.6" in html
-    assert "-PfxVersionCode=35 -PfxVersionName=1.4.6" in workflow
+    assert "نسخه 1.4.7 · تحلیل" in html
+    assert "نسخه 1.4.6 · تحلیل" not in html
+    assert "quant.js?v=1.4.7" in html
+    assert "-PfxVersionCode=36 -PfxVersionName=1.4.7" in workflow
