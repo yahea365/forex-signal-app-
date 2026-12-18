@@ -9,8 +9,10 @@ from __future__ import annotations
 from typing import Any
 import time
 import math
+import os
 import signal_engine_v2
 from market_context_gate_v1 import validate_dxy_context, evaluate_news_context
+from app.quant_lab.tp_sl_pivot_overlay import calculate_levels
 
 MAX_QUOTE_AGE_MS = 30_000
 MAX_DXY_AGE_MS = 60 * 60_000
@@ -19,6 +21,11 @@ SUPPORTED = ("EURUSD", "GBPUSD")
 MODES = ("SCALP", "SWING")
 PIP = {"EURUSD": 0.0001, "GBPUSD": 0.0001}
 SPREAD_CAP_PIPS = {"EURUSD": 0.8, "GBPUSD": 1.2}
+# Reversible research flag. OFF by default until the paired Bid/Ask OOS
+# comparison is reviewed. This flag only replaces levels on existing SIGNALs.
+TP_SL_PIVOT_OVERLAY_ENABLED = os.getenv("ELIA_TP_SL_PIVOT_OVERLAY", "0").strip() == "1"
+TP_SL_OVERLAY_COMMISSION_PIPS = float(os.getenv("ELIA_TP_SL_COMMISSION_PIPS", "0"))
+TP_SL_OVERLAY_SLIPPAGE_PIPS = float(os.getenv("ELIA_TP_SL_SLIPPAGE_PIPS", "0"))
 
 
 def _wait(reason: str) -> dict[str, Any]:
@@ -85,6 +92,24 @@ def analyze_one(symbol: str, mode: str, snapshot: dict[str, Any], now_ms: int | 
     if rejected:
         return rejected
     result = signal_engine_v2.analyze(payload)
+    # Isolated post-processing: only price levels of an already-created SIGNAL
+    # may change. Signal generation, status, side, entry and IDs are untouched.
+    if TP_SL_PIVOT_OVERLAY_ENABLED and result.get("status") == "SIGNAL":
+        timeframe = "M15" if mode == "SCALP" else "H1"
+        bars = payload.get("bars", {}).get(timeframe)
+        quote = snapshot["quotes"][symbol]
+        spread_pips = (float(quote["ask"]) - float(quote["bid"])) / PIP[symbol]
+        result = calculate_levels(
+            result, bars, symbol=symbol, mode=mode, spread_pips=spread_pips,
+            commission_pips=TP_SL_OVERLAY_COMMISSION_PIPS,
+            slippage_pips=TP_SL_OVERLAY_SLIPPAGE_PIPS, pip_size=PIP[symbol])
+    else:
+        result["tp_sl_overlay"] = {
+            "status": "DISABLED",
+            "version": "pivot-pullback-cost-v1",
+            "feature_flag": "ELIA_TP_SL_PIVOT_OVERLAY",
+            "original_levels_preserved": True,
+        }
     result["data_sources"] = {
         "quote": snapshot["quotes"][symbol]["source"],
         "dxy": snapshot["dxy"]["source"],
