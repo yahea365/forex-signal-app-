@@ -342,7 +342,7 @@ def test_live_review_continues_after_tp2_and_preserves_prior_target_on_expiry(tm
     import app.workspace_agent_signal_history as history
     importlib.reload(history)
     now = int(time.time() * 1000)
-    issued = now - 60_000
+    issued = now - 360_000
     history.record_workspace_agent_signals({
         "generated_at_ms": issued,
         "cards": [{"symbol": "EURUSD", "card_type": "SWING", "facts": {"candidate": {
