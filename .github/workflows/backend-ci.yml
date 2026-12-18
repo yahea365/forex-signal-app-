@@ -2,7 +2,7 @@ name: Verify online backend and Docker image
 
 on:
   push:
-    branches: [main, "feature/online-cloud-deployment"]
+    branches: [main, "feature/online-cloud-deployment", "fix/elia-quant-147-tp-sl-only-20261218"]
     paths:
       - "app/**"
       - "tests/**"
