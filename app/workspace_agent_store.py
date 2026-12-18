@@ -360,11 +360,11 @@ def get_workspace_agent_snapshot(symbol: str | None = None) -> dict[str, Any]:
     age_ms = max(0, now_ms - generated) if generated else None
     fresh_cards = [
         card for card in all_cards
-        if isinstance(card, dict) and now_ms - _card_timestamp_ms(card, generated or now_ms) < 180_000
+        if isinstance(card, dict) and now_ms - _card_timestamp_ms(card, generated or now_ms) < 300_000
     ]
     archived_count = max(0, len(all_cards) - len(fresh_cards))
     state = "AVAILABLE" if fresh_cards else "WAIT"
-    if age_ms is not None and age_ms > 180_000:
+    if age_ms is not None and age_ms > 300_000:
         state = "STALE"
         fresh_cards = []
     return {
