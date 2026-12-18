@@ -291,6 +291,8 @@ def apply_meta_controller(symbols: dict[str, Any], snapshot: dict[str, Any], gen
                     "policy": "ANNOTATION_ONLY_NO_AUTOMATIC_VETO_TUNING", "execution_enabled": False}
             decisions.append(record)
             if state != "REJECTED": thesis_groups.setdefault(thesis, []).append(record)
+            # Explicit per-signal no-execution contract consumed by the read-only Workspace Agent bridge.
+            signal["execution_enabled"] = False
             signal["meta_decision"] = {"state": state, "vetoed": state == "REJECTED", "reason_codes": reasons,
                 "motor_id": motor, "observer_feedback": record["observer_feedback"], "execution_enabled": False}
             if state == "REJECTED": summary["vetoed"] += 1
