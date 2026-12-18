@@ -145,8 +145,16 @@ def calculate_levels(
     ]
     targets = [entry + direction * distance for distance in target_distances]
     digits = 3 if float(pip) >= 0.001 else 5
-    result["stop_loss"] = round(stop, digits)
-    result["take_profits"] = [round(x, digits) for x in targets]
+    scale = 10 ** digits
+    # Round away from entry so tick normalization can never tighten an exit.
+    if side == "BUY":
+        rounded_stop = math.floor(stop * scale + 1e-10) / scale
+        rounded_targets = [math.ceil(x * scale - 1e-10) / scale for x in targets]
+    else:
+        rounded_stop = math.ceil(stop * scale - 1e-10) / scale
+        rounded_targets = [math.floor(x * scale + 1e-10) / scale for x in targets]
+    result["stop_loss"] = rounded_stop
+    result["take_profits"] = rounded_targets
     result["tp_sl_overlay"] = {
         "status": "APPLIED",
         "version": "confirmed-pivot-atr-cost-v1",
