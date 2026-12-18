@@ -36,8 +36,8 @@ The current CLI reference documents `dukascopy-node` 1.52.0 and requires Node.js
 
 Example commands (choose a date confirmed as a trading day and preserve the original outputs):
 ```bash
-npx --yes dukascopy-node@1.52.0 -i eurusd -from 2026-11-03 -to 2026-11-04 -t m1 -f csv -p bid --directory ./probe
-npx --yes dukascopy-node@1.52.0 -i eurusd -from 2026-11-03 -to 2026-11-04 -t m1 -f csv -p ask --directory ./probe
+npx --yes dukascopy-node@1.52.0 -i eurusd -from 2026-11-03 -to 2026-11-04 -t m1 -f csv -v -p bid --directory ./probe
+npx --yes dukascopy-node@1.52.0 -i eurusd -from 2026-11-03 -to 2026-11-04 -t m1 -f csv -v -p ask --directory ./probe
 ```
 Repeat for `gbpusd` and `usdjpy`. Verify the CLI flags against the pinned version before automation. Keep flat-candle inclusion explicit: Dukascopy Node defaults to omitting zero-volume flat candles; `--flats` includes them. Do not silently mix data downloaded with different flat settings.
 
