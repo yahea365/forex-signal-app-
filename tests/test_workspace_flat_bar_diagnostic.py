@@ -45,7 +45,20 @@ class FlatBarDiagnosticTests(unittest.TestCase):
             self.assertEqual(result["ask_only_flat_count"], 0)
             self.assertEqual(result["max_consecutive_both_flat_m15"], 2)
             self.assertEqual(result["both_flat_utc_hour_counts"], {"0": 2})
+            self.assertEqual(result["weekend_both_flat_count"],2)
+            self.assertEqual(result["weekend_share_of_both_flat"],1.0)
+            self.assertEqual(result["utc_weekday_flat_rates"]["Sunday"]["both_flat_ratio"],2/3)
             self.assertEqual(result["status"], "DIAGNOSTIC_ONLY")
+
+    def test_flat_streak_breaks_across_missing_m15_interval(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);bid=root/"bid.csv";ask=root/"ask.csv";out=root/"report.json"
+            write_csv(bid,[[1733011200000,1,1,1,1],[1733013000000,1,1,1,1]])
+            write_csv(ask,[[1733011200000,1.1,1.1,1.1,1.1],[1733013000000,1.1,1.1,1.1,1.1]])
+            MODULE.HISTORY=root;MODULE.OUT=out;MODULE.SOURCES={"TEST":("bid.csv","ask.csv")}
+            MODULE.run()
+            result=json.loads(out.read_text())["symbols"]["TEST"]
+            self.assertEqual(result["max_consecutive_both_flat_m15"],1)
 
     def test_missing_source_is_reported_not_silently_skipped(self):
         with tempfile.TemporaryDirectory() as temp:
