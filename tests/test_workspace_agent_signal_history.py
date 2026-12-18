@@ -224,7 +224,8 @@ def test_workspace_history_backfills_retained_legacy_snapshots(tmp_path, monkeyp
             "horizon": "SCALP", "entry": 1.1, "stop_loss": 1.099,
             "take_profits": [1.101, 1.102, 1.103], "source_candle_ts": old
         }}
-    }]}
+    }], "signal_reviews": [{"signal_id": "demo:legacy-snapshot-1", "status": "TP1_REACHED",
+        "highest_target_reached": 1, "target_events": [{"target": 1, "bar_ts": old + 60000}]}]}
     db.execute("""CREATE TABLE workspace_agent_snapshots(
         id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL,
         generated_at_ms INTEGER NOT NULL, received_at_ms INTEGER NOT NULL,
@@ -241,4 +242,25 @@ def test_workspace_history_backfills_retained_legacy_snapshots(tmp_path, monkeyp
     assert item["source"] == "WORKSPACE_AGENT"
     assert item["generated_at_ms"] == old
     assert item["performance_eligible"] is False
+    assert item["review"]["status"] == "TP1_REACHED"
+    assert item["review"]["target_events"][0]["target"] == 1
     assert history.get_workspace_agent_signal_history()["count"] == 1
+
+
+def test_workspace_snapshot_persists_only_workspace_native_reviews(tmp_path, monkeypatch):
+    monkeypatch.setenv("FX_APP_DB_PATH", str(tmp_path / "snapshot.sqlite3"))
+    from app.workspace_agent_store import save_workspace_agent_snapshot
+    result = save_workspace_agent_snapshot({
+        "run_id": 11, "generated_at_ms": 1766000000000, "status": "COMPLETED",
+        "cards": [{"symbol": "EURUSD", "card_type": "SCALP", "facts": {
+            "candidate": {"candidate_id": "demo:snapshot-review", "direction": "BUY"}}}],
+        "signal_reviews": [
+            {"signal_id": "demo:snapshot-review", "status": "TP1_REACHED"},
+            {"signal_id": "core:must-not-leak", "status": "STOP_LOSS"},
+        ],
+    })
+    assert result["stored"] == 1
+    db = sqlite3.connect(tmp_path / "snapshot.sqlite3")
+    payload = json.loads(db.execute("SELECT payload_json FROM workspace_agent_snapshots WHERE run_id=11").fetchone()[0])
+    db.close()
+    assert [x["signal_id"] for x in payload["signal_reviews"]] == ["demo:snapshot-review"]
