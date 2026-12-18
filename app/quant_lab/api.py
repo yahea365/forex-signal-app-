@@ -1181,8 +1181,8 @@ def quant_workspace_agent_ingest(
         _workspace_agent_reject_ingest("Workspace Agent signal list is invalid.")
     if not isinstance(protection_alerts, list) or len(protection_alerts) > 36:
         _workspace_agent_reject_ingest("Workspace Agent alert list is invalid.")
-    if not isinstance(signal_reviews, list) or len(signal_reviews) > 100:
-        _workspace_agent_reject_ingest("Workspace Agent review list is invalid.")
+    if not isinstance(signal_reviews, list) or len(signal_reviews) > 200:
+        _workspace_agent_reject_ingest("Workspace Agent review list exceeds the 200-record batch limit.")
 
     clean_signals = []
     seen_signals = set()
