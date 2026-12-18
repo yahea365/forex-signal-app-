@@ -37,7 +37,8 @@ function activeTab(name){
  });
  document.body.dataset.activeTab=name;
  if(name==='workspace-agent')loadWorkspaceAgent(true).catch(()=>{});
- if(name==='history'){loadSignalHistory().catch(()=>{});loadWorkspaceAgent(true).catch(()=>{});renderAutoArchivedSignals();}
+ if(name==='history'){loadSignalHistory().catch(()=>{});renderAutoArchivedSignals();}
+ if(name==='workspace-history')loadWorkspaceAgent(true).catch(()=>{});
  if(name==='scan-history')loadScanHistory().catch(()=>{});
  return true;
 }
@@ -370,8 +371,8 @@ setInterval(loadLatestMarketData,20000);
 setInterval(loadLatestAutomaticSignals,20000);
 setInterval(loadSignalHistory,20000);
 setInterval(loadScanHistory,60000);
-setInterval(()=>{if(!document.hidden&&['workspace-agent','history'].includes(document.body.dataset.activeTab))loadWorkspaceAgent()},30000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){loadLatestMarketData();loadLatestAutomaticSignals();loadSignalHistory();loadScanHistory();if(['workspace-agent','history'].includes(document.body.dataset.activeTab))loadWorkspaceAgent(true);}});
+setInterval(()=>{if(!document.hidden&&['workspace-agent','history','workspace-history'].includes(document.body.dataset.activeTab))loadWorkspaceAgent()},30000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){loadLatestMarketData();loadLatestAutomaticSignals();loadSignalHistory();loadScanHistory();if(['workspace-agent','history','workspace-history'].includes(document.body.dataset.activeTab))loadWorkspaceAgent(true);}});
 
 
 
@@ -421,7 +422,8 @@ function renderWorkspaceAgent(payload){
    const candidateTargets=Array.isArray(candidate?.take_profits)?candidate.take_profits.slice(0,3):[];
    const candidateHtml=candidate?'<article class="wa-signal-ticket '+candidateDirection.toLowerCase()+'"><div class="wa-ticket-head"><strong>'+escapeHtml(symbol)+'</strong><span class="wa-ticket-direction '+candidateDirection.toLowerCase()+'">'+candidateDirection+'</span></div><div class="wa-ticket-time">🕒 '+escapeHtml(candidateStamp)+'</div><div class="wa-ticket-level entry"><small>📍 نقطه ورود</small><b>'+escapeHtml(workspaceAgentPrice(candidate.entry,symbol))+'</b></div><div class="wa-ticket-levels">'+candidateTargets.map((v,i)=>'<div class="wa-ticket-level target"><small>🎯 هدف '+(i+1)+'</small><b>'+escapeHtml(workspaceAgentPrice(v,symbol))+'</b></div>').join('')+'<div class="wa-ticket-level stop"><small>🛑 حد ضرر</small><b>'+escapeHtml(workspaceAgentPrice(candidate.stop_loss,symbol))+'</b></div></div><div class="wa-ticket-foot">رده '+Number(candidate.tier_index||3)+' · '+escapeHtml(candidate.tier||'FORMING')+' · امتیاز شواهد '+escapeHtml(candidate.score??'—')+'/100 · پژوهشی، بدون اجرای خودکار</div></article>':'';
    const archiveKey=candidate?'workspace-agent:'+String(candidate.candidate_id||candidate.id||[symbol,kind,candidate.direction,candidate.entry,candidate.stop_loss,(Array.isArray(candidate.take_profits)?candidate.take_profits:[]).join(',')].join('|')):'';
-   const archiveAttrs=candidate?' data-auto-archive="true" data-archive-kind="workspace-agent" data-archive-key="'+escapeHtml(archiveKey)+'"':'';
+   const issuedMs=candidate?(candidate.generated_at_ms||candidate.signal_created_ms||candidate.created_ms||candidate.source_candle_ts||payload?.generated_at_ms||''):'';
+    const archiveAttrs=candidate?' data-auto-archive="true" data-archive-kind="workspace-agent" data-archive-key="'+escapeHtml(archiveKey)+'" data-signal-created-ms="'+escapeHtml(String(issuedMs))+'"':'';
    return '<article class="card"'+archiveAttrs+'><div class="signal-head"><strong>'+escapeHtml(symbol)+' · '+escapeHtml(kind)+'</strong><b class="wait">'+escapeHtml(card.status||'WAIT')+'</b></div><div class="signal">'+escapeHtml(trend)+'</div><div class="small">بازه: '+escapeHtml(timeframe)+' · آخرین بسته‌شدن: '+escapeHtml(last)+'</div><div class="small">'+escapeHtml([rsi,ema,atr].filter(Boolean).join(' · '))+'</div>'+(zones?'<div class="small">'+escapeHtml(zones)+'</div>':'')+candidateHtml+'<div class="small">DXY: '+escapeHtml(f.dxy_status||'نامشخص')+' · رویدادهای HIGH: '+macro+'</div><div class="small">RESEARCH_ONLY · OBSERVE_ONLY · امتیازها احتمال برد نیستند · بدون ورود اجرایی</div></article>';
   }).join('');
  }
@@ -445,7 +447,7 @@ function renderWorkspaceAgent(payload){
  }
 }
 const AUTO_SIGNAL_ARCHIVE_KEY='elia_quant_auto_signal_archive_v1';
-const AUTO_SIGNAL_ARCHIVE_DELAY_MS=180000;
+const AUTO_SIGNAL_ARCHIVE_DELAY_MS=300000;
 function readAutoSignalArchive(){
  try{const parsed=JSON.parse(localStorage.getItem(AUTO_SIGNAL_ARCHIVE_KEY)||'[]');return Array.isArray(parsed)?parsed.filter(x=>x&&typeof x.key==='string'):[];}catch(_){return [];}
 }
@@ -476,14 +478,14 @@ function renderAutoArchivedSignals(){
  }
 }
 function archiveLiveSignalCards(){
- const hostIds=['signalsPageOutput','workspaceAgentCards','workspaceAgentSignalCards'];
+ const hostIds=['workspaceAgentCards'];
  const items=readAutoSignalArchive();let changed=false;const now=Date.now();
  for(const id of hostIds){
   const host=$(id);if(!host)continue;
   host.querySelectorAll('[data-auto-archive="true"]').forEach(card=>{
    const key=String(card.dataset.archiveKey||'').trim();if(!key)return;
    let item=items.find(x=>x.key===key);
-   if(!item){item={key,kind:card.dataset.archiveKind||'signal',first_seen_ms:now,archived_at_ms:0,html:''};items.push(item);changed=true;}
+   if(!item){let issued=Number(card.dataset.signalCreatedMs||0);if(issued>0&&issued<1e12)issued*=1000;if(!Number.isFinite(issued)||issued<=0)issued=now;item={key,kind:'workspace-agent',first_seen_ms:issued,archived_at_ms:0,html:''};items.push(item);changed=true;}
    if(item.archived_at_ms){card.hidden=true;return;}
    if(now-Number(item.first_seen_ms||now)>=AUTO_SIGNAL_ARCHIVE_DELAY_MS){
     item.archived_at_ms=now;item.html=card.outerHTML;item.kind=card.dataset.archiveKind||item.kind;card.hidden=true;changed=true;
