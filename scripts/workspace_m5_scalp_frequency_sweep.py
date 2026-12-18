@@ -8,6 +8,7 @@ separately from simulated trade count.
 from __future__ import annotations
 
 import json
+import os
 import statistics
 import sys
 from collections import Counter
@@ -20,6 +21,8 @@ import workspace_four_family_lab as lab  # noqa: E402
 
 SYMBOLS = {"eurusd": ("EURUSD", 0.0001), "gbpusd": ("GBPUSD", 0.0001),
            "usdjpy": ("USDJPY", 0.01)}
+PROBE_FROM = os.getenv("PROBE_DATE", "2026-10-01")
+PROBE_TO = os.getenv("PROBE_TO", "2026-12-01")
 
 
 def daily_signal_frequency(pairs, signals):
@@ -48,7 +51,7 @@ def daily_signal_frequency(pairs, signals):
 def load_m5_pairs(data_dir: Path, symbol_key: str):
     symbol, pip = SYMBOLS[symbol_key]
     stem = f"{symbol_key}-m5"
-    bid_path = data_dir / f"{stem}-bid-{lab.PROBE_DATE.isoformat()}-{lab.NEXT_DATE.isoformat()}.csv"
+    bid_path = data_dir / f"{stem}-bid-{PROBE_FROM}-{PROBE_TO}.csv"
     ask_path = data_dir / f"{stem}-ask-{lab.PROBE_DATE.isoformat()}-{lab.NEXT_DATE.isoformat()}.csv"
     if not bid_path.exists() or not ask_path.exists():
         return symbol, pip, []
@@ -83,10 +86,10 @@ def run_sweep(data_dir: Path):
             {"fast": 20, "slow": 50, "rsi_low": 35, "rsi_high": 65, "lookback": 30, "fib": .618},
         ]
         configs_out = []
+        rows = lab.experiment(symbol, pairs, pip, "M5", "SCALP")
         for index, cfg in enumerate(configs, 1):
             signals, atrs = lab.signal_series("SCALP", pairs, **cfg)
             frequency = daily_signal_frequency(pairs, signals)
-            rows = lab.experiment(symbol, pairs, pip, "M5", "SCALP")
             selected = [row for row in rows if row["config_id"] == f"C{index}"]
             configs_out.append({
                 "config_id": f"C{index}",
