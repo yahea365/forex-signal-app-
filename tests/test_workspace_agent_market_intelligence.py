@@ -24,6 +24,8 @@ class MarketIntelligenceTests(unittest.TestCase):
         self.assertAlmostEqual(result["rsi14"], 100.0)
         self.assertAlmostEqual(result["adx14"], 100.0)
         self.assertGreater(result["atr14"], 0.0)
+        self.assertAlmostEqual(result["efficiency_ratio_20"], 1.0)
+        self.assertIsNotNone(result["realized_vol_ratio_5_20"])
 
     def test_cross_asset_correlations_use_common_timestamps(self):
         eur=candles(80,1.1,0.0001)
