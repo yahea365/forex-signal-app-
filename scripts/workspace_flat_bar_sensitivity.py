@@ -3,7 +3,7 @@
 from __future__ import annotations
 import json, hashlib, statistics
 from pathlib import Path
-import workspace_four_family_lab as lab
+import workspace_four_family_lab as lab\nfrom workspace_fx_session_calendar import is_weekly_fx_closed
 
 ROOT=Path(__file__).resolve().parents[1]
 OUT=ROOT/"research-artifacts"/"flat_bar_sensitivity.json"
@@ -11,20 +11,20 @@ TIMEFRAMES={"SCALP":("M15",),"SWING":("H4","D1"),"MULTI_DAY":("H4","D1"),"FUTURE
 
 def run():
     report={"schema_version":"1.0","research_only":True,"execution_enabled":False,
-      "purpose":"Quantify sensitivity to excluding versus retaining observed flat bid/ask bars. Neither treatment is presumed correct.",
+      "purpose":"Compare flat-bar retention/exclusion and a separate DST-aware weekly FX closure mask. No flat quote is presumed invalid.",
       "timeframes":TIMEFRAMES,"symbols":{},"limitations":[
        "M15 source is resampled for H1/H4/D1; no native higher-timeframe source.",
        "This compares data treatment, not provider truth; flat bars may be stale quotes, valid no-change intervals, or source artifacts.",
        "Costs remain sensitivity assumptions, not broker-calibrated fills.",
-       "No untouched final holdout is used; results cannot approve a strategy."]}
+       "Weekly closure calendar is conventional Friday 17:00 to Sunday 17:00 New York; broker holidays and daily breaks are not modeled.",\n       "No untouched final holdout is used; results cannot approve a strategy."]}
     for symbol,(bid_file,ask_file,pip) in lab.PAIRS.items():
         bid=lab.read_csv(lab.HISTORY/bid_file);ask=lab.read_csv(lab.HISTORY/ask_file)
         pair_report={"raw_audit":lab.audit_pair(symbol,bid,ask),"treatments":{}}
         datasets={
           "exclude_flat":lab.align(bid,ask,include_flat=False),
-          "retain_flat":lab.align(bid,ask,include_flat=True)}
+          "retain_flat":lab.align(bid,ask,include_flat=True),\n          "exclude_weekly_closed_only":[pair for pair in lab.align(bid,ask,include_flat=True) if not is_weekly_fx_closed(pair[0]["ts"])]}
         for treatment,pairs in datasets.items():
-            item={"aligned_rows":len(pairs),"families":{}}
+            item={"aligned_rows":len(pairs),"weekly_closed_rows_removed":len(lab.align(bid,ask,include_flat=True))-len(pairs) if treatment=="exclude_weekly_closed_only" else 0,\n                  "flat_bars_retained_during_open_session":sum(1 for b,a in pairs if b["open"]==b["high"]==b["low"]==b["close"] or a["open"]==a["high"]==a["low"]==a["close"]),"families":{}}
             for family,timeframes in TIMEFRAMES.items():
                 family_item={"timeframes":{},"preliminary_positive_all_fold_rows":0}
                 for tf in timeframes:
