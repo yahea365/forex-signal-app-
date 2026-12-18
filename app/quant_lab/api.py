@@ -32,6 +32,7 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 from .engine import forecast_snapshot, MODEL_VERSION
+from app.workspace_agent_signal_history import (record_workspace_agent_signals, get_workspace_agent_signal_history, get_workspace_agent_signal_performance)
 from .forward_ledger import record_forecast, resolve_forecast, ledger_metrics
 from .predictive_models import predict_from_trained_artifacts
 from .market_bridge import build_readonly_snapshot
@@ -1251,8 +1252,36 @@ def quant_workspace_agent_ingest(
     history_counts = _workspace_agent_update_history(
         generated_at_ms, clean_signals, clean_reviews, clean_alerts, signal_feed_available
     )
+    try:
+        workspace_history_counts = record_workspace_agent_signals(stored)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)[:180])
     return {"ok": True, "stored": len(cards), **history_counts,
+            "workspace_history": workspace_history_counts,
             "run_id": run_id, "source": "ELIA_WORKSPACE_AGENT", "execution_enabled": False}
+
+
+def _workspace_agent_card_created_ms(card: dict[str, Any], snapshot_ms: int) -> int:
+    facts = card.get("facts") if isinstance(card.get("facts"), dict) else {}
+    candidate = facts.get("candidate") if isinstance(facts.get("candidate"), dict) else {}
+    raw = (
+        candidate.get("generated_at_ms") or candidate.get("signal_created_ms")
+        or candidate.get("created_ms") or candidate.get("source_candle_ts")
+        or card.get("generated_at_ms") or card.get("created_at_ms")
+        or facts.get("source_candle_ts") or facts.get("last_candle_ts") or snapshot_ms
+    )
+    try:
+        stamp = int(float(raw))
+        return stamp * 1000 if stamp < 10**12 else stamp
+    except (TypeError, ValueError, OverflowError):
+        try:
+            from datetime import datetime, timezone
+            parsed = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            return int(parsed.timestamp() * 1000)
+        except (TypeError, ValueError, OverflowError):
+            return snapshot_ms
 
 
 @app.get("/api/quant/research-agent/cards")
@@ -1271,10 +1300,41 @@ def quant_workspace_agent_cards(symbol: str | None = None) -> dict[str, Any]:
     cards = payload["cards"]
     if symbol:
         cards = [card for card in cards if str(card.get("symbol") or "").upper() == symbol.upper()]
-    age_ms = max(0, int(time.time() * 1000) - int(payload.get("generated_at_ms") or 0))
-    state = "STALE" if age_ms > 300_000 else "AVAILABLE"
-    return {**payload, "cards": cards, "state": state, "age_ms": age_ms,
+    generated_ms = int(payload.get("generated_at_ms") or 0)
+    now_ms = int(time.time() * 1000)
+    age_ms = max(0, now_ms - generated_ms)
+    fresh_cards = [
+        card for card in cards
+        if isinstance(card, dict) and now_ms - _workspace_agent_card_created_ms(card, generated_ms or now_ms) < 180_000
+    ]
+    archived_count = max(0, len(cards) - len(fresh_cards))
+    state = "STALE" if age_ms > 300_000 else ("AVAILABLE" if fresh_cards else "WAIT")
+    if age_ms > 300_000:
+        fresh_cards = []
+    return {**payload, "cards": fresh_cards, "state": state, "age_ms": age_ms,
+            "total_cards": len(cards), "fresh_card_count": len(fresh_cards),
+            "archived_card_count": archived_count,
             "execution_enabled": False}
+
+
+@app.get("/api/quant/research-agent/signal-history")
+def quant_workspace_agent_signal_history(limit: int = 300, symbol: str | None = None) -> dict[str, Any]:
+    """Return all fresh and archived Workspace cards with review status."""
+    if symbol and symbol.upper() not in {"EURUSD", "GBPUSD", "USDJPY"}:
+        raise HTTPException(status_code=400, detail="Unsupported Workspace Agent symbol.")
+    try:
+        return get_workspace_agent_signal_history(limit, symbol)
+    except (TypeError, ValueError, OverflowError):
+        raise HTTPException(status_code=400, detail="Invalid Workspace Agent history parameters.")
+
+
+@app.get("/api/quant/research-agent/performance")
+def quant_workspace_agent_performance() -> dict[str, Any]:
+    """Return only performance statistics for explicitly approved Workspace outputs."""
+    try:
+        return get_workspace_agent_signal_performance()
+    except (TypeError, ValueError, OverflowError):
+        raise HTTPException(status_code=400, detail="Workspace Agent performance is unavailable.")
 
 
 @app.get("/api/quant/research-agent/history")
