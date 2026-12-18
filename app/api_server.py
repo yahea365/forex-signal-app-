@@ -60,6 +60,7 @@ from provider_control_plane_steps1111_1260 import ProviderControlPlane  # noqa: 
 from request_throttle import SlidingWindowLimiter  # noqa: E402
 from durable_request_throttle import SQLiteSlidingWindowLimiter  # noqa: E402
 from workspace_agent_store import save_workspace_agent_snapshot, get_workspace_agent_snapshot, get_workspace_agent_history  # noqa: E402
+from workspace_tp_sl_overlay import apply_workspace_tp_sl_overlay  # noqa: E402
 from workspace_agent_signal_history import (record_workspace_agent_signals, get_workspace_agent_signal_history, get_workspace_agent_signal_performance, review_workspace_signals_live)  # noqa: E402
 
 app = FastAPI(title="FX Market Analyst API", version="0.1.0", docs_url="/api/docs")
