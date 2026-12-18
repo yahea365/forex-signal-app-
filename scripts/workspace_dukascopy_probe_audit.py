@@ -2,7 +2,7 @@
 """Audit a multiweek Dukascopy Node bid/ask M1 sample; never modifies source history."""
 from __future__ import annotations
 import csv, hashlib, json, math, os, sys
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -49,12 +49,17 @@ def load(path):
     zero_volume=sum(x["volume"]==0 for x in ordered if x["volume"] is not None)
     gaps=sum(b-a!=60000 for a,b in zip(sorted(unique),sorted(unique)[1:]))
     digest=hashlib.sha256(path.read_bytes()).hexdigest()
+    observed_dates={datetime.fromtimestamp(x["timestamp"]/1000,tz=timezone.utc).date() for x in ordered}
+    expected_weekdays=[PROBE_DATE+timedelta(days=i) for i in range((NEXT_DATE-PROBE_DATE).days)
+                       if (PROBE_DATE+timedelta(days=i)).weekday()<5]
+    weekdays_without_rows=[d.isoformat() for d in expected_weekdays if d not in observed_dates]
     return ordered,{"file":path.name,"sha256":digest,"rows":len(rows),"unique_timestamps":len(unique),
       "malformed_rows":malformed,"duplicate_timestamps":duplicates,
       "flat_rows":flats,"zero_volume_rows":zero_volume,"non_one_minute_intervals":gaps,
       "first_timestamp_ms":ordered[0]["timestamp"] if ordered else None,
       "last_timestamp_ms":ordered[-1]["timestamp"] if ordered else None,
-      "observed_utc_dates":len({datetime.fromtimestamp(x["timestamp"]/1000,tz=timezone.utc).date() for x in ordered}),
+      "observed_utc_dates":len(observed_dates),
+      "weekday_dates_without_rows":weekdays_without_rows,
       "status":"PASS_SAMPLE_PARSE" if ordered and malformed==0 and duplicates==0 else "REVIEW_REQUIRED"}
 
 def aggregate_m1_to_m15(rows):
