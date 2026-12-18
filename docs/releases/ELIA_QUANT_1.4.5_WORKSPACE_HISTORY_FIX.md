@@ -39,13 +39,14 @@ Fix the Workspace history flow so that all twelve research-card slots (EURUSD, G
 - SHA-256: `c73939108ec1831aa058685543b26d4aac6085cbfb990e63a797afa5e0ed81c0`
 - APK build and online-backend audit: passed.
 - APK asset inspection: version 1.4.5, dedicated Workspace history tab, history API path and staging HTTPS API origin confirmed.
-- Android 14 emulator installation: pending at time of this record; do not describe it as passed until the workflow reports success.
+- Android 14 emulator installation: still running in workflow run `50250935582`; do not describe it as passed until the workflow reports success.
 
 ## Tests
 
-- Backend/API test suite including the new Workspace history tests: **325 passed**, 7 warnings.
-- Mobile JavaScript syntax and mobile UI contract audit: passed in APK build.
-- Release branch regression run after updating stale 1.4.4 assertions: pending at time of this record.
+- Backend/API test suite including the new Workspace history tests: **325 passed**, 7 warnings (workflow run `50251239731`).
+- Release branch regression suite: **322 passed**, 7 warnings (workflow run `50251485002`).
+- Mobile JavaScript syntax and mobile UI contract audit: passed in APK build and release CI.
+- Android 14 emulator installation: still running; pending final workflow result.
 
 ## Preservation rules
 
