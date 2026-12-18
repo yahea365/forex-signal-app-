@@ -408,7 +408,7 @@ def test_single_moe_swing_candidate_can_become_active_without_changing_scalp(mon
     signal = _sig()
     signal.update({
         "cycle": "SWING", "engine": "SWING", "motor_id": "Q-MOE",
-        "score": 2.4, "uncertainty": 0.55, "session_ok": True,
+        "score": 2.4, "uncertainty": 0.70, "session_ok": True,
         "contributing_engines": [],
     })
     symbols = {"EURUSD": {"signals": [signal]}}
