@@ -1,0 +1,30 @@
+name: Workspace Four-Family Research Lab
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - research/workspace-four-family-lab-20261218
+    paths:
+      - "scripts/workspace_four_family_lab.py"
+      - "history/**"
+      - ".github/workflows/workspace-four-family-research.yml"
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run isolated historical experiments
+        run: python scripts/workspace_four_family_lab.py
+      - name: Upload research evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: WORKSPACE_FOUR_FAMILY_RESEARCH_REPORT
+          path: research-artifacts/four_family_research_report.json
+          if-no-files-found: error
+          retention-days: 30
