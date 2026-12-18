@@ -151,11 +151,28 @@ def _classic_pivot(rows: list[dict[str, float]]) -> dict[str, float] | None:
     }
 
 
+def _canonical_cycle(signal: dict[str, Any]) -> str:
+    raw = str(signal.get("cycle") or signal.get("engine") or signal.get("type") or "SCALP").upper()
+    if "MULTI" in raw or "POSITION" in raw or "DAY" in raw:
+        return "MULTI_DAY"
+    if "REVERSAL" in raw or "REVERSE" in raw:
+        return "REVERSAL"
+    if "SWING" in raw:
+        return "SWING"
+    return "SCALP"
+
+
 def _candidate_review(signal: dict[str, Any], frames: dict[str, dict[str, Any]],
                       spread: float | None) -> dict[str, Any]:
-    cycle = str(signal.get("cycle") or signal.get("engine") or "SCALP").upper()
-    primary = "H1" if "SWING" in cycle else "H4" if ("MULTI" in cycle or "POSITION" in cycle) else "M15"
-    secondary = "H4" if primary == "H1" else "D1" if primary == "H4" else "H1"
+    cycle = _canonical_cycle(signal)
+    horizons = {
+        "SCALP": ["M5", "M15", "H1"],
+        "SWING": ["H1", "H4"],
+        "MULTI_DAY": ["H4", "D1"],
+        "REVERSAL": ["M15", "H1", "H4"],
+    }
+    selected = horizons[cycle]
+    primary = selected[0]
     frame = frames.get(primary, {})
     entry = _value(signal, "entry")
     direction = str(signal.get("direction") or "").upper()
@@ -163,7 +180,8 @@ def _candidate_review(signal: dict[str, Any], frames: dict[str, dict[str, Any]],
     swings_high = frame.get("recent_swing_highs") or []
     swings_low = frame.get("recent_swing_lows") or []
     stop_candidate = target_candidate = None
-    buffer = max((float(atr) * 0.15 if atr else 0.0), (float(spread) * 1.5 if spread else 0.0))
+    buffer = max((float(atr) * 0.15 if atr else 0.0),
+                 (float(spread) * 1.5 if spread else 0.0))
     if entry is not None and direction == "BUY":
         supports = [x for x in swings_low if x < entry]
         resistances = [x for x in swings_high if x > entry]
@@ -182,7 +200,14 @@ def _candidate_review(signal: dict[str, Any], frames: dict[str, dict[str, Any]],
         "signal_id": signal.get("id") or signal.get("signal_id"),
         "cycle": cycle,
         "direction": direction or "UNKNOWN",
-        "analysis_timeframes": [primary, secondary],
+        "analysis_timeframes": selected,
+        "timeframe_context": {
+            tf: {
+                "trend": (frames.get(tf) or {}).get("trend_context", "UNKNOWN"),
+                "phase": ((frames.get(tf) or {}).get("phase") or {}).get("state", "UNKNOWN"),
+                "state": (frames.get(tf) or {}).get("state", "WAIT"),
+            } for tf in selected
+        },
         "primary_trend_context": frame.get("trend_context", "UNKNOWN"),
         "primary_phase": (frame.get("phase") or {}).get("state", "UNKNOWN"),
         "entry_price": round(entry, 8) if entry is not None else None,
@@ -197,6 +222,67 @@ def _candidate_review(signal: dict[str, Any], frames: dict[str, dict[str, Any]],
         "signal_modified": False,
     }
 
+
+def _opportunity_scan(frames: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """Describe setup evidence across all four signal families; never emit trades."""
+    definitions = {
+        "SCALP": ["M5", "M15", "H1"],
+        "SWING": ["H1", "H4"],
+        "MULTI_DAY": ["H4", "D1"],
+        "REVERSAL": ["M15", "H1", "H4"],
+    }
+    scans: list[dict[str, Any]] = []
+    for cycle, timeframes in definitions.items():
+        selected = [frames.get(tf, {}) for tf in timeframes]
+        ready = all(frame.get("state") in ("READY", "PARTIAL") and frame.get("atr") is not None
+                    for frame in selected)
+        trends = [frame.get("trend_context", "UNKNOWN") for frame in selected]
+        phases = [(frame.get("phase") or {}).get("state", "UNKNOWN") for frame in selected]
+        observations: list[str] = []
+        if not ready:
+            state = "INSUFFICIENT_HISTORY"
+        else:
+            state = "OBSERVATION_ONLY"
+            if cycle == "SCALP":
+                if phases[0] == "PULLBACK":
+                    observations.append("M5_PULLBACK_PHASE")
+                if phases[0] == "IMPULSE":
+                    observations.append("M5_IMPULSE_PHASE")
+                if trends[1] == trends[2] and trends[1] in ("UP", "DOWN"):
+                    observations.append("M15_H1_TREND_ALIGNMENT")
+            elif cycle == "SWING":
+                if trends[0] == trends[1] and trends[0] in ("UP", "DOWN"):
+                    observations.append("H1_H4_TREND_ALIGNMENT")
+                if phases[0] == "PULLBACK":
+                    observations.append("H1_PULLBACK_PHASE")
+                if phases[0] == "IMPULSE":
+                    observations.append("H1_IMPULSE_PHASE")
+            elif cycle == "MULTI_DAY":
+                if trends[0] == trends[1] and trends[0] in ("UP", "DOWN"):
+                    observations.append("H4_D1_TREND_ALIGNMENT")
+                if phases[0] in ("PULLBACK", "CONSOLIDATION"):
+                    observations.append("H4_REENTRY_OR_BASE_PHASE")
+            else:
+                if trends[0] != trends[1] and "UNKNOWN" not in trends[:2]:
+                    observations.append("M15_H1_TREND_DIVERGENCE")
+                if phases[0] in ("TRANSITION", "PULLBACK"):
+                    observations.append("M15_TRANSITION_OR_RETRACEMENT")
+                if trends[1] != trends[2] and "UNKNOWN" not in trends[1:]:
+                    observations.append("H1_H4_TREND_DIVERGENCE")
+            if not observations:
+                observations.append("NO_CLEAR_SETUP_PATTERN_IN_CURRENT_SNAPSHOT")
+        scans.append({
+            "cycle": cycle,
+            "analysis_timeframes": timeframes,
+            "state": state,
+            "trend_context": dict(zip(timeframes, trends)),
+            "phase_context": dict(zip(timeframes, phases)),
+            "observations": observations,
+            "is_live_signal": False,
+            "is_win_probability": False,
+            "is_filter": False,
+        })
+    return scans
 
 def analyze_market_structure_shadow(
     bars_by_timeframe: dict[str, Any],
@@ -225,6 +311,8 @@ def analyze_market_structure_shadow(
     ]
     return {
         "state": "SHADOW_DIAGNOSTICS",
+        "signal_families": ["SCALP", "SWING", "MULTI_DAY", "REVERSAL"],
+        "opportunity_scan": _opportunity_scan(frames),
         "timeframes": frames,
         "classic_pivots": pivots,
         "candidate_reviews": reviews,
