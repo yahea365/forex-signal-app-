@@ -22,7 +22,7 @@ def build_report(run_id: int, results: list[dict], context: dict | None=None, ba
                 summary=f"HIGH_news={facts.get('high_impact_news_count',0)} HIGH_macro={facts.get('high_impact_indicator_count',0)} (context only)"
             elif item["engine_id"]=="AUTONOMOUS_RESEARCH_DIRECTOR":
                 hypotheses=facts.get("research_hypotheses") if isinstance(facts.get("research_hypotheses"),list) else []
-                summary=f"روش‌های تأییدشده={facts.get('validated_candidate_registry_count',0)} · ابزارهای پژوهشی ساخته‌شده={facts.get('generated_research_tool_count',0)} · فرضیه‌های تازه={len(hypotheses)} · فعال‌سازی زنده غیرفعال"
+                summary=f"روش‌های تأییدشده={facts.get('validated_candidate_registry_count',0)} · ابزارهای ساخته‌شده={facts.get('generated_research_tool_count',0)} · مقادیر محاسبه‌شده={facts.get('evaluated_research_tool_value_count',0)} · فرضیه‌های تازه={len(hypotheses)} · فعال‌سازی زنده غیرفعال"
             elif item["engine_id"]=="DAILY_FOUR_FAMILY_AUDIT":
                 summary=f"تاریخ={facts.get('audit_day')} · سیگنال‌های بررسی‌شده={facts.get('signals_audited',0)} · پیشنهادهای پژوهشی={len(facts.get('proposals') or [])} · بدون تغییر زنده"
             else:
