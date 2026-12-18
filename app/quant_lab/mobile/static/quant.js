@@ -400,7 +400,7 @@ function renderWorkspaceAgent(payload){
  }).join('<br>'):'در حال حاضر رویداد HIGH با زمان/داده معتبر دریافت نشده است.';
  $('workspaceAgentContext').innerHTML='<b>زمینه کلان فقط از داده‌های HIGH</b><div class="small">DXY: '+escapeHtml(dxyValue)+' · وضعیت: '+escapeHtml(firstFacts.dxy_status||'نامشخص')+' · منبع: '+escapeHtml(firstFacts.dxy_source||'—')+'</div><div class="small">'+macroText+'</div>';
  if(!cards.length){
-  host.innerHTML='<div class="empty">هنوز کارت معتبر از Worker دریافت نشده است؛ اتصال یا تازگی داده باید بررسی شود.</div>';
+  host.innerHTML='<div class="empty">در سه دقیقه اخیر کارت تازه‌ای وجود ندارد؛ کارت‌های قبلی در تاریخچه پروژه WORKSPACE نگهداری می‌شوند.</div>';
  }else{
   host.innerHTML=cards.map(card=>{
    const f=card.facts&&typeof card.facts==='object'?card.facts:{};
@@ -543,7 +543,9 @@ function renderWorkspaceAgentHistory(history){
   const created=d.generated_at_ms||d.signal_created_ms||d.created_ms||item.first_seen_ms;
   const hasLevels=Number.isFinite(Number(d.entry))&&Number(d.entry)>0&&Number.isFinite(Number(d.stop_loss))&&Number(d.stop_loss)>0&&targets.length>0;
   const levelsHtml=hasLevels?'<div class="wa-ticket-level entry"><small>📍 نقطه ورود</small><b>'+escapeHtml(workspaceAgentPrice(d.entry,symbol))+'</b></div><div class="wa-ticket-levels">'+levels+'<div class="wa-ticket-level stop"><small>🛑 حد ضرر</small><b>'+escapeHtml(workspaceAgentPrice(d.stop_loss,symbol))+'</b></div></div>':'<div class="wa-ticket-foot">این خروجی مشاهده پژوهشی است و سطوح معتبر ورود/حدضرر/اهداف برای سنجش TP/SL ندارد؛ نتیجه معاملاتی برای آن ساخته نمی‌شود.</div>';
-  return '<article class="wa-history-card '+direction.toLowerCase()+'"><div class="wa-ticket-head"><strong>'+escapeHtml(symbol)+' · '+escapeHtml(item.horizon||'—')+'</strong><span class="wa-ticket-direction '+direction.toLowerCase()+'">'+(direction==='OBSERVATION'?'مشاهده':direction)+'</span></div><div class="wa-ticket-time">🕒 ایجاد: '+escapeHtml(workspaceAgentDateTime(created))+' · آخرین بررسی: '+escapeHtml(workspaceAgentDateTime(review.updated_at_ms||item.last_seen_ms))+'</div>'+levelsHtml+'<div class="wa-outcome '+outcomeClass+'">بررسی نتیجه: '+escapeHtml(label)+' · بیشترین هدف لمس‌شده: '+(highest?'TP'+highest:'—')+'</div><div class="wa-ticket-foot">رده '+escapeHtml(d.tier||'FORMING')+' · امتیاز فنی '+escapeHtml(d.score??'—')+' (احتمال برد نیست) · '+escapeHtml(review.note||'')+' · '+escapeHtml(review.method||'CLOSED_OHLC_PROXY')+' · نتیجه اجرای واقعی بروکر نیست</div></article>';
+  const archiveLabel=item.archive_state==='ARCHIVED'?'منتقل‌شده به بایگانی':'ثبت در تاریخچه؛ هنوز در بازه تازه‌بودن';
+  const reviewLabel=status==='PENDING_REVIEW'?'در انتظار بررسی کندل‌های معتبر':label;
+  return '<article class="wa-history-card '+direction.toLowerCase()+'"><div class="wa-ticket-head"><strong>'+escapeHtml(symbol)+' · '+escapeHtml(item.horizon||'—')+'</strong><span class="wa-ticket-direction '+direction.toLowerCase()+'">'+(direction==='OBSERVATION'?'مشاهده':direction)+'</span></div><div class="wa-ticket-time">🕒 ایجاد: '+escapeHtml(workspaceAgentDateTime(created))+' · '+archiveLabel+' · آخرین بررسی: '+escapeHtml(workspaceAgentDateTime(review.updated_at_ms||item.last_seen_ms))+'</div>'+levelsHtml+'<div class="wa-outcome '+outcomeClass+'">بررسی نتیجه: '+escapeHtml(reviewLabel)+' · بیشترین هدف لمس‌شده: '+(highest?'TP'+highest:'—')+'</div><div class="wa-ticket-foot">رده '+escapeHtml(d.tier||'FORMING')+' · امتیاز فنی '+escapeHtml(d.score??'—')+' (احتمال برد نیست) · '+escapeHtml(review.note||'')+' · '+escapeHtml(review.method||'CLOSED_OHLC_PROXY')+' · نتیجه اجرای واقعی بروکر نیست</div></article>';
  }).join('');
  const alertHtml=alerts.map(item=>'<article class="wa-history-card"><div class="wa-ticket-head"><strong>'+escapeHtml(item.symbol||'—')+' · هشدار '+escapeHtml(item.action||'—')+'</strong><span class="wa-ticket-direction sell">'+escapeHtml(item.severity||'—')+'</span></div><div class="wa-ticket-time">🕒 '+escapeHtml(workspaceAgentDateTime(item.last_seen_ms))+'</div><div class="wa-ticket-foot">'+escapeHtml(item.data?.recommendation||'هشدار پژوهشی؛ بدون اجرای خودکار')+'</div></article>').join('');
  const markup='<div class="history-meta">تعداد رکوردهای Workspace: '+signals.length+' · نامزدهای دارای سطوح ورود/TP/SL و کارت‌های مشاهده‌ای جداگانه نگهداری می‌شوند.</div>'+(signalHtml||'<div class="empty">هنوز رکوردی در تاریخچه Workspace Agent ثبت نشده است.</div>')+(alertHtml||'');
@@ -565,7 +567,7 @@ async function loadWorkspaceAgent(force=false){
   const [payload,history,signalHistory,performance]=await Promise.all([
    api('/api/quant/research-agent/cards'),
    api('/api/quant/research-agent/history?limit=100'),
-   api('/api/quant/research-agent/signal-history?limit=100'),
+   api('/api/quant/research-agent/signal-history?limit=300'),
    api('/api/quant/research-agent/performance')
   ]);
   renderWorkspaceAgent(payload);
