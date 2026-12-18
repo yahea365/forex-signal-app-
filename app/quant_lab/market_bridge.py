@@ -1,9 +1,9 @@
-"""Read-only market data bridge from ELIA TRADE into isolated ELIA QUANT.
+"""Read-only ELIA QUANT market-data bridge using independently validated providers.
 
-Only HTTP GET requests are made to ELIA TRADE endpoints. No production writes,
+Only HTTP GET requests are made to optional read-only context endpoints. No writes,
 credentials, broker routes, or order endpoints are used. Live top-of-book quotes
 are independently validated against the same public BiQuote feed family used
-as ELIA TRADE's keyless fallback because ELIA TRADE intentionally does not
+as the independent keyless quote provider; the ELIA QUANT market feed does not
 expose raw bid/ask values on its public status endpoint.
 """
 from __future__ import annotations
@@ -147,7 +147,7 @@ def _refresh_predictive_m15_history(snapshot: dict[str, Any], now_ms: int) -> di
         details[symbol] = {
             "state": "READY" if len(combined) >= 520 else "INSUFFICIENT",
             "bars": len(combined),
-            "source": "Dukascopy 45-day tick history + live ELIA TRADE M15" if history else "ELIA TRADE M15 only",
+            "source": "Dukascopy 45-day tick history + validated M15 candles" if history else "validated M15 only",
             "latest_bar_ts": combined[-1]["ts"] if combined else None,
         }
     return {"symbols": details, "cache_refreshed": refreshed,
@@ -341,7 +341,7 @@ def _merge_persisted_pair_candles(snapshot: dict[str, Any], report: dict[str, An
             if rows:
                 report.setdefault("candles", {}).setdefault(symbol, {})[timeframe] = {
                     "state": "READY", "count": len(rows),
-                    "source": "ELIA TRADE validated OHLC + persistent holiday history",
+                    "source": "validated provider OHLC + persistent holiday history",
                     "last_bar_ts": rows[-1]["ts"],
                 }
 
@@ -349,7 +349,7 @@ def _merge_persisted_pair_candles(snapshot: dict[str, Any], report: dict[str, An
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         temporary = cache_path.with_suffix(cache_path.suffix + ".tmp")
         temporary.write_text(json.dumps({
-            "updated_at_ms": now_ms, "source": "validated closed ELIA TRADE OHLC",
+            "updated_at_ms": now_ms, "source": "validated closed provider OHLC",
             "bars": merged_root,
         }, ensure_ascii=False), encoding="utf-8")
         temporary.replace(cache_path)
@@ -502,18 +502,18 @@ def _fetch_biquote_dxy(client: httpx.Client, now_ms: int) -> dict[str, Any]:
 
 def build_readonly_snapshot() -> dict[str, Any]:
     """Collect timestamped candles/context with read-only GET requests only."""
-    base = os.environ.get("ELIA_TRADE_READONLY_BASE_URL", "").strip().rstrip("/")
+    
     if not base:
         return {"state": "NOT_CONFIGURED",
                 "reason": "ELIA_TRADE_READONLY_BASE_URL روی سرویس پژوهشی تنظیم نشده است."}
     if not base.startswith("https://"):
         return {"state": "INVALID_CONFIGURATION",
-                "reason": "آدرس منبع ELIA TRADE باید HTTPS باشد."}
+                "reason": "آدرس زمینه اختیاری ELIA QUANT باید HTTPS باشد."}
 
     readonly_token = os.environ.get("ELIA_QUANT_READONLY_TOKEN", "").strip()
     if not readonly_token:
         return {"state": "NOT_CONFIGURED",
-                "reason": "توکن اختصاصی فقط‌خواندنی ELIA TRADE در ELIA QUANT تنظیم نشده است."}
+                "reason": "توکن زمینه اختیاری ELIA QUANT تنظیم نشده است."}
 
     readonly_headers = {"X-Elia-Quant-Readonly": readonly_token}
     now_ms = int(time.time() * 1000)
@@ -627,7 +627,7 @@ def build_readonly_snapshot() -> dict[str, Any]:
                         }
 
         # DXY is fetched independently from the same read-only BiQuote feed.
-        # ELIA TRADE's legacy market-context route is not guaranteed to expose DXY.
+        # optional ELIA QUANT market-context route is not guaranteed to expose DXY.
         try:
             snapshot["dxy"] = _fetch_biquote_dxy(client, int(time.time() * 1000))
             report["context"]["dxy"] = {
@@ -645,7 +645,7 @@ def build_readonly_snapshot() -> dict[str, Any]:
             report["context"]["dxy"] = {"state": "UNAVAILABLE",
                                         "reason": type(exc).__name__}
 
-        # ELIA TRADE's public status endpoint intentionally omits raw bid/ask.
+        # The optional market-context endpoint intentionally omits raw bid/ask.
         # Obtain a fresh, attributed top-of-book quote via its keyless BiQuote
         # fallback provider; reject stale, closed, or unattributed responses.
         for symbol in SYMBOLS:
@@ -671,7 +671,7 @@ def build_readonly_snapshot() -> dict[str, Any]:
                 report["quotes"][symbol] = {"state": "UNAVAILABLE",
                                             "reason": type(exc).__name__}
 
-        # This GET refreshes the existing ELIA TRADE market-context cache; it
+        # This optional GET refreshes the configured ELIA QUANT market-context cache; it
         # does not alter settings or execute any trading operation.
         try:
             context = _get_json(client, base + "/api/market-context",
@@ -803,6 +803,6 @@ def build_readonly_snapshot() -> dict[str, Any]:
     report["state"] = "READY" if candle_ready == len(required_timeframes) and quotes_ready == len(SYMBOLS) else "PARTIAL"
     snapshot["now_ms"] = int(time.time() * 1000)
     report["snapshot_created_at"] = snapshot["now_ms"]
-    report["note"] = ("داده کندل از API فقط‌خواندنی ELIA TRADE؛ قیمت لحظه‌ای از BiQuote؛ "
-                      "DXY و تقویم از زمینه بازار ELIA TRADE. داده ناقص به‌صورت مصنوعی تکمیل نمی‌شود.")
+    report["note"] = ("داده کندل از منابع معتبر BiQuote و Dukascopy؛ قیمت لحظه‌ای از BiQuote؛ "
+                      "DXY و تقویم از منابع زمینه بازار؛ داده ناقص به‌صورت مصنوعی تکمیل نمی‌شود.")
     return {"state": report["state"], "snapshot": snapshot, "report": report}
