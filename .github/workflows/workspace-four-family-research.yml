@@ -12,12 +12,14 @@ on:
       - "scripts/workspace_history_quality_audit.py"
       - "scripts/workspace_family_first_runner.py"
       - "scripts/workspace_flat_bar_diagnostic.py"
+      - "scripts/workspace_flat_bar_sensitivity.py"
       - "tests/test_workspace_history_quality_audit.py"
       - "tests/test_workspace_four_family_lab.py"
       - "tests/test_workspace_indicator_sweep.py"
       - "tests/test_workspace_robustness_gate.py"
       - "tests/test_workspace_family_first_runner.py"
       - "tests/test_workspace_flat_bar_diagnostic.py"
+      - "tests/test_workspace_four_family_lab.py"
       - "history/**"
       - ".github/workflows/workspace-four-family-research.yml"
 jobs:
@@ -32,14 +34,14 @@ jobs:
         with:
           python-version: "3.12"
       - name: Compile isolated research code
-        run: python -m compileall -q scripts/workspace_four_family_lab.py scripts/workspace_indicator_sweep.py scripts/workspace_robustness_gate.py scripts/workspace_history_quality_audit.py scripts/workspace_family_first_runner.py scripts/workspace_flat_bar_diagnostic.py tests/test_workspace_history_quality_audit.py tests/test_workspace_four_family_lab.py tests/test_workspace_indicator_sweep.py tests/test_workspace_robustness_gate.py tests/test_workspace_family_first_runner.py tests/test_workspace_flat_bar_diagnostic.py
+        run: python -m compileall -q scripts/workspace_four_family_lab.py scripts/workspace_indicator_sweep.py scripts/workspace_robustness_gate.py scripts/workspace_history_quality_audit.py scripts/workspace_family_first_runner.py scripts/workspace_flat_bar_diagnostic.py scripts/workspace_flat_bar_sensitivity.py tests/test_workspace_history_quality_audit.py tests/test_workspace_four_family_lab.py tests/test_workspace_indicator_sweep.py tests/test_workspace_robustness_gate.py tests/test_workspace_family_first_runner.py tests/test_workspace_flat_bar_diagnostic.py
       - name: Run unit tests
         run: python -m unittest discover -s tests -p "test_workspace_four_family_lab.py" -v && python -m unittest discover -s tests -p "test_workspace_indicator_sweep.py" -v && python -m unittest discover -s tests -p "test_workspace_robustness_gate.py" -v && python -m unittest discover -s tests -p "test_workspace_history_quality_audit.py" -v && python -m unittest discover -s tests -p "test_workspace_family_first_runner.py" -v && python -m unittest discover -s tests -p "test_workspace_flat_bar_diagnostic.py" -v
       - name: Audit raw paired history quality
         run: python scripts/workspace_history_quality_audit.py
       - name: Diagnose paired flat bars by UTC hour and side agreement
         run: python scripts/workspace_flat_bar_diagnostic.py
-      - name: Run baseline historical experiments
+      - name: Compare flat-bar exclusion and retention across four families\n        run: python scripts/workspace_flat_bar_sensitivity.py\n      - name: Run baseline historical experiments
         run: python scripts/workspace_four_family_lab.py
       - name: Run expanded indicator and price-action sweep
         run: python scripts/workspace_indicator_sweep.py
@@ -56,7 +58,7 @@ jobs:
             research-artifacts/indicator_sweep_report.json
             research-artifacts/robustness_gate_report.json
             research-artifacts/raw_history_quality_audit.json
-            research-artifacts/flat_bar_diagnostic.json
+            research-artifacts/flat_bar_diagnostic.json\n            research-artifacts/flat_bar_sensitivity.json
             research-artifacts/family_scalp_research.json
           if-no-files-found: error
           retention-days: 30
