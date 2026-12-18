@@ -50,6 +50,11 @@ from .scalping import (ScalpConfig, ScalpDecisionEngine, ScalpTracker,
                       ScalpMetrics, ScalpBacktest, ScalpLogger, frame_from_snapshot,
                       evaluate_scalp_snapshot)
 from .mt4_bridge import router as mt4_execution_router, enqueue_active_signals
+from app.workspace_agent_signal_history import (
+    record_workspace_agent_signals,
+    get_workspace_agent_signal_history,
+    get_workspace_agent_signal_performance,
+)
 
 
 _RELEASE_CONFIG = ReleaseConfig()
@@ -1251,7 +1256,11 @@ def quant_workspace_agent_ingest(
     history_counts = _workspace_agent_update_history(
         generated_at_ms, clean_signals, clean_reviews, clean_alerts, signal_feed_available
     )
+    # Persist Workspace-authored candidates in the durable five-minute archive and
+    # keep TP/SL review updates attached to those same candidate IDs only.
+    signal_ledger = record_workspace_agent_signals(stored)
     return {"ok": True, "stored": len(cards), **history_counts,
+            "signal_ledger": signal_ledger,
             "run_id": run_id, "source": "ELIA_WORKSPACE_AGENT", "execution_enabled": False}
 
 
@@ -1287,3 +1296,22 @@ def quant_workspace_agent_history(limit: int = 100) -> dict[str, Any]:
         "protection_alerts": history["protection_alerts"][:bounded],
         "execution_enabled": False,
     }
+
+@app.get("/api/quant/research-agent/signal-history")
+def quant_workspace_agent_signal_history(limit: int = 100, symbol: str | None = None) -> dict[str, Any]:
+    """Return only archived Workspace Agent candidates with their latest TP/SL review."""
+    if symbol is not None and symbol.upper() not in {"EURUSD", "GBPUSD", "USDJPY"}:
+        raise HTTPException(status_code=400, detail="Unsupported Workspace Agent symbol.")
+    try:
+        return get_workspace_agent_signal_history(limit, symbol)
+    except (TypeError, ValueError, OverflowError):
+        raise HTTPException(status_code=400, detail="Invalid Workspace Agent history parameters.")
+
+
+@app.get("/api/quant/research-agent/performance")
+def quant_workspace_agent_signal_performance() -> dict[str, Any]:
+    """Return performance from explicitly validated Workspace Agent records only."""
+    try:
+        return get_workspace_agent_signal_performance()
+    except (TypeError, ValueError, OverflowError):
+        raise HTTPException(status_code=400, detail="Workspace Agent performance is unavailable.")
