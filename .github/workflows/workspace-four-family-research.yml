@@ -127,6 +127,13 @@ jobs:
           done
       - name: Audit timestamps, OHLC, flat bars, volume and bid-ask spread
         run: python scripts/workspace_dukascopy_probe_audit.py ./dukascopy-probe
+      - name: Test M5 scalp frequency accounting
+        run: python -m unittest discover -s tests -p "test_workspace_m5_scalp_frequency_sweep.py" -v
+      - name: Run exploratory M5 scalp frequency and cost sweep
+        env:
+          PROBE_DATE: "2026-10-01"
+          PROBE_TO: "2026-12-01"
+        run: python scripts/workspace_m5_scalp_frequency_sweep.py ./dukascopy-probe
       - name: Upload immutable multiweek source sample and audit
         if: always()
         uses: actions/upload-artifact@v4
