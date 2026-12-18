@@ -101,6 +101,27 @@ def test_usdjpy_research_uses_verified_three_decimal_closed_candles(tmp_path):
     assert result["result_count"]==13
 
 
+def test_finalized_nightly_audit_is_delivered_even_without_new_signals(tmp_path):
+    settings=Settings(readonly_base_url="https://example.test",readonly_token="test-token",
+        database_path=str(tmp_path/"nightly.sqlite3"),dry_run=False,telegram_enabled=True,
+        signal_sink_enabled=False,symbols=("EURUSD",),timeframes=("M15",))
+    class EmptyClient:
+        def market_context(self):
+            return {"dxy":{"valid":False},"news":{"status":"unknown"}}
+        def candles(self,symbol,timeframe):
+            return {"candles":[],"source":"empty-verified-fixture"}
+    store=ResearchStore(settings.database_path)
+    sent=[]
+    with mock.patch("workspace_agent.runner.due_audit_day",return_value="2026-12-18"):
+        result=run_once(settings,client=EmptyClient(),store=store,
+            sender=lambda message:(sent.append(message) or {"status":"sent"}))
+    assert result["delivery"]["status"]=="sent"
+    assert sent and "DAILY_FOUR_FAMILY_AUDIT" in sent[0]
+    with store._connection() as db:
+        row=db.execute("SELECT status,run_id FROM daily_audit_runs WHERE audit_day='2026-12-18'").fetchone()
+    assert row==("COMPLETED",result["run_id"])
+
+
 def test_report_delivery_is_deduplicated_and_rate_limited(tmp_path):
     import time
     store=ResearchStore(str(tmp_path/"reports.sqlite3"))
