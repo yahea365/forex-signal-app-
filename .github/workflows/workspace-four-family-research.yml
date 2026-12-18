@@ -21,6 +21,8 @@ on:
       - "scripts/workspace_flat_bar_session_audit.py"
       - "scripts/workspace_statistical_validation.py"
       - "scripts/workspace_dukascopy_probe_audit.py"
+      - "scripts/workspace_signal_frequency_frontier.py"
+      - "tests/test_workspace_signal_frequency_frontier.py"
       - "tests/test_workspace_history_quality_audit.py"
       - "tests/test_workspace_four_family_lab.py"
       - "tests/test_workspace_indicator_sweep.py"
@@ -47,7 +49,7 @@ jobs:
       - name: Compile isolated research code
         run: python -m compileall -q scripts/workspace_four_family_lab.py scripts/workspace_indicator_sweep.py scripts/workspace_robustness_gate.py scripts/workspace_history_quality_audit.py scripts/workspace_family_first_runner.py scripts/workspace_flat_bar_diagnostic.py scripts/workspace_fx_session_calendar.py scripts/workspace_flat_bar_sensitivity.py scripts/workspace_flat_bar_session_audit.py scripts/workspace_statistical_validation.py tests/test_workspace_history_quality_audit.py tests/test_workspace_four_family_lab.py tests/test_workspace_indicator_sweep.py tests/test_workspace_robustness_gate.py tests/test_workspace_family_first_runner.py tests/test_workspace_flat_bar_diagnostic.py tests/test_workspace_fx_session_calendar.py tests/test_workspace_flat_bar_session_audit.py tests/test_workspace_statistical_validation.py tests/test_workspace_dukascopy_probe_audit.py
       - name: Run unit tests
-        run: python -m unittest discover -s tests -p "test_workspace_four_family_lab.py" -v && python -m unittest discover -s tests -p "test_workspace_indicator_sweep.py" -v && python -m unittest discover -s tests -p "test_workspace_robustness_gate.py" -v && python -m unittest discover -s tests -p "test_workspace_history_quality_audit.py" -v && python -m unittest discover -s tests -p "test_workspace_family_first_runner.py" -v && python -m unittest discover -s tests -p "test_workspace_flat_bar_diagnostic.py" -v && python -m unittest discover -s tests -p "test_workspace_fx_session_calendar.py" -v && python -m unittest discover -s tests -p "test_workspace_flat_bar_session_audit.py" -v && python -m unittest discover -s tests -p "test_workspace_statistical_validation.py" -v && python -m unittest discover -s tests -p "test_workspace_dukascopy_probe_audit.py" -v
+        run: python -m unittest discover -s tests -p "test_workspace_four_family_lab.py" -v && python -m unittest discover -s tests -p "test_workspace_indicator_sweep.py" -v && python -m unittest discover -s tests -p "test_workspace_robustness_gate.py" -v && python -m unittest discover -s tests -p "test_workspace_history_quality_audit.py" -v && python -m unittest discover -s tests -p "test_workspace_family_first_runner.py" -v && python -m unittest discover -s tests -p "test_workspace_flat_bar_diagnostic.py" -v && python -m unittest discover -s tests -p "test_workspace_fx_session_calendar.py" -v && python -m unittest discover -s tests -p "test_workspace_flat_bar_session_audit.py" -v && python -m unittest discover -s tests -p "test_workspace_statistical_validation.py" -v && python -m unittest discover -s tests -p "test_workspace_dukascopy_probe_audit.py" -v && python -m unittest discover -s tests -p "test_workspace_signal_frequency_frontier.py" -v
       - name: Audit raw paired history quality
         run: python scripts/workspace_history_quality_audit.py
       - name: Diagnose paired flat bars by UTC hour and side agreement
@@ -64,7 +66,7 @@ jobs:
         run: python scripts/workspace_statistical_validation.py
       - name: Apply conservative cross-cost robustness gate
         run: python scripts/workspace_robustness_gate.py
-      - name: Run focused family — SCALP
+      - name: Measure signal-frequency versus quality frontier\n        run: python scripts/workspace_signal_frequency_frontier.py\n      - name: Run focused family — SCALP
         run: python scripts/workspace_family_first_runner.py --family SCALP
       - name: Run focused family — SWING
         run: python scripts/workspace_family_first_runner.py --family SWING
@@ -88,7 +90,7 @@ jobs:
             research-artifacts/family_scalp_research.json
             research-artifacts/family_swing_research.json
             research-artifacts/family_multi_day_research.json
-            research-artifacts/family_future_turning_point_research.json
+            research-artifacts/family_future_turning_point_research.json\n            research-artifacts/signal_frequency_frontier.json
           if-no-files-found: error
           retention-days: 30
 
