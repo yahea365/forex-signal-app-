@@ -1310,4 +1310,35 @@ $('eliaEightCoreRefresh')?.addEventListener('click',()=>{const b=$('eliaV3Run');
  }
 })();
 
+
+/* Signal lifecycle: after 3 minutes, move active Workspace/core cards into the History screen.
+   Server-backed history/review stays authoritative; this UI archive only relocates the card. */
+(()=>{
+ const ARCHIVE_AFTER_MS=180000,KEY='elia_quant_signal_archive_v1';
+ const activeHosts=['workspaceAgentSignalCards','workspaceAgentCards','cards'];
+ const historyHosts=['signalHistory','workspaceAgentHistory'];
+ const getHistoryHost=()=>document.getElementById('signalHistory')||document.getElementById('workspaceAgentHistory');
+ const read=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'{}')}catch{return {}}};
+ const write=x=>{try{localStorage.setItem(KEY,JSON.stringify(x))}catch{}};
+ const fingerprint=el=>{const t=(el.innerText||el.textContent||'').trim().replace(/\\s+/g,' ').slice(0,900);return t?('sig-'+Array.from(t).reduce((a,ch)=>((a*31)+ch.charCodeAt(0))|0,7).toString(36)):''};
+ const scan=()=>{
+  const saved=read(),now=Date.now(),dest=getHistoryHost();if(!dest)return;
+  activeHosts.forEach(id=>{const host=document.getElementById(id);if(!host)return;
+   [...host.children].forEach(card=>{
+    if(card.dataset.autoArchived==='1'||card.classList.contains('empty'))return;
+    const fp=fingerprint(card);if(!fp)return;
+    if(!saved[fp])saved[fp]={firstSeen:now,archived:false};
+    const entry=saved[fp];if(entry.archived){card.hidden=true;return;}
+    if(now-Number(entry.firstSeen||now)<ARCHIVE_AFTER_MS)return;
+    const archived=card.cloneNode(true);archived.dataset.autoArchived='1';archived.classList.add('elia-auto-archived');
+    const note=document.createElement('div');note.className='history-outcome';note.dataset.state='pending';
+    note.innerHTML='<strong>به تاریخچه منتقل شد</strong> · '+new Date(now).toLocaleString('fa-IR')+'<br>بررسی TP/SL با سوابق معتبر و کندل‌های بسته انجام می‌شود؛ این نتیجه اجرای بروکر نیست.';
+    archived.appendChild(note);dest.prepend(archived);card.hidden=true;entry.archived=true;entry.archivedAt=now;
+   });
+  });
+  const keys=Object.keys(saved);if(keys.length>500)saved=Object.fromEntries(keys.slice(-400).map(k=>[k,saved[k]]));write(saved);
+ };
+ activeHosts.forEach(id=>{const h=document.getElementById(id);if(h)new MutationObserver(scan).observe(h,{childList:true,subtree:true});});
+ scan();setInterval(scan,15000);
+})();
 </script></body></html>
