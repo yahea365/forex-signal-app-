@@ -1,0 +1,59 @@
+from app.quant_lab.market_structure_shadow import analyze_market_structure_shadow
+
+
+def _bars(count=240, step=0.0001):
+    rows = []
+    price = 1.1000
+    for index in range(count):
+        # A deterministic stair-step trend with small alternating pullbacks.
+        delta = step if index % 4 != 3 else -step * 0.25
+        close = price + delta
+        rows.append({
+            "open": price,
+            "high": max(price, close) + step * 0.35,
+            "low": min(price, close) - step * 0.35,
+            "close": close,
+        })
+        price = close
+    return rows
+
+
+def test_shadow_reports_multi_timeframe_structure_and_swing_candidate():
+    signal = {
+        "id": "candidate-1",
+        "cycle": "SWING",
+        "direction": "BUY",
+        "entry": 1.1200,
+        "stop_loss": 1.1100,
+        "take_profits": [1.1300],
+    }
+    before = dict(signal)
+    snapshot = {
+        timeframe: _bars()
+        for timeframe in ("M5", "M15", "H1", "H4", "D1")
+    }
+    result = analyze_market_structure_shadow(
+        snapshot, [signal], {"bid": 1.1230, "ask": 1.1232}
+    )
+
+    assert result["state"] == "SHADOW_DIAGNOSTICS"
+    assert result["baseline_signals_modified"] is False
+    assert result["signal_gating_enabled"] is False
+    assert result["execution_enabled"] is False
+    assert result["timeframes"]["H1"]["usable_bars"] == 240
+    review = result["candidate_reviews"][0]
+    assert review["cycle"] == "SWING"
+    assert review["analysis_timeframes"] == ["H1", "H4"]
+    assert review["assessment"] == "SHADOW_ONLY_NOT_A_FILTER"
+    assert review["signal_modified"] is False
+    assert signal == before
+
+
+def test_shadow_handles_missing_history_without_rejecting_candidates():
+    signal = {"cycle": "SWING", "direction": "SELL", "entry": 1.1}
+    result = analyze_market_structure_shadow({"H1": [], "H4": []}, [signal], {})
+    review = result["candidate_reviews"][0]
+    assert result["timeframes"]["H1"]["state"] == "WAIT"
+    assert review["primary_trend_context"] == "UNKNOWN"
+    assert review["structural_stop_candidate"] is None
+    assert result["signal_gating_enabled"] is False
