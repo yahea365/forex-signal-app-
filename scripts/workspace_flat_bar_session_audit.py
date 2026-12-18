@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from collections import Counter
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
 
 import workspace_four_family_lab as lab
 from workspace_fx_session_calendar import is_weekly_fx_closed
 
-ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "research-artifacts" / "flat_bar_session_audit.json"
 
 def is_flat(row: dict) -> bool:
