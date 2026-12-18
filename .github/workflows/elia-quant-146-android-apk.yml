@@ -1,0 +1,110 @@
+name: ELIA QUANT 1.4.6 Android APK
+
+on:
+  push:
+    branches:
+      - fix/elia-quant-146-market-feed-agent-null-20261218
+    paths:
+      - "app/quant_lab/mobile/**"
+      - "android-offline-shell/**"
+      - ".github/workflows/elia-quant-146-android-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: elia-quant-146-android-apk
+  cancel-in-progress: true
+
+jobs:
+  build-online-apk:
+    name: Build and audit online ELIA QUANT APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      FX_ANDROID_API_BASE_URL: https://elia-quant-1-3-7-staging-production.up.railway.app
+      FX_ANDROID_APPLICATION_ID: app.elia.quant
+      FX_ANDROID_VERSION_NAME: "1.4.6"
+      FX_ANDROID_VERSION_CODE: "28"
+    steps:
+      - name: Checkout exact source commit
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK 35
+        uses: android-actions/setup-android@v3
+        with:
+          api-level: 35
+          build-tools: "35.0.0"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Package the exact ELIA QUANT 1.4.6 mobile UI
+        shell: bash
+        run: |
+          set -euo pipefail
+          WEB_SRC="app/quant_lab/mobile"
+          ASSET_DST="android-offline-shell/app/src/main/assets/www"
+          test -s "$WEB_SRC/index.html"
+          test -s "$WEB_SRC/static/quant.js"
+          test -s "$WEB_SRC/static/quant.css"
+          test -s "$WEB_SRC/static/runtime-config.js"
+          rm -rf "$ASSET_DST"
+          mkdir -p "$ASSET_DST/static"
+          cp "$WEB_SRC/index.html" "$ASSET_DST/index.html"
+          cp -a "$WEB_SRC/static/." "$ASSET_DST/static/"
+          test -s "$ASSET_DST/static/quant.js"
+          test -s "$ASSET_DST/static/quant.css"
+          test -s "$ASSET_DST/static/runtime-config.js"
+          ! grep -q '"offlineMode":true' "$ASSET_DST/static/runtime-config.js"
+          echo "Packaged ELIA QUANT mobile UI files:"
+          find "$ASSET_DST" -type f -printf '%P %s bytes\n' | sort
+
+      - name: Build signed online Release APK
+        working-directory: android-offline-shell
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --no-daemon --stacktrace :app:assembleOnlineRelease \
+            -PfxApiBaseUrl="$FX_ANDROID_API_BASE_URL" \
+            -PfxApplicationId="$FX_ANDROID_APPLICATION_ID" \
+            -PfxAppName="ELIA QUANT" \
+            -PfxVersionName="$FX_ANDROID_VERSION_NAME" \
+            -PfxVersionCode="$FX_ANDROID_VERSION_CODE"
+
+      - name: Verify package, Internet permission, APK signature and version
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="android-offline-shell/app/build/outputs/apk/online/release/app-online-release.apk"
+          test -s "$APK"
+          mkdir -p build/delivery
+          python scripts/audit_android_apk.py "$APK" \
+            --app-id "$FX_ANDROID_APPLICATION_ID" \
+            --sdk "$ANDROID_SDK_ROOT" \
+            --require-internet | tee build/delivery/apk-audit.json
+          aapt dump badging "$APK" | grep -F "package: name='$FX_ANDROID_APPLICATION_ID' versionCode='$FX_ANDROID_VERSION_CODE' versionName='$FX_ANDROID_VERSION_NAME-online'"
+          apksigner verify --verbose "$APK"
+          sha256sum "$APK" | tee build/delivery/SHA256SUMS.txt
+          cp "$APK" build/delivery/ELIA_QUANT_1.4.6_online.apk
+          cat build/delivery/SHA256SUMS.txt
+
+      - name: Upload installable APK and audit evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: ELIA_QUANT_1.4.6_Android_APK
+          path: |
+            build/delivery/ELIA_QUANT_1.4.6_online.apk
+            build/delivery/apk-audit.json
+            build/delivery/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
