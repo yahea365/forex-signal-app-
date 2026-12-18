@@ -65,7 +65,7 @@ def evaluate(report):
                                  "sample_gate_pass": sample_pass})
         passed = shape_ok and all_cost_folds_positive and all_sample_gates
         scored.append({
-            "symbol": key[0], "family": key[1], "strategy": key[2], "param_id": key[3],
+            "symbol": key[0], "family": key[1], "timeframe": key[2], "strategy": key[3], "param_id": key[4],
             "expected_cost_scenarios": len(EXPECTED_COSTS), "observed_cost_scenarios": len(by_cost),
             "missing_cost_scenarios": missing_costs, "unknown_cost_scenarios": unknown_costs,
             "duplicate_cost_scenarios": duplicate_costs,
