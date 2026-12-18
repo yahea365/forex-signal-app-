@@ -156,3 +156,49 @@ def invent_research_tools(
         if validate_tool_spec(spec):
             selected.append(spec)
     return selected
+
+
+def evaluate_invented_tools(
+    specs: list[dict[str, Any]],
+    market_intelligence: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Evaluate invented feature expressions on the latest verified timeframe snapshots."""
+    by_symbol: dict[str, dict[str, dict[str, Any]]] = {}
+    for item in market_intelligence or []:
+        if item.get("engine_id") != "MARKET_INTELLIGENCE_PRICE_ACTION":
+            continue
+        facts = item.get("facts") if isinstance(item.get("facts"), dict) else {}
+        by_symbol[str(item.get("symbol") or "UNKNOWN")] = facts.get("timeframes") or {}
+
+    results = []
+    for spec in specs or []:
+        if not validate_tool_spec(spec):
+            continue
+        for symbol, frames in by_symbol.items():
+            low = frames.get("M5") or frames.get("M15") or {}
+            high = frames.get("H4") or frames.get("H1") or {}
+            def direction(frame: dict[str, Any]) -> float:
+                trend = frame.get("trend_structure")
+                return 1.0 if trend == "UP" else -1.0 if trend == "DOWN" else 0.0
+            features = {
+                "momentum_5": low.get("momentum_5"),
+                "atr14": low.get("atr14"),
+                "realized_volatility_20": low.get("return_volatility_20"),
+                "efficiency_ratio_20": low.get("efficiency_ratio_20"),
+                "trend_strength": (low.get("adx14") / 100.0) if isinstance(low.get("adx14"), (int, float)) else None,
+                "range_position": (low.get("range_position_20") * 2.0 - 1.0)
+                                   if isinstance(low.get("range_position_20"), (int, float)) else None,
+                "higher_timeframe_direction": direction(high),
+                "lower_timeframe_direction": direction(low),
+            }
+            value = evaluate_expression(spec["expression"], features)
+            results.append({
+                "tool_id": spec["tool_id"],
+                "symbol": symbol,
+                "source_timeframe": "M5" if frames.get("M5") else "M15",
+                "value": value,
+                "status": "VALUE_AVAILABLE" if value is not None else "INSUFFICIENT_OR_INVALID_FEATURES",
+                "lifecycle": "EXPLORATORY_VALUE_ONLY",
+                "predictive_validity_established": False,
+            })
+    return results
