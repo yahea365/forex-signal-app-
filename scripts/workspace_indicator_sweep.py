@@ -108,16 +108,20 @@ def directional_movement(rows,n=14):
 def adx(rows,n=14):
     return directional_movement(rows,n)[0]
 
-def stochastic(rows,n=14,smooth=3):
- k=[None]*len(rows);d=[None]*len(rows)
- highs=[x["high"] for x in rows];lows=[x["low"] for x in rows]
- hh=rolling_extreme(highs,n,True);ll=rolling_extreme(lows,n,False)
- for i in range(n-1,len(rows)):
-  k[i]=50 if hh[i]==ll[i] else 100*(rows[i]["close"]-ll[i])/(hh[i]-ll[i])
- for i in range(n+smooth-2,len(rows)):
-  vals=k[i-smooth+1:i+1]
-  if all(x is not None for x in vals):d[i]=sum(vals)/smooth
- return k,d
+def stochastic(rows,n=14,smooth=3,signal=3):
+    """Slow stochastic (14,3,3): raw %K, 3-bar slow %K, then 3-bar %D."""
+    raw=[None]*len(rows);k=[None]*len(rows);d=[None]*len(rows)
+    highs=[x["high"] for x in rows];lows=[x["low"] for x in rows]
+    hh=rolling_extreme(highs,n,True);ll=rolling_extreme(lows,n,False)
+    for i in range(n-1,len(rows)):
+        raw[i]=50.0 if hh[i]==ll[i] else 100.0*(rows[i]["close"]-ll[i])/(hh[i]-ll[i])
+    for i in range(n+smooth-2,len(rows)):
+        values=raw[i-smooth+1:i+1]
+        if all(x is not None for x in values):k[i]=sum(values)/smooth
+    for i in range(n+smooth+signal-3,len(rows)):
+        values=k[i-signal+1:i+1]
+        if all(x is not None for x in values):d[i]=sum(values)/signal
+    return k,d
 
 def rolling_extreme(values,period,maximum=True):
     out=[None]*len(values);queue=deque()
