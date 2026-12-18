@@ -166,7 +166,7 @@ def signals(pairs,family,strategy,params):
  bid=[x[0] for x in pairs];ask=[x[1] for x in pairs];c=[x["close"] for x in bid]
  h=[x["high"] for x in bid];lo=[x["low"] for x in bid]
  n=len(c);sig=[0]*n;atr=atr_wilder(bid,14)
- ef=lab.ema(c,params.get("fast",9));es=lab.ema(c,params.get("slow",21));trend=lab.ema(c,params.get("trend",200))
+ ef=lab.ema(c,params.get("fast",9));es=lab.ema(c,params.get("slow",21));trend=lab.ema(c,params.get("trend",200))\n ema50=lab.ema(c,50);ema100=lab.ema(c,100);ema200=lab.ema(c,200)\n base150=sma(c,150);base365=sma(c,365)
  rr=rsi_wilder(c,14);ml,ms=macd(c);adxv,pdi,mdi=directional_movement(bid);sk,sd=stochastic(bid)
  mid=sma(c,20);dev=std(c,20);upper=[None if m is None or z is None else m+2*z for m,z in zip(mid,dev)];lower=[None if m is None or z is None else m-2*z for m,z in zip(mid,dev)]
  tenkan,kijun,span_a,span_b=ichimoku(bid)
@@ -174,13 +174,13 @@ def signals(pairs,family,strategy,params):
  rsi_bull,rsi_bear=divergence_flags(bid,rr)
  macd_bull,macd_bear=divergence_flags(bid,macd_hist)
  look=params.get("lookback",20);rlo=params.get("rsi_low",30);rhi=params.get("rsi_high",70)
- for i in range(205,n-1):
+ start_index=365 if strategy=="BASE_150_365" else 205\n for i in range(start_index,n-1):
   if atr[i] is None or atr[i]<=0 or rr[i] is None:continue
   side=0;uptrend=trend[i] is not None and c[i]>trend[i];downtrend=trend[i] is not None and c[i]<trend[i]
   if strategy=="EMA_CROSS":
    if ef[i]>es[i] and ef[i-1]<=es[i-1] and (uptrend or family=="SCALP"):side=1
    elif ef[i]<es[i] and ef[i-1]>=es[i-1] and (downtrend or family=="SCALP"):side=-1
-  elif strategy=="EMA_PULLBACK":
+  elif strategy=="EMA_50_100_STACK":\n   if ema50[i] is not None and ema100[i] is not None and ema200[i] is not None and c[i]>ema200[i] and ema50[i]>ema100[i]>ema200[i]:side=1\n   elif ema50[i] is not None and ema100[i] is not None and ema200[i] is not None and c[i]<ema200[i] and ema50[i]<ema100[i]<ema200[i]:side=-1\n  elif strategy=="BASE_150_365":\n   if base150[i] is not None and base365[i] is not None and c[i]>base150[i]>base365[i]:side=1\n   elif base150[i] is not None and base365[i] is not None and c[i]<base150[i]<base365[i]:side=-1\n  elif strategy=="EMA_PULLBACK":
    if ef[i]>es[i] and c[i]>trend[i] and lo[i]<=ef[i]+.2*atr[i] and c[i]>ef[i] and rr[i]>45:side=1
    elif ef[i]<es[i] and c[i]<trend[i] and h[i]>=ef[i]-.2*atr[i] and c[i]<ef[i] and rr[i]<55:side=-1
   elif strategy=="BB_MEAN_REVERT":
@@ -231,8 +231,8 @@ def run():
  "methodology":"Signals use completed bars only and are entered next bar open; Bid/Ask execution spread embedded; costs are sensitivity assumptions; same-bar SL/TP worst-case stop-first; chronological walk-forward; Ichimoku cloud is read with its 26-bar displacement; divergence pivots are emitted only after right-side confirmation; no live signal or order side effects."}
  grids={
  "SCALP":["EMA_CROSS","BB_MEAN_REVERT","BB_SQUEEZE_BREAK","STOCH_TREND","RSI_REVERSAL","RSI_DIVERGENCE","DIVERGENCE_CONFLUENCE"],
- "SWING":["EMA_PULLBACK","MACD_TREND","STOCH_TREND","ADX_DI_TREND","FIB_PULLBACK","PRICE_BREAKOUT","ICHIMOKU_TREND","DIVERGENCE_CONFLUENCE"],
- "MULTI_DAY":["MACD_TREND","ADX_DI_TREND","EMA_PULLBACK","PRICE_BREAKOUT","FIB_PULLBACK","ICHIMOKU_TREND"],
+ "SWING":["EMA_PULLBACK","EMA_50_100_STACK","BASE_150_365","MACD_TREND","STOCH_TREND","ADX_DI_TREND","FIB_PULLBACK","PRICE_BREAKOUT","ICHIMOKU_TREND","DIVERGENCE_CONFLUENCE"],
+ "MULTI_DAY":["EMA_50_100_STACK","BASE_150_365","MACD_TREND","ADX_DI_TREND","EMA_PULLBACK","PRICE_BREAKOUT","FIB_PULLBACK","ICHIMOKU_TREND"],
  "FUTURE_TURNING_POINT":["BB_MEAN_REVERT","RSI_REVERSAL","FIB_PULLBACK","STOCH_TREND","RSI_DIVERGENCE","DIVERGENCE_CONFLUENCE"]}
  params=[{"fast":9,"slow":21,"trend":200,"rsi_low":30,"rsi_high":70,"lookback":20,"fib":.618,"hold":4,"sl":1.2,"rr":1.5},
  {"fast":5,"slow":20,"trend":200,"rsi_low":25,"rsi_high":75,"lookback":30,"fib":.5,"hold":8,"sl":1.5,"rr":1.8},
