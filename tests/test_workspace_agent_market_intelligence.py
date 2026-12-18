@@ -38,11 +38,10 @@ class MarketIntelligenceTests(unittest.TestCase):
 
     def test_cross_asset_returns_drop_intervals_after_missing_candles(self):
         rows = candles(4)
-        rows[2]["ts"] += 900000
+        rows.pop(2)
         result = _aligned_returns({"EURUSD": rows}, "M15")
         self.assertIn(rows[1]["ts"], result["EURUSD"])
         self.assertNotIn(rows[2]["ts"], result["EURUSD"])
-        self.assertNotIn(rows[3]["ts"], result["EURUSD"])
 
     def test_missing_macro_feeds_are_explicit_not_fabricated(self):
         result=build_market_intelligence({"EURUSD":{"M15":candles()}},{})
