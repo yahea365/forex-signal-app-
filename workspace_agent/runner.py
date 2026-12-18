@@ -147,6 +147,7 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                 "timeframes": [{"timeframe": candidate.get("timeframe") or facts.get("timeframe") or candidate_horizon}],
                 "generated_at_ms": int(__import__("time").time()*1000),
                 "signal_created_ms": candidate.get("source_candle_ts") or int(__import__("time").time()*1000),
+                "timeframe": candidate.get("timeframe") or facts.get("timeframe"),
                 "execution_enabled": False,
                 "disclaimer": candidate.get("warning"),
             })
