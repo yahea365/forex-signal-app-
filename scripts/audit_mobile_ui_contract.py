@@ -11,7 +11,7 @@ checks = {
     "server history output exists": 'id="signalHistoryList"' in HTML and 'id="workspaceAgentHistoryPage"' in HTML,
     "automatic archive container exists": 'id="autoArchivedSignalCards"' in HTML,
     "history tab loads server history": "if(name==='history'){loadSignalHistory()" in JS,
-    "Workspace isolated history API is wired": "/api/quant/research-agent/history?limit=100" in JS and "/api/quant/research-agent/signal-history?limit=100" in JS,
+    "Workspace isolated history API is wired": "/api/quant/research-agent/history?limit=100" in JS and "/api/quant/research-agent/signal-history?limit=300" in JS,
     "Workspace performance API is wired": "/api/quant/research-agent/performance" in JS and "renderWorkspaceAgentPerformance(performance)" in JS,
     "Workspace performance output exists": 'id="workspaceAgentPerformance"' in HTML,
     "scan history loads on navigation": "if(name==='scan-history')loadScanHistory()" in JS,
