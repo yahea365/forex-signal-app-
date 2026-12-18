@@ -12,6 +12,15 @@ EXPECTED_FOLDS = 3
 MIN_TRADES_PER_FOLD = 5
 MIN_TRADES_PER_COST_RUN = 100
 
+def cost_name(row):
+    """Accept the actual sweep schema (string) and legacy nested schema; reject other shapes."""
+    value = row.get("cost")
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict) and isinstance(value.get("name"), str):
+        return value["name"]
+    return None
+
 def evaluate(report):
     rows = report.get("strategies", [])
     groups = defaultdict(list)
@@ -22,11 +31,10 @@ def evaluate(report):
     for key, scenarios in groups.items():
         by_cost = defaultdict(list)
         for scenario in scenarios:
-            cost = scenario.get("cost", {}).get("name")
-            by_cost[cost].append(scenario)
-        duplicate_costs = sorted(cost for cost, entries in by_cost.items() if len(entries) != 1)
+            by_cost[cost_name(scenario)].append(scenario)
+        duplicate_costs = sorted(str(cost) for cost, entries in by_cost.items() if len(entries) != 1)
         missing_costs = sorted(EXPECTED_COSTS - set(by_cost))
-        unknown_costs = sorted(set(by_cost) - EXPECTED_COSTS)
+        unknown_costs = sorted(str(cost) for cost in set(by_cost) - EXPECTED_COSTS)
         cost_results = []
         all_fold_values, all_fold_trades = [], []
         all_cost_folds_positive = True
@@ -46,7 +54,7 @@ def evaluate(report):
             vals = [f.get("expectancy_pips") for f in folds]
             counts = [f.get("trades", 0) for f in folds]
             positive = valid_shape and all(isinstance(v, (int, float)) and v > 0 for v in vals)
-            sample_pass = valid_shape and sum(counts) >= MIN_TRADES_PER_COST_RUN and all(t >= MIN_TRADES_PER_FOLD for t in counts)
+            sample_pass = valid_shape and all(isinstance(t, int) and t >= MIN_TRADES_PER_FOLD for t in counts) and sum(counts) >= MIN_TRADES_PER_COST_RUN
             all_cost_folds_positive &= positive
             all_sample_gates &= sample_pass
             all_fold_values.extend(v for v in vals if isinstance(v, (int, float)))
