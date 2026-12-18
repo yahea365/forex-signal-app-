@@ -14,6 +14,6 @@ def test_pre_entry_context_uses_only_bars_before_entry():
     rows = [Bar(i, 1.0 + i * 0.001, 1.01 + i * 0.001,
                 0.99 + i * 0.001, 1.0 + i * 0.001) for i in range(40)]
     result = _pre_entry_context(rows, 35, 1.035, "BUY", 0.0001)
-    assert result["return_1_bars_pips"] == 0.0
+    assert result["return_1_bars_pips"] == 10.0
     assert result["return_4_bars_pips"] == 40.0
     assert result["entry_position_in_prior_32bar_range"] is not None
