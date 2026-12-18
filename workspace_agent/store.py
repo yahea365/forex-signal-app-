@@ -230,7 +230,7 @@ class ResearchStore:
             supplied_ids = {str(x.get("signal_id") or "").strip() for x in signals_to_review if isinstance(x,dict)}
             # Continue tracking earlier Workspace Agent candidates after they leave the latest candidate list.
             pending_rows = db.execute(
-                "SELECT review_json FROM signal_outcome_reviews WHERE terminal=0 ORDER BY updated_at_ms DESC LIMIT 1000"
+                "SELECT review_json FROM signal_outcome_reviews WHERE terminal=0 ORDER BY updated_at_ms DESC"
             ).fetchall()
             for (raw_pending,) in pending_rows:
                 try:
@@ -250,6 +250,7 @@ class ResearchStore:
                     "entry": pending.get("entry"), "stop_loss": pending.get("stop_loss"),
                     "take_profits": pending.get("take_profits") or [],
                     "signal_created_ms": pending.get("signal_created_ms"),
+                    "expires_at_ms": pending.get("expires_at_ms"),
                 })
                 supplied_ids.add(pending_id)
             for signal in signals_to_review:
@@ -402,7 +403,8 @@ class ResearchStore:
                     "horizon":horizon,"entry":entry,"stop_loss":stop,"take_profits":targets,
                     "highest_target_reached":int(highest or 0),"target_events":events,
                     "tp1":by_target.get(1),"tp2":by_target.get(2),"tp3":by_target.get(3),
-                    "workspace_project_id":signal.get("workspace_project_id"),
+                    "workspace_project_id":signal.get("workspace_project_id") or review.get("workspace_project_id"),
+                    "expires_at_ms":expiry or review.get("expires_at_ms"),
                     "source":"WORKSPACE_AGENT" if signal_id.startswith(("demo:","type4:")) else "ELIA_QUANT_BRIDGE",
                     "terminal":bool(terminal),
                     "updated_at_ms":now,"signal_created_ms":created or None,"execution_enabled":False})
@@ -431,11 +433,16 @@ class ResearchStore:
                         "updated_at_ms":now,"execution_enabled":False})
                     db.execute("UPDATE signal_outcome_reviews SET status=?,review_json=?,updated_at_ms=? WHERE signal_id=?",
                         (status,json.dumps(review,ensure_ascii=False,separators=(",",":")),now,signal_id))
+            # Workspace outcomes remain reviewable indefinitely; only prune the
+            # bounded ELIA QUANT bridge review cache.
             db.execute("""
                 DELETE FROM signal_outcome_reviews
-                WHERE signal_id NOT IN (
-                    SELECT signal_id FROM signal_outcome_reviews ORDER BY updated_at_ms DESC LIMIT 500
-                )
+                WHERE signal_id NOT LIKE 'demo:%' AND signal_id NOT LIKE 'type4:%'
+                  AND signal_id NOT IN (
+                    SELECT signal_id FROM signal_outcome_reviews
+                    WHERE signal_id NOT LIKE 'demo:%' AND signal_id NOT LIKE 'type4:%'
+                    ORDER BY updated_at_ms DESC LIMIT 500
+                  )
             """)
             rows=db.execute("SELECT signal_id,review_json FROM signal_outcome_reviews ORDER BY updated_at_ms DESC LIMIT 100").fetchall()
         output=[]
