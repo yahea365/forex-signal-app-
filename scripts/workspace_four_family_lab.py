@@ -125,28 +125,44 @@ def metrics(ts):
  "profit_factor":sum(w)/abs(sum(loss)) if loss else None,"max_drawdown_pips":dd,
  "gross_expectancy_pips":statistics.mean(x["gross_pips"] for x in ts),"ambiguous_bars":sum(x["reason"]=="AMBIGUOUS_WORST_CASE" for x in ts),"mean_entry_spread_pips":statistics.mean(x["entry_spread_pips"] for x in ts)}
 def experiment(sym,pairs,pip,tf,family):
- cfgs=[{"fast":8,"slow":21,"rsi_low":30,"rsi_high":70,"lookback":16,"fib":.382,"hold":4,"sl":1.2,"rr":1.5},
- {"fast":12,"slow":26,"rsi_low":32,"rsi_high":68,"lookback":20,"fib":.5,"hold":8,"sl":1.5,"rr":1.8},
- {"fast":20,"slow":50,"rsi_low":35,"rsi_high":65,"lookback":30,"fib":.618,"hold":16,"sl":1.8,"rr":2.0}]
- n=len(pairs);warm=max(100,int(n*.20));fold=max(1,int(n*.20));rows=[]
- for ci,cfg in enumerate(cfgs):
-  sig,aa=signal_series(family,pairs,**{k:cfg[k] for k in ("fast","slow","rsi_low","rsi_high","lookback","fib")})
-  for cost in COST_CASES:
-   for spread_cap in (1.5,3.0,None):
-    fs=[]
-    for fi in range(3):
-     st=warm+fi*fold;en=min(n,warm+(fi+1)*fold)
-     fs.append(metrics(simulate(pairs,sig,aa,pip,cost,cfg["hold"],cfg["sl"],cfg["rr"],st,en,spread_cap)))
-    valid=[x["expectancy_pips"] for x in fs if x["expectancy_pips"] is not None]
-    rows.append({"symbol":sym,"family":family,"timeframe":tf,"config_id":f"C{ci+1}","config":cfg,
-     "cost_case":cost["name"],"max_entry_spread_pips":spread_cap,"folds":fs,
-     "walk_forward_expectancy_pips":statistics.mean(valid) if valid else None,
-     "walk_forward_trades":sum(x["trades"] for x in fs)})
- eligible=[x for x in rows if x["walk_forward_trades"]>=30 and x["walk_forward_expectancy_pips"] is not None
-           and all((f["expectancy_pips"] or 0)>0 and f["trades"]>=5 for f in x["folds"])]
- eligible.sort(key=lambda x:(x["walk_forward_expectancy_pips"],x["walk_forward_trades"]),reverse=True)
- for x in rows:x["candidate_status"]="SHORTLIST" if x in eligible[:1] else "REJECT_OR_INSUFFICIENT"
- return rows
+    cfgs=[
+        {"fast":8,"slow":21,"rsi_low":30,"rsi_high":70,"lookback":16,"fib":.382,"hold":4,"sl":1.2,"rr":1.5},
+        {"fast":12,"slow":26,"rsi_low":32,"rsi_high":68,"lookback":20,"fib":.5,"hold":8,"sl":1.5,"rr":1.8},
+        {"fast":20,"slow":50,"rsi_low":35,"rsi_high":65,"lookback":30,"fib":.618,"hold":16,"sl":1.8,"rr":2.0}
+    ]
+    n=len(pairs)
+    warm=max(100,int(n*.20))
+    fold=max(1,int(n*.20))
+    rows=[]
+    for ci,cfg in enumerate(cfgs):
+        sig,aa=signal_series(family,pairs,**{k:cfg[k] for k in ("fast","slow","rsi_low","rsi_high","lookback","fib")})
+        for cost in COST_CASES:
+            for spread_cap in (1.5,3.0,None):
+                fs=[]
+                for fi in range(3):
+                    st=warm+fi*fold
+                    en=min(n,warm+(fi+1)*fold)
+                    trades=simulate(pairs,sig,aa,pip,cost,cfg["hold"],cfg["sl"],cfg["rr"],st,en,spread_cap)
+                    fs.append(metrics(trades))
+                valid=[x["expectancy_pips"] for x in fs if x["expectancy_pips"] is not None]
+                rows.append({
+                    "symbol":sym,"family":family,"timeframe":tf,
+                    "config_id":f"C{ci+1}","config":cfg,
+                    "cost_case":cost["name"],"max_entry_spread_pips":spread_cap,
+                    "folds":fs,
+                    "walk_forward_expectancy_pips":statistics.mean(valid) if valid else None,
+                    "walk_forward_trades":sum(x["trades"] for x in fs)
+                })
+    eligible=[
+        x for x in rows
+        if x["walk_forward_trades"]>=30
+        and x["walk_forward_expectancy_pips"] is not None
+        and all((f["expectancy_pips"] or 0)>0 and f["trades"]>=5 for f in x["folds"])
+    ]
+    eligible.sort(key=lambda x:(x["walk_forward_expectancy_pips"],x["walk_forward_trades"]),reverse=True)
+    for x in rows:
+        x["candidate_status"]="SHORTLIST" if x in eligible[:1] else "REJECT_OR_INSUFFICIENT"
+    return rows
 def main():
  OUT.mkdir(exist_ok=True);report={"schema_version":"1.0","research_only":True,"execution_enabled":False,
  "methodology":"Closed M15 paired bid/ask history; complete contiguous resampling; signal on closed bar and entry next open; same-bar SL/TP resolved stop-first; three chronological walk-forward test folds. Spread is embedded in bid/ask; commission/slippage/swap are explicit sensitivity assumptions, not broker-verified costs.",
