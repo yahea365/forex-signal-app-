@@ -9,6 +9,7 @@ on:
       - "app/quant_lab/api.py"
       - "app/quant_lab/tp_sl_pivot_overlay.py"
       - "signal_service_v1.py"
+      - "app/elia_v3_adapter.py"
       - "tests/test_tp_sl_pivot_overlay.py"
       - "android-offline-shell/**"
       - "scripts/generate_native_runtime_config.py"
