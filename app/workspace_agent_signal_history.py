@@ -319,7 +319,7 @@ def review_workspace_signals_live(
                 stale += 1
                 continue
             quote_ts, quote_age = _quote_timestamp_ms(quote, now)
-            if quote_ts is None or quote_age is None or quote_age > max_age_ms:
+            if quote_ts is None or quote_age is None or quote_age > max_age_ms or quote_ts > now + 5_000:
                 stale += 1
                 continue
 
@@ -332,7 +332,39 @@ def review_workspace_signals_live(
             if not isinstance(payload, dict) or not isinstance(review, dict):
                 stale += 1
                 continue
-            if review.get("terminal") is True:
+            previous_status = str(review.get("status") or "").upper()
+            # TP1/TP2 are milestones, not terminal states: keep following the
+            # signal until TP3, SL, or its explicit expiry is reached.
+            if (review.get("terminal") is True and
+                    (previous_status == "TP3_REACHED" or previous_status == "STOP_LOSS"
+                     or previous_status.startswith("STOP_AFTER_TP") or previous_status == "EXPIRED")):
+                continue
+            if quote_ts < int(row["generated_at_ms"] or 0):
+                stale += 1
+                continue
+            try:
+                expires_minutes = float(payload.get("expires_minutes") or 0)
+            except (TypeError, ValueError, OverflowError):
+                expires_minutes = 0
+            expiry_ms = (int(row["generated_at_ms"]) + int(expires_minutes * 60_000)
+                         if expires_minutes > 0 else None)
+            if expiry_ms is not None and quote_ts > expiry_ms:
+                expired_review = {
+                    **review, "status": "EXPIRED", "terminal": True,
+                    "highest_target_reached": max(0, min(3, int(review.get("highest_target_reached") or 0))),
+                    "stop_loss_touched": review.get("stop_loss_touched") is True,
+                    "method": "LIVE_BID_ASK_QUOTE", "quote_timestamp_ms": quote_ts,
+                    "quote_age_ms": quote_age, "updated_at_ms": now,
+                    "execution_result_confirmed": False,
+                    "note": "مهلت سیگنال پیش از این مظنه پایان یافته است؛ لمس‌های قبلی حفظ شده‌اند.",
+                }
+                db.execute(
+                    "UPDATE workspace_agent_signal_history SET review_json=?,updated_at_ms=? "
+                    "WHERE signal_id=? AND source='WORKSPACE_AGENT' AND workspace_project_id=?",
+                    (json.dumps(expired_review, ensure_ascii=False, separators=(",", ":")),
+                     now, row["signal_id"], WORKSPACE_PROJECT_ID),
+                )
+                reviewed += 1
                 continue
             direction = str(row["direction"] or "").upper()
             if direction not in {"BUY", "SELL"}:
