@@ -21,6 +21,21 @@ class IndicatorSweepTests(unittest.TestCase):
   self.assertTrue(any(x is not None for x in a))
   self.assertTrue(all(0<=x<=100 for x in k if x is not None))
   self.assertTrue(all(0<=x<=100 for x in d if x is not None))
+ def test_ichimoku_warmup_and_span_calculation(self):
+  rows=[]
+  for i in range(60):
+   rows.append({"high":10+i,"low":float(i),"open":5+i,"close":5+i})
+  tenkan,kijun,span_a,span_b=sweep.ichimoku(rows)
+  self.assertIsNone(tenkan[7]);self.assertIsNotNone(tenkan[8])
+  self.assertIsNone(kijun[24]);self.assertIsNotNone(kijun[25])
+  self.assertIsNone(span_b[50]);self.assertIsNotNone(span_b[51])
+  self.assertAlmostEqual(span_a[25],(tenkan[25]+kijun[25])/2)
+ def test_divergence_is_emitted_only_after_pivot_confirmation(self):
+  rows=[{"high":20.0,"low":10.0,"open":15.0,"close":15.0} for _ in range(20)]
+  rows[5]["low"]=8.0;rows[10]["low"]=7.0
+  osc=[50.0]*20;osc[5]=20.0;osc[10]=30.0
+  bull,bear=sweep.divergence_flags(rows,osc,left=2,right=2,max_distance=10)
+  self.assertFalse(bull[10]);self.assertTrue(bull[12]);self.assertFalse(any(bear))
  def test_only_research_no_execution(self):
   self.assertIn("SCALP",("SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"))
   self.assertNotIn("USDJPY",sweep.lab.PAIRS)
