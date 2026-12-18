@@ -5,7 +5,7 @@ class RobustnessGateTests(unittest.TestCase):
     def row(self, cost, vals, trades_each=40, nested=True):
         label = {"name": cost} if nested else cost
         return {"symbol":"EURUSD","family":"SCALP","strategy":"TEST","param_id":"P1",
-                "cost":label,"trades":trades_each*3,
+                "timeframe":"H4","cost":label,"trades":trades_each*3,
                 "folds":[{"expectancy_pips":v,"trades":trades_each} for v in vals]}
 
     def report(self, vals_by_cost, trades_each=40, nested=True):
@@ -51,6 +51,13 @@ class RobustnessGateTests(unittest.TestCase):
         rows[0]["folds"]=rows[0]["folds"][:2]
         r=evaluate({"strategies":rows})
         self.assertEqual(r["robust_candidates"],0)
+
+    def test_timeframes_are_screened_as_separate_groups(self):
+        rows=[self.row(c,[1,2,3]) for c in EXPECTED_COSTS]
+        d1=[dict(row,timeframe="D1") for row in rows]
+        r=evaluate({"strategies":rows+d1})
+        self.assertEqual(r["robust_candidates"],2)
+        self.assertEqual({x["timeframe"] for x in r["results"]},{"H4","D1"})
 
     def test_never_enables_execution(self):
         r=evaluate(self.report({c:[1,2,3] for c in EXPECTED_COSTS}))
