@@ -229,4 +229,4 @@ def test_history_includes_fresh_workspace_cards_before_three_minute_archive(tmp_
     assert item["signal_id"] == "demo:fresh-history"
     assert item["archive_state"] == "ACTIVE"
     assert item["archived_at_ms"] is None
-    assert item["review"].get("status") in (None, "PENDING_REVIEW")
+    assert item["review"]["status"] == "WAITING_FOR_CLOSED_BAR"
