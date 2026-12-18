@@ -463,7 +463,7 @@ function writeAutoSignalArchive(items){
 }
 function renderAutoArchivedSignals(){
  const host=$('autoArchivedSignalCards');if(!host)return;
- const items=readAutoSignalArchive().filter(x=>x.archived_at_ms&&x.html);
+ const items=readAutoSignalArchive().filter(x=>x.kind==='workspace-agent'&&x.archived_at_ms&&x.html);
  host.replaceChildren();
  if(!items.length){host.className='empty';host.textContent='هنوز کارتی به تاریخچه خودکار منتقل نشده است.';return;}
  host.className='auto-archive-list';
