@@ -21,6 +21,8 @@ class IndicatorSweepTests(unittest.TestCase):
   self.assertTrue(any(x is not None for x in a))
   self.assertTrue(all(0<=x<=100 for x in k if x is not None))
   self.assertTrue(all(0<=x<=100 for x in d if x is not None))
+  self.assertIsNone(k[14]);self.assertIsNotNone(k[15])
+  self.assertIsNone(d[16]);self.assertIsNotNone(d[17])
  def test_wilder_rsi_and_atr_warmup_and_smoothing(self):
   values=[float(i) for i in range(30)]
   r=sweep.rsi_wilder(values,14)
