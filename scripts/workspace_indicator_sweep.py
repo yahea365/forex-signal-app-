@@ -31,29 +31,77 @@ def macd(v,fast=12,slow=26,signal=9):
    if x is not None:sig[i]=ss[j];j+=1
  return line,sig
 
+def atr_wilder(rows,n=14):
+    out=[None]*len(rows)
+    if len(rows)<n:return out
+    tr=[]
+    for i,row in enumerate(rows):
+        value=row["high"]-row["low"] if i==0 else max(
+            row["high"]-row["low"],abs(row["high"]-rows[i-1]["close"]),
+            abs(row["low"]-rows[i-1]["close"]))
+        tr.append(value)
+    current=sum(tr[:n])/n
+    out[n-1]=current
+    for i in range(n,len(rows)):
+        current=(current*(n-1)+tr[i])/n
+        out[i]=current
+    return out
+
+def rsi_wilder(values,n=14):
+    out=[None]*len(values)
+    if len(values)<=n:return out
+    changes=[values[i]-values[i-1] for i in range(1,len(values))]
+    gains=[max(0.0,x) for x in changes]
+    losses=[max(0.0,-x) for x in changes]
+    avg_gain=sum(gains[:n])/n;avg_loss=sum(losses[:n])/n
+    def value(g,l):
+        if l==0:return 100.0 if g>0 else 50.0
+        return 100.0-100.0/(1.0+g/l)
+    out[n]=value(avg_gain,avg_loss)
+    for i in range(n+1,len(values)):
+        change_index=i-1
+        avg_gain=(avg_gain*(n-1)+gains[change_index])/n
+        avg_loss=(avg_loss*(n-1)+losses[change_index])/n
+        out[i]=value(avg_gain,avg_loss)
+    return out
+
 def adx(rows,n=14):
- h=[x["high"] for x in rows];l=[x["low"] for x in rows];c=[x["close"] for x in rows]
- plus=[0.0]*len(rows);minus=[0.0]*len(rows);tr=[0.0]*len(rows)
- for i in range(1,len(rows)):
-  up=h[i]-h[i-1];dn=l[i-1]-l[i]
-  plus[i]=up if up>dn and up>0 else 0
-  minus[i]=dn if dn>up and dn>0 else 0
-  tr[i]=max(h[i]-l[i],abs(h[i]-c[i-1]),abs(l[i]-c[i-1]))
- def roll(v):
-  o=[None]*len(v)
-  for i in range(n,len(v)):
-   o[i]=sum(v[i-n+1:i+1])
-  return o
- trn=roll(tr);pn=roll(plus);mn=roll(minus);dx=[None]*len(rows)
- for i in range(len(rows)):
-  if trn[i] and trn[i]>0:
-   p=100*pn[i]/trn[i];m=100*mn[i]/trn[i]
-   dx[i]=100*abs(p-m)/(p+m) if p+m else 0
- out=[None]*len(rows)
- for i in range(2*n,len(rows)):
-  vals=[x for x in dx[i-n+1:i+1] if x is not None]
-  if len(vals)==n:out[i]=sum(vals)/n
- return out
+    length=len(rows)
+    out=[None]*length
+    if length<=2*n:return out
+    plus=[0.0]*length;minus=[0.0]*length;tr=[0.0]*length
+    for i in range(1,length):
+        up=rows[i]["high"]-rows[i-1]["high"]
+        down=rows[i-1]["low"]-rows[i]["low"]
+        plus[i]=up if up>down and up>0 else 0.0
+        minus[i]=down if down>up and down>0 else 0.0
+        tr[i]=max(rows[i]["high"]-rows[i]["low"],
+                  abs(rows[i]["high"]-rows[i-1]["close"]),
+                  abs(rows[i]["low"]-rows[i-1]["close"]))
+    def wilder_sum(values):
+        smoothed=[None]*length
+        if length<=n:return smoothed
+        current=sum(values[1:n+1])
+        smoothed[n]=current
+        for i in range(n+1,length):
+            current=current-current/n+values[i]
+            smoothed[i]=current
+        return smoothed
+    tr_s=wilder_sum(tr);plus_s=wilder_sum(plus);minus_s=wilder_sum(minus)
+    dx=[None]*length
+    for i in range(n,length):
+        if tr_s[i] is None or tr_s[i]<=0:continue
+        pdi=100.0*plus_s[i]/tr_s[i];mdi=100.0*minus_s[i]/tr_s[i]
+        dx[i]=100.0*abs(pdi-mdi)/(pdi+mdi) if pdi+mdi>0 else 0.0
+    first=2*n-1
+    initial=[x for x in dx[n:first+1] if x is not None]
+    if len(initial)<n:return out
+    current=sum(initial)/n;out[first]=current
+    for i in range(first+1,length):
+        if dx[i] is not None:
+            current=(current*(n-1)+dx[i])/n
+            out[i]=current
+    return out
 
 def stochastic(rows,n=14,smooth=3):
  k=[None]*len(rows);d=[None]*len(rows)
@@ -106,9 +154,9 @@ def divergence_flags(rows,oscillator,left=3,right=3,max_distance=60):
 def signals(pairs,family,strategy,params):
  bid=[x[0] for x in pairs];ask=[x[1] for x in pairs];c=[x["close"] for x in bid]
  h=[x["high"] for x in bid];lo=[x["low"] for x in bid]
- n=len(c);sig=[0]*n;atr=lab.atr(bid,14)
+ n=len(c);sig=[0]*n;atr=atr_wilder(bid,14)
  ef=lab.ema(c,params.get("fast",9));es=lab.ema(c,params.get("slow",21));trend=lab.ema(c,params.get("trend",200))
- rr=lab.rsi(c,14);ml,ms=macd(c);adxv=adx(bid);sk,sd=stochastic(bid)
+ rr=rsi_wilder(c,14);ml,ms=macd(c);adxv=adx(bid);sk,sd=stochastic(bid)
  mid=sma(c,20);dev=std(c,20);upper=[None if m is None or z is None else m+2*z for m,z in zip(mid,dev)];lower=[None if m is None or z is None else m-2*z for m,z in zip(mid,dev)]
  tenkan,kijun,span_a,span_b=ichimoku(bid)
  macd_hist=[None if x is None or y is None else x-y for x,y in zip(ml,ms)]
