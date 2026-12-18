@@ -1,6 +1,8 @@
 (function(){
 'use strict';
 const $=id=>document.getElementById(id);
+function setAgentHTML(target,html){const node=typeof target==='string'?$(target):target;if(!node||!node.isConnected)return false;node.innerHTML=String(html??'');return true;}
+function setAgentText(target,value){const node=typeof target==='string'?$(target):target;if(!node||!node.isConnected)return false;node.textContent=String(value??'');return true;}
 let snapshot=null,lastAnalysis=null,lastForecast=null,lastAnalysisAtMs=null,lastMarketReport=null;
 const cfg=window.FX_RUNTIME_CONFIG||{};
 const api=async(path,body)=>{
@@ -397,7 +399,7 @@ function renderWorkspaceAgent(payload){
  });
  const state=String(payload?.state||'WAIT');
  const age=payload?.age_ms==null?'—':Math.round(Number(payload.age_ms)/1000)+' ثانیه';
- const statusHost=$('workspaceAgentStatus');if(statusHost)statusHost.textContent='وضعیت کارت‌ها: '+state+' · چرخه: '+(payload?.run_id??'—')+' · تازگی: '+age+' · زمان تولید: '+(payload?.generated_at_ms?new Date(payload.generated_at_ms).toLocaleString('fa-IR'):'—')+' · اجرای خودکار: غیرفعال';
+ const statusHost=$('workspaceAgentStatus');setAgentText(statusHost,'وضعیت کارت‌ها: '+state+' · چرخه: '+(payload?.run_id??'—')+' · تازگی: '+age+' · زمان تولید: '+(payload?.generated_at_ms?new Date(payload.generated_at_ms).toLocaleString('fa-IR'):'—')+' · اجرای خودکار: غیرفعال');
  const firstFacts=cards.find(x=>x&&x.facts&&typeof x.facts==='object')?.facts||{};
  const dxyNumber=Number(firstFacts.dxy_value);
  const dxyValue=Number.isFinite(dxyNumber)?dxyNumber.toFixed(2):'نامشخص';
@@ -409,11 +411,11 @@ function renderWorkspaceAgent(payload){
   const values=(e.actual!=null?'واقعی '+e.actual:'')+(e.forecast!=null?' · پیش‌بینی '+e.forecast:'')+(e.previous!=null?' · قبلی '+e.previous:'');
   return escapeHtml(currency+' '+label+' · '+stamp+(values?' · '+values:''));
  }).join('<br>'):'در حال حاضر رویداد HIGH با زمان/داده معتبر دریافت نشده است.';
- const contextHost=$('workspaceAgentContext');if(contextHost)contextHost.innerHTML='<b>زمینه کلان فقط از داده‌های معتبر DXY و رویدادهای HIGH</b><div class="small">DXY: '+escapeHtml(dxyValue)+' · وضعیت: '+escapeHtml(firstFacts.dxy_status||'نامشخص')+' · منبع: '+escapeHtml(firstFacts.dxy_source||'—')+'</div><div class="small">'+macroText+'</div>';
+ const contextHost=$('workspaceAgentContext');setAgentHTML(contextHost,'<b>زمینه کلان فقط از داده‌های معتبر DXY و رویدادهای HIGH</b><div class="small">DXY: '+escapeHtml(dxyValue)+' · وضعیت: '+escapeHtml(firstFacts.dxy_status||'نامشخص')+' · منبع: '+escapeHtml(firstFacts.dxy_source||'—')+'</div><div class="small">'+macroText+'</div>';
  if(!cards.length){
-  host.innerHTML='<div class="empty">در پنج دقیقه اخیر سیگنال جدیدی از Workspace صادر نشده است؛ کارت‌های قدیمی در تاریخچه WORKSPACE بررسی می‌شوند.</div>';
+  setAgentHTML(host,'<div class="empty">در پنج دقیقه اخیر سیگنال جدیدی از Workspace صادر نشده است؛ کارت‌های قدیمی در تاریخچه WORKSPACE بررسی می‌شوند.</div>');
  }else{
-  host.innerHTML=cards.map(card=>{
+  setAgentHTML(host,cards.map(card=>{
    const f=card.facts&&typeof card.facts==='object'?card.facts:{};
    const symbol=String(card.symbol||'—'),kind=String(card.card_type||'—');
    const trend=f.trend||f.momentum||f.setup||'نامشخص';
@@ -435,18 +437,18 @@ function renderWorkspaceAgent(payload){
    const issuedMs=candidate?(candidate.generated_at_ms||candidate.signal_created_ms||candidate.created_ms||candidate.source_candle_ts||payload?.generated_at_ms||''):'';
     const archiveAttrs=candidate?' data-auto-archive="true" data-archive-kind="workspace-agent" data-archive-key="'+escapeHtml(archiveKey)+'" data-signal-created-ms="'+escapeHtml(String(issuedMs))+'"':'';
    return '<article class="card"'+archiveAttrs+'><div class="signal-head"><strong>'+escapeHtml(symbol)+' · '+escapeHtml(kind)+'</strong><b class="wait">'+escapeHtml(card.status||'WAIT')+'</b></div><div class="signal">'+escapeHtml(trend)+'</div><div class="small">بازه: '+escapeHtml(timeframe)+' · آخرین بسته‌شدن: '+escapeHtml(last)+'</div><div class="small">'+escapeHtml([rsi,ema,atr].filter(Boolean).join(' · '))+'</div>'+(zones?'<div class="small">'+escapeHtml(zones)+'</div>':'')+candidateHtml+'<div class="small">DXY: '+escapeHtml(f.dxy_status||'نامشخص')+' · رویدادهای HIGH: '+macro+'</div><div class="small">RESEARCH_ONLY · OBSERVE_ONLY · امتیازها احتمال برد نیستند · بدون ورود اجرایی</div></article>';
-  }).join('');
+  }).join(''));
  }
  const signals=Array.isArray(payload?.active_signals)?payload.active_signals:[];
  const feedAvailable=payload?.signal_feed_available===true;
  const visible=signals.filter(x=>['BUY','SELL'].includes(String(x.direction||'').toUpperCase()));
  if(!signalHost)return;
  if(!feedAvailable){
-  signalHost.innerHTML='<div class="empty">فید سیگنال موتور اصلی در این چرخه در دسترس نبود؛ داده قدیمی به‌عنوان فرصت جاری نمایش داده نمی‌شود.</div>';
+  setAgentHTML(signalHost,'<div class="empty">فید سیگنال موتور اصلی در این چرخه در دسترس نبود؛ داده قدیمی به‌عنوان فرصت جاری نمایش داده نمی‌شود.</div>');
  }else if(!visible.length){
-  signalHost.innerHTML='<div class="empty">در آخرین چرخه سیگنال واجد شرایطی ثبت نشد؛ وضعیت WAIT است.</div>';
+  setAgentHTML(signalHost,'<div class="empty">در آخرین چرخه سیگنال واجد شرایطی ثبت نشد؛ وضعیت WAIT است.</div>');
  }else{
-  signalHost.innerHTML=visible.map(signal=>{
+  setAgentHTML(signalHost,visible.map(signal=>{
    const symbol=String(signal.symbol||'—'),targets=(Array.isArray(signal.take_profits)?signal.take_profits:[]).slice(0,3);
    const direction=String(signal.direction||'').toUpperCase()==='BUY'?'BUY':'SELL';
    const tier=String(signal.tier||'FORMING'),tierIndex=Number(signal.tier_index)||({STRONG:1,VALID:2,FORMING:3}[tier]||3);
@@ -454,7 +456,7 @@ function renderWorkspaceAgent(payload){
    const reasons=Array.isArray(signal.reason_codes)?signal.reason_codes.slice(0,3).join(' · '):'';
    const archiveKey='workspace-core:'+String(signal.signal_id||signal.id||[symbol,direction,signal.engine||signal.cycle,signal.entry,signal.stop_loss,targets.join(',')].join('|'));
    return '<article class="wa-signal-ticket '+direction.toLowerCase()+'" data-auto-archive="true" data-archive-kind="workspace-core" data-archive-key="'+escapeHtml(archiveKey)+'"><div class="wa-ticket-head"><strong>'+escapeHtml(symbol)+'</strong><span class="wa-ticket-direction '+direction.toLowerCase()+'">'+direction+'</span></div><div class="wa-ticket-time">🕒 '+escapeHtml(stamp)+' · '+escapeHtml(signal.horizon||signal.cycle||'—')+'</div><div class="wa-ticket-level entry"><small>📍 نقطه ورود</small><b>'+escapeHtml(workspaceAgentPrice(signal.entry,symbol))+'</b></div><div class="wa-ticket-levels">'+targets.map((v,i)=>'<div class="wa-ticket-level target"><small>🎯 هدف '+(i+1)+'</small><b>'+escapeHtml(workspaceAgentPrice(v,symbol))+'</b></div>').join('')+'<div class="wa-ticket-level stop"><small>🛑 حد ضرر</small><b>'+escapeHtml(workspaceAgentPrice(signal.stop_loss,symbol))+'</b></div></div><div class="wa-ticket-foot">رده '+tierIndex+' · '+escapeHtml(tier)+' · '+escapeHtml(signal.meta_state||'—')+' · '+escapeHtml(reasons)+' · بدون اجرای خودکار</div></article>';
-  }).join('');
+  }).join(''));
  }
 }
 const AUTO_SIGNAL_ARCHIVE_KEY='elia_quant_auto_signal_archive_v1';
@@ -556,15 +558,15 @@ function renderWorkspaceAgentHistory(history){
  }).join('');
  const alertHtml=alerts.map(item=>'<article class="wa-history-card"><div class="wa-ticket-head"><strong>'+escapeHtml(item.symbol||'—')+' · هشدار '+escapeHtml(item.action||'—')+'</strong><span class="wa-ticket-direction sell">'+escapeHtml(item.severity||'—')+'</span></div><div class="wa-ticket-time">🕒 '+escapeHtml(workspaceAgentDateTime(item.last_seen_ms))+'</div><div class="wa-ticket-foot">'+escapeHtml(item.data?.recommendation||'هشدار پژوهشی؛ بدون اجرای خودکار')+'</div></article>').join('');
  const markup=(signalHtml||'<div class="empty">هنوز سیگنالی در تاریخچه Workspace Agent ثبت نشده است.</div>')+(alertHtml||'');
- hosts.forEach(host=>host.innerHTML=markup);
+ hosts.forEach(host=>setAgentHTML(host,markup));
 }
 function renderWorkspaceAgentPerformance(data){
  const host=$('workspaceAgentPerformance');if(!host)return;
- if(!data||typeof data!=='object'){host.innerHTML='<div class="empty">گزارش عملکرد Workspace در دسترس نیست.</div>';return;}
+ if(!data||typeof data!=='object'){setAgentHTML(host,'<div class="empty">گزارش عملکرد Workspace در دسترس نیست.</div>');return;}
  const total=Number(data.total||0),wins=Number(data.wins||0),losses=Number(data.losses||0),pending=Number(data.pending||0);
  const pct=data.win_rate_pct==null?'—':(Number.isFinite(Number(data.win_rate_pct))?Number(data.win_rate_pct).toFixed(2)+'%':'—');
  const metric=(label,value)=>'<div class="wa-performance-metric"><small>'+label+'</small><strong>'+escapeHtml(String(value))+'</strong></div>';
- host.innerHTML='<div class="wa-performance-grid">'+metric('کل رکوردهای واجد شرایط',total)+metric('نرخ برد تأییدشده',pct)+metric('اهداف کامل',wins)+metric('حدضرر کامل',losses)+metric('در انتظار نتیجه',pending)+metric('خارج از آمار پژوهشی',Number(data.research_excluded||0))+'</div><div class="history-meta">'+escapeHtml(data.profit_loss_note||'لمس سطح با کندل، اجرای واقعی بروکر را اثبات نمی‌کند.')+'</div>';
+ setAgentHTML(host,'<div class="wa-performance-grid">'+metric('کل رکوردهای واجد شرایط',total)+metric('نرخ برد تأییدشده',pct)+metric('اهداف کامل',wins)+metric('حدضرر کامل',losses)+metric('در انتظار نتیجه',pending)+metric('خارج از آمار پژوهشی',Number(data.research_excluded||0))+'</div><div class="history-meta">'+escapeHtml(data.profit_loss_note||'لمس سطح با کندل، اجرای واقعی بروکر را اثبات نمی‌کند.')+'</div>');
 }
 async function loadWorkspaceAgent(force=false){
  if(workspaceAgentBusy||document.hidden)return;
@@ -582,8 +584,8 @@ async function loadWorkspaceAgent(force=false){
   renderWorkspaceAgentPerformance(performance);
   workspaceAgentLoadedAt=Date.now();
  }catch(e){
-  const status=$('workspaceAgentStatus');if(status)status.textContent='دریافت اطلاعات Agent ناموفق بود: '+e.message;
-  const cards=$('workspaceAgentCards');if(cards)cards.innerHTML='<div class="empty">اتصال Worker یا API هنوز کامل نشده است.</div>';
+  setAgentText('workspaceAgentStatus','دریافت اطلاعات Agent ناموفق بود: '+(e?.message||String(e)));
+  setAgentHTML('workspaceAgentCards','<div class="empty">اتصال Worker یا API هنوز کامل نشده است.</div>');
  }finally{workspaceAgentBusy=false}
 }
 $('workspaceAgentRefresh')?.addEventListener('click',()=>loadWorkspaceAgent(true));
