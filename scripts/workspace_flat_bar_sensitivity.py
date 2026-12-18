@@ -7,13 +7,13 @@ import workspace_four_family_lab as lab
 
 ROOT=Path(__file__).resolve().parents[1]
 OUT=ROOT/"research-artifacts"/"flat_bar_sensitivity.json"
-TIMEFRAMES={"SCALP":"M15","SWING":"H1","MULTI_DAY":"H4","FUTURE_TURNING_POINT":"H1"}
+TIMEFRAMES={"SCALP":("M15",),"SWING":("H4","D1"),"MULTI_DAY":("H4","D1"),"FUTURE_TURNING_POINT":("H1","H4")}
 
 def run():
     report={"schema_version":"1.0","research_only":True,"execution_enabled":False,
       "purpose":"Quantify sensitivity to excluding versus retaining observed flat bid/ask bars. Neither treatment is presumed correct.",
       "timeframes":TIMEFRAMES,"symbols":{},"limitations":[
-       "M15 source is resampled for H1/H4; no native higher-timeframe source.",
+       "M15 source is resampled for H1/H4/D1; no native higher-timeframe source.",
        "This compares data treatment, not provider truth; flat bars may be stale quotes, valid no-change intervals, or source artifacts.",
        "Costs remain sensitivity assumptions, not broker-calibrated fills.",
        "No untouched final holdout is used; results cannot approve a strategy."]}
@@ -25,15 +25,19 @@ def run():
           "retain_flat":lab.align(bid,ask,include_flat=True)}
         for treatment,pairs in datasets.items():
             item={"aligned_rows":len(pairs),"families":{}}
-            for family,tf in TIMEFRAMES.items():
-                data=lab.resample(pairs,tf)
-                rows=lab.experiment(symbol,data,pip,tf,family)
-                positives=sum(1 for row in rows if row.get("walk_forward_trades",0)>=30 and row.get("walk_forward_expectancy_pips") is not None and row["walk_forward_expectancy_pips"]>0 and all((fold.get("expectancy_pips") or 0)>0 and fold.get("trades",0)>=5 for fold in row.get("folds",[])))
-                item["families"][family]={
-                  "timeframe_proxy":tf,"bars_after_resample":len(data),"experiment_rows":len(rows),
-                  "preliminary_positive_all_fold_rows":positives,
-                  "best_mean_fold_expectancy_pips":max((r["walk_forward_expectancy_pips"] for r in rows if r.get("walk_forward_expectancy_pips") is not None),default=None),
-                  "all_results":rows}
+            for family,timeframes in TIMEFRAMES.items():
+                family_item={"timeframes":{},"preliminary_positive_all_fold_rows":0}
+                for tf in timeframes:
+                    data=lab.resample(pairs,tf)
+                    rows=lab.experiment(symbol,data,pip,tf,family)
+                    positives=sum(1 for row in rows if row.get("walk_forward_trades",0)>=30 and row.get("walk_forward_expectancy_pips") is not None and row["walk_forward_expectancy_pips"]>0 and all((fold.get("expectancy_pips") or 0)>0 and fold.get("trades",0)>=5 for fold in row.get("folds",[])))
+                    family_item["preliminary_positive_all_fold_rows"]+=positives
+                    family_item["timeframes"][tf]={
+                      "bars_after_resample":len(data),"experiment_rows":len(rows),
+                      "preliminary_positive_all_fold_rows":positives,
+                      "best_mean_fold_expectancy_pips":max((r["walk_forward_expectancy_pips"] for r in rows if r.get("walk_forward_expectancy_pips") is not None),default=None),
+                      "all_results":rows}
+                item["families"][family]=family_item
             pair_report["treatments"][treatment]=item
         report["symbols"][symbol]=pair_report
     payload=json.dumps(report,ensure_ascii=False,indent=2,sort_keys=True)
