@@ -29,7 +29,7 @@ permissions:
 jobs:
   shadow-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -50,3 +50,13 @@ jobs:
           ELIA_QUANT_SIGNAL_DB: /tmp/elia_quant_signal_history.sqlite3
           ELIA_QUANT_LEDGER_DB: /tmp/elia_quant_forward_ledger.sqlite3
         run: python -m pytest -q --disable-warnings --maxfail=1 -k 'not test_quant_bundle_version_is_bumped_for_engine_repair_release and not test_mobile_ui_displays_release_140_not_137'
+      - name: Run causal BID ASK shadow replay
+        run: python scripts/replay_four_family_shadow.py --history-dir history --output artifacts/four_family_shadow_replay.json
+      - name: Upload reproducible replay report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: elia-quant-four-family-shadow-replay
+          path: artifacts/four_family_shadow_replay.json
+          if-no-files-found: warn
+          retention-days: 30
