@@ -45,9 +45,9 @@ def test_workspace_agent_ingest_is_token_scoped_research_only_and_readable(tmp_p
     assert saved.json()["execution_enabled"] is False
     history=client.get("/api/quant/research-agent/signal-history?limit=300")
     assert history.status_code==200
-    assert history.json()["count"]==12
-    assert all(item["source"]=="WORKSPACE_AGENT" for item in history.json()["items"])
-    assert all(item["review"]["status"]=="OBSERVATION_ONLY" for item in history.json()["items"])
+    # Fresh cards stay on the live page for five minutes and do not appear in archive.
+    assert history.json()["count"]==0
+    assert history.json()["items"]==[]
     performance=client.get("/api/quant/research-agent/performance")
     assert performance.status_code==200 and performance.json()["total"]==0
     read=client.get("/api/quant/research-agent/cards")
@@ -126,7 +126,7 @@ def test_workspace_live_cards_filter_by_signal_age_while_history_keeps_all(tmp_p
     body["generated_at_ms"]=now
     body["cards"][0]["facts"]["candidate"]={
         "candidate_id":"workspace:old-card","direction":"BUY",
-        "signal_created_ms":now-240_000,"entry":1.1,"stop_loss":1.099,
+        "signal_created_ms":now-360_000,"entry":1.1,"stop_loss":1.099,
         "take_profits":[1.101,1.102,1.103]
     }
     response=client.post("/api/quant/research-agent/ingest",json=body,
@@ -138,8 +138,21 @@ def test_workspace_live_cards_filter_by_signal_age_while_history_keeps_all(tmp_p
     assert live["archived_card_count"]==1
     assert len(live["cards"])==11
     history=client.get("/api/quant/research-agent/signal-history?limit=300").json()
-    assert history["count"]==12
-    assert any(item["signal_id"]=="workspace:old-card" for item in history["items"])
-    old=next(item for item in history["items"] if item["signal_id"]=="workspace:old-card")
+    assert history["count"]==1
+    assert [item["signal_id"] for item in history["items"]]==["workspace:old-card"]
+    old=history["items"][0]
     assert old["archive_state"]=="ARCHIVED"
     assert old["review"]["status"]=="WAITING_FOR_CLOSED_BAR"
+
+def test_workspace_agent_archived_only_history_contains_old_workspace_cards(tmp_path,monkeypatch):
+    setup_ingest(tmp_path,monkeypatch)
+    body=payload()
+    body["generated_at_ms"]=int(time.time()*1000)-360_000
+    saved=client.post("/api/quant/research-agent/ingest",json=body,
+        headers={"X-Elia-Research-Ingest":"test-ingest-token"})
+    assert saved.status_code==200, saved.text
+    history=client.get("/api/quant/research-agent/signal-history?limit=300").json()
+    assert history["count"]==12
+    assert all(item["source"]=="WORKSPACE_AGENT" for item in history["items"])
+    assert all(item["archive_state"]=="ARCHIVED" for item in history["items"])
+    assert all(item["review"]["status"]=="OBSERVATION_ONLY" for item in history["items"])
