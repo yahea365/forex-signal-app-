@@ -67,7 +67,7 @@ def summarize_frequency(counts, family):
     values = list(counts.values())
     if not values:
         return {"observed_days": 0, "mean_signals_per_active_day": 0.0,
-                "median_signals_per_active_day": 0.0, "target_day_share": 0.0,
+                "median_signals_per_active_day": 0.0, "target_day_share": 0.0 if TARGETS[family][1] else None,
                 "target_range": list(TARGETS[family])}
     low, high = TARGETS[family]
     target_share = (sum(low <= x <= high for x in values) / len(values)) if high else None
