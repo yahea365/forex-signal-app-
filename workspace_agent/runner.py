@@ -9,6 +9,7 @@ from .market_intelligence import build_market_intelligence
 from .research_director import generate_research_hypotheses, select_methods
 from .daily_audit import build_daily_audit
 from .daily_audit_schedule import due_audit_day
+from .tool_inventor import invent_research_tools
 from .cards import build_workspace_cards
 from .report import build_report
 from .store import ResearchStore
@@ -115,6 +116,11 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
             "session": "UNKNOWN",
             "regime": "MIXED_OR_UNKNOWN",
         })
+        generated_research_tools = invent_research_tools(
+            family="ALL_FAMILIES",
+            context_gaps=feed_gaps,
+            regime="TRANSITION" if regime_instability else "MIXED_OR_UNKNOWN",
+        )
         method_selection = select_methods([], session=None, regime=None)
         all_results.append({
             "engine_id": "AUTONOMOUS_RESEARCH_DIRECTOR",
@@ -128,6 +134,8 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                 "validated_candidate_registry_count": 0,
                 "candidate_registry_state": "NOT_YET_CONNECTED",
                 "research_hypotheses": research_hypotheses,
+                "generated_research_tools": generated_research_tools,
+                "generated_research_tool_count": len(generated_research_tools),
                 "regime_instability_observed": regime_instability,
                 "feed_gaps": sorted(set(feed_gaps)),
                 "session_state": "UNKNOWN_UNTIL_UTC_SESSION_CLASSIFIER_IS_VALIDATED",
