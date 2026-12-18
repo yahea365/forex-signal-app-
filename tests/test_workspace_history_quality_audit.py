@@ -4,8 +4,8 @@ from scripts.workspace_history_quality_audit import audit_file
 class RawHistoryAuditTests(unittest.TestCase):
  def make_csv(self, rows):
   f=tempfile.NamedTemporaryFile(mode="w",delete=False,encoding="utf-8",newline="")
-  f.write("timestamp,open,high,low,close\\n")
-  for row in rows:f.write(",".join(map(str,row))+"\\n")
+  f.write("timestamp,open,high,low,close\n")
+  for row in rows:f.write(",".join(map(str,row))+"\n")
   f.close();return Path(f.name)
  def test_flat_bars_are_reported_and_not_mutated(self):
   p=self.make_csv([[900000*(i+1),1,1,1,1] for i in range(8)])
