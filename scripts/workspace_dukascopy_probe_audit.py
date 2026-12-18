@@ -62,21 +62,41 @@ def load(path):
       "weekday_dates_without_rows":weekdays_without_rows,
       "status":"PASS_SAMPLE_PARSE" if ordered and malformed==0 and duplicates==0 else "REVIEW_REQUIRED"}
 
-def aggregate_m1_to_m15(rows):
+def aggregate_m1(rows, minutes):
+    """Build only complete, contiguous UTC buckets; never fill missing minutes."""
     from collections import defaultdict
+    interval_ms=minutes*60000
     buckets=defaultdict(list)
     for row in rows:
-        start=(row["timestamp"]//900000)*900000
+        start=(row["timestamp"]//interval_ms)*interval_ms
         buckets[start].append(row)
     result=[]
     for start,items in sorted(buckets.items()):
         items.sort(key=lambda x:x["timestamp"])
-        if len(items)!=15 or any(items[i]["timestamp"]-items[i-1]["timestamp"]!=60000 for i in range(1,15)):
+        if len(items)!=minutes or any(items[i]["timestamp"]-items[i-1]["timestamp"]!=60000 for i in range(1,minutes)):
             continue
         result.append({"timestamp":start,"open":items[0]["open"],
           "high":max(x["high"] for x in items),"low":min(x["low"] for x in items),
           "close":items[-1]["close"]})
     return result
+
+def aggregate_m1_to_m15(rows):
+    return aggregate_m1(rows,15)
+
+def write_aggregated_history(symbol,side,rows):
+    outputs={}
+    for timeframe,minutes in (("M5",5),("M15",15),("H1",60),("H4",240),("D1",1440)):
+        aggregated=aggregate_m1(rows,minutes)
+        filename=f"{symbol}-{timeframe.lower()}-{side}-{PROBE_DATE.isoformat()}-{NEXT_DATE.isoformat()}.csv"
+        target=DATA_DIR/filename
+        with target.open("w",newline="",encoding="utf-8") as handle:
+            writer=csv.DictWriter(handle,fieldnames=("timestamp","open","high","low","close"))
+            writer.writeheader()
+            writer.writerows(aggregated)
+        outputs[timeframe]={"rows":len(aggregated),"file":filename,
+          "first_timestamp_ms":aggregated[0]["timestamp"] if aggregated else None,
+          "last_timestamp_ms":aggregated[-1]["timestamp"] if aggregated else None}
+    return outputs
 
 def compare_with_repository_m15(symbol,side,sample_rows,pip):
     import sys
@@ -113,7 +133,7 @@ def main():
       "source":"Dukascopy public data accessed through dukascopy-node CLI",
       "package_version":"1.52.0","timeframe":"M1","requested_from":PROBE_DATE.isoformat(),
       "requested_to_exclusive":NEXT_DATE.isoformat(),"timestamps":"Unix milliseconds UTC",
-      "symbols":{},"limitations":["One day is a parser/source-access probe, not strategy validation.",
+      "symbols":{},"limitations":["This multiweek source-access and aggregation audit is not strategy validation.",
       "A Dukascopy feed is not automatically equivalent to the user's broker execution feed.",
       "Do not merge with existing repository data until provenance, OHLC conventions, and overlapping-price differences are reviewed."]}
     failed=False
@@ -124,6 +144,7 @@ def main():
             if not path.exists():
                 raise FileNotFoundError(f"Expected download missing: {path}")
             rows,audit=load(path);sides[side]=audit;raw_side_rows[side]=rows;side_rows[side]={r["timestamp"]:r for r in rows}
+            sides[side]["aggregated_complete_bars"]=write_aggregated_history(symbol,side,rows)
             symbol_failed |= audit["status"]!="PASS_SAMPLE_PARSE"
         common=sorted(set(side_rows["bid"])&set(side_rows["ask"]))
         spreads=[];crossed=0
