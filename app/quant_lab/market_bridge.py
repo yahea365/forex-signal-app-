@@ -504,7 +504,8 @@ def build_readonly_snapshot() -> dict[str, Any]:
     """Collect ELIA QUANT market data from independent read-only providers."""
     base = os.environ.get("ELIA_QUANT_OPTIONAL_MARKET_CONTEXT_URL", "").strip().rstrip("/")
     if base and not base.startswith("https://"):
-        base = ""
+        return {"state": "INVALID_CONFIGURATION",
+                "reason": "آدرس زمینه اختیاری ELIA QUANT باید HTTPS باشد."}
     readonly_token = os.environ.get("ELIA_QUANT_READONLY_TOKEN", "").strip()
     readonly_headers = {"X-Elia-Quant-Readonly": readonly_token} if readonly_token else {}
 
