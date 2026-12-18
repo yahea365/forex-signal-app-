@@ -40,7 +40,9 @@ jobs:
         run: python scripts/workspace_history_quality_audit.py
       - name: Diagnose paired flat bars by UTC hour and side agreement
         run: python scripts/workspace_flat_bar_diagnostic.py
-      - name: Compare flat-bar exclusion and retention across four families\n        run: python scripts/workspace_flat_bar_sensitivity.py\n      - name: Run baseline historical experiments
+      - name: Compare flat-bar exclusion and retention across four families
+        run: python scripts/workspace_flat_bar_sensitivity.py
+      - name: Run baseline historical experiments
         run: python scripts/workspace_four_family_lab.py
       - name: Run expanded indicator and price-action sweep
         run: python scripts/workspace_indicator_sweep.py
@@ -57,7 +59,8 @@ jobs:
             research-artifacts/indicator_sweep_report.json
             research-artifacts/robustness_gate_report.json
             research-artifacts/raw_history_quality_audit.json
-            research-artifacts/flat_bar_diagnostic.json\n            research-artifacts/flat_bar_sensitivity.json
+            research-artifacts/flat_bar_diagnostic.json
+            research-artifacts/flat_bar_sensitivity.json
             research-artifacts/family_scalp_research.json
           if-no-files-found: error
           retention-days: 30
