@@ -43,6 +43,18 @@ Repeat for `gbpusd` and `usdjpy`. Verify the CLI flags against the pinned versio
 
 The probe acceptance output should record package version, command line, instrument, side, requested/actual date range, row count, first/last timestamp, timestamp monotonicity, duplicate count, OHLC validity, flat count, zero-volume count (if downloaded), median/p95 bid-ask spread, and SHA-256 for each original file. Compare the same dates with the current CSV only after provider provenance and price-side conventions are known. A one-day successful download is only a parser/source-access check, not strategy validation.
 
+## One-day sample probe completed
+A one-day M1 bid/ask download was completed with pinned `dukascopy-node@1.52.0` for 2026-11-03, without a JForex account. The successful workflow and immutable sample artifact are recorded in [run 50370224998](https://github.com/yahea365/forex-signal-app-/actions/runs/50370224998). The parser audit returned `PASS_SAMPLE_PARSE_ONLY`:
+| Instrument | Matched M1 rows | Median close spread | P95 close spread | Flat rows (bid/ask) |
+|---|---:|---:|---:|---:|
+| EURUSD | 1,439 | 0.3 pips | 0.7 pips | 5 / 5 |
+| GBPUSD | 1,437 | 0.6 pips | 1.3 pips | 2 / 2 |
+| USDJPY | 1,437 | 0.4 pips | 0.9 pips | 2 / 5 |
+
+All six files had zero malformed OHLC rows, zero duplicate timestamps, complete bid/ask timestamp matching per symbol, and zero crossed open/close quotes. Each side had one non-one-minute interval during the requested date. Zero-volume rows were absent in this sample despite the volume column being requested; the observed flat bars therefore were not identified as zero-volume rows by this export.
+
+This establishes that the public M1 bid/ask download and parser work for all three symbols. It does **not** establish multi-year coverage, broker-equivalent pricing, executable spreads, tick-value correctness, or strategy profitability. A follow-up CI comparison now aggregates the M1 sample into complete M15 bars and compares OHLC with the repository's existing M15 files; that comparison must finish before the source is considered for ingestion.
+
 ## Prioritized data acquisition for four families
 1. SCALP: tick or M1 bid/ask, then aggregate to M1/M5; use M15 only as an initial coarse screen. Need session spreads, execution delay, slippage and quote update coverage.
 2. SWING: M15/H1 bid/ask; H4 aggregation only from contiguous full bars. Add overnight gaps, rollover spread and financing.
