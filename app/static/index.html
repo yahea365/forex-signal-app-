@@ -278,6 +278,18 @@ body[data-screen-theme="light-premium"] .elia-card-size-actions button{backgroun
 .signal-ticket-level.tp1:before,.signal-ticket-level.tp2:before,.signal-ticket-level.tp3:before{content:"🎯 "}
 .signal-ticket-level.sl small:before{content:"🛑 "}.signal-ticket-entry span:before{content:"📍 "}
 @media(max-width:620px){.signal-ticket-pair{font-size:24px!important}.signal-ticket{padding:16px!important}}
+
+/* Android narrow-screen overflow guard: keep every signal ticket fully inside the viewport. */
+html,body{max-width:100%;overflow-x:hidden}
+*,*::before,*::after{box-sizing:border-box}
+.wrap,.workspace,.screen,.content,.card,.signal-ticket,.signal-ticket-head,.signal-ticket-levels{min-width:0;max-width:100%}
+.signal-ticket{width:100%;margin-inline:0;padding:clamp(10px,3vw,16px)!important;overflow-wrap:anywhere}
+.signal-ticket-head{gap:8px;flex-wrap:wrap}
+.signal-ticket-pair{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.signal-ticket-levels{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.signal-ticket-level{min-width:0;padding:9px 6px!important}
+.signal-ticket-level b,.signal-ticket-entry strong{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+@media(max-width:390px){.signal-ticket{padding:10px!important}.signal-ticket-pair{font-size:21px!important}.signal-ticket-levels{gap:6px}.signal-ticket-level{padding:7px 4px!important}.signal-ticket-level b{font-size:12px!important}}
 </style></head>
 <body><main class="wrap">
 <header class="top"><div class="brand-lockup"><span class="brand-emblem" aria-hidden="true"><svg viewBox="0 0 48 48"><defs><linearGradient id="eliaMark" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#70e7c2"/><stop offset="1" stop-color="#65aaff"/></linearGradient></defs><path d="M24 3 43 14v20L24 45 5 34V14z" fill="#102b40" stroke="url(#eliaMark)" stroke-width="1.8"/><path d="M13 29V19l7-5 7 4v11m-14-6 7 4 14-9M20 14v16m7-12v12" fill="none" stroke="url(#eliaMark)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div><div class="brand">ELIA QUANT</div><div class="sub">هوشمندی بازار · تحلیل و هشدار حرفه‌ای</div></div></div><div class="header-actions"><button type="button" class="home-corner-btn" id="homeCornerBtn" hidden aria-label="بازگشت به خانه">⌂ <span>خانه</span></button><div class="pill" id="connection">API: بررسی نشده</div></div><label class="theme-picker" for="eliaThemeSelect"><span>🎨 تم</span><select id="eliaThemeSelect" aria-label="انتخاب پوسته"><option value="dark-pro">Dark Pro · مشکی طلایی</option><option value="midnight-blue">Midnight Blue · آبی نئونی</option><option value="light-premium">Light Premium · روشن</option></select></label></header>
