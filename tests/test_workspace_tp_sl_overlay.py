@@ -13,7 +13,7 @@ def candidate(direction="BUY", symbol="EURUSD"):
 def payload(item, symbol="EURUSD"):
     unit = 0.0001 if symbol != "USDJPY" else 0.01
     return {"run_id":1,"execution_enabled":False,"cards":[
-        {"symbol":symbol,"card_type":"SCALP","facts":{"atr14":2*unit,"candidate":item}}
+        {"symbol":symbol,"card_type":"SCALP","facts":{"atr14":8*unit,"candidate":item}}
     ]}
 
 
