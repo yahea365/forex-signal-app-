@@ -32,7 +32,6 @@ def daily_signal_frequency(pairs, signals):
             continue
         day = datetime.fromtimestamp(bid["ts"] / 1000, tz=timezone.utc).date().isoformat()
         counts[day] += 1
-    values = list(counts.values())
     # Include observed market days with no signal; count days from the data itself.
     all_days = sorted({datetime.fromtimestamp(pair[0]["ts"] / 1000, tz=timezone.utc).date().isoformat()
                        for pair in pairs})
@@ -52,7 +51,7 @@ def load_m5_pairs(data_dir: Path, symbol_key: str):
     symbol, pip = SYMBOLS[symbol_key]
     stem = f"{symbol_key}-m5"
     bid_path = data_dir / f"{stem}-bid-{PROBE_FROM}-{PROBE_TO}.csv"
-    ask_path = data_dir / f"{stem}-ask-{lab.PROBE_DATE.isoformat()}-{lab.NEXT_DATE.isoformat()}.csv"
+    ask_path = data_dir / f"{stem}-ask-{PROBE_FROM}-{PROBE_TO}.csv"
     if not bid_path.exists() or not ask_path.exists():
         return symbol, pip, []
     bid, ask = lab.read_csv(bid_path), lab.read_csv(ask_path)
