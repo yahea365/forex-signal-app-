@@ -246,3 +246,27 @@ def test_workspace_card_archives_at_five_minutes_and_not_core_signals(tmp_path, 
     assert result["items"][0]["signal_id"] == "demo:five-minute-archive"
     assert result["items"][0]["source"] == "WORKSPACE_AGENT"
     assert result["items"][0]["archived_at_ms"] == issued + 300_000
+
+
+
+def test_workspace_candidate_alerts_are_saved_but_other_alerts_and_core_feed_are_excluded(tmp_path, monkeypatch):
+    monkeypatch.setenv("FX_APP_DB_PATH", str(tmp_path / "history.sqlite3"))
+    import app.workspace_agent_signal_history as history
+    importlib.reload(history)
+    issued = int(time.time() * 1000) - 360_000
+    history.record_workspace_agent_signals({
+        "generated_at_ms": issued,
+        "active_signals": [{"signal_id": "core-feed-id", "symbol": "EURUSD", "direction": "BUY"}],
+        "protection_alerts": [
+            {"alert_type": "DEMO_SIGNAL_CANDIDATE", "signal_id": "workspace-alert-id",
+             "symbol": "EURUSD", "direction": "BUY", "horizon": "SCALP",
+             "signal_created_ms": issued, "entry": 1.1, "stop_loss": 1.099,
+             "take_profits": [1.101, 1.102]},
+            {"alert_type": "REVERSAL_RISK_WARNING", "signal_id": "event-only-id",
+             "symbol": "GBPUSD", "direction": "SELL", "horizon": "SWING"}
+        ]
+    })
+    result = history.get_workspace_agent_signal_history()
+    assert [item["signal_id"] for item in result["items"]] == ["workspace-alert-id"]
+    assert result["items"][0]["source"] == "WORKSPACE_AGENT"
+    assert result["items"][0]["execution_enabled"] is False
