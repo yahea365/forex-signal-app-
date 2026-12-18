@@ -23,6 +23,19 @@ def build_report(run_id: int, results: list[dict], context: dict | None=None, ba
             else:
                 summary=f"status={item['status']}"
             lines.append(f"- {item['engine_id']}: {summary} [{item['evidence_state']}]")
+    intelligence = [x for x in results if str(x.get("engine_id", "")).startswith("MARKET_INTELLIGENCE_")]
+    if intelligence:
+        lines.append("\\nهوش بازار چندتایم‌فریمی (تشخیصی؛ بدون رأی معاملاتی):")
+        for item in intelligence:
+            facts = item.get("facts") if isinstance(item.get("facts"), dict) else {}
+            if item.get("engine_id") == "MARKET_INTELLIGENCE_PRICE_ACTION":
+                lines.append(f"- {item.get('symbol')}: پوشش={','.join(facts.get('available_timeframes', [])) or 'ناموجود'} · هم‌جهتی={facts.get('multi_timeframe_alignment', 'UNKNOWN')}")
+            elif item.get("engine_id") == "MARKET_INTELLIGENCE_CROSS_ASSET":
+                lines.append(f"- همبستگی بین‌ارزی {item.get('horizon')}: نمادها={','.join(facts.get('symbols', []))} · فقط زمان‌های مشترک")
+            elif item.get("engine_id") == "MARKET_INTELLIGENCE_CONTEXT_COVERAGE":
+                lines.append(f"- DXY={facts.get('dxy_status')} · اخبار HIGH={facts.get('high_impact_news_count', 0)} · شاخص HIGH={facts.get('high_impact_macro_count', 0)}")
+                lines.append("- فیدهای متصل‌نشده صفر فرض نمی‌شوند؛ تا دریافت منبع معتبر UNKNOWN می‌مانند.")
+
     if context:
         dxy=context.get("dxy") if isinstance(context.get("dxy"),dict) else {}
         news=context.get("news") if isinstance(context.get("news"),dict) else {}
