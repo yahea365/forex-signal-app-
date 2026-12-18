@@ -36,6 +36,7 @@
  <button type="button" data-tab="news" role="tab" aria-selected="false">اخبار</button>
  <button type="button" data-tab="dxy" role="tab" aria-selected="false">شاخص دلار</button>
  <button type="button" data-tab="history" role="tab" aria-selected="false">تاریخچه سیگنال</button>
+ <button type="button" data-tab="workspace-history" role="tab" aria-selected="false">تاریخچه WORKSPACE</button>
  <button type="button" data-tab="observer" role="tab" aria-selected="false">ELIA SIGNAL AUDITOR</button>
  <button type="button" data-tab="scan-history" role="tab" aria-selected="false">تاریخچه اسکن</button>
  <button type="button" data-tab="status" role="tab" aria-selected="false">وضعیت داده</button>
@@ -143,11 +144,6 @@
   <p class="muted">کارت‌های معتبر پس از سه دقیقه از بخش زنده به این قسمت منتقل می‌شوند. نتیجه واقعی لمس TP/SL از تاریخچه سمت سرور و کندل‌های معتبر خوانده می‌شود؛ کارت پژوهشی به‌معنی معامله اجراشده نیست.</p>
   <div id="autoArchivedSignalCards" class="empty">هنوز کارتی به تاریخچه خودکار منتقل نشده است.</div>
  </div>
- <div class="panel">
-  <h2>تاریخچه پروژه WORKSPACE · بررسی همه کارت‌ها و نتایج</h2>
-  <p class="muted">تمام کارت‌های پژوهشی، نامزدهای دارای سطوح ورود و کارت‌های مشاهده‌ای نگهداری می‌شوند. کارت‌های دارای سطوح معتبر با کندل‌های بسته و معتبر تا TP/SL پیگیری می‌شوند؛ کارت فاقد سطوح، صریحاً «مشاهده پژوهشی» می‌ماند و نتیجه ساختگی نمی‌گیرد.</p>
-  <div id="workspaceAgentPerformance" class="empty">در حال محاسبه عملکرد مستقل Workspace…</div><div id="workspaceAgentHistoryPage" class="empty">در انتظار دریافت تاریخچه Workspace Agent…</div>
- </div>
 <div class="panel ledger-embedded">
  <div class="panel">
   <h2>دفتر ثبت و ارزیابی پیش‌بینی‌ها</h2>
@@ -157,6 +153,14 @@
   <div id="ledgerOutput" class="empty">برای ثبت/مشاهده دفتر، کلید مدیریتی را در تنظیمات وارد کن.</div>
  </div>
 </div>
+</section>
+<section id="panel-workspace-history" role="tabpanel" data-panel="workspace-history" hidden>
+ <div class="panel">
+  <h2>تاریخچه مستقل پروژه WORKSPACE</h2>
+  <p class="muted">تمام خروجی‌های Workspace Agent برای EURUSD، GBPUSD و USDJPY در این دفتر نگهداری می‌شوند؛ از کارت‌های تازه تا کارت‌های بایگانی‌شده. نامزدهای دارای سطوح معتبر با کندل‌های بسته بررسی می‌شوند؛ خروجی‌های مشاهده‌ای نتیجه معاملاتی ساختگی نمی‌گیرند.</p>
+  <div id="workspaceAgentPerformance" class="empty">در حال محاسبه عملکرد مستقل Workspace…</div>
+  <div id="workspaceAgentHistoryPage" class="empty">در انتظار دریافت تاریخچه Workspace Agent…</div>
+ </div>
 </section>
 <section id="panel-models" role="tabpanel" data-panel="models" hidden>
  <div class="panel">
