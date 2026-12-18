@@ -367,7 +367,7 @@ class ResearchStore:
                                 review["target_events"]=events
                                 highest=max(highest,max(hit_indices))
                                 status=f"TP{highest}_REACHED"
-                                if highest>=3:
+                                if highest>=len(targets):
                                     terminal=1
                             else:
                                 status="OPEN" if highest==0 else f"TP{highest}_REACHED"
