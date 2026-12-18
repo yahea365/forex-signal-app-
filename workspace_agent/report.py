@@ -23,6 +23,8 @@ def build_report(run_id: int, results: list[dict], context: dict | None=None, ba
             elif item["engine_id"]=="AUTONOMOUS_RESEARCH_DIRECTOR":
                 hypotheses=facts.get("research_hypotheses") if isinstance(facts.get("research_hypotheses"),list) else []
                 summary=f"روش‌های تأییدشده={facts.get('validated_candidate_registry_count',0)} · فرضیه‌های تازه={len(hypotheses)} · انتخاب زنده غیرفعال"
+            elif item["engine_id"]=="DAILY_FOUR_FAMILY_AUDIT":
+                summary=f"تاریخ={facts.get('audit_day')} · سیگنال‌های بررسی‌شده={facts.get('signals_audited',0)} · پیشنهادهای پژوهشی={len(facts.get('proposals') or [])} · بدون تغییر زنده"
             else:
                 summary=f"status={item['status']}"
             lines.append(f"- {item['engine_id']}: {summary} [{item['evidence_state']}]")
