@@ -551,12 +551,15 @@ function renderWorkspaceAgentHistory(history){
   const targets=(Array.isArray(d.take_profits)?d.take_profits:[]).slice(0,3),review=d.review&&typeof d.review==='object'?d.review:{};
   const status=String(review.status||'PENDING_REVIEW'),label=outcomeLabels[status]||status;
   const outcomeClass=status==='AMBIGUOUS_SAME_CANDLE'?'ambiguous':status.startsWith('STOP')?'stop':status.startsWith('TP')?'target':'pending';
-  const highestRaw=Number(review.highest_target_reached||0),highest=Number.isFinite(highestRaw)?Math.max(0,Math.min(3,Math.floor(highestRaw))):0;
+  const highestRaw=Number(review.highest_target_reached||0),reportedHighest=Number.isFinite(highestRaw)?Math.max(0,Math.min(3,Math.floor(highestRaw))):0;
+  const statusTarget=Number((status.match(/^TP([1-3])_/)||[])[1]||0);
+  const stopAfterTarget=Number((status.match(/^STOP_AFTER_TP([1-3])$/)||[])[1]||0);
+  const highest=Math.max(reportedHighest,statusTarget,stopAfterTarget);
   const reviewPending=['PENDING_REVIEW','WAITING_FOR_CLOSED_BAR','WAITING_FOR_SOURCE_TIMESTAMP','INSUFFICIENT_VALIDATED_CANDLES','STALE_CANDLES_NO_REVIEW','LEFT_CENSORED_INSUFFICIENT_HISTORY','UNVERIFIED_MISSING_OR_INVALID_SIGNAL_TIMESTAMP','CORE_NO_LONGER_ACTIVE_NO_TP_SL_CONFIRMATION'].includes(status);
   const stopTouched=review.stop_loss_touched===true||status==='STOP_LOSS'||status.startsWith('STOP_AFTER_TP')||status==='AMBIGUOUS_SAME_CANDLE';
   const stopNotTouched=review.stop_loss_touched===false||(['OPEN','TP1_REACHED','TP2_REACHED','TP3_REACHED'].includes(status)&&!stopTouched);
   const stopLabel=stopTouched?'بله — لمس شده':stopNotTouched?'خیر — لمس نشده':'هنوز قابل تأیید نیست';
-  const highestLabel=highest?'TP'+highest:(reviewPending||status==='AMBIGUOUS_SAME_CANDLE'?'هنوز قطعی نیست':'هیچ‌کدام');
+  const highestLabel=highest?'TP'+highest:(reviewPending?'هنوز قابل تأیید نیست':status==='AMBIGUOUS_SAME_CANDLE'?'هدف لمس شده؛ شماره هدف نامشخص است':'هیچ‌کدام');
   const sequence=Array.isArray(review.event_sequence)?review.event_sequence.map(event=>{const name=String(event?.event||event?.type||'');const stamp=event?.timestamp_ms||event?.ts_ms||event?.time_ms;return (name?name.replace(/_/g,' '):'رویداد')+(stamp?' · '+workspaceAgentDateTime(stamp):'');}).filter(Boolean).join(' ← '):'';
   const levels=targets.map((v,i)=>'<div class="wa-ticket-level target"><small>🎯 هدف '+(i+1)+'</small><b>'+escapeHtml(workspaceAgentPrice(v,symbol))+'</b></div>').join('');
   const created=d.generated_at_ms||d.signal_created_ms||d.created_ms||item.first_seen_ms;
