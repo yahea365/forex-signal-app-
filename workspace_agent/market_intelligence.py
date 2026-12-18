@@ -1,0 +1,236 @@
+"""Multi-timeframe market-intelligence diagnostics for Workspace research.
+
+This module is deliberately read-only and descriptive: it computes reproducible
+features from validated closed OHLC bars, never creates orders or claims a
+calibrated probability. Missing external feeds remain explicitly unavailable.
+"""
+from __future__ import annotations
+
+from math import sqrt
+from statistics import mean, pstdev
+from typing import Any
+
+
+TIMEFRAMES = ("M5", "M15", "H1", "H4", "D1")
+
+
+def _finite(values: list[float]) -> bool:
+    return all(v == v and abs(v) != float("inf") for v in values)
+
+
+def _ema(values: list[float], period: int) -> float | None:
+    if len(values) < period:
+        return None
+    alpha = 2.0 / (period + 1)
+    result = mean(values[:period])
+    for value in values[period:]:
+        result = alpha * value + (1 - alpha) * result
+    return result
+
+
+def _rsi(values: list[float], period: int = 14) -> float | None:
+    if len(values) <= period:
+        return None
+    changes = [values[i] - values[i - 1] for i in range(1, len(values))]
+    gains = [max(0.0, x) for x in changes[-period:]]
+    losses = [max(0.0, -x) for x in changes[-period:]]
+    gain, loss = mean(gains), mean(losses)
+    if loss == 0:
+        return 100.0 if gain else 50.0
+    return 100.0 - 100.0 / (1.0 + gain / loss)
+
+
+def _atr(rows: list[dict], period: int = 14) -> float | None:
+    if len(rows) <= period:
+        return None
+    tr = []
+    for i in range(1, len(rows)):
+        row, prev = rows[i], rows[i - 1]
+        tr.append(max(row["high"] - row["low"],
+                      abs(row["high"] - prev["close"]),
+                      abs(row["low"] - prev["close"])))
+    return mean(tr[-period:])
+
+
+def _adx(rows: list[dict], period: int = 14) -> float | None:
+    if len(rows) <= period + 1:
+        return None
+    plus, minus, trs = [], [], []
+    for i in range(1, len(rows)):
+        cur, prev = rows[i], rows[i - 1]
+        up = cur["high"] - prev["high"]
+        down = prev["low"] - cur["low"]
+        plus.append(up if up > down and up > 0 else 0.0)
+        minus.append(down if down > up and down > 0 else 0.0)
+        trs.append(max(cur["high"] - cur["low"],
+                       abs(cur["high"] - prev["close"]),
+                       abs(cur["low"] - prev["close"])))
+    dx = []
+    for i in range(len(trs) - period, len(trs)):
+        tr = sum(trs[max(0, i - period + 1):i + 1])
+        if tr <= 0:
+            continue
+        pdi = 100 * sum(plus[max(0, i - period + 1):i + 1]) / tr
+        mdi = 100 * sum(minus[max(0, i - period + 1):i + 1]) / tr
+        dx.append(100 * abs(pdi - mdi) / (pdi + mdi) if pdi + mdi else 0.0)
+    return mean(dx) if dx else None
+
+
+def _correlation(a: list[float], b: list[float]) -> float | None:
+    n = min(len(a), len(b))
+    if n < 20:
+        return None
+    a, b = a[-n:], b[-n:]
+    ma, mb = mean(a), mean(b)
+    da, db = [x - ma for x in a], [x - mb for x in b]
+    denom = sqrt(sum(x*x for x in da) * sum(x*x for x in db))
+    return sum(x*y for x, y in zip(da, db)) / denom if denom else None
+
+
+def _frame_features(rows: list[dict]) -> dict:
+    if len(rows) < 30:
+        return {"status": "INSUFFICIENT_HISTORY", "bars": len(rows)}
+    closes = [float(x["close"]) for x in rows]
+    highs = [float(x["high"]) for x in rows]
+    lows = [float(x["low"]) for x in rows]
+    last = rows[-1]
+    atr = _atr(rows)
+    ema20, ema50, ema200 = (_ema(closes, p) for p in (20, 50, 200))
+    returns = [closes[i] / closes[i-1] - 1 for i in range(1, len(closes)) if closes[i-1]]
+    recent = closes[-20:]
+    sd = pstdev(recent) if len(recent) >= 2 else 0.0
+    mean20 = mean(recent)
+    bb_z = (closes[-1] - mean20) / sd if sd else None
+    prior_high, prior_low = max(highs[-21:-1]), min(lows[-21:-1])
+    candle_range = max(0.0, float(last["high"]) - float(last["low"]))
+    body = abs(float(last["close"]) - float(last["open"]))
+    upper_wick = float(last["high"]) - max(float(last["open"]), float(last["close"]))
+    lower_wick = min(float(last["open"]), float(last["close"])) - float(last["low"])
+    # A pivot is confirmed only after two right-hand bars; no retrospective repaint.
+    pivot_high = (rows[-3]["high"] if rows[-3]["high"] > rows[-4]["high"]
+                  and rows[-3]["high"] > rows[-2]["high"] else None)
+    pivot_low = (rows[-3]["low"] if rows[-3]["low"] < rows[-4]["low"]
+                 and rows[-3]["low"] < rows[-2]["low"] else None)
+    if ema20 is not None and ema50 is not None:
+        trend = "UP" if closes[-1] > ema20 > ema50 else "DOWN" if closes[-1] < ema20 < ema50 else "MIXED"
+    else:
+        trend = "UNKNOWN"
+    adx = _adx(rows)
+    if adx is None:
+        regime = "UNKNOWN"
+    elif adx >= 25:
+        regime = "TRENDING"
+    elif adx <= 18:
+        regime = "RANGING"
+    else:
+        regime = "TRANSITION"
+    return {
+        "status": "AVAILABLE", "bars": len(rows), "last_bar_ts": int(last["ts"]),
+        "last_close": closes[-1], "ema20": ema20, "ema50": ema50, "ema200": ema200,
+        "rsi14": _rsi(closes), "atr14": atr,
+        "atr_pct": (atr / closes[-1] * 100) if atr is not None and closes[-1] else None,
+        "adx14": adx, "regime": regime, "trend_structure": trend,
+        "macd_line": (_ema(closes, 12) - _ema(closes, 26))
+                     if _ema(closes, 12) is not None and _ema(closes, 26) is not None else None,
+        "bollinger_z20": bb_z,
+        "donchian_20": {"prior_high": prior_high, "prior_low": prior_low,
+                        "breakout": "UP" if closes[-1] > prior_high else
+                                    "DOWN" if closes[-1] < prior_low else "NONE"},
+        "candle_anatomy": {
+            "range": candle_range, "body": body, "upper_wick": upper_wick,
+            "lower_wick": lower_wick,
+            "body_to_range": body / candle_range if candle_range else None,
+        },
+        "confirmed_pivot_high_2bar_delay": pivot_high,
+        "confirmed_pivot_low_2bar_delay": pivot_low,
+        "return_volatility_20": pstdev(returns[-20:]) if len(returns) >= 20 else None,
+    }
+
+
+def _aligned_returns(frames: dict[str, list[dict]]) -> dict[str, dict[int, float]]:
+    out = {}
+    for symbol, rows in frames.items():
+        by_ts = {}
+        previous = None
+        for row in rows:
+            ts, close = int(row["ts"]), float(row["close"])
+            if previous and previous[1] > 0:
+                by_ts[ts] = close / previous[1] - 1
+            previous = (ts, close)
+        out[symbol] = by_ts
+    return out
+
+
+def build_market_intelligence(bars_by_symbol: dict[str, dict[str, list[dict]]],
+                              context: dict | None = None) -> list[dict]:
+    """Build timestamp-aligned diagnostics across all supplied symbols/timeframes."""
+    context = context if isinstance(context, dict) else {}
+    output = []
+    for symbol, frames in bars_by_symbol.items():
+        features = {}
+        for timeframe in TIMEFRAMES:
+            rows = frames.get(timeframe) or []
+            if rows:
+                features[timeframe] = _frame_features(rows)
+        available = [tf for tf, value in features.items() if value.get("status") == "AVAILABLE"]
+        trends = [features[tf]["trend_structure"] for tf in ("M15", "H1", "H4", "D1")
+                  if tf in features and features[tf].get("trend_structure") in {"UP", "DOWN"}]
+        alignment = "UP" if trends and all(x == "UP" for x in trends) else (
+            "DOWN" if trends and all(x == "DOWN" for x in trends) else "MIXED_OR_INCOMPLETE")
+        output.append({
+            "engine_id": "MARKET_INTELLIGENCE_PRICE_ACTION",
+            "symbol": symbol, "horizon": "ALL", "status": "AVAILABLE" if available else "NO_VERIFIED_DATA",
+            "evidence_state": "RESEARCH_ONLY", "decision": "OBSERVE_ONLY",
+            "facts": {"timeframes": features, "multi_timeframe_alignment": alignment,
+                      "available_timeframes": available,
+                      "method": "OHLC_PRICE_ACTION_INDICATOR_REGIME_V1",
+                      "probabilities_calibrated": False},
+        })
+
+    for timeframe in TIMEFRAMES:
+        frames = {symbol: values.get(timeframe, []) for symbol, values in bars_by_symbol.items()
+                  if values.get(timeframe)}
+        aligned = _aligned_returns(frames)
+        symbols = sorted(aligned)
+        matrix = {}
+        for i, left in enumerate(symbols):
+            matrix[left] = {}
+            for right in symbols:
+                common = sorted(set(aligned[left]) & set(aligned[right]))
+                matrix[left][right] = _correlation(
+                    [aligned[left][ts] for ts in common],
+                    [aligned[right][ts] for ts in common]) if left != right else 1.0
+        if frames:
+            output.append({
+                "engine_id": "MARKET_INTELLIGENCE_CROSS_ASSET",
+                "symbol": "FX_UNIVERSE", "horizon": timeframe,
+                "status": "AVAILABLE", "evidence_state": "RESEARCH_ONLY",
+                "decision": "OBSERVE_ONLY",
+                "facts": {"timeframe": timeframe, "symbols": symbols,
+                          "aligned_return_correlation": matrix,
+                          "sample_method": "EXACT_COMMON_CANDLE_CLOSE_TIMESTAMPS",
+                          "minimum_pair_observations": 20,
+                          "probabilities_calibrated": False},
+            })
+
+    dxy = context.get("dxy") if isinstance(context.get("dxy"), dict) else {}
+    news = context.get("news") if isinstance(context.get("news"), dict) else {}
+    macro = context.get("economic_indicators") if isinstance(context.get("economic_indicators"), dict) else {}
+    output.append({
+        "engine_id": "MARKET_INTELLIGENCE_CONTEXT_COVERAGE", "symbol": "FX_UNIVERSE",
+        "horizon": "ALL", "status": "AVAILABLE",
+        "evidence_state": "RESEARCH_ONLY", "decision": "OBSERVE_ONLY",
+        "facts": {
+            "dxy_status": "AVAILABLE" if dxy.get("valid") else "UNKNOWN_OR_UNAVAILABLE",
+            "high_impact_news_count": len(news.get("events", [])) if isinstance(news.get("events"), list) else 0,
+            "high_impact_macro_count": len(macro.get("events", [])) if isinstance(macro.get("events"), list) else 0,
+            "external_feeds_not_connected": [
+                "LIVE_BID_ASK_TICKS", "ECONOMIC_CALENDAR_HISTORY", "CENTRAL_BANK_RATE_SERIES",
+                "SOVEREIGN_YIELDS", "OPTIONS_IMPLIED_VOLATILITY", "POSITIONING_SENTIMENT",
+                "BROKER_EXECUTION_SLIPPAGE", "ORDER_FLOW",
+            ],
+            "policy": "MISSING_CONTEXT_IS_UNKNOWN_NOT_ZERO; NO_SYNTHETIC_DATA",
+            "execution_enabled": False,
+        },
+    })
+    return output
