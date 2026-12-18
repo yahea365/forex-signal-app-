@@ -574,7 +574,7 @@ async function loadWorkspaceAgent(force=false){
    api('/api/quant/research-agent/performance')
   ]);
   renderWorkspaceAgent(payload);
-  renderWorkspaceAgentHistory({...history,signals:undefined,items:Array.isArray(signalHistory?.items)?signalHistory.items:[]});
+  renderWorkspaceAgentHistory({signals:undefined,protection_alerts:[],items:Array.isArray(signalHistory?.items)?signalHistory.items:[]});
   renderWorkspaceAgentPerformance(performance);
   workspaceAgentLoadedAt=Date.now();
  }catch(e){
