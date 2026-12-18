@@ -8,6 +8,7 @@ from .engines import run_engines
 from .market_intelligence import build_market_intelligence
 from .research_director import generate_research_hypotheses, select_methods
 from .daily_audit import build_daily_audit
+from .daily_audit_schedule import due_audit_day
 from .cards import build_workspace_cards
 from .report import build_report
 from .store import ResearchStore
@@ -206,7 +207,20 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
         for candidate_alert in candidate_alerts:
             candidate_alert["review"] = candidate_review_by_id.get(candidate_alert.get("signal_id"))
         signal_reviews.extend(candidate_reviews)
-        daily_audit = build_daily_audit(signal_reviews, timezone_name=os.getenv("WORKSPACE_AUDIT_TIMEZONE", "Europe/Berlin"))
+        audit_timezone = os.getenv("WORKSPACE_AUDIT_TIMEZONE", "Europe/Berlin")
+        daily_audit = build_daily_audit(signal_reviews, timezone_name=audit_timezone)
+        due_day = due_audit_day(timezone_name=audit_timezone)
+        nightly_finalized = False
+        if due_day and store.claim_daily_audit(due_day):
+            try:
+                store.complete_daily_audit(due_day, run_id, daily_audit)
+                nightly_finalized = True
+            except Exception:
+                store.fail_daily_audit(due_day)
+                raise
+        daily_audit["nightly_cutoff_due"] = due_day is not None
+        daily_audit["nightly_audit_persisted"] = nightly_finalized
+        daily_audit["nightly_cutoff_local_time"] = "22:30"
         daily_audit_result = {
             "engine_id": "DAILY_FOUR_FAMILY_AUDIT",
             "symbol": "FX_UNIVERSE",
