@@ -220,7 +220,7 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
         signal_reviews.extend(candidate_reviews)
         audit_timezone = os.getenv("WORKSPACE_AUDIT_TIMEZONE", "Europe/Berlin")
         daily_audit = build_daily_audit(signal_reviews, timezone_name=audit_timezone)
-        due_day = due_audit_day(timezone_name=audit_timezone)
+        due_day = due_audit_day(timezone_name=audit_timezone, completed_days=store.completed_daily_audit_days())
         nightly_finalized = False
         if due_day and store.claim_daily_audit(due_day):
             try:
