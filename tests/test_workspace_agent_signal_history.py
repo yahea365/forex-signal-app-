@@ -270,3 +270,128 @@ def test_workspace_candidate_alerts_are_saved_but_other_alerts_and_core_feed_are
     assert [item["signal_id"] for item in result["items"]] == ["workspace-alert-id"]
     assert result["items"][0]["source"] == "WORKSPACE_AGENT"
     assert result["items"][0]["execution_enabled"] is False
+
+
+def test_live_bid_quote_records_buy_targets_and_preserves_them_when_stop_later_hits(tmp_path, monkeypatch):
+    monkeypatch.setenv("FX_APP_DB_PATH", str(tmp_path / "live.sqlite3"))
+    import app.workspace_agent_signal_history as history
+    importlib.reload(history)
+    now = int(time.time() * 1000)
+    issued = now - 360_000
+    history.record_workspace_agent_signals({"generated_at_ms": issued, "cards": [{
+        "symbol": "EURUSD", "card_type": "SCALP", "facts": {"candidate": {
+            "candidate_id": "live-buy-1", "direction": "BUY", "horizon": "SCALP",
+            "entry": 1.1000, "stop_loss": 1.0990,
+            "take_profits": [1.1010, 1.1020, 1.1030]}}
+    }]})
+    first = history.review_workspace_signals_live({
+        "EURUSD": {"bid": 1.1021, "ask": 1.1022, "timestamp_ms": now}
+    }, now_ms=now)
+    assert first["reviewed"] == 1
+    item = history.get_workspace_agent_signal_history()["items"][0]
+    assert item["review"]["method"] == "LIVE_BID_ASK_QUOTE"
+    assert item["review"]["quote_side"] == "BID"
+    assert item["review"]["highest_target_reached"] == 2
+    assert item["review"]["targets_touched"] == [1, 2]
+    assert item["review"]["stop_loss_touched"] is False
+    assert item["review"]["status"] == "TP2_REACHED"
+    assert item["review"]["execution_result_confirmed"] is False
+
+    # A later closed-OHLC worker update must not overwrite live TP1/TP2 evidence.
+    history.record_workspace_agent_signals({"signal_reviews": [{
+        "signal_id": "live-buy-1", "status": "WAITING_FOR_CLOSED_BAR",
+        "highest_target_reached": 0, "stop_loss_touched": False,
+        "method": "CLOSED_OHLC_PROXY"
+    }]})
+    preserved = history.get_workspace_agent_signal_history()["items"][0]["review"]
+    assert preserved["method"] == "LIVE_BID_ASK_QUOTE"
+    assert preserved["highest_target_reached"] == 2
+    assert preserved["targets_touched"] == [1, 2]
+
+    later = now + 1000
+    history.review_workspace_signals_live({
+        "EURUSD": {"bid": 1.0988, "ask": 1.0989, "timestamp_ms": later}
+    }, now_ms=later)
+    item = history.get_workspace_agent_signal_history()["items"][0]
+    assert item["review"]["status"] == "STOP_AFTER_TP2"
+    assert item["review"]["highest_target_reached"] == 2
+    assert item["review"]["stop_loss_touched"] is True
+    assert item["review"]["terminal"] is True
+
+
+def test_live_sell_review_uses_ask_and_ignores_stale_quotes(tmp_path, monkeypatch):
+    monkeypatch.setenv("FX_APP_DB_PATH", str(tmp_path / "live-sell.sqlite3"))
+    import app.workspace_agent_signal_history as history
+    importlib.reload(history)
+    now = int(time.time() * 1000)
+    issued = now - 360_000
+    history.record_workspace_agent_signals({"generated_at_ms": issued, "cards": [{
+        "symbol": "GBPUSD", "card_type": "SCALP", "facts": {"candidate": {
+            "candidate_id": "live-sell-1", "direction": "SELL", "horizon": "SCALP",
+            "entry": 1.2800, "stop_loss": 1.2810,
+            "take_profits": [1.2790, 1.2780, 1.2770]}}
+    }]})
+    stale = history.review_workspace_signals_live({
+        "GBPUSD": {"bid": 1.2788, "ask": 1.2789, "timestamp_ms": now - 120_000}
+    }, now_ms=now, max_age_ms=30_000)
+    assert stale["reviewed"] == 0
+    assert history.get_workspace_agent_signal_history()["items"][0]["review"] == {}
+
+    fresh = history.review_workspace_signals_live({
+        "GBPUSD": {"bid": 1.2788, "ask": 1.2789, "timestamp_ms": now}
+    }, now_ms=now, max_age_ms=30_000)
+    assert fresh["reviewed"] == 1
+    review = history.get_workspace_agent_signal_history()["items"][0]["review"]
+    assert review["quote_side"] == "ASK"
+    assert review["highest_target_reached"] == 1
+    assert review["targets_touched"] == [1]
+    assert review["status"] == "TP1_REACHED"
+
+
+def test_live_review_continues_after_tp2_and_preserves_prior_target_on_expiry(tmp_path, monkeypatch):
+    monkeypatch.setenv("FX_APP_DB_PATH", str(tmp_path / "live-terminal.sqlite3"))
+    import app.workspace_agent_signal_history as history
+    importlib.reload(history)
+    now = int(time.time() * 1000)
+    issued = now - 360_000
+    history.record_workspace_agent_signals({
+        "generated_at_ms": issued,
+        "cards": [{"symbol": "EURUSD", "card_type": "SWING", "facts": {"candidate": {
+            "candidate_id": "live-tp2-terminal-flag", "direction": "BUY", "horizon": "SWING",
+            "entry": 1.1000, "stop_loss": 1.0990,
+            "take_profits": [1.1010, 1.1020, 1.1030], "expires_minutes": 60
+        }}}],
+        "signal_reviews": [{"signal_id": "live-tp2-terminal-flag", "status": "TP2_REACHED",
+            "highest_target_reached": 2, "targets_touched": [1, 2],
+            "stop_loss_touched": False, "terminal": True}]
+    })
+    history.review_workspace_signals_live({
+        "EURUSD": {"bid": 1.1031, "ask": 1.1032, "timestamp_ms": now}
+    }, now_ms=now)
+    review = history.get_workspace_agent_signal_history()["items"][0]["review"]
+    assert review["status"] == "TP3_REACHED"
+    assert review["highest_target_reached"] == 3
+    assert review["terminal"] is True
+
+    # A separate signal whose expiry passed keeps TP1 but is not credited with
+    # targets touched by prices observed after its validity window.
+    expired_issue = now - 360_000
+    history.record_workspace_agent_signals({
+        "generated_at_ms": expired_issue,
+        "cards": [{"symbol": "GBPUSD", "card_type": "SCALP", "facts": {"candidate": {
+            "candidate_id": "live-expired-after-tp1", "direction": "BUY", "horizon": "SCALP",
+            "entry": 1.2800, "stop_loss": 1.2790,
+            "take_profits": [1.2810, 1.2820, 1.2830], "expires_minutes": 5
+        }}}],
+        "signal_reviews": [{"signal_id": "live-expired-after-tp1", "status": "TP1_REACHED",
+            "highest_target_reached": 1, "targets_touched": [1],
+            "stop_loss_touched": False, "terminal": True}]
+    })
+    history.review_workspace_signals_live({
+        "GBPUSD": {"bid": 1.2840, "ask": 1.2841, "timestamp_ms": now}
+    }, now_ms=now)
+    items = {x["signal_id"]: x for x in history.get_workspace_agent_signal_history()["items"]}
+    expired = items["live-expired-after-tp1"]["review"]
+    assert expired["status"] == "EXPIRED"
+    assert expired["highest_target_reached"] == 1
+    assert expired["targets_touched"] == [1]
