@@ -95,6 +95,104 @@ def _performance_eligible(candidate: dict, card: dict) -> bool:
     )
 
 
+
+def _merge_review(existing: dict[str, Any], incoming: dict[str, Any]) -> dict[str, Any]:
+    """Merge quote and candle reviews without allowing a weaker proxy to erase touches."""
+    old_method = str(existing.get("method") or "").upper()
+    new_method = str(incoming.get("method") or "").upper()
+    if old_method != "LIVE_BID_ASK_QUOTE" and new_method != "LIVE_BID_ASK_QUOTE":
+        return incoming
+
+    def highest(item: dict[str, Any]) -> int:
+        values = []
+        try:
+            values.append(int(item.get("highest_target_reached") or 0))
+        except (TypeError, ValueError, OverflowError):
+            pass
+        status = str(item.get("status") or "").upper()
+        for candidate in (status,):
+            if candidate.startswith("TP") and candidate[2:3] in {"1", "2", "3"}:
+                values.append(int(candidate[2]))
+            if candidate.startswith("STOP_AFTER_TP") and candidate[len("STOP_AFTER_TP"):len("STOP_AFTER_TP")+1] in {"1", "2", "3"}:
+                values.append(int(candidate[len("STOP_AFTER_TP")]))
+        touched = item.get("targets_touched")
+        if isinstance(touched, list):
+            for value in touched:
+                try:
+                    number = int(value)
+                    if 1 <= number <= 3:
+                        values.append(number)
+                except (TypeError, ValueError, OverflowError):
+                    continue
+        return max(0, min(3, max(values or [0])))
+
+    old_high = highest(existing)
+    new_high = highest(incoming)
+    high = max(old_high, new_high)
+    stop_hit = (
+        existing.get("stop_loss_touched") is True
+        or incoming.get("stop_loss_touched") is True
+        or str(existing.get("status") or "").upper() == "STOP_LOSS"
+        or str(incoming.get("status") or "").upper() == "STOP_LOSS"
+        or str(existing.get("status") or "").upper().startswith("STOP_AFTER_TP")
+        or str(incoming.get("status") or "").upper().startswith("STOP_AFTER_TP")
+    )
+    old_status = str(existing.get("status") or "").upper()
+    new_status = str(incoming.get("status") or "").upper()
+    expired = old_status == "EXPIRED" or new_status == "EXPIRED"
+    if expired:
+        status = "EXPIRED"
+    elif stop_hit:
+        status = "STOP_AFTER_TP" + str(high) if high else "STOP_LOSS"
+    elif high >= 3:
+        status = "TP3_REACHED"
+    elif high:
+        status = "TP" + str(high) + "_REACHED"
+    else:
+        status = new_status or old_status or "OPEN"
+
+    touched = set(range(1, high + 1))
+    for item in (existing, incoming):
+        values = item.get("targets_touched")
+        if isinstance(values, list):
+            for value in values:
+                try:
+                    number = int(value)
+                    if 1 <= number <= 3:
+                        touched.add(number)
+                except (TypeError, ValueError, OverflowError):
+                    continue
+
+    sequence = []
+    seen = set()
+    for item in (existing, incoming):
+        events = item.get("event_sequence")
+        if not isinstance(events, list):
+            continue
+        for event in events:
+            if not isinstance(event, dict):
+                continue
+            key = (str(event.get("event") or event.get("type") or ""),
+                   str(event.get("target") or ""), str(event.get("timestamp_ms") or event.get("ts_ms") or ""))
+            if key not in seen:
+                seen.add(key)
+                sequence.append(event)
+
+    live = incoming if new_method == "LIVE_BID_ASK_QUOTE" else existing
+    merged = {**existing, **incoming, **live}
+    merged.update({
+        "status": status,
+        "highest_target_reached": high,
+        "targets_touched": sorted(touched),
+        "stop_loss_touched": stop_hit,
+        "terminal": bool(expired or stop_hit or high >= 3),
+        "method": "LIVE_BID_ASK_QUOTE",
+        "event_sequence": sequence[-24:],
+        "execution_result_confirmed": False,
+    })
+    return merged
+
+
 def record_workspace_agent_signals(payload: dict[str, Any]) -> dict[str, int]:
     """Upsert only Workspace-authored card candidates; core feed is never admitted."""
     if not isinstance(payload, dict):
@@ -229,9 +327,16 @@ def record_workspace_agent_signals(payload: dict[str, Any]) -> dict[str, int]:
                 ).fetchone()
                 if row is None:
                     continue
+                try:
+                    existing_review = json.loads(row["review_json"] or "{}")
+                except (TypeError, ValueError):
+                    existing_review = {}
+                if not isinstance(existing_review, dict):
+                    existing_review = {}
+                merged_review = _merge_review(existing_review, review)
                 db.execute(
                     "UPDATE workspace_agent_signal_history SET review_json=?,updated_at_ms=? WHERE signal_id=? AND source='WORKSPACE_AGENT' AND workspace_project_id=?",
-                    (json.dumps(review, ensure_ascii=False, separators=(",", ":")), now, sid, WORKSPACE_PROJECT_ID),
+                    (json.dumps(merged_review, ensure_ascii=False, separators=(",", ":")), now, sid, WORKSPACE_PROJECT_ID),
                 )
 
         # Archive is a presentation transition only; it never stops outcome review.
