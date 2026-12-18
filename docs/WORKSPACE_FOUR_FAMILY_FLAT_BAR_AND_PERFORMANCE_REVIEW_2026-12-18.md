@@ -1,0 +1,83 @@
+# Four-Family Research — Flat-Bar and Performance Evidence Review
+
+Date: 2026-12-18  
+Branch: `research/workspace-four-family-lab-20261218`  
+Evidence run: [GitHub Actions run 50366101558](https://github.com/yahea365/forex-signal-app-/actions/runs/50366101558)
+
+## Scope and guardrails
+All work is isolated research only. `execution_enabled=false`. No ELIA QUANT live engine, production app, Railway service, broker setting, signal stream, or order execution was modified. A green CI workflow validates code execution, not a trading edge. No strategy is approved.
+
+## 1. Raw history audit
+Each symbol has 59,352 bid rows and 59,352 ask rows, with 59,352 matched timestamps.
+- Malformed rows: 0 in all four files.
+- Duplicate timestamps: 0.
+- Invalid OHLC rows: 0.
+- Non-M15 intervals: 106 per file.
+- Crossed bid/ask close observations: 0.
+- Coverage: 2024-12-01 through 2026-12-04 (UTC timestamp bounds).
+
+Observed spread:
+| Pair | Median close spread | 95th percentile close spread |
+|---|---:|---:|
+| EURUSD | 0.40 pip | 7.30 pips |
+| GBPUSD | 0.80 pip | 14.80 pips |
+
+These are historical dataset observations, not broker-executable spread guarantees.
+
+## 2. Flat-bar diagnostic
+The paired diagnostic found:
+| Pair | Flat Bid | Flat Ask | Both sides flat at matched timestamp | Share of matched rows |
+|---|---:|---:|---:|---:|
+| EURUSD | 9,266 | 9,265 | 9,262 | 15.605% |
+| GBPUSD | 9,269 | 9,274 | 9,265 | 15.610% |
+
+Only 4 EURUSD timestamps were bid-only flat and 3 ask-only flat; GBPUSD had 4 bid-only and 9 ask-only flat timestamps. Thus nearly all flat observations coincide on both sides.
+
+Additional findings:
+- Maximum consecutive paired flat streak: 88 M15 bars (22 hours), for both pairs.
+- Paired flat streaks longer than four bars: 109 for each pair.
+- Flat observations appear across most UTC hours, not only in a narrow presumed market-closure window.
+- The diagnostic cannot identify whether these are valid no-change intervals, forward-filled quotes, provider construction, or bad records. UTC-hour counts alone are not proof of cause.
+
+**Interpretation:** excluding every flat bar may create selection bias; retaining every flat bar without provenance may also distort indicator state and execution. Both treatments must be compared. Neither is assumed correct.
+
+## 3. Baseline four-family results
+The baseline produced 216 experiment rows (54 per family). No row met the baseline all-fold-positive candidate condition.
+
+Best reported mean walk-forward expectancy in each family was not sufficient for approval:
+| Family | Best mean fold expectancy in the report | Why it still fails |
+|---|---:|---|
+| SCALP (M15 proxy) | -0.594 pips | Negative mean; folds negative |
+| SWING (H1 resampled proxy) | -0.385 pips | Negative mean; at least one fold negative |
+| MULTI_DAY (H4 resampled proxy) | +3.063 pips | One fold -6.98 pips |
+| FUTURE_TURNING_POINT (H1 resampled proxy) | +7.437 pips | One fold -2.48 pips |
+
+Positive average expectancy does not offset a losing chronological fold. Results are especially preliminary because H1/H4 are resampled from M15 rather than native provider candles.
+
+## 4. Indicator and price-action sweep
+The sweep produced 360 rows. Five rows were positive in all three folds within a single cost run:
+- EURUSD / MULTI_DAY / ADX_DI_TREND / P1: optimistic and moderate sensitivity cases.
+- GBPUSD / MULTI_DAY / MACD_TREND / P1 and P3: optimistic sensitivity.
+- GBPUSD / FUTURE_TURNING_POINT / RSI_REVERSAL / P2: optimistic sensitivity.
+
+These are preliminary fold-level observations, not validated candidates. Some runs have fewer than the required 100 trades per cost scenario. More importantly, the strict gate checked 120 parameter groups over 3 cost scenarios × 3 folds and returned **0 robust candidates**. No strategy survives the full current robustness gate.
+
+Focused SCALP runner: 126 rows; zero runs were positive in all three folds. This is M15 proxy evidence only, not a genuine M1/M5 scalp result.
+
+## 5. Next controlled experiment: flat-bar treatment
+A new explicit `include_flat` alignment option has been added. Default behavior remains the historical exclusion path; the new sensitivity mode retains source OHLC values unchanged. Tests cover both behaviors and source immutability.
+
+A dedicated experiment now compares both treatments for all four families and both pairs, using the same baseline signal definitions, timeframe proxies, cost sensitivity scenarios and chronological folds. Its result is pending the next CI run. The comparison must be interpreted as sensitivity, not as proof that either treatment is correct.
+
+## 6. Important limitations still open
+- No verified native M1/M5 source: genuine scalp performance is untested.
+- No verified native H1/H4/D1 source; higher timeframes are resampled from M15.
+- No USDJPY history; USDJPY remains excluded.
+- No broker-specific commission, swap, slippage, latency, or fill calibration.
+- No aligned DXY, news, or rates data.
+- No final untouched chronological holdout.
+- No block-bootstrap confidence intervals, multiple-testing correction, or formal Probability of Backtest Overfitting assessment yet.
+- The current ADX/DI, RSI and ATR calculations are research implementations and need formula-level parity checks against reference definitions before any production-like interpretation.
+
+## 7. Decision
+Current status: **NO-GO for strategy approval**. The workflow and research code can run, but current evidence does not establish a robust, cost-aware edge in any of the four families. Continue with the flat-bar treatment comparison, then statistical uncertainty and multiple-testing controls, then obtain better source data and repeat family-specific research. No method is promoted to the operational architecture.
