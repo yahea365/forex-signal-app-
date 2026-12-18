@@ -60,3 +60,24 @@ For each family, finish and record each stage before opening the next family:
 - No strategy is validated or approved.
 - No live deployment, production engine change or order execution is authorized by this roadmap.
 - Target is reliable positive net expectancy and high, sustainable hit rate; no numeric win-rate guarantee is scientifically supportable before data and out-of-sample results.
+
+
+## Frequency-versus-quality frontier — run 50376849861
+
+The full workflow completed successfully on 2026-12-18. It produced 666 diagnostic rows:
+- SCALP: 126
+- SWING: 180
+- MULTI_DAY: 144
+- FUTURE_TURNING_POINT: 216
+
+Across all family/configuration/cost rows, 11 showed positive expectancy in every observed fold, but none met the minimum trade-count and stability requirements for promotion. Zero rows achieved the predeclared target-frequency coverage threshold (at least 50% of observed market days in the target range). No candidate is approved.
+
+Important family observations from the moderate sensitivity case:
+- SCALP: only 3 rows had positive mean fold expectancy; none was positive in all three folds. The best observed frequency configuration in this dataset averaged about 5.1 candidate signal bars/day and reached 15 on only a tiny fraction of days. This is M15 history, not M1/M5 scalp evidence; the requested 15–20/day cannot be validated from this input.
+- SWING: 9 rows had positive mean fold expectancy, but none was positive in all three folds. H4 candidates sometimes produced several signals/day, but this does not establish 3–5 high-quality executable trades/day.
+- MULTI_DAY: 6 rows had positive mean fold expectancy, but none was positive in all three folds. The tested M15-resampled H4/D1 universe is not yet a full multi-year independently sourced H4/D1 dataset.
+- FUTURE_TURNING_POINT: a small number of configurations were positive in all folds, but the strongest-looking examples had only six trades. This is insufficient to estimate a reliable reversal hit rate.
+
+The run's 666 rows are research configurations, not 666 independent strategies or trades. Signal frequency is a raw closed-bar candidate count, not the number of broker-executable trades. The run did not use a locked untouched holdout and cannot approve a production strategy.
+
+Artifacts are attached to GitHub Actions run 50376849861: signal_frequency_frontier.json, family-specific research reports, statistical validation, robustness gate, and source/data audits.
