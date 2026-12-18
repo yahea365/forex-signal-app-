@@ -11,6 +11,33 @@ from urllib.request import Request, HTTPRedirectHandler, build_opener
 from typing import Callable
 
 
+ADVISORY_REVIEW_REASON_PREFIXES = (
+    "LOW_LIQUIDITY_SESSION",
+    "STRONG_MTF_OPPOSITION",
+    "UNRESOLVED_HIGH_IMPACT_RELEASE",
+    "HIGH_IMPACT_NEWS_UPCOMING_REVIEW",
+    "SPREAD_CONSUMES_RISK_BUDGET",
+    "VOLATILITY_DEAD_SCALP_REVIEW",
+    "VOLATILITY_EXTREME_MANUAL_REVIEW",
+    "HIDDEN_SELF_HEDGE_WITHIN_SPREAD_REVIEW",
+    "D1_STRONGLY_OPPOSED",
+    "DXY_CONTEXT_CONFLICT",
+    "ANTI_CHASING_ENTRY",
+    "REGIME_ENGINE_MISMATCH_COUNTERFACTUAL_ONLY",
+    "USDJPY_DIRECTIONAL_LEVELS_REPAIRED",
+    "REGIME_EXTREME",
+)
+
+
+def _advisory_only_review(reason_codes) -> bool:
+    reasons = [str(x) for x in (reason_codes or []) if str(x).strip()]
+    return bool(reasons) and all(
+        any(code == prefix or code.startswith(prefix + "_")
+            for prefix in ADVISORY_REVIEW_REASON_PREFIXES)
+        for code in reasons
+    )
+
+
 class SignalSinkError(RuntimeError):
     """Sanitized failure while requesting ELIA QUANT core signal analysis."""
 
@@ -35,10 +62,10 @@ def fetch_elia_quant_signals(
 ) -> dict:
     """Read the current automatic ELIA QUANT analysis; never trigger scans or orders.
 
-    Demo mode retains ACTIVE, WATCHLIST and RESEARCH_ONLY candidates with valid
-    geometry so the team can compare strong, valid and forming opportunities.
-    REJECTED/BLOCKED, missing-meta and stale cards remain excluded. Nothing here
-    enables execution.
+    Demo mode retains ACTIVE, WATCHLIST, RESEARCH_ONLY, ACCEPTED and advisory-only
+    REVIEW candidates. ACCEPTED/advisory REVIEW map to READY_FOR_TEAM_REVIEW, not
+    ACTIVE, and require complete valid geometry. REJECTED/BLOCKED, incomplete
+    non-advisory review, missing-meta and stale cards remain excluded.
     """
     parsed = urlsplit(str(url or "").strip())
     if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
@@ -96,10 +123,12 @@ def fetch_elia_quant_signals(
                 continue
             embedded = item.get("meta_decision") if isinstance(item.get("meta_decision"), dict) else {}
             meta_state = str(embedded.get("state") or item.get("meta_state") or "").upper()
-            # Meta-Controller ACCEPTED means the candidate passed hard geometry
-            # and integrity checks but did not meet the stronger ACTIVE promotion
-            # evidence. Keep it visible as VALID for human review, never as ACTIVE.
-            if meta_state == "ACCEPTED":
+            reason_codes = embedded.get("reason_codes") or item.get("reason_codes") or []
+            # ACCEPTED and advisory-only REVIEW candidates passed the hard data
+            # and geometry gates. Surface them as VALID for a human, never ACTIVE.
+            if meta_state == "ACCEPTED" or (
+                meta_state == "REVIEW" and _advisory_only_review(reason_codes)
+            ):
                 meta_state = "READY_FOR_TEAM_REVIEW"
             if meta_state not in {"ACTIVE", "WATCHLIST", "RESEARCH_ONLY", "OBSERVE_ONLY", "READY_FOR_TEAM_REVIEW"}:
                 continue
