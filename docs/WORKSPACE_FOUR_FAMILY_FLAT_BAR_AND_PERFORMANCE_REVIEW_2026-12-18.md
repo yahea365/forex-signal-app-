@@ -136,10 +136,12 @@ The paired historical CSVs contain 59,352 M15 rows per side and symbol, but raw 
 - EURUSD: 9,266 flat bid bars (15.61%); GBPUSD: 9,269 flat bid bars (15.62%).
 - Maximum consecutive flat run: 88 M15 bars; 106 non-15-minute intervals per raw file.
 - Matched close-spread median/p95: EURUSD 0.4/7.3 pips; GBPUSD 0.8/14.8 pips.
-- 9,262 EURUSD and 9,265 GBPUSD timestamps have both bid and ask flat. Flat bars are distributed across UTC hours; this alone cannot distinguish stale provider quotes from genuine unchanged bars.
+- 9,262 EURUSD and 9,265 GBPUSD timestamps have both bid and ask flat.
+- Weekday decomposition shows 8,968 of 9,262 EURUSD both-flat bars (96.8%) and 8,968 of 9,265 GBPUSD both-flat bars (96.8%) occur on Sundays. Sunday flat rates are 89.0% for both pairs; the observed Sunday flat counts are exactly 420 per UTC hour from 00:00 through 20:59, plus 148 at 21:00 UTC. This is consistent with the FX weekly closure and reopening pattern.
+- Remaining weekday both-flat counts are 294 EURUSD and 297 GBPUSD, concentrated on Wednesday/Thursday (about 1.4% of bars on those days); these likely include scheduled maintenance/rollover periods but need calendar confirmation.
 - No malformed OHLC rows, duplicate timestamps, or crossed close spreads were reported by this audit.
 
-The flat-bar provenance remains unknown. Results must be compared with both explicit retention and exclusion sensitivities; neither treatment is automatically assumed correct. Until the source is independently identified and flat-bar behavior explained, these files are not adequate evidence for operational approval.
+The 15.6% flat-bar rate is therefore not evidence of a general provider failure: nearly all paired flats follow the Sunday closure pattern. The research pipeline still keeps explicit retain-flat versus exclude-flat sensitivity, while the operational-quality review should distinguish expected closed-market intervals from unexplained weekday flats.
 
 ## 12. Decision
 Current status: **NO-GO for strategy approval**. The workflow and research code can run, but current evidence does not establish a robust, cost-aware edge in any of the four families. Continue with the flat-bar treatment comparison, then statistical uncertainty and multiple-testing controls, then obtain better source data and repeat family-specific research. No method is promoted to the operational architecture.
