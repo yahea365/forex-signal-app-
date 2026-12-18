@@ -81,3 +81,12 @@ Important family observations from the moderate sensitivity case:
 The run's 666 rows are research configurations, not 666 independent strategies or trades. Signal frequency is a raw closed-bar candidate count, not the number of broker-executable trades. The run did not use a locked untouched holdout and cannot approve a production strategy.
 
 Artifacts are attached to GitHub Actions run 50376849861: signal_frequency_frontier.json, family-specific research reports, statistical validation, robustness gate, and source/data audits.
+
+
+## ادامه ممیزی و ارتقای ابزارهای Workspace
+
+- اصلاح هم‌ترازی cross-asset: بازده پس از gap حذف می‌شود تا بازده چندکندلی با بازده تک‌کندلی جفت نشود.
+- افزودن دو ویژگی تشخیصی به لایه بازار: Efficiency Ratio 20 و نسبت نوسان تحقق‌یافته 5/20. هنوز هیچ‌یک به‌عنوان فیلتر سیگنال تأیید نشده‌اند.
+- توسعه Dukascopy M1 probe به بازه 2026-10-01 تا 2026-12-01 و تولید فایل‌های کامل و پیوسته M5/M15/H1/H4/D1 برای هر دو سمت Bid/Ask.
+- تجمیع تنها زمانی انجام می‌شود که تمام دقیقه‌های bucket موجود و متوالی باشند؛ داده ناقص حذف می‌شود، نه اینکه با مقدار مصنوعی تکمیل شود.
+- CI اجرای جدید در حال دریافت داده و آزمایش است؛ تا پایان jobها و بررسی artifactها، پوشش چند هفته‌ای و نتیجه آزمایش M1 را PASS اعلام نمی‌کنیم.
