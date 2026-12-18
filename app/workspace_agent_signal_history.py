@@ -100,8 +100,15 @@ def _merge_review(existing: dict[str, Any], incoming: dict[str, Any]) -> dict[st
     """Merge quote and candle reviews without allowing a weaker proxy to erase touches."""
     old_method = str(existing.get("method") or "").upper()
     new_method = str(incoming.get("method") or "").upper()
+    if old_method == "LIVE_BID_ASK_QUOTE" and new_method != "LIVE_BID_ASK_QUOTE":
+        # The candle proxy may add information for diagnostics, never new live touches.
+        return existing
     if old_method != "LIVE_BID_ASK_QUOTE" and new_method != "LIVE_BID_ASK_QUOTE":
         return incoming
+    if new_method == "LIVE_BID_ASK_QUOTE" and old_method != "LIVE_BID_ASK_QUOTE":
+        # Keep the prior candle-only result for audit, but do not count it as a
+        # live quote touch. The first valid live quote starts a separate ledger.
+        existing = {"ohlc_proxy_review": existing} if existing else {}
 
     def highest(item: dict[str, Any]) -> int:
         values = []
@@ -437,6 +444,9 @@ def review_workspace_signals_live(
             if not isinstance(payload, dict) or not isinstance(review, dict):
                 stale += 1
                 continue
+            if str(review.get("method") or "").upper() != "LIVE_BID_ASK_QUOTE":
+                # Never bootstrap a live outcome from a candle-range proxy.
+                review = {"ohlc_proxy_review": review} if review else {}
             previous_status = str(review.get("status") or "").upper()
             # TP1/TP2 are milestones, not terminal states: keep following the
             # signal until TP3, SL, or its explicit expiry is reached.
