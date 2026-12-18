@@ -52,8 +52,14 @@ jobs:
         run: python scripts/workspace_statistical_validation.py
       - name: Apply conservative cross-cost robustness gate
         run: python scripts/workspace_robustness_gate.py
-      - name: Run first focused family — SCALP only
+      - name: Run focused family — SCALP
         run: python scripts/workspace_family_first_runner.py --family SCALP
+      - name: Run focused family — SWING
+        run: python scripts/workspace_family_first_runner.py --family SWING
+      - name: Run focused family — MULTI_DAY
+        run: python scripts/workspace_family_first_runner.py --family MULTI_DAY
+      - name: Run focused family — FUTURE_TURNING_POINT
+        run: python scripts/workspace_family_first_runner.py --family FUTURE_TURNING_POINT
       - name: Upload research evidence
         uses: actions/upload-artifact@v4
         with:
@@ -67,5 +73,8 @@ jobs:
             research-artifacts/flat_bar_sensitivity.json
             research-artifacts/statistical_validation_report.json
             research-artifacts/family_scalp_research.json
+            research-artifacts/family_swing_research.json
+            research-artifacts/family_multi_day_research.json
+            research-artifacts/family_future_turning_point_research.json
           if-no-files-found: error
           retention-days: 30
