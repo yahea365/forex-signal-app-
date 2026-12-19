@@ -338,6 +338,8 @@ class InventionEvaluator:
         holdout_cost_valid = False
         baseline_cost_audit = None
         holdout_cost_audit = None
+        paired: list[PairedNetOutcome] = []
+        holdout_paired: list[PairedNetOutcome] = []
 
         # A caller-supplied boolean is not proof: compute paired net baseline edge.
         baseline_report = None
@@ -350,12 +352,6 @@ class InventionEvaluator:
                 candidate_net_bps=float(item["candidate_net_bps"]),
                 baseline_net_bps=float(item["baseline_net_bps"]),
             ) for item in paired_raw]
-            costed, baseline_cost_audit = reconcile_costed_pairs(
-                evidence.get("baseline_costed_pairs"))
-            if not verify_net_rows_match_costed(paired, costed):
-                raise ValueError("BASELINE_NET_ROWS_DO_NOT_MATCH_ITEMIZED_COST_LEDGER")
-            paired = list(costed)
-            baseline_cost_valid = True
             config = evidence.get("baseline_bootstrap", {})
             if not isinstance(config, Mapping):
                 raise ValueError("INVALID_BASELINE_BOOTSTRAP_CONFIG")
@@ -445,12 +441,6 @@ class InventionEvaluator:
                 candidate_net_bps=float(item["candidate_net_bps"]),
                 baseline_net_bps=float(item["baseline_net_bps"]),
             ) for item in holdout_raw]
-            holdout_costed, holdout_cost_audit = reconcile_costed_pairs(
-                evidence.get("holdout_costed_pairs"))
-            if not verify_net_rows_match_costed(holdout_paired, holdout_costed):
-                raise ValueError("HOLDOUT_NET_ROWS_DO_NOT_MATCH_ITEMIZED_COST_LEDGER")
-            holdout_paired = list(holdout_costed)
-            holdout_cost_valid = True
             holdout_config = evidence.get("holdout_bootstrap", evidence.get("baseline_bootstrap", {}))
             if not isinstance(holdout_config, Mapping):
                 raise ValueError("INVALID_HOLDOUT_BOOTSTRAP_CONFIG")
@@ -474,6 +464,25 @@ class InventionEvaluator:
         except (KeyError, TypeError, ValueError, OverflowError) as exc:
             gates["independent_holdout"] = False
             reasons.append(f"INDEPENDENT_HOLDOUT_INVALID:{str(exc)}")
+
+        # Reconcile costs independently from statistical diagnostics so a missing
+        # ledger cannot suppress useful baseline/holdout failure reasons.
+        try:
+            costed, baseline_cost_audit = reconcile_costed_pairs(
+                evidence.get("baseline_costed_pairs"))
+            if not verify_net_rows_match_costed(paired, costed):
+                raise ValueError("BASELINE_NET_ROWS_DO_NOT_MATCH_ITEMIZED_COST_LEDGER")
+            baseline_cost_valid = True
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            reasons.append(f"BASELINE_ITEMIZED_COST_RECONCILIATION_INVALID:{str(exc)}")
+        try:
+            holdout_costed, holdout_cost_audit = reconcile_costed_pairs(
+                evidence.get("holdout_costed_pairs"))
+            if not verify_net_rows_match_costed(holdout_paired, holdout_costed):
+                raise ValueError("HOLDOUT_NET_ROWS_DO_NOT_MATCH_ITEMIZED_COST_LEDGER")
+            holdout_cost_valid = True
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            reasons.append(f"HOLDOUT_ITEMIZED_COST_RECONCILIATION_INVALID:{str(exc)}")
 
         gates["economic_net_costs"] = (
             gates.get("economic_net_costs", False)
