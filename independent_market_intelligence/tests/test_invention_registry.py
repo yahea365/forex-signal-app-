@@ -156,3 +156,50 @@ def test_changed_research_evidence_creates_a_new_cycle_and_need_lineage():
         "cycles": 2, "needs": 2, "inventions": 2, "evaluations": 0
     }
     db.close()
+
+
+def test_orchestrator_builds_temporal_manifest_from_explicit_source_observations():
+    db = sqlite3.connect(":memory:")
+    registry = InventionRegistry(db)
+    first = run_persisted_invention_cycle(
+        registry, context(), evidence(), components(), "baseline-v1", "prereg-v1"
+    )
+    invention_id = first["cycle"]["inventions"][0]["invention_id"]
+    supplied = evaluation("source-observations-v1")
+    supplied.pop("temporal_evidence_manifest")
+    supplied["snapshot_time"] = "2026-12-19T10:00:00Z"
+    supplied["source_observations"] = [{
+        "evidence_id": "bars-20261219-001",
+        "source_id": "vendor-bars-v1",
+        "observed_at": "2026-12-19T09:59:30Z",
+    }]
+    report = run_persisted_invention_cycle(
+        registry, context(), evidence(), components(), "baseline-v1", "prereg-v1",
+        evaluation_evidence_by_invention={invention_id: supplied},
+    )
+    assert report["evaluation_persistence"][0]["status"] == "VALIDATION_CANDIDATE"
+    assert report["registry_counts"]["evaluations"] == 1
+    db.close()
+
+
+def test_orchestrator_does_not_infer_missing_source_observation_time():
+    db = sqlite3.connect(":memory:")
+    registry = InventionRegistry(db)
+    first = run_persisted_invention_cycle(
+        registry, context(), evidence(), components(), "baseline-v1", "prereg-v1"
+    )
+    invention_id = first["cycle"]["inventions"][0]["invention_id"]
+    supplied = evaluation("missing-observed-at-v1")
+    supplied.pop("temporal_evidence_manifest")
+    supplied["snapshot_time"] = "2026-12-19T10:00:00Z"
+    supplied["source_observations"] = [{
+        "evidence_id": "bars-1", "source_id": "vendor-bars-v1",
+    }]
+    report = run_persisted_invention_cycle(
+        registry, context(), evidence(), components(), "baseline-v1", "prereg-v1",
+        evaluation_evidence_by_invention={invention_id: supplied},
+    )
+    reasons = report["evaluation_persistence"][0]["reason_codes"]
+    assert "INCOMPLETE_TEMPORAL_PROVENANCE:0" in reasons
+    assert report["evaluation_persistence"][0]["status"] == "REJECTED"
+    db.close()
