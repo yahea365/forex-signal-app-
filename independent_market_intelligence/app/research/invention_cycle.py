@@ -12,6 +12,7 @@ from itertools import combinations
 import json
 from math import isfinite
 from typing import Any, Iterable, Mapping, Sequence
+from .temporal_evidence import audit_temporal_evidence
 
 
 FAMILIES = ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
@@ -254,6 +255,8 @@ class InventionEvaluator:
         gates_raw = evidence.get("gates", {})
         gates = {name: gates_raw.get(name) is True for name in self.REQUIRED_GATES}
         reasons = [f"GATE_FAILED:{name}" for name, passed in gates.items() if not passed]
+        temporal_audit = audit_temporal_evidence(evidence.get("temporal_evidence_manifest"))
+        reasons.extend(temporal_audit["reason_codes"])
         n = int(evidence.get("sample_size", 0))
         if n < minimum_sample:
             reasons.append("INSUFFICIENT_OOS_SAMPLE")
