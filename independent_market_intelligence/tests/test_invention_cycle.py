@@ -1,5 +1,6 @@
 import hashlib
 import json
+from datetime import datetime, timedelta
 
 from app.research.invention_cycle import (
     Component, InventionComposer, InventionEvaluator, InventionStatus,
@@ -32,6 +33,32 @@ def costed_pairs(net_rows, prefix):
             "baseline": leg("baseline", row["baseline_net_bps"]),
         })
     return result
+
+
+def opportunity_ledger(costed, prefix, eligible_extra=150):
+    rows = []
+    for pair in costed:
+        rows.append({
+            "opportunity_id": pair["pair_id"], "timestamp": pair["timestamp"],
+            "eligible": True, "accepted": True,
+            "candidate_trade_id": pair["candidate"]["trade_id"],
+            "source_ids": ["eligible-opportunity-ledger"],
+            "family": "SCALP", "symbol": "EURUSD",
+            "session": "LONDON", "regime": "TRENDING",
+        })
+    last = max(datetime.fromisoformat(row["timestamp"].replace("Z", "+00:00"))
+               for row in rows)
+    for index in range(eligible_extra):
+        timestamp = (last + timedelta(seconds=index + 1)).isoformat()
+        rows.append({
+            "opportunity_id": f"{prefix}-unaccepted-{index}",
+            "timestamp": timestamp, "eligible": True, "accepted": False,
+            "candidate_trade_id": "",
+            "source_ids": ["eligible-opportunity-ledger"],
+            "family": "SCALP", "symbol": "EURUSD",
+            "session": "LONDON", "regime": "TRENDING",
+        })
+    return rows
 
 
 def gate_evidence(invention):
@@ -154,7 +181,7 @@ def test_evaluator_requires_all_scientific_and_oos_gates_and_never_promotes():
         "holdout_preregistered_before_opening": True,
         "holdout_paired_outcomes": [
             {"timestamp": f"2026-01-{8 + i // 24:02d}T{i % 24:02d}:00:00Z",
-             "candidate_net_bps": 4.0 + (0.5 if i % 2 else -0.5), "baseline_net_bps": 1.0}
+             "candidate_net_bps": 5.5 if i % 5 else -2.0, "baseline_net_bps": 1.0}
             for i in range(150)
         ],
         "holdout_costed_pairs": costed_pairs([
@@ -172,8 +199,15 @@ def test_evaluator_requires_all_scientific_and_oos_gates_and_never_promotes():
              "candidate_net_bps": 4.0 + (0.5 if i % 2 else -0.5), "baseline_net_bps": 1.0}
             for i in range(150)], "baseline"),
         "baseline_bootstrap": {"block_length": 5, "bootstrap_samples": 1200, "seed": 7},
-        "metrics": {"net_expectancy_bps": 4, "profit_factor": 1.2,
-                    "win_rate": .58, "coverage": .4, "drawdown": .1},
+        "opportunity_ledger": opportunity_ledger(costed_pairs([
+            {"timestamp": f"2026-01-{1 + i // 24:02d}T{i % 24:02d}:00:00Z",
+             "candidate_net_bps": 5.5 if i % 5 else -2.0, "baseline_net_bps": 1.0}
+            for i in range(150)], "baseline"), "baseline"),
+        "holdout_opportunity_ledger": opportunity_ledger(costed_pairs([
+            {"timestamp": f"2026-01-{8 + i // 24:02d}T{i % 24:02d}:00:00Z",
+             "candidate_net_bps": 5.5 if i % 5 else -2.0, "baseline_net_bps": 1.0}
+            for i in range(150)], "holdout"), "holdout"),
+        "metrics": {"net_expectancy_bps": 4.0},
     })
     assert result.status == InventionStatus.VALIDATION_CANDIDATE
     assert result.production_promotion is False
