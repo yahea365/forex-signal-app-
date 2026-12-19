@@ -5,6 +5,7 @@ from .shadow_adaptation import OpportunityRecord, ShadowOutcome, audit_opportuni
 from .shadow_event_store import ShadowEventStore
 from .central_shadow_ingest import ingest_central_shadow_result
 from .shadow_replay import ReplaySpec, replay_candidate
+from .opportunity_lifecycle import LifecycleEvent, OpportunityLifecycleStore
 
 
 def run_shadow_pipeline(store: ShadowEventStore, events: Sequence[Mapping[str, Any]],
@@ -19,7 +20,8 @@ def run_shadow_pipeline(store: ShadowEventStore, events: Sequence[Mapping[str, A
                         central_snapshot_timestamp: str | None = None,
                         central_symbol: str | None = None,
                         central_session: str | None = None,
-                        central_regime: str | None = None) -> dict[str, Any]:
+                        central_regime: str | None = None,
+                        lifecycle_events: Sequence[LifecycleEvent] = ()) -> dict[str, Any]:
     central_ingest_report = None
     if central_result is not None:
         central_ingest_report = ingest_central_shadow_result(
@@ -56,12 +58,22 @@ def run_shadow_pipeline(store: ShadowEventStore, events: Sequence[Mapping[str, A
                 source_ids=spec.source_ids)
             outcome_results.append({"candidate_id":spec.candidate_id,
                                    "persisted":store.record_outcome(outcome)})
+    lifecycle_store = OpportunityLifecycleStore(store.db)
+    lifecycle_results = []
+    for lifecycle_event in lifecycle_events:
+        lifecycle_results.append({
+            "event_id": lifecycle_event.event_id,
+            "persisted": lifecycle_store.append(lifecycle_event),
+        })
+    lifecycle_report = lifecycle_store.report()
     ledger=store.load_ledger()
     return {"central_shadow_ingest":central_ingest_report,
         "event_persistence":event_results,
         "replay_results":[r.__dict__ for r in replay_results],
         "outcome_persistence":outcome_results,
         "opportunity_audit":audit_opportunities(opportunities),
+        "opportunity_lifecycle_persistence":lifecycle_results,
+        "opportunity_lifecycle_audit":lifecycle_report,
         "persisted_closed_oos_outcomes":store.outcome_count(),
         "loaded_ledger_size":store.outcome_count(),
         "shadow_only":True,"signal_delivery_enabled":False,"trade_execution_enabled":False,
