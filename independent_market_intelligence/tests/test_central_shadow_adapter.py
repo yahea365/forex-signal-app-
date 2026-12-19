@@ -37,6 +37,19 @@ class CentralShadowAdapterTests(unittest.TestCase):
         self.assertIsNone(events[0]["snapshot_timestamp"])
         self.assertFalse(events[0]["metadata_complete"])
 
+    def test_source_observations_are_preserved_without_timestamp_inference(self):
+        observations = [{
+            "evidence_id": "bars-1", "source_id": "vendor-bars-v1",
+            "observed_at": "2026-12-19T09:59:00Z",
+        }]
+        event = normalize_central_result({"candidates": [{
+            "id": "with-source-time", "family": "SCALP",
+            "timestamp": "2026-12-19T10:00:00Z",
+            "source_observations": observations,
+        }]})[0]
+        self.assertEqual(list(event["source_observations"]), observations)
+        self.assertNotEqual(event["event_time"], observations[0]["observed_at"])
+
     def test_duplicate_candidate_is_deduplicated(self):
         candidate = {"id": "same", "family": "SCALP", "status": "WATCHLIST"}
         result = {"decisions": [candidate, candidate]}
