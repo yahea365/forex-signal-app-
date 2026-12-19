@@ -8,6 +8,7 @@ This milestone extends only the independent Market Intelligence Shadow research 
 
 - Added `EvidenceReceiptStore`, sharing the existing Shadow SQLite database.
 - Receipts record snapshot ID, evidence ID, source ID, source-record ID, source observation time, collector capture time, SHA-256 content digest, and optional metadata.
+- `record_payload_receipt` hashes the exact non-empty raw response bytes supplied by the collector before recording the receipt. `verify_content` recomputes the digest against later-supplied bytes and detects mismatches.
 - All timestamps must be timezone-aware and are normalized to UTC.
 - Observation and capture timestamps later than the declared snapshot boundary are rejected.
 - Exact duplicate receipts are idempotent.
@@ -33,7 +34,7 @@ The enclosing central candidate must supply its own snapshot ID and timezone-awa
 
 ## Important limits
 
-The receipt ledger stores a supplied digest; it does not receive or hash the raw market payload itself. Therefore it cannot independently prove that the digest matches the provider's original response, authenticate the vendor, prove the provider's publication time, or prevent an administrator with direct database/filesystem control from replacing the database and its triggers. Stronger assurance requires hashing raw response bytes at collection time, signed collector attestations, immutable/WORM storage, trusted clock synchronization, and provider-side receipts or audit logs.
+The raw-byte API can prove that a stored digest matches the exact bytes passed to the collector and can later detect content mismatch when those bytes are supplied again. It does not independently authenticate the vendor, prove the provider's publication time, or prevent an administrator with direct database/filesystem control from replacing the database and its triggers. The central adapter path still receives externally supplied receipt metadata; it cannot hash provider bytes unless the collector calls `record_payload_receipt` with those bytes. Stronger assurance requires hashing raw response bytes at collection time, signed collector attestations, immutable/WORM storage, trusted clock synchronization, and provider-side receipts or audit logs.
 
 A passing receipt audit is a provenance consistency check, not scientific validation or proof of market-data authenticity.
 
