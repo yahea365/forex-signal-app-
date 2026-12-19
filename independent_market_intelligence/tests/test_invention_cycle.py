@@ -97,7 +97,9 @@ def test_evaluator_requires_all_scientific_and_oos_gates_and_never_promotes():
             "records": [{"evidence_id": "bars-1", "source_id": "market-feed-v1",
                          "observed_at": "2026-12-19T09:59:00Z"}],
         },
-        "multiple_testing_adjusted": True, "independent_holdout": True,
+        "multiple_testing_adjusted": True,
+        "preregistered_p_values": [0.001, 0.12, 0.24, 0.55],
+        "candidate_hypothesis_index": 0, "independent_holdout": True,
         "baseline_paired_outcomes": [
             {"timestamp": f"2026-01-{1 + i // 24:02d}T{i % 24:02d}:00:00Z",
              "candidate_net_bps": 4.0, "baseline_net_bps": 1.0}
@@ -174,6 +176,8 @@ def test_evaluator_fails_closed_on_non_finite_or_out_of_range_metrics():
                          "observed_at": "2026-12-19T09:59:00Z"}],
         },
         "multiple_testing_adjusted": True,
+        "preregistered_p_values": [0.001, 0.12, 0.24, 0.55],
+        "candidate_hypothesis_index": 0,
         "independent_holdout": True,
         "metrics": {"net_expectancy_bps": float("nan"), "profit_factor": 1.2,
                     "win_rate": 1.4, "coverage": .4, "drawdown": .1},
@@ -192,6 +196,8 @@ def test_evaluator_requires_computed_paired_baseline_not_a_boolean_claim():
         "gates": {gate: True for gate in InventionEvaluator.REQUIRED_GATES},
         "sample_size": 150, "closed_outcomes_only": True, "preregistered": True,
         "net_of_all_costs": True, "multiple_testing_adjusted": True,
+        "preregistered_p_values": [0.001, 0.12, 0.24, 0.55],
+        "candidate_hypothesis_index": 0,
         "independent_holdout": True,
         "temporal_evidence_manifest": {
             "snapshot_time": "2026-12-19T10:00:00Z",
@@ -215,6 +221,8 @@ def test_evaluator_rejects_candidate_without_positive_bootstrap_baseline_edge():
         "gates": {gate: True for gate in InventionEvaluator.REQUIRED_GATES},
         "sample_size": 150, "closed_outcomes_only": True, "preregistered": True,
         "net_of_all_costs": True, "multiple_testing_adjusted": True,
+        "preregistered_p_values": [0.001, 0.12, 0.24, 0.55],
+        "candidate_hypothesis_index": 0,
         "independent_holdout": True,
         "temporal_evidence_manifest": {
             "snapshot_time": "2026-12-19T10:00:00Z",
