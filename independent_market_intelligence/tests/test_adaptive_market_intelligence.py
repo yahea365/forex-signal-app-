@@ -6,7 +6,7 @@ from app.research.adaptive_market_intelligence import (
     EconomicEvent, FamilyPolicy, MarketContext, SpecialistAssessment, ToolProfile,
     SQLiteToolOutcomeMemory, SQLiteToolRegistry,
     required_specialist_contracts, run_market_intelligence_cycle,
-    bind_session_calendar_snapshot,
+    bind_session_calendar_snapshot, classify_event_state, bind_event_state_snapshot,
 )
 
 
@@ -27,6 +27,12 @@ def bind_calendar_for_test(ctx):
         "00:00", "23:59", "test-session-calendar", "test-v1")
     snapshot = DSTSafeSessionCalendar().classify(ctx.as_of, [schedule])
     return bind_session_calendar_snapshot(ctx, snapshot), snapshot
+
+
+def bind_event_calendar_for_test(ctx):
+    snapshot = classify_event_state(ctx.as_of, ctx.events,
+        ("test-economic-calendar",), relevant_currencies=("EUR", "USD", "GBP", "JPY"))
+    return bind_event_state_snapshot(ctx, snapshot), snapshot
 
 
 def specialists(ctx=None):
@@ -379,6 +385,11 @@ def test_full_market_cycle_runs_six_specialists_for_each_of_four_families():
         (), "macro-1", "cross-1", "liq-1")
     snapshot = DSTSafeSessionCalendar().classify(ctx.as_of, [schedule])
     ctx = bind_session_calendar_snapshot(ctx, snapshot)
+    ctx, event_snapshot = bind_event_calendar_for_test(ctx)
+    features["news_events"].update({
+        "event_calendar_snapshot_id": event_snapshot.snapshot_id,
+        "event_calendar_source_ids": list(event_snapshot.source_ids),
+    })
     features["session_calendar"].update({
         "calendar_snapshot_id": snapshot.snapshot_id,
         "calendar_source_ids": list(snapshot.source_ids),
@@ -794,3 +805,81 @@ def test_tool_cannot_be_approved_from_rejected_evaluation_or_wrong_scope():
         assert "TOOL_APPROVAL_SCOPE_MISMATCH" in str(exc)
     else:
         raise AssertionError("cross-event tool approval must fail")
+
+
+
+def test_event_state_classifier_derives_pre_release_from_high_impact_schedule():
+    event = EconomicEvent("us-cpi", "US CPI", "USD", "HIGH",
+        "2026-12-19T08:20:00Z", "calendar-vendor", "2026-12-19T07:00:00Z")
+    snapshot = classify_event_state("2026-12-19T08:00:00Z", [event],
+        ("calendar-index",), relevant_currencies=("EUR", "USD"))
+    assert snapshot.state == "PRE_EVENT"
+    assert snapshot.trigger_event_ids == ("us-cpi",)
+    assert snapshot.snapshot_id.startswith("EVT-")
+
+
+def test_event_state_classifier_prioritizes_release_over_simultaneous_pre_event():
+    released = EconomicEvent("nfp", "NFP", "USD", "HIGH",
+        "2026-12-19T07:59:00Z", "calendar", "2026-12-19T08:00:00Z",
+        actual=200, forecast=180, currency_effect_sign=1)
+    upcoming = EconomicEvent("cpi", "CPI", "EUR", "HIGH",
+        "2026-12-19T08:15:00Z", "calendar", "2026-12-19T07:00:00Z")
+    snapshot = classify_event_state("2026-12-19T08:00:00Z",
+        [released, upcoming], ("calendar-index",))
+    assert snapshot.state == "RELEASE"
+    assert snapshot.trigger_event_ids == ("nfp",)
+
+
+def test_event_state_classifier_ignores_low_impact_and_unrelated_currency():
+    low = EconomicEvent("low", "Low impact", "USD", "LOW",
+        "2026-12-19T08:10:00Z", "calendar", "2026-12-19T07:00:00Z")
+    unrelated = EconomicEvent("gbp", "UK CPI", "GBP", "HIGH",
+        "2026-12-19T08:10:00Z", "calendar", "2026-12-19T07:00:00Z")
+    snapshot = classify_event_state("2026-12-19T08:00:00Z",
+        [low, unrelated], ("calendar-index",), relevant_currencies=("EUR", "USD"))
+    assert snapshot.state == "NORMAL"
+    assert snapshot.trigger_event_ids == ()
+    assert snapshot.relevant_event_ids == ()
+
+
+def test_event_state_classifier_uses_actual_observation_time_for_post_event():
+    event = EconomicEvent("rate", "Rate decision", "USD", "HIGH",
+        "2026-12-19T07:30:00Z", "calendar", "2026-12-19T07:40:00Z",
+        actual=4.5, forecast=4.25, currency_effect_sign=1)
+    snapshot = classify_event_state("2026-12-19T08:00:00Z", [event],
+        ("calendar-index",))
+    assert snapshot.state == "POST_EVENT"
+    assert snapshot.trigger_event_ids == ("rate",)
+
+
+def test_event_state_binding_rejects_mismatched_event_ledger_and_time():
+    event = EconomicEvent("nfp", "NFP", "USD", "HIGH",
+        "2026-12-19T08:30:00Z", "calendar", "2026-12-19T07:00:00Z")
+    ctx = MarketContext("2026-12-19T08:00:00Z", "EURUSD", "LONDON", "TRENDING",
+        "NORMAL", (CandleWindow("M5", "2026-12-19T07:55:00Z",
+        "2026-12-19T08:05:00Z", "calendar"),), (event,))
+    snapshot = classify_event_state(ctx.as_of, [event], ("calendar-index",))
+    try:
+        bind_event_state_snapshot(ctx, snapshot)
+    except ValueError as exc:
+        assert "EVENT_STATE_EVENT_LEDGER_MISMATCH" in str(exc)
+    else:
+        raise AssertionError("event ledger mismatch must fail")
+    wrong_time = classify_event_state("2026-12-19T08:01:00Z", [event],
+        ("calendar-index",))
+    try:
+        bind_event_state_snapshot(ctx, wrong_time)
+    except ValueError as exc:
+        assert "EVENT_STATE_AS_OF_MISMATCH" in str(exc)
+    else:
+        raise AssertionError("event snapshot timestamp mismatch must fail")
+
+
+def test_full_market_cycle_requires_event_calendar_snapshot_even_if_no_release():
+    ctx, session_snapshot = bind_calendar_for_test(context())
+    try:
+        run_market_intelligence_cycle(ctx, [], [])
+    except ValueError as exc:
+        assert "EVENT_CALENDAR_SNAPSHOT_REQUIRED_FOR_FULL_CYCLE" in str(exc)
+    else:
+        raise AssertionError("full cycle must require complete event calendar snapshot")
