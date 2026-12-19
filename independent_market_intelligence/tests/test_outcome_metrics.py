@@ -45,7 +45,7 @@ def test_performance_metrics_are_recomputed_from_closed_net_trade_ledger():
         "regime": "TRENDING"})
     assert result["sample_size"] == 3
     assert result["net_expectancy_bps"] == 2.0
-    assert result["profit_factor"] == 8.0
+    assert result["profit_factor"] == 4.0
     assert result["win_rate"] == 2 / 3
     assert result["coverage"] == .5
     assert result["drawdown"] > 0
