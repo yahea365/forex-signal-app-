@@ -1,0 +1,287 @@
+"""Independent invention cycle: need detection, compositional invention, and gated evaluation.
+
+Research-only by design. This module never emits live trade instructions, changes
+incumbents, or promotes an invention into a production decision engine.
+"""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from enum import Enum
+from hashlib import sha256
+from itertools import combinations
+from typing import Any, Iterable, Mapping, Sequence
+
+
+FAMILIES = ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
+
+
+class NeedType(str, Enum):
+    SCIENTIFIC_GAP = "SCIENTIFIC_GAP"
+    PERFORMANCE_GAP = "PERFORMANCE_GAP"
+    MARKET_BEHAVIOR_GAP = "MARKET_BEHAVIOR_GAP"
+
+
+class InventionStatus(str, Enum):
+    HYPOTHESIS = "HYPOTHESIS"
+    RESEARCH_ONLY = "RESEARCH_ONLY"
+    REJECTED = "REJECTED"
+    NEEDS_MORE_DATA = "NEEDS_MORE_DATA"
+    VALIDATION_CANDIDATE = "VALIDATION_CANDIDATE"
+    SCIENTIFICALLY_APPROVED = "SCIENTIFICALLY_APPROVED"
+
+
+@dataclass(frozen=True)
+class ResearchContext:
+    family: str
+    symbol: str
+    session: str
+    regime: str
+    snapshot_id: str
+
+    def validate(self) -> None:
+        if self.family not in FAMILIES:
+            raise ValueError(f"Unknown family: {self.family}")
+        for key in ("symbol", "session", "regime", "snapshot_id"):
+            if not getattr(self, key) or getattr(self, key) == "UNKNOWN":
+                raise ValueError(f"Missing context dimension: {key}")
+
+
+@dataclass(frozen=True)
+class NeedSignal:
+    detector_id: str
+    need_type: NeedType
+    context: ResearchContext
+    evidence_ids: tuple[str, ...]
+    description: str
+    severity: float
+    measurable_target: str
+    provenance: Mapping[str, str] = field(default_factory=dict)
+
+    def validate(self) -> None:
+        self.context.validate()
+        if not self.detector_id or not self.evidence_ids or not self.description.strip():
+            raise ValueError("Need requires detector, evidence, and description")
+        if not 0 <= self.severity <= 1:
+            raise ValueError("severity must be in [0,1]")
+        if not self.measurable_target.strip():
+            raise ValueError("Need must have a measurable target")
+
+
+class NeedDetector:
+    """Three separate detector classes; each returns evidence-backed research needs."""
+
+    detector_id: str
+    need_type: NeedType
+
+    def detect(self, context: ResearchContext, evidence: Mapping[str, Any]) -> list[NeedSignal]:
+        raise NotImplementedError
+
+    def _need(self, context: ResearchContext, evidence: Mapping[str, Any],
+              description: str, severity: float, target: str) -> NeedSignal:
+        ids = tuple(str(x) for x in evidence.get("evidence_ids", ()) if x)
+        need = NeedSignal(self.detector_id, self.need_type, context, ids,
+                          description, severity, target,
+                          {str(k): str(v) for k, v in evidence.get("provenance", {}).items()})
+        need.validate()
+        return need
+
+
+class ScientificGapDetector(NeedDetector):
+    detector_id = "need_detector.scientific_gap.v1"
+    need_type = NeedType.SCIENTIFIC_GAP
+
+    def detect(self, context: ResearchContext, evidence: Mapping[str, Any]) -> list[NeedSignal]:
+        gaps = evidence.get("unresolved_scientific_gaps", [])
+        return [self._need(context, evidence, str(g["description"]),
+                           float(g.get("severity", .5)), str(g["target"]))
+                for g in gaps if isinstance(g, Mapping) and g.get("description") and g.get("target")]
+
+
+class PerformanceGapDetector(NeedDetector):
+    detector_id = "need_detector.performance_gap.v1"
+    need_type = NeedType.PERFORMANCE_GAP
+
+    def detect(self, context: ResearchContext, evidence: Mapping[str, Any]) -> list[NeedSignal]:
+        # Only closed, OOS, net-of-cost outcome summaries can trigger this detector.
+        summary = evidence.get("oos_closed_net_performance")
+        if not isinstance(summary, Mapping) or summary.get("is_oos") is not True:
+            return []
+        n = int(summary.get("n", 0))
+        floor = float(evidence.get("minimum_sample", 30))
+        threshold = float(evidence.get("net_expectancy_floor_bps", 0))
+        expectancy = float(summary.get("net_expectancy_bps", 0))
+        if n < floor or expectancy >= threshold:
+            return []
+        return [self._need(context, evidence,
+                           "Validated OOS net performance is below its preregistered floor",
+                           min(1.0, abs(expectancy-threshold)/max(abs(threshold), 10)),
+                           "Improve OOS net expectancy without reducing candidate coverage")]
+
+
+class MarketBehaviorGapDetector(NeedDetector):
+    detector_id = "need_detector.market_behavior_gap.v1"
+    need_type = NeedType.MARKET_BEHAVIOR_GAP
+
+    def detect(self, context: ResearchContext, evidence: Mapping[str, Any]) -> list[NeedSignal]:
+        behaviors = evidence.get("unmodeled_market_behaviors", [])
+        return [self._need(context, evidence, str(x["description"]),
+                           float(x.get("severity", .6)), str(x["target"]))
+                for x in behaviors if isinstance(x, Mapping) and x.get("description") and x.get("target")]
+
+
+@dataclass(frozen=True)
+class Component:
+    component_id: str
+    kind: str  # indicator, statistical_method, science, model, data_transform, risk_measure
+    version: str
+    hypothesis: str
+    input_contract: str
+    output_contract: str
+    known_limitations: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Invention:
+    invention_id: str
+    context: ResearchContext
+    need_ids: tuple[str, ...]
+    components: tuple[Component, ...]
+    composition: tuple[str, ...]
+    hypothesis: str
+    target_metric: str
+    baseline_id: str
+    preregistration_id: str
+    status: InventionStatus = InventionStatus.HYPOTHESIS
+    research_only: bool = True
+
+    def validate(self) -> None:
+        self.context.validate()
+        if len(self.components) < 2:
+            raise ValueError("A combination invention must contain at least two components")
+        ids = [c.component_id for c in self.components]
+        if len(set(ids)) != len(ids):
+            raise ValueError("Duplicate components are not allowed")
+        if not self.need_ids or not self.hypothesis.strip() or not self.target_metric.strip():
+            raise ValueError("Invention needs traceable needs, hypothesis, and target metric")
+        if not self.baseline_id or not self.preregistration_id:
+            raise ValueError("Baseline and preregistration are mandatory")
+        if self.status == InventionStatus.SCIENTIFICALLY_APPROVED and self.research_only:
+            # Approval here means research approval only, never production promotion.
+            return
+
+
+class InventionComposer:
+    """Creates novel multi-component candidates; never silently promotes them."""
+
+    def compose(self, needs: Sequence[NeedSignal], components: Sequence[Component],
+                baseline_id: str, preregistration_id: str,
+                max_components: int = 5) -> list[Invention]:
+        if not needs or not components:
+            return []
+        for n in needs:
+            n.validate()
+        ctx = needs[0].context
+        if any(n.context != ctx for n in needs):
+            raise ValueError("Cannot mix family/symbol/session/regime/snapshot contexts")
+        if max_components < 2:
+            raise ValueError("max_components must be >= 2")
+        usable = [c for c in components if c.component_id and c.version and
+                  c.input_contract and c.output_contract and c.hypothesis]
+        results: list[Invention] = []
+        # Generate bounded multi-disciplinary combinations, not just fixed indicator pairs.
+        for size in range(2, min(max_components, len(usable)) + 1):
+            for combo in combinations(usable, size):
+                kinds = {c.kind for c in combo}
+                if len(kinds) < 2:
+                    continue
+                names = tuple(c.component_id for c in combo)
+                digest = sha256(("|".join(names) + "|" + ctx.snapshot_id +
+                                 "|" + preregistration_id).encode()).hexdigest()[:16]
+                invention = Invention(
+                    invention_id=f"INV-{digest}", context=ctx,
+                    need_ids=tuple(sorted({n.detector_id + ":" + n.need_type.value for n in needs})),
+                    components=combo,
+                    composition=tuple(f"{c.component_id}@{c.version}" for c in combo),
+                    hypothesis="; ".join(c.hypothesis for c in combo),
+                    target_metric="; ".join(sorted({n.measurable_target for n in needs})),
+                    baseline_id=baseline_id, preregistration_id=preregistration_id)
+                invention.validate()
+                results.append(invention)
+        return results
+
+
+@dataclass(frozen=True)
+class EvaluationResult:
+    invention_id: str
+    status: InventionStatus
+    gates: Mapping[str, bool]
+    reason_codes: tuple[str, ...]
+    metrics: Mapping[str, float]
+    sample_size: int
+    research_only: bool = True
+    production_promotion: bool = False
+
+
+class InventionEvaluator:
+    """Conservative acceptance gates over a preregistered, temporally clean OOS test."""
+
+    REQUIRED_GATES = ("math", "statistics", "out_of_sample", "information_leakage",
+                      "temporal_alignment", "economic_net_costs", "baseline_comparison",
+                      "reproducibility")
+
+    def evaluate(self, invention: Invention, evidence: Mapping[str, Any],
+                 minimum_sample: int = 100, minimum_expectancy_bps: float = 0.0,
+                 minimum_profit_factor: float = 1.05) -> EvaluationResult:
+        invention.validate()
+        gates_raw = evidence.get("gates", {})
+        gates = {name: gates_raw.get(name) is True for name in self.REQUIRED_GATES}
+        reasons = [f"GATE_FAILED:{name}" for name, passed in gates.items() if not passed]
+        n = int(evidence.get("sample_size", 0))
+        if n < minimum_sample:
+            reasons.append("INSUFFICIENT_OOS_SAMPLE")
+        if evidence.get("closed_outcomes_only") is not True:
+            reasons.append("OUTCOMES_NOT_CLOSED_ONLY")
+        if evidence.get("preregistered") is not True:
+            reasons.append("NOT_PREREGISTERED")
+        if evidence.get("net_of_all_costs") is not True:
+            reasons.append("COSTS_NOT_FULLY_INCLUDED")
+        metrics_raw = evidence.get("metrics", {})
+        metrics = {k: float(metrics_raw.get(k, 0)) for k in
+                   ("net_expectancy_bps", "profit_factor", "win_rate", "coverage", "drawdown")}
+        if metrics["net_expectancy_bps"] <= minimum_expectancy_bps:
+            reasons.append("NET_EXPECTANCY_BELOW_THRESHOLD")
+        if metrics["profit_factor"] < minimum_profit_factor:
+            reasons.append("PROFIT_FACTOR_BELOW_THRESHOLD")
+        if evidence.get("multiple_testing_adjusted") is not True:
+            reasons.append("MULTIPLE_TESTING_NOT_ADJUSTED")
+        if evidence.get("independent_holdout") is not True:
+            reasons.append("INDEPENDENT_HOLDOUT_MISSING")
+        status = (InventionStatus.VALIDATION_CANDIDATE if not reasons
+                  else InventionStatus.NEEDS_MORE_DATA if "INSUFFICIENT_OOS_SAMPLE" in reasons
+                  else InventionStatus.REJECTED)
+        return EvaluationResult(invention.invention_id, status, gates, tuple(reasons),
+                                metrics, n, True, False)
+
+
+def run_invention_cycle(context: ResearchContext, evidence: Mapping[str, Any],
+                        components: Sequence[Component], baseline_id: str,
+                        preregistration_id: str) -> dict[str, Any]:
+    """Run all three need detectors, compose candidates, and return audit-ready research."""
+    detectors: tuple[NeedDetector, ...] = (ScientificGapDetector(),
+        PerformanceGapDetector(), MarketBehaviorGapDetector())
+    needs = [need for detector in detectors for need in detector.detect(context, evidence)]
+    inventions = InventionComposer().compose(needs, components, baseline_id,
+                                              preregistration_id) if needs else []
+    return {
+        "cycle_id": sha256((context.snapshot_id + "|" + preregistration_id).encode()).hexdigest()[:16],
+        "context": asdict(context),
+        "detector_ids": [d.detector_id for d in detectors],
+        "needs": [asdict(n) for n in needs],
+        "inventions": [asdict(i) for i in inventions],
+        "needs_count": len(needs),
+        "candidate_inventions_count": len(inventions),
+        "status": "SHADOW_RESEARCH_ONLY",
+        "production_promotion_enabled": False,
+        "signal_delivery_enabled": False,
+        "trade_execution_enabled": False,
+    }
