@@ -252,10 +252,29 @@ class ToolProfile:
                 "sessions": list(self.sessions),
                 "event_states": list(self.event_states), "regimes": list(self.regimes),
                 "evidence_bundle_id": self.evidence_bundle_id, "result": "PASS",
+                "approval_artifact_id": self.approval_artifact_id,
+                "evaluator_id": self.approval_evaluator_id,
+                "approved_at": self.approved_at,
+                "minimum_oos_samples": self.minimum_oos_samples,
             }
             if any(self.approval_artifact.get(key) != value
                    for key, value in expected.items()):
                 raise ValueError("TOOL_APPROVAL_ARTIFACT_SCOPE_MISMATCH")
+            if not str(self.approval_artifact.get("invention_id", "")).strip():
+                raise ValueError("TOOL_APPROVAL_INVENTION_ID_MISSING")
+            if not str(self.approval_artifact.get("preregistration_id", "")).strip():
+                raise ValueError("TOOL_APPROVAL_PREREGISTRATION_MISSING")
+            if not str(self.approval_artifact.get("baseline_id", "")).strip():
+                raise ValueError("TOOL_APPROVAL_BASELINE_MISSING")
+            if not str(self.approval_artifact.get("reviewer_id", "")).strip():
+                raise ValueError("TOOL_APPROVAL_REVIEWER_MISSING")
+            if not str(self.approval_artifact.get("implementation_artifact_id", "")).strip():
+                raise ValueError("TOOL_IMPLEMENTATION_ARTIFACT_MISSING")
+            implementation_hash = str(self.approval_artifact.get("implementation_sha256", ""))
+            if len(implementation_hash) != 64 or any(
+                char not in "0123456789abcdef" for char in implementation_hash.lower()
+            ):
+                raise ValueError("TOOL_IMPLEMENTATION_HASH_INVALID")
 
     def eligible_for(self, context: MarketContext) -> bool:
         self.validate()
@@ -1228,3 +1247,79 @@ def run_adaptive_invention_pipeline(
         "signal_delivery_enabled": False,
         "trade_execution_enabled": False,
     }
+
+
+
+def build_approved_tool_profile(invention: Any, evaluation_result: Any,
+                                approval_artifact: Mapping[str, Any]) -> ToolProfile:
+    """Create an APPROVED scoped tool only after validation candidate + separate review.
+
+    The approval artifact must identify the implemented code, evaluator, reviewer,
+    baseline, preregistration, exact instrument/family/session/event/regime scope,
+    and minimum OOS sample. This function never treats composition alone as approval.
+    """
+    from .invention_cycle import InventionStatus
+
+    if evaluation_result.invention_id != invention.invention_id:
+        raise ValueError("TOOL_EVALUATION_INVENTION_ID_MISMATCH")
+    if evaluation_result.status != InventionStatus.VALIDATION_CANDIDATE:
+        raise ValueError("TOOL_REQUIRES_VALIDATION_CANDIDATE")
+    if not evaluation_result.research_only or evaluation_result.production_promotion:
+        raise ValueError("TOOL_EVALUATION_RESEARCH_ONLY_REQUIRED")
+    if evaluation_result.reason_codes or not evaluation_result.gates or not all(
+        value is True for value in evaluation_result.gates.values()
+    ):
+        raise ValueError("TOOL_EVALUATION_GATES_NOT_ALL_PASSED")
+    if not isinstance(approval_artifact, Mapping):
+        raise ValueError("TOOL_APPROVAL_ARTIFACT_INVALID")
+    artifact = dict(approval_artifact)
+    required = (
+        "tool_id", "version", "approval_artifact_id", "evaluator_id", "reviewer_id",
+        "approved_at", "minimum_oos_samples", "evidence_bundle_id", "implementation_artifact_id",
+        "implementation_sha256", "result", "invention_id", "preregistration_id",
+        "baseline_id", "family", "symbol", "session", "event_state", "regime",
+    )
+    missing = [key for key in required if key not in artifact or artifact[key] in ("", None)]
+    if missing:
+        raise ValueError(f"TOOL_APPROVAL_FIELDS_MISSING:{','.join(missing)}")
+    expected = {
+        "invention_id": invention.invention_id,
+        "preregistration_id": invention.preregistration_id,
+        "baseline_id": invention.baseline_id,
+        "family": invention.context.family,
+        "symbol": invention.context.symbol,
+        "session": invention.context.session,
+        "event_state": invention.context.event_state,
+        "regime": invention.context.regime,
+        "result": "PASS",
+    }
+    if any(artifact.get(key) != value for key, value in expected.items()):
+        raise ValueError("TOOL_APPROVAL_SCOPE_MISMATCH")
+    minimum_samples = int(artifact["minimum_oos_samples"])
+    if minimum_samples < 1 or evaluation_result.sample_size < minimum_samples:
+        raise ValueError("TOOL_APPROVAL_OOS_SAMPLE_BELOW_MINIMUM")
+    approved_at = str(artifact["approved_at"])
+    _aware(approved_at, "TOOL_APPROVED_AT")
+    metrics = evaluation_result.metrics
+    for key in ("net_expectancy_bps", "profit_factor", "win_rate"):
+        if key not in metrics or not isfinite(float(metrics[key])):
+            raise ValueError(f"TOOL_APPROVAL_METRIC_MISSING_OR_INVALID:{key}")
+    canonical = json.dumps(artifact, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    profile = ToolProfile(
+        tool_id=str(artifact["tool_id"]), version=str(artifact["version"]),
+        family=invention.context.family, symbol=invention.context.symbol,
+        sessions=(invention.context.session,), event_states=(invention.context.event_state,),
+        regimes=(invention.context.regime,), status="APPROVED",
+        minimum_oos_samples=minimum_samples, oos_samples=evaluation_result.sample_size,
+        net_expectancy_bps=float(metrics["net_expectancy_bps"]),
+        win_rate=float(metrics["win_rate"]), profit_factor=float(metrics["profit_factor"]),
+        evidence_bundle_id=str(artifact["evidence_bundle_id"]),
+        known_limitations=tuple(sorted({limitation for component in invention.components
+                                        for limitation in component.known_limitations})),
+        approval_artifact_id=str(artifact["approval_artifact_id"]),
+        approval_artifact_sha256=sha256(canonical.encode("utf-8")).hexdigest(),
+        approval_evaluator_id=str(artifact["evaluator_id"]),
+        approved_at=approved_at, approval_artifact=artifact,
+    )
+    profile.validate()
+    return profile
