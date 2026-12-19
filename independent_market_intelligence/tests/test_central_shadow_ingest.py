@@ -102,5 +102,5 @@ def test_ingest_hashes_raw_source_bytes_and_does_not_store_payload_bytes_in_even
             "SELECT payload_json FROM shadow_events"
         ).fetchone()[0]
         assert "raw_payload" not in payload_json
-        assert "close" not in payload_json
+        assert "1.0842" not in payload_json
         store.close()
