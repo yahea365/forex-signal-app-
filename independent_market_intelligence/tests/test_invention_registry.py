@@ -1,3 +1,5 @@
+import hashlib
+import json
 import sqlite3
 
 from app.research.invention_cycle import Component, ResearchContext
@@ -30,8 +32,27 @@ def components():
     ]
 
 
-def evaluation(bundle_id):
+def evaluation(bundle_id, invention_id):
+    gates = (
+        "math", "statistics", "out_of_sample", "information_leakage",
+        "temporal_alignment", "economic_net_costs", "baseline_comparison",
+        "reproducibility",
+    )
+    gate_evidence = {}
+    for gate in gates:
+        artifact = {"gate": gate, "result": "PASS", "fixture": "registry-test-evidence-v1"}
+        digest = hashlib.sha256(json.dumps(
+            artifact, sort_keys=True, separators=(",", ":"), allow_nan=False
+        ).encode()).hexdigest()
+        gate_evidence[gate] = {
+            "passed": True, "artifact_id": f"registry-artifact:{gate}",
+            "artifact": artifact, "artifact_sha256": digest,
+            "evaluator_id": "registry-test-evaluator",
+            "evaluated_at": "2026-01-01T00:00:00Z",
+            "invention_id": invention_id, "preregistration_id": "prereg-v1",
+        }
     return {
+        "gate_evidence": gate_evidence,
         "evidence_bundle_id": bundle_id,
         "gates": {gate: True for gate in (
             "math", "statistics", "out_of_sample", "information_leakage",
@@ -71,12 +92,12 @@ def evaluation(bundle_id):
 def test_need_invention_and_evaluation_registry_is_idempotent_and_append_only():
     db = sqlite3.connect(":memory:")
     registry = InventionRegistry(db)
-    request = evaluation("holdout-v1")
     first = run_persisted_invention_cycle(
         registry, context(), evidence(), components(), "baseline-v1", "prereg-v1",
         evaluation_evidence_by_invention={},
     )
     invention_id = first["cycle"]["inventions"][0]["invention_id"]
+    request = evaluation("holdout-v1", invention_id)
     second = run_persisted_invention_cycle(
         registry, context(), evidence(), components(), "baseline-v1", "prereg-v1",
         evaluation_evidence_by_invention={invention_id: request},
@@ -180,7 +201,7 @@ def test_orchestrator_builds_temporal_manifest_from_explicit_source_observations
         registry, context(), evidence(), components(), "baseline-v1", "prereg-v1"
     )
     invention_id = first["cycle"]["inventions"][0]["invention_id"]
-    supplied = evaluation("source-observations-v1")
+    supplied = evaluation("source-observations-v1", invention_id)
     supplied.pop("temporal_evidence_manifest")
     supplied["snapshot_time"] = "2026-12-19T10:00:00Z"
     supplied["source_observations"] = [{
@@ -204,7 +225,7 @@ def test_orchestrator_does_not_infer_missing_source_observation_time():
         registry, context(), evidence(), components(), "baseline-v1", "prereg-v1"
     )
     invention_id = first["cycle"]["inventions"][0]["invention_id"]
-    supplied = evaluation("missing-observed-at-v1")
+    supplied = evaluation("missing-observed-at-v1", invention_id)
     supplied.pop("temporal_evidence_manifest")
     supplied["snapshot_time"] = "2026-12-19T10:00:00Z"
     supplied["source_observations"] = [{
