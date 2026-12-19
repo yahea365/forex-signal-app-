@@ -108,6 +108,13 @@ def normalize_central_result(
             "regime": reg,
             "snapshot_id": snap,
             "snapshot_timestamp": ts,
+            "event_time": ts,
+            "source_ids": tuple(str(x) for x in (_first(raw, "source_ids", "sources") or ())),
+            "news_state": str(_first(raw, "news_state", "economic_news_state") or
+                               _first(context, "news_state", "economic_news_state") or "UNKNOWN").upper(),
+            "timeframe": _first(raw, "timeframe", "chart_timeframe", "interval"),
+            "candle_open_time": _first(raw, "candle_open_time", "bar_open_time"),
+            "candle_close_time": _first(raw, "candle_close_time", "bar_close_time"),
             "side": side,
             "disposition": disposition,
             "reason": reason,
@@ -117,5 +124,6 @@ def normalize_central_result(
             "delivery_enabled": False,
             "execution_enabled": False,
             "metadata_complete": all((sym, sess, reg, ts, snap)),
+            "context_complete": all((sym, sess, reg, ts, snap, _first(raw, "timeframe", "chart_timeframe", "interval"))),
         })
     return events
