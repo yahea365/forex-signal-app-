@@ -101,3 +101,27 @@ def test_need_identity_collision_is_rejected_not_silently_overwritten():
     assert registry.register_need(changed_provenance)
     assert registry.counts()["needs"] == 2
     db.close()
+
+
+def test_shadow_pipeline_runs_and_persists_invention_cycle_in_same_audit_database(tmp_path):
+    from app.research.shadow_event_store import ShadowEventStore
+    from app.research.shadow_pipeline import run_shadow_pipeline
+
+    store = ShadowEventStore(tmp_path / "pipeline.sqlite")
+    request = {
+        "context": context(),
+        "evidence": evidence(),
+        "components": components(),
+        "baseline_id": "baseline-v1",
+        "preregistration_id": "prereg-v1",
+    }
+    report = run_shadow_pipeline(store, [], [], {}, [], {}, {}, {},
+                                 invention_cycle_request=request)
+    audit = report["invention_cycle_audit"]
+    assert audit["registry_counts"]["needs"] == 1
+    assert audit["registry_counts"]["inventions"] == 1
+    assert audit["registry_counts"]["evaluations"] == 0
+    assert audit["status"] == "SHADOW_RESEARCH_ONLY"
+    assert report["signal_delivery_enabled"] is False
+    assert report["trade_execution_enabled"] is False
+    store.close()
