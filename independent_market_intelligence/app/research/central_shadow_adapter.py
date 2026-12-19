@@ -110,6 +110,12 @@ def normalize_central_result(
             "snapshot_timestamp": ts,
             "event_time": ts,
             "source_ids": tuple(str(x) for x in (_first(raw, "source_ids", "sources") or ())),
+            # Preserve only explicit source-level observation timestamps. Never infer
+            # these from the candidate event/snapshot timestamp.
+            "source_observations": tuple(
+                dict(item) for item in (_first(raw, "source_observations", "evidence_records") or ())
+                if isinstance(item, Mapping)
+            ),
             "news_state": str(_first(raw, "news_state", "economic_news_state") or
                                _first(context, "news_state", "economic_news_state") or "UNKNOWN").upper(),
             "timeframe": _first(raw, "timeframe", "chart_timeframe", "interval"),
