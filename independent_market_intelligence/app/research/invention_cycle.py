@@ -9,6 +9,7 @@ from dataclasses import asdict, dataclass, field
 from enum import Enum
 from hashlib import sha256
 from itertools import combinations
+from math import isfinite
 from typing import Any, Iterable, Mapping, Sequence
 
 
@@ -56,6 +57,14 @@ class NeedSignal:
     severity: float
     measurable_target: str
     provenance: Mapping[str, str] = field(default_factory=dict)
+
+    @property
+    def need_id(self) -> str:
+        identity = "|".join((self.detector_id, self.need_type.value,
+            self.context.family, self.context.symbol, self.context.session,
+            self.context.regime, self.context.snapshot_id,
+            ",".join(self.evidence_ids), self.description, self.measurable_target))
+        return "NEED-" + sha256(identity.encode()).hexdigest()[:16]
 
     def validate(self) -> None:
         self.context.validate()
@@ -195,11 +204,12 @@ class InventionComposer:
                 if len(kinds) < 2:
                     continue
                 names = tuple(c.component_id for c in combo)
-                digest = sha256(("|".join(names) + "|" + ctx.snapshot_id +
-                                 "|" + preregistration_id).encode()).hexdigest()[:16]
+                need_ids = tuple(sorted({n.need_id for n in needs}))
+                digest = sha256(("|".join(names) + "|" + "|".join(need_ids) +
+                                 "|" + ctx.snapshot_id + "|" + preregistration_id).encode()).hexdigest()[:16]
                 invention = Invention(
                     invention_id=f"INV-{digest}", context=ctx,
-                    need_ids=tuple(sorted({n.detector_id + ":" + n.need_type.value for n in needs})),
+                    need_ids=need_ids,
                     components=combo,
                     composition=tuple(f"{c.component_id}@{c.version}" for c in combo),
                     hypothesis="; ".join(c.hypothesis for c in combo),
@@ -246,8 +256,18 @@ class InventionEvaluator:
         if evidence.get("net_of_all_costs") is not True:
             reasons.append("COSTS_NOT_FULLY_INCLUDED")
         metrics_raw = evidence.get("metrics", {})
-        metrics = {k: float(metrics_raw.get(k, 0)) for k in
-                   ("net_expectancy_bps", "profit_factor", "win_rate", "coverage", "drawdown")}
+        metric_names = ("net_expectancy_bps", "profit_factor", "win_rate", "coverage", "drawdown")
+        try:
+            metrics = {k: float(metrics_raw.get(k, 0)) for k in metric_names}
+        except (TypeError, ValueError):
+            metrics = {k: 0.0 for k in metric_names}
+            reasons.append("INVALID_METRIC_VALUE")
+        if not all(isfinite(value) for value in metrics.values()):
+            reasons.append("NON_FINITE_METRIC_VALUE")
+        if not 0 <= metrics["win_rate"] <= 1 or not 0 <= metrics["coverage"] <= 1:
+            reasons.append("METRIC_OUT_OF_RANGE")
+        if metrics["profit_factor"] < 0 or metrics["drawdown"] < 0:
+            reasons.append("INVALID_RISK_OR_PROFIT_FACTOR")
         if metrics["net_expectancy_bps"] <= minimum_expectancy_bps:
             reasons.append("NET_EXPECTANCY_BELOW_THRESHOLD")
         if metrics["profit_factor"] < minimum_profit_factor:
