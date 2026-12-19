@@ -291,9 +291,20 @@ class InventionEvaluator:
                 seed=int(config.get("seed", 20261219)),
                 minimum_observations=minimum_sample,
             )
+            # Reconcile caller-declared sample size and expectancy with the
+            # actual paired OOS observations; summary metadata cannot override them.
+            if n != int(baseline_report["n"]):
+                reasons.append("OOS_SAMPLE_SIZE_DOES_NOT_MATCH_PAIRED_OUTCOMES")
+            declared_expectancy = float(evidence.get("metrics", {}).get("net_expectancy_bps", 0))
+            computed_expectancy = float(baseline_report["candidate_mean_net_bps"])
+            if not isfinite(declared_expectancy) or abs(declared_expectancy - computed_expectancy) > 1e-8:
+                reasons.append("NET_EXPECTANCY_DOES_NOT_MATCH_PAIRED_OUTCOMES")
             gates["baseline_comparison"] = (
                 gates["baseline_comparison"]
                 and baseline_report["positive_edge_supported"] is True
+                and n == int(baseline_report["n"])
+                and isfinite(declared_expectancy)
+                and abs(declared_expectancy - computed_expectancy) <= 1e-8
             )
             if not gates["baseline_comparison"]:
                 reasons.append("BASELINE_NET_EDGE_NOT_CONFIRMED")
