@@ -17,6 +17,19 @@ def _parse_aware(value: Any) -> datetime | None:
     return parsed.astimezone(timezone.utc)
 
 
+def build_temporal_evidence_manifest(
+    snapshot_time: Any, source_observations: Any
+) -> dict[str, Any]:
+    """Build a manifest only from explicit source-level observation records.
+
+    This is a structural adapter, not a timestamp generator: it never substitutes
+    event_time, candle-close time, ingestion time, or wall-clock time for observed_at.
+    Invalid or absent fields are preserved so the downstream audit fails closed.
+    """
+    records = list(source_observations) if isinstance(source_observations, (list, tuple)) else source_observations
+    return {"snapshot_time": snapshot_time, "records": records}
+
+
 def audit_temporal_evidence(manifest: Mapping[str, Any] | None) -> dict[str, Any]:
     """Require every referenced observation to be timestamped no later than its snapshot."""
     if not isinstance(manifest, Mapping):
