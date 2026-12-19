@@ -1,8 +1,26 @@
-from app.research.invention_cycle import (
+import hashlib\nimport json\n\nfrom app.research.invention_cycle import (
     Component, InventionComposer, InventionEvaluator, InventionStatus,
     MarketBehaviorGapDetector, NeedType, PerformanceGapDetector,
     ResearchContext, ScientificGapDetector, run_invention_cycle,
 )
+
+
+def gate_evidence(invention):
+    result = {}
+    for gate in InventionEvaluator.REQUIRED_GATES:
+        artifact = {"gate": gate, "result": "PASS", "fixture": "auditable-test-evidence-v1"}
+        digest = hashlib.sha256(json.dumps(
+            artifact, sort_keys=True, separators=(",", ":"), allow_nan=False
+        ).encode()).hexdigest()
+        result[gate] = {
+            "passed": True, "artifact_id": f"test-artifact:{gate}",
+            "artifact": artifact, "artifact_sha256": digest,
+            "evaluator_id": "test-evaluator-v1",
+            "evaluated_at": "2026-01-01T00:00:00Z",
+            "invention_id": invention.invention_id,
+            "preregistration_id": invention.preregistration_id,
+        }
+    return result
 
 
 def context(family="SCALP", snapshot="snap-001"):
@@ -90,7 +108,7 @@ def test_evaluator_requires_all_scientific_and_oos_gates_and_never_promotes():
     )[0]
     passed = {g: True for g in InventionEvaluator.REQUIRED_GATES}
     result = InventionEvaluator().evaluate(inv, {
-        "gates": passed, "sample_size": 150, "closed_outcomes_only": True,
+        "gates": passed, "gate_evidence": gate_evidence(inv), "sample_size": 150, "closed_outcomes_only": True,
         "preregistered": True, "net_of_all_costs": True,
         "temporal_evidence_manifest": {
             "snapshot_time": "2026-12-19T10:00:00Z",
@@ -172,7 +190,7 @@ def test_evaluator_fails_closed_on_non_finite_or_out_of_range_metrics():
         ScientificGapDetector().detect(context(), evidence()), components(), "base", "pre"
     )[0]
     result = InventionEvaluator().evaluate(inv, {
-        "gates": {gate: True for gate in InventionEvaluator.REQUIRED_GATES},
+        "gates": {gate: True for gate in InventionEvaluator.REQUIRED_GATES},\n        "gate_evidence": gate_evidence(inv),
         "sample_size": 150,
         "closed_outcomes_only": True,
         "preregistered": True,
