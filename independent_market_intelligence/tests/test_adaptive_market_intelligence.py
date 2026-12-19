@@ -459,7 +459,7 @@ def test_news_agent_computes_surprise_from_actual_forecast_and_event_scale():
     ctx = MarketContext(ctx.as_of, ctx.symbol, ctx.session, ctx.regime,
         "POST_EVENT", ctx.candles, (event,), "macro-1", "cross-1", "liq-1")
     item = specialist_evidence(ctx, "SCALP", "news_events", {
-        "calendar_complete": True, "surprise_z_by_currency": {"USD": 0},
+        "calendar_complete": True, "surprise_z_by_currency": {"EUR": 10, "USD": 0},
         "event_impact": "LOW", "release_uncertainty": .1})
     result = SpecialistAgentSuite().evaluate(ctx, [item])[0]
     assert result.direction == 1
