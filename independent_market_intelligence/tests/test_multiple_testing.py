@@ -20,13 +20,22 @@ def test_empty_and_invalid_p_values():
 
 
 def test_research_gate_never_authorizes_production():
-    result=invention_promotion_gate(.001,20,True,100,150,3,1)
+    result=invention_promotion_gate([.001,.03,.2,.4],0,True,100,150,3,1)
     assert result["research_candidate"]
     assert result["production_promotion"] is False
 
 
 def test_missing_holdout_and_sample_fail_research_gate():
-    result=invention_promotion_gate(.001,20,False,100,10,3,1)
+    result=invention_promotion_gate([.001,.03,.2,.4],0,False,100,10,3,1)
     assert not result["research_candidate"]
     assert result["gates"]["independent_holdout"] is False
     assert result["gates"]["minimum_oos_sample"] is False
+
+
+def test_fdr_gate_requires_actual_full_p_value_vector():
+    try:
+        invention_promotion_gate([],0,True,100,150,3,1)
+    except ValueError as exc:
+        assert "Full preregistered" in str(exc)
+    else:
+        raise AssertionError("empty hypothesis family must fail closed")
