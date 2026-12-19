@@ -120,6 +120,10 @@ def test_shadow_pipeline_runs_and_persists_invention_cycle_in_same_audit_databas
     report = run_shadow_pipeline(store, [], [], {}, [], {}, {}, {},
                                  invention_cycle_request=request)
     audit = report["invention_cycle_audit"]
+    central = report["central_research_audit"]
+    assert central["invention_cycle_executed"] is True
+    assert central["invention_registry"]["cycles"] == 1
+    assert central["production_promotion_enabled"] is False
     assert audit["registry_counts"]["cycles"] == 1
     assert audit["registry_counts"]["needs"] == 1
     assert audit["registry_counts"]["inventions"] == 1
