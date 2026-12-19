@@ -61,6 +61,7 @@ def ingest_central_shadow_result(
             "event_time": row["event_time"], "source_ids": row["source_ids"],
             "payload": {
                 "snapshot_timestamp": row["snapshot_timestamp"],
+                "source_observations": row.get("source_observations", ()),
                 "news_state": row["news_state"], "timeframe": row["timeframe"],
                 "candle_open_time": row.get("candle_open_time"),
                 "candle_close_time": row.get("candle_close_time"),
