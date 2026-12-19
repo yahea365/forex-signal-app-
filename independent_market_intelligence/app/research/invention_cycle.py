@@ -16,6 +16,7 @@ from typing import Any, Iterable, Mapping, Sequence
 from .temporal_evidence import audit_temporal_evidence
 from .baseline_bootstrap import PairedNetOutcome, compare_against_baseline
 from .multiple_testing import holm_bonferroni
+from .cost_reconciliation import reconcile_costed_pairs, verify_net_rows_match_costed
 
 
 FAMILIES = ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
@@ -331,6 +332,13 @@ class InventionEvaluator:
         if evidence.get("net_of_all_costs") is not True:
             reasons.append("COSTS_NOT_FULLY_INCLUDED")
 
+        # Itemized cost ledgers are mandatory for both OOS and later holdout.
+        # A boolean claim or caller-supplied net bps cannot satisfy this gate.
+        baseline_cost_valid = False
+        holdout_cost_valid = False
+        baseline_cost_audit = None
+        holdout_cost_audit = None
+
         # A caller-supplied boolean is not proof: compute paired net baseline edge.
         baseline_report = None
         paired_raw = evidence.get("baseline_paired_outcomes")
@@ -342,6 +350,12 @@ class InventionEvaluator:
                 candidate_net_bps=float(item["candidate_net_bps"]),
                 baseline_net_bps=float(item["baseline_net_bps"]),
             ) for item in paired_raw]
+            costed, baseline_cost_audit = reconcile_costed_pairs(
+                evidence.get("baseline_costed_pairs"))
+            if not verify_net_rows_match_costed(paired, costed):
+                raise ValueError("BASELINE_NET_ROWS_DO_NOT_MATCH_ITEMIZED_COST_LEDGER")
+            paired = list(costed)
+            baseline_cost_valid = True
             config = evidence.get("baseline_bootstrap", {})
             if not isinstance(config, Mapping):
                 raise ValueError("INVALID_BASELINE_BOOTSTRAP_CONFIG")
@@ -431,6 +445,12 @@ class InventionEvaluator:
                 candidate_net_bps=float(item["candidate_net_bps"]),
                 baseline_net_bps=float(item["baseline_net_bps"]),
             ) for item in holdout_raw]
+            holdout_costed, holdout_cost_audit = reconcile_costed_pairs(
+                evidence.get("holdout_costed_pairs"))
+            if not verify_net_rows_match_costed(holdout_paired, holdout_costed):
+                raise ValueError("HOLDOUT_NET_ROWS_DO_NOT_MATCH_ITEMIZED_COST_LEDGER")
+            holdout_paired = list(holdout_costed)
+            holdout_cost_valid = True
             holdout_config = evidence.get("holdout_bootstrap", evidence.get("baseline_bootstrap", {}))
             if not isinstance(holdout_config, Mapping):
                 raise ValueError("INVALID_HOLDOUT_BOOTSTRAP_CONFIG")
@@ -455,6 +475,19 @@ class InventionEvaluator:
             gates["independent_holdout"] = False
             reasons.append(f"INDEPENDENT_HOLDOUT_INVALID:{str(exc)}")
 
+        gates["economic_net_costs"] = (
+            gates.get("economic_net_costs", False)
+            and evidence.get("net_of_all_costs") is True
+            and baseline_cost_valid and holdout_cost_valid
+        )
+        if not baseline_cost_valid:
+            reasons.append("BASELINE_ITEMIZED_COST_RECONCILIATION_FAILED")
+        if not holdout_cost_valid:
+            reasons.append("HOLDOUT_ITEMIZED_COST_RECONCILIATION_FAILED")
+        if baseline_cost_audit is not None:
+            metrics["baseline_cost_ledger_pairs"] = float(baseline_cost_audit["pair_count"])
+        if holdout_cost_audit is not None:
+            metrics["holdout_cost_ledger_pairs"] = float(holdout_cost_audit["pair_count"])
         if holdout_report is not None:
             metrics["holdout_net_edge_bps"] = float(holdout_report["mean_paired_net_edge_bps"])
             metrics["holdout_ci_lower_bps"] = float(holdout_report["ci_lower_bps"])
