@@ -100,6 +100,13 @@ def test_evaluator_requires_all_scientific_and_oos_gates_and_never_promotes():
         "multiple_testing_adjusted": True,
         "preregistered_p_values": [1 / 1201, 0.12, 0.24, 0.55],
         "candidate_hypothesis_index": 0, "independent_holdout": True,
+        "holdout_preregistered_before_opening": True,
+        "holdout_paired_outcomes": [
+            {"timestamp": f"2026-01-{8 + i // 24:02d}T{i % 24:02d}:00:00Z",
+             "candidate_net_bps": 4.0 + (0.5 if i % 2 else -0.5), "baseline_net_bps": 1.0}
+            for i in range(150)
+        ],
+        "holdout_bootstrap": {"block_length": 5, "bootstrap_samples": 1200, "seed": 8},
         "baseline_paired_outcomes": [
             {"timestamp": f"2026-01-{1 + i // 24:02d}T{i % 24:02d}:00:00Z",
              "candidate_net_bps": 4.0 + (0.5 if i % 2 else -0.5), "baseline_net_bps": 1.0}
@@ -179,6 +186,13 @@ def test_evaluator_fails_closed_on_non_finite_or_out_of_range_metrics():
         "preregistered_p_values": [1 / 1201, 0.12, 0.24, 0.55],
         "candidate_hypothesis_index": 0,
         "independent_holdout": True,
+        "holdout_preregistered_before_opening": True,
+        "holdout_paired_outcomes": [
+            {"timestamp": f"2026-01-{8 + i // 24:02d}T{i % 24:02d}:00:00Z",
+             "candidate_net_bps": 4.0 + (0.5 if i % 2 else -0.5), "baseline_net_bps": 1.0}
+            for i in range(150)
+        ],
+        "holdout_bootstrap": {"block_length": 5, "bootstrap_samples": 1200, "seed": 8},
         "metrics": {"net_expectancy_bps": float("nan"), "profit_factor": 1.2,
                     "win_rate": 1.4, "coverage": .4, "drawdown": .1},
     })
@@ -199,6 +213,13 @@ def test_evaluator_requires_computed_paired_baseline_not_a_boolean_claim():
         "preregistered_p_values": [1 / 1201, 0.12, 0.24, 0.55],
         "candidate_hypothesis_index": 0,
         "independent_holdout": True,
+        "holdout_preregistered_before_opening": True,
+        "holdout_paired_outcomes": [
+            {"timestamp": f"2026-01-{8 + i // 24:02d}T{i % 24:02d}:00:00Z",
+             "candidate_net_bps": 4.0 + (0.5 if i % 2 else -0.5), "baseline_net_bps": 1.0}
+            for i in range(150)
+        ],
+        "holdout_bootstrap": {"block_length": 5, "bootstrap_samples": 1200, "seed": 8},
         "temporal_evidence_manifest": {
             "snapshot_time": "2026-12-19T10:00:00Z",
             "records": [{"evidence_id": "bars-1", "source_id": "market-feed-v1",
@@ -224,6 +245,13 @@ def test_evaluator_rejects_candidate_without_positive_bootstrap_baseline_edge():
         "preregistered_p_values": [1 / 1201, 0.12, 0.24, 0.55],
         "candidate_hypothesis_index": 0,
         "independent_holdout": True,
+        "holdout_preregistered_before_opening": True,
+        "holdout_paired_outcomes": [
+            {"timestamp": f"2026-01-{8 + i // 24:02d}T{i % 24:02d}:00:00Z",
+             "candidate_net_bps": 4.0 + (0.5 if i % 2 else -0.5), "baseline_net_bps": 1.0}
+            for i in range(150)
+        ],
+        "holdout_bootstrap": {"block_length": 5, "bootstrap_samples": 1200, "seed": 8},
         "temporal_evidence_manifest": {
             "snapshot_time": "2026-12-19T10:00:00Z",
             "records": [{"evidence_id": "bars-1", "source_id": "market-feed-v1",
@@ -252,6 +280,13 @@ def test_evaluator_requires_complete_preregistered_pvalue_family():
         "gates": {gate: True for gate in InventionEvaluator.REQUIRED_GATES},
         "sample_size": 150, "closed_outcomes_only": True, "preregistered": True,
         "net_of_all_costs": True, "independent_holdout": True,
+        "holdout_preregistered_before_opening": True,
+        "holdout_paired_outcomes": [
+            {"timestamp": f"2026-01-{8 + i // 24:02d}T{i % 24:02d}:00:00Z",
+             "candidate_net_bps": 4.0 + (0.5 if i % 2 else -0.5), "baseline_net_bps": 1.0}
+            for i in range(150)
+        ],
+        "holdout_bootstrap": {"block_length": 5, "bootstrap_samples": 1200, "seed": 8},
         "baseline_paired_outcomes": [
             {"timestamp": f"2026-01-{1 + i // 24:02d}T{i % 24:02d}:00:00Z",
              "candidate_net_bps": 4.0 + (0.5 if i % 2 else -0.5), "baseline_net_bps": 1.0}
@@ -279,6 +314,13 @@ def test_evaluator_rejects_candidate_after_holm_familywise_correction():
         "gates": {gate: True for gate in InventionEvaluator.REQUIRED_GATES},
         "sample_size": 150, "closed_outcomes_only": True, "preregistered": True,
         "net_of_all_costs": True, "independent_holdout": True,
+        "holdout_preregistered_before_opening": True,
+        "holdout_paired_outcomes": [
+            {"timestamp": f"2026-01-{8 + i // 24:02d}T{i % 24:02d}:00:00Z",
+             "candidate_net_bps": 4.0 + (0.5 if i % 2 else -0.5), "baseline_net_bps": 1.0}
+            for i in range(150)
+        ],
+        "holdout_bootstrap": {"block_length": 5, "bootstrap_samples": 1200, "seed": 8},
         "preregistered_p_values": [1 / 1201] + [.01] * 100,
         "candidate_hypothesis_index": 0,
         "baseline_paired_outcomes": [
@@ -308,6 +350,13 @@ def test_evaluator_rejects_candidate_pvalue_not_matching_paired_edge_test():
         "gates": {gate: True for gate in InventionEvaluator.REQUIRED_GATES},
         "sample_size": 150, "closed_outcomes_only": True, "preregistered": True,
         "net_of_all_costs": True, "independent_holdout": True,
+        "holdout_preregistered_before_opening": True,
+        "holdout_paired_outcomes": [
+            {"timestamp": f"2026-01-{8 + i // 24:02d}T{i % 24:02d}:00:00Z",
+             "candidate_net_bps": 4.0 + (0.5 if i % 2 else -0.5), "baseline_net_bps": 1.0}
+            for i in range(150)
+        ],
+        "holdout_bootstrap": {"block_length": 5, "bootstrap_samples": 1200, "seed": 8},
         "preregistered_p_values": [.02, .12, .24],
         "candidate_hypothesis_index": 0,
         "baseline_paired_outcomes": [
