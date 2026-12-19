@@ -128,6 +128,9 @@ class MarketContext:
     event_ledger_snapshot_id: str = ""
     event_relevance_profile_id: str = ""
     event_relevance_profile_version: str = ""
+    event_relevant_currencies: tuple[str, ...] = ()
+    event_relevant_categories: tuple[str, ...] = ()
+    event_relevant_impacts: tuple[str, ...] = ()
 
     @property
     def context_id(self) -> str:
@@ -142,7 +145,9 @@ class MarketContext:
             self.session_calendar_snapshot_id, self.session_calendar_source_ids,
             self.event_calendar_snapshot_id, self.event_calendar_source_ids,
             self.event_revision_ids, self.event_ledger_snapshot_id,
-            self.event_relevance_profile_id, self.event_relevance_profile_version))
+            self.event_relevance_profile_id, self.event_relevance_profile_version,
+            self.event_relevant_currencies, self.event_relevant_categories,
+            self.event_relevant_impacts))
         return "CTX-" + sha256(identity.encode()).hexdigest()[:20]
 
     def validate(self) -> None:
@@ -239,6 +244,7 @@ class EventStateSnapshot:
     relevance_profile_id: str = ""
     relevance_profile_version: str = ""
     event_categories_considered: tuple[str, ...] = ()
+    relevant_currencies: tuple[str, ...] = ()
 
     @property
     def snapshot_id(self) -> str:
@@ -258,6 +264,7 @@ class EventStateSnapshot:
             "relevance_profile_id": self.relevance_profile_id,
             "relevance_profile_version": self.relevance_profile_version,
             "event_categories_considered": list(self.event_categories_considered),
+            "relevant_currencies": list(self.relevant_currencies),
         }
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return "EVT-" + sha256(canonical.encode()).hexdigest()[:24]
@@ -341,7 +348,8 @@ def classify_event_state(
         tuple(sorted(triggers)), tuple(sources), tuple(sorted(set(impacts))),
         pre_event_minutes, release_window_minutes, post_event_minutes,
         calendar_complete, True, tuple(sorted(revision_ids)), ledger_snapshot_id,
-        "", "", "", tuple(sorted(categories)) if categories is not None else ())
+        "", "", "", tuple(sorted(categories)) if categories is not None else (),
+        tuple(sorted(currencies)) if currencies is not None else ())
 
 
 def classify_event_state_for_instrument(
@@ -393,7 +401,10 @@ def bind_event_state_snapshot(context: MarketContext,
         event_revision_ids=snapshot.revision_ids,
         event_ledger_snapshot_id=snapshot.ledger_snapshot_id,
         event_relevance_profile_id=snapshot.relevance_profile_id,
-        event_relevance_profile_version=snapshot.relevance_profile_version)
+        event_relevance_profile_version=snapshot.relevance_profile_version,
+        event_relevant_currencies=snapshot.relevant_currencies,
+        event_relevant_categories=snapshot.event_categories_considered,
+        event_relevant_impacts=snapshot.impacts_considered)
     bound.validate()
     return bound
 
@@ -1199,6 +1210,12 @@ class SpecialistAgentSuite:
         raw_event_observations = [
             event for event in context.events
             if event.actual is not None and event.forecast is not None
+            and (not context.event_relevant_currencies
+                 or event.currency.upper() in context.event_relevant_currencies)
+            and (not context.event_relevant_categories
+                 or event.category in context.event_relevant_categories)
+            and (not context.event_relevant_impacts
+                 or event.impact in context.event_relevant_impacts)
         ]
         for event in raw_event_observations:
             if event.currency_effect_sign is None:
