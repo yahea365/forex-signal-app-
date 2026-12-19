@@ -429,3 +429,19 @@ def test_family_policy_requires_unique_scoped_override_and_base_policy():
         assert "DUPLICATE_FAMILY_POLICY_SCOPE:SCALP" in str(exc)
     else:
         raise AssertionError("ambiguous scoped policies must fail")
+
+
+
+def test_overlapping_equal_specificity_family_policies_fail_closed():
+    policies = [FamilyPolicy(family) for family in
+                ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")]
+    policies.extend([
+        FamilyPolicy("SCALP", minimum_confidence=.7, session="LONDON"),
+        FamilyPolicy("SCALP", minimum_confidence=.8, regime="TRENDING"),
+    ])
+    try:
+        CentralDecisionEngineer(policies).decide(context(), specialists(), [tool()])
+    except ValueError as exc:
+        assert "AMBIGUOUS_FAMILY_POLICY_FOR_CONTEXT:SCALP" in str(exc)
+    else:
+        raise AssertionError("ambiguous overlapping policies must fail")
