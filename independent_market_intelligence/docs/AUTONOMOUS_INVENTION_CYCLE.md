@@ -44,3 +44,22 @@ From the repository root, with the project test dependencies installed:
 
 This command is a suggested test invocation, not a claim that CI or local tests
 have already passed. This commit has no GitHub Actions check run attached yet.
+
+## Audit hardening (2026-12-19)
+
+- Each detected need receives a deterministic identity derived from its detector,
+  context, evidence references, description, and measurable target. Invention
+  identifiers include those need identities, preventing distinct evidence gaps
+  in one snapshot from collapsing into the same invention ID.
+- Evaluation rejects non-finite metrics (including NaN and infinities), invalid
+  win-rate/coverage ranges, and negative profit-factor or drawdown values.
+- Lifecycle reporting separates the latest lifecycle state from the original
+  decision disposition. A later CLOSED event carrying a verified closed-OOS
+  outcome must not erase the earlier ACCEPTED/REJECTED/BLOCKED/MISSED decision.
+  Rejected-opportunity diagnostics are attributed to that decision, while the
+  terminal state remains visible independently.
+- Outcome flags without a corresponding outcome value are invalid. An outcome
+  value is accepted only when both closed and OOS flags are explicitly true.
+
+These controls improve audit integrity; they do not establish that a method has
+predictive value or passed scientific validation.
