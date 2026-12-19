@@ -50,7 +50,7 @@ def test_runner_persists_results_and_only_sends_new_core_signals(tmp_path):
         result=run_once(settings,client=FakeClient(),store=store,
             sender=lambda message:(sent.append(message) or {"status":"sent"}))
     assert result["status"]=="COMPLETED"
-    assert result["result_count"]==8
+    assert result["result_count"]==15
     assert result["backtest_count"]==2
     assert result["delivery"]["status"]=="sent"
     assert len(sent)==1 and "ورود:" in sent[0] and "حدضرر:" in sent[0]
@@ -98,7 +98,37 @@ def test_usdjpy_research_uses_verified_three_decimal_closed_candles(tmp_path):
     assert client.requested==[("USDJPY","M15")]
     assert result["status"]=="COMPLETED"
     assert result["errors"]==[]
-    assert result["result_count"]==8
+    assert result["result_count"]==14
+
+
+def test_finalized_nightly_audit_is_delivered_even_without_new_signals(tmp_path):
+    settings=Settings(readonly_base_url="https://example.test",readonly_token="test-token",
+        database_path=str(tmp_path/"nightly.sqlite3"),dry_run=False,telegram_enabled=True,
+        signal_sink_enabled=False,symbols=("EURUSD",),timeframes=("M15",))
+    class EmptyClient:
+        def market_context(self):
+            return {"dxy":{"valid":False},"news":{"status":"unknown"}}
+        def candles(self,symbol,timeframe):
+            return {"candles":[],"source":"empty-verified-fixture"}
+    store=ResearchStore(settings.database_path)
+    sent=[]
+    with mock.patch("workspace_agent.runner.due_audit_day",return_value="2026-12-18"):
+        result=run_once(settings,client=EmptyClient(),store=store,
+            sender=lambda message:(sent.append(message) or {"status":"sent"}))
+    assert result["delivery"]["status"]=="sent"
+    assert sent and "DAILY_FOUR_FAMILY_AUDIT" in sent[0]
+    with store._connection() as db:
+        row=db.execute("SELECT status,run_id FROM daily_audit_runs WHERE audit_day='2026-12-18'").fetchone()
+    assert row==("COMPLETED",result["run_id"])
+    with store._connection() as db:
+        evolution=db.execute("SELECT result_json FROM engine_results WHERE run_id=? AND engine_id='AUTONOMOUS_RESEARCH_EVOLUTION_DIRECTOR'",(result["run_id"],)).fetchone()
+    assert evolution is not None
+    facts=__import__("json").loads(evolution[0])["facts"]
+    assert facts["autonomous_research_generation_enabled"] is True
+    assert facts["specialist_panel_count"] == 6
+    assert facts["specialist_panel"]["specialist_count"] == 6
+    assert facts["live_strategy_change_allowed"] is False
+    assert facts["specialist_panel"]["family_synthesis"]["FUTURE_TURNING_POINT"]["priority"] == "DATA_AND_LABEL_REPAIR_FIRST"
 
 
 def test_report_delivery_is_deduplicated_and_rate_limited(tmp_path):

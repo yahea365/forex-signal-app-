@@ -5,6 +5,13 @@ from .config import Settings
 from .backtest import evaluate_ema_baseline
 from .data_provider import EliaQuantReadOnlyClient, DataProviderError
 from .engines import run_engines
+from .market_intelligence import build_market_intelligence
+from .research_director import generate_research_hypotheses, select_methods
+from .daily_audit import build_daily_audit
+from .autonomous_evolution import build_autonomous_evolution_plan
+from .specialist_panel import run_specialist_panel
+from .daily_audit_schedule import due_audit_day
+from .tool_inventor import invent_research_tools, evaluate_invented_tools
 from .cards import build_workspace_cards
 from .report import build_report
 from .store import ResearchStore
@@ -88,6 +95,59 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
                 "facts":card["facts"],
                 "card":card,
             } for card in symbol_cards])
+        # Cross-symbol and multi-timeframe intelligence runs after the complete read-only snapshot is assembled.
+        intelligence_results = build_market_intelligence(bars_by_symbol, context)
+        all_results.extend(intelligence_results)
+        coverage = next((item.get("facts", {}) for item in intelligence_results
+                         if item.get("engine_id") == "MARKET_INTELLIGENCE_CONTEXT_COVERAGE"), {})
+        feed_gaps = list(coverage.get("external_feeds_not_connected") or [])
+        if coverage.get("dxy_status") != "AVAILABLE":
+            feed_gaps.append("DXY_VALIDATED_FEED")
+        observed_regimes = [
+            frame.get("regime")
+            for item in intelligence_results
+            if item.get("engine_id") == "MARKET_INTELLIGENCE_PRICE_ACTION"
+            for frame in (item.get("facts", {}).get("timeframes") or {}).values()
+            if frame.get("regime") in {"TRENDING", "RANGING", "TRANSITION"}
+        ]
+        regime_instability = "TRANSITION" in observed_regimes or len(set(observed_regimes)) > 1
+        research_hypotheses = generate_research_hypotheses({
+            "feed_gaps": feed_gaps,
+            "regime_instability": regime_instability,
+            "family": "ALL_FAMILIES",
+            "session": "UNKNOWN",
+            "regime": "MIXED_OR_UNKNOWN",
+        })
+        generated_research_tools = invent_research_tools(
+            family="ALL_FAMILIES",
+            context_gaps=feed_gaps,
+            regime="TRANSITION" if regime_instability else "MIXED_OR_UNKNOWN",
+        )
+        evaluated_research_tools = evaluate_invented_tools(generated_research_tools, intelligence_results)
+        method_selection = select_methods([], session=None, regime=None)
+        all_results.append({
+            "engine_id": "AUTONOMOUS_RESEARCH_DIRECTOR",
+            "symbol": "FX_UNIVERSE",
+            "horizon": "ALL",
+            "status": "AVAILABLE",
+            "evidence_state": "RESEARCH_ONLY",
+            "decision": "OBSERVE_AND_PROPOSE_ONLY",
+            "facts": {
+                "method_selection": method_selection,
+                "validated_candidate_registry_count": 0,
+                "candidate_registry_state": "NOT_YET_CONNECTED",
+                "research_hypotheses": research_hypotheses,
+                "generated_research_tools": generated_research_tools,
+                "generated_research_tool_count": len(generated_research_tools),
+                "evaluated_research_tool_values": evaluated_research_tools,
+                "evaluated_research_tool_value_count": sum(1 for item in evaluated_research_tools if item.get("value") is not None),
+                "regime_instability_observed": regime_instability,
+                "feed_gaps": sorted(set(feed_gaps)),
+                "session_state": "UNKNOWN_UNTIL_UTC_SESSION_CLASSIFIER_IS_VALIDATED",
+                "live_change_allowed": False,
+                "execution_enabled": False,
+            },
+        })
         store.save_engine_results(run_id,all_results)
         app_scan_result = None
         if settings.signal_sink_enabled:
@@ -160,6 +220,51 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
         for candidate_alert in candidate_alerts:
             candidate_alert["review"] = candidate_review_by_id.get(candidate_alert.get("signal_id"))
         signal_reviews.extend(candidate_reviews)
+        audit_timezone = os.getenv("WORKSPACE_AUDIT_TIMEZONE", "Europe/Berlin")
+        due_day = due_audit_day(timezone_name=audit_timezone, completed_days=store.completed_daily_audit_days())
+        daily_audit = build_daily_audit(
+            signal_reviews,
+            day=due_day,
+            timezone_name=audit_timezone,
+        ) if due_day else build_daily_audit(signal_reviews, timezone_name=audit_timezone)
+        nightly_finalized = False
+        if due_day and store.claim_daily_audit(due_day):
+            try:
+                store.complete_daily_audit(due_day, run_id, daily_audit)
+                nightly_finalized = True
+            except Exception:
+                store.fail_daily_audit(due_day)
+                raise
+        daily_audit["nightly_cutoff_due"] = due_day is not None
+        daily_audit["nightly_audit_persisted"] = nightly_finalized
+        daily_audit["nightly_cutoff_local_time"] = "22:30"
+        daily_audit_result = {
+            "engine_id": "DAILY_FOUR_FAMILY_AUDIT",
+            "symbol": "FX_UNIVERSE",
+            "horizon": "ALL",
+            "status": "AVAILABLE",
+            "evidence_state": "RESEARCH_ONLY",
+            "decision": "AUDIT_AND_PROPOSE_IMPROVEMENTS",
+            "facts": daily_audit,
+        }
+        all_results.append(daily_audit_result)
+        store.save_engine_results(run_id, [daily_audit_result])
+        if nightly_finalized:
+            evolution_plan = build_autonomous_evolution_plan(daily_audit)
+            specialist_panel = run_specialist_panel(daily_audit)
+            evolution_plan["specialist_panel"] = specialist_panel
+            evolution_plan["specialist_panel_count"] = specialist_panel["specialist_count"]
+            evolution_result = {
+                "engine_id": "AUTONOMOUS_RESEARCH_EVOLUTION_DIRECTOR",
+                "symbol": "FX_UNIVERSE",
+                "horizon": "ALL",
+                "status": "AVAILABLE",
+                "evidence_state": "RESEARCH_ONLY",
+                "decision": "GENERATE_AND_PRIORITIZE_FAMILY_RESEARCH_WITHOUT_LIVE_CHANGE",
+                "facts": evolution_plan,
+            }
+            all_results.append(evolution_result)
+            store.save_engine_results(run_id, [evolution_result])
         protection_alerts = reversal_alerts + candidate_alerts
         store.enqueue_protection_alerts(protection_alerts)
         pending_protection_alerts = store.pending_protection_alerts(limit=36)
@@ -226,7 +331,7 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
             delivery={"status":"dry_run","pending_signal_events":len(pending_signal_cards),"pending_protection_alerts":len(pending_protection_alerts)}
         elif not settings.telegram_enabled:
             delivery={"status":"disabled","pending_signal_events":len(pending_signal_cards),"pending_protection_alerts":len(pending_protection_alerts)}
-        elif not pending_signal_cards and not pending_protection_alerts:
+        elif not pending_signal_cards and not pending_protection_alerts and not nightly_finalized:
             delivery={"status":"no_new_signal","active_signals":active_signals}
         else:
             alert_blocks=[]

@@ -1,0 +1,185 @@
+# Isolated full research validation: four families, source QA, wave lab, autonomous evolution.
+name: Workspace Four-Family Research Lab
+concurrency:
+  group: workspace-four-family-research-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - research/workspace-four-family-lab-20261218
+    paths:
+      - "scripts/workspace_four_family_lab.py"
+      - "scripts/workspace_indicator_sweep.py"
+      - "scripts/workspace_robustness_gate.py"
+      - "scripts/workspace_history_quality_audit.py"
+      - "scripts/workspace_family_first_runner.py"
+      - "scripts/workspace_flat_bar_diagnostic.py"
+      - "scripts/workspace_fx_session_calendar.py"
+      - "scripts/workspace_flat_bar_sensitivity.py"
+      - "scripts/workspace_flat_bar_session_audit.py"
+      - "scripts/workspace_statistical_validation.py"
+      - "scripts/workspace_dukascopy_probe_audit.py"
+      - "scripts/workspace_signal_frequency_frontier.py"
+      - "workspace_agent/research_director.py"
+      - "workspace_agent/runner.py"
+      - "workspace_agent/report.py"
+      - "workspace_agent/daily_audit.py"
+      - "workspace_agent/daily_audit_schedule.py"
+      - "workspace_agent/tool_inventor.py"
+      - "workspace_agent/market_intelligence.py"
+      - "workspace_agent/market_formation.py"
+      - "workspace_agent/autonomous_evolution.py"
+      - "workspace_agent/specialist_panel.py"
+      - "tests/test_workspace_specialist_panel.py"
+      - "tests/test_workspace_autonomous_evolution.py"
+      - "scripts/workspace_market_formation_lab.py"
+      - "tests/test_workspace_market_formation.py"
+      - "tests/test_workspace_agent_market_intelligence.py"
+      - "tests/test_workspace_tool_inventor.py"
+      - "workspace_agent/store.py"
+      - "tests/test_workspace_daily_audit_schedule.py"
+      - "tests/test_workspace_daily_audit_persistence.py"
+      - "tests/test_workspace_daily_audit.py"
+      - "tests/test_workspace_agent_runner.py"
+      - "tests/test_workspace_research_director.py"
+      - "tests/test_workspace_signal_frequency_frontier.py"
+      - "tests/test_workspace_history_quality_audit.py"
+      - "tests/test_workspace_four_family_lab.py"
+      - "tests/test_workspace_indicator_sweep.py"
+      - "tests/test_workspace_robustness_gate.py"
+      - "tests/test_workspace_family_first_runner.py"
+      - "tests/test_workspace_flat_bar_diagnostic.py"
+      - "tests/test_workspace_fx_session_calendar.py"
+      - "tests/test_workspace_flat_bar_session_audit.py"
+      - "tests/test_workspace_statistical_validation.py"
+      - "tests/test_workspace_dukascopy_probe_audit.py"
+      - "history/**"
+      - ".github/workflows/workspace-four-family-research.yml"
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pytest for runner integration tests
+        run: python -m pip install pytest
+      - name: Compile isolated research code
+        run: python -m compileall -q scripts/workspace_four_family_lab.py scripts/workspace_indicator_sweep.py scripts/workspace_robustness_gate.py scripts/workspace_history_quality_audit.py scripts/workspace_family_first_runner.py scripts/workspace_flat_bar_diagnostic.py scripts/workspace_fx_session_calendar.py scripts/workspace_flat_bar_sensitivity.py scripts/workspace_flat_bar_session_audit.py scripts/workspace_statistical_validation.py tests/test_workspace_history_quality_audit.py tests/test_workspace_four_family_lab.py tests/test_workspace_indicator_sweep.py tests/test_workspace_robustness_gate.py tests/test_workspace_family_first_runner.py tests/test_workspace_flat_bar_diagnostic.py tests/test_workspace_fx_session_calendar.py tests/test_workspace_flat_bar_session_audit.py tests/test_workspace_statistical_validation.py tests/test_workspace_dukascopy_probe_audit.py scripts/workspace_signal_frequency_frontier.py tests/test_workspace_signal_frequency_frontier.py workspace_agent/research_director.py tests/test_workspace_research_director.py workspace_agent/runner.py workspace_agent/report.py workspace_agent/daily_audit.py workspace_agent/daily_audit_schedule.py workspace_agent/tool_inventor.py workspace_agent/market_intelligence.py workspace_agent/market_formation.py workspace_agent/autonomous_evolution.py workspace_agent/specialist_panel.py scripts/workspace_market_formation_lab.py tests/test_workspace_market_formation.py tests/test_workspace_autonomous_evolution.py tests/test_workspace_specialist_panel.py workspace_agent/store.py tests/test_workspace_agent_market_intelligence.py tests/test_workspace_tool_inventor.py tests/test_workspace_daily_audit.py tests/test_workspace_daily_audit_schedule.py tests/test_workspace_daily_audit_persistence.py tests/test_workspace_agent_runner.py
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -p "test_workspace_four_family_lab.py" -v && python -m unittest discover -s tests -p "test_workspace_indicator_sweep.py" -v && python -m unittest discover -s tests -p "test_workspace_robustness_gate.py" -v && python -m unittest discover -s tests -p "test_workspace_history_quality_audit.py" -v && python -m unittest discover -s tests -p "test_workspace_family_first_runner.py" -v && python -m unittest discover -s tests -p "test_workspace_flat_bar_diagnostic.py" -v && python -m unittest discover -s tests -p "test_workspace_fx_session_calendar.py" -v && python -m unittest discover -s tests -p "test_workspace_flat_bar_session_audit.py" -v && python -m unittest discover -s tests -p "test_workspace_statistical_validation.py" -v && python -m unittest discover -s tests -p "test_workspace_dukascopy_probe_audit.py" -v && python -m unittest discover -s tests -p "test_workspace_signal_frequency_frontier.py" -v && python -m unittest discover -s tests -p "test_workspace_research_director.py" -v && python -m unittest discover -s tests -p "test_workspace_daily_audit.py" -v && python -m unittest discover -s tests -p "test_workspace_daily_audit_schedule.py" -v && python -m unittest discover -s tests -p "test_workspace_daily_audit_persistence.py" -v && python -m unittest discover -s tests -p "test_workspace_tool_inventor.py" -v && python -m unittest discover -s tests -p "test_workspace_agent_market_intelligence.py" -v && python -m unittest discover -s tests -p "test_workspace_market_formation.py" -v && python -m unittest discover -s tests -p "test_workspace_autonomous_evolution.py" -v && python -m unittest discover -s tests -p "test_workspace_specialist_panel.py" -v && python -m pytest -q tests/test_workspace_agent_runner.py
+      - name: Audit raw paired history quality
+        run: python scripts/workspace_history_quality_audit.py
+      - name: Diagnose paired flat bars by UTC hour and side agreement
+        run: python scripts/workspace_flat_bar_diagnostic.py
+      - name: Compare flat-bar exclusion and retention across four families
+        run: python scripts/workspace_flat_bar_sensitivity.py
+      - name: Classify flat bid and ask bars by weekly session
+        run: python scripts/workspace_flat_bar_session_audit.py
+      - name: Run baseline historical experiments
+        run: python scripts/workspace_four_family_lab.py
+      - name: Run expanded indicator and price-action sweep
+        run: python scripts/workspace_indicator_sweep.py
+      - name: Run fold-level statistical and multiple-testing validation
+        run: python scripts/workspace_statistical_validation.py
+      - name: Apply conservative cross-cost robustness gate
+        run: python scripts/workspace_robustness_gate.py
+      - name: Measure signal-frequency versus quality frontier
+        run: python scripts/workspace_signal_frequency_frontier.py
+      - name: Upload research evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: WORKSPACE_FOUR_FAMILY_INDICATOR_SWEEP
+          path: |
+            research-artifacts/four_family_research_report.json
+            research-artifacts/indicator_sweep_report.json
+            research-artifacts/robustness_gate_report.json
+            research-artifacts/raw_history_quality_audit.json
+            research-artifacts/flat_bar_diagnostic.json
+            research-artifacts/flat_bar_sensitivity.json
+            research-artifacts/flat_bar_session_audit.json
+            research-artifacts/statistical_validation_report.json
+            research-artifacts/signal_frequency_frontier.json
+          if-no-files-found: error
+          retention-days: 30
+
+  family-research-parallel:
+    name: Research ${{ matrix.family }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        family: [SCALP, SWING, MULTI_DAY, FUTURE_TURNING_POINT]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run isolated family research worker
+        run: python scripts/workspace_family_first_runner.py --family "${{ matrix.family }}"
+      - name: Upload family-specific research evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: WORKSPACE_FAMILY_${{ matrix.family }}
+          path: research-artifacts/family_*.json
+          if-no-files-found: error
+          retention-days: 30
+  dukascopy-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test source audit parser
+        run: python -m unittest discover -s tests -p "test_workspace_dukascopy_probe_audit.py" -v
+      - name: Install pinned public-data downloader
+        run: npm install --global dukascopy-node@1.52.0
+      - name: Download multiweek M1 bid and ask history for scalp research
+        env:
+          PROBE_DATE: "2026-10-01"
+          PROBE_TO: "2026-12-01"
+        run: |
+          mkdir -p ./dukascopy-probe
+          for symbol in eurusd gbpusd usdjpy; do
+            for side in bid ask; do
+              dukascopy-node -i "$symbol" -from "$PROBE_DATE" -to "$PROBE_TO" -t m1 -f csv -v -p "$side" --directory ./dukascopy-probe --retries 3 --retry-on-empty --no-fail-after-retries --batch-pause 2000
+            done
+          done
+      - name: Audit timestamps, OHLC, flat bars, volume and bid-ask spread
+        run: python scripts/workspace_dukascopy_probe_audit.py ./dukascopy-probe
+      - name: Test M5 scalp frequency accounting
+        run: python -m unittest discover -s tests -p "test_workspace_m5_scalp_frequency_sweep.py" -v
+      - name: Run exploratory M5 scalp frequency and cost sweep
+        env:
+          PROBE_DATE: "2026-10-01"
+          PROBE_TO: "2026-12-01"
+        run: python scripts/workspace_m5_scalp_frequency_sweep.py ./dukascopy-probe
+      - name: Run market formation and wave exhaustion event study
+        run: python scripts/workspace_market_formation_lab.py ./dukascopy-probe
+      - name: Upload immutable multiweek source sample and audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: WORKSPACE_DUKASCOPY_M1_MULTIWEEK_PROBE
+          path: |
+            dukascopy-probe/
+            research-artifacts/market_formation_wave_intelligence_report.json
+          if-no-files-found: warn
+          retention-days: 14

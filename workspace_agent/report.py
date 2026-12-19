@@ -20,9 +20,27 @@ def build_report(run_id: int, results: list[dict], context: dict | None=None, ba
                 summary=f"DXY={facts.get('value')} valid={facts.get('valid')} (context only)"
             elif item["engine_id"]=="CONTEXT_NEWS_MACRO":
                 summary=f"HIGH_news={facts.get('high_impact_news_count',0)} HIGH_macro={facts.get('high_impact_indicator_count',0)} (context only)"
+            elif item["engine_id"]=="AUTONOMOUS_RESEARCH_DIRECTOR":
+                hypotheses=facts.get("research_hypotheses") if isinstance(facts.get("research_hypotheses"),list) else []
+                summary=f"روش‌های تأییدشده={facts.get('validated_candidate_registry_count',0)} · ابزارهای ساخته‌شده={facts.get('generated_research_tool_count',0)} · مقادیر محاسبه‌شده={facts.get('evaluated_research_tool_value_count',0)} · فرضیه‌های تازه={len(hypotheses)} · فعال‌سازی زنده غیرفعال"
+            elif item["engine_id"]=="DAILY_FOUR_FAMILY_AUDIT":
+                summary=f"تاریخ={facts.get('audit_day')} · سیگنال‌های بررسی‌شده={facts.get('signals_audited',0)} · سشن‌های بررسی‌شده={len(facts.get('session_reports') or {})} · پیشنهادهای پژوهشی={len(facts.get('proposals') or [])} · بدون تغییر زنده"
             else:
                 summary=f"status={item['status']}"
             lines.append(f"- {item['engine_id']}: {summary} [{item['evidence_state']}]")
+    intelligence = [x for x in results if str(x.get("engine_id", "")).startswith("MARKET_INTELLIGENCE_")]
+    if intelligence:
+        lines.append("\nهوش بازار چندتایم‌فریمی (تشخیصی؛ بدون رأی معاملاتی):")
+        for item in intelligence:
+            facts = item.get("facts") if isinstance(item.get("facts"), dict) else {}
+            if item.get("engine_id") == "MARKET_INTELLIGENCE_PRICE_ACTION":
+                lines.append(f"- {item.get('symbol')}: پوشش={','.join(facts.get('available_timeframes', [])) or 'ناموجود'} · هم‌جهتی={facts.get('multi_timeframe_alignment', 'UNKNOWN')}")
+            elif item.get("engine_id") == "MARKET_INTELLIGENCE_CROSS_ASSET":
+                lines.append(f"- همبستگی بین‌ارزی {item.get('horizon')}: نمادها={','.join(facts.get('symbols', []))} · فقط زمان‌های مشترک")
+            elif item.get("engine_id") == "MARKET_INTELLIGENCE_CONTEXT_COVERAGE":
+                lines.append(f"- DXY={facts.get('dxy_status')} · اخبار HIGH={facts.get('high_impact_news_count', 0)} · شاخص HIGH={facts.get('high_impact_macro_count', 0)}")
+                lines.append("- فیدهای متصل‌نشده صفر فرض نمی‌شوند؛ تا دریافت منبع معتبر UNKNOWN می‌مانند.")
+
     if context:
         dxy=context.get("dxy") if isinstance(context.get("dxy"),dict) else {}
         news=context.get("news") if isinstance(context.get("news"),dict) else {}
