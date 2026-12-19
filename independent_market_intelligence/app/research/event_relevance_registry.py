@@ -53,7 +53,7 @@ class SQLiteEventRelevanceRegistry:
                  registered_at: str | datetime) -> str:
         if not isinstance(profile, InstrumentEventRelevanceProfile):
             raise ValueError("EVENT_RELEVANCE_PROFILE_TYPE_INVALID")
-        profile.validate()
+        profile.validate(require_approval=True)
         timestamp = _utc(registered_at).isoformat()
         payload = asdict(profile)
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"),
@@ -86,7 +86,7 @@ class SQLiteEventRelevanceRegistry:
             for key in ("relevant_currencies", "impact_levels", "event_categories"):
                 data[key] = tuple(data.get(key, ()))
             profile = InstrumentEventRelevanceProfile(**data)
-            profile.validate()
+            profile.validate(require_approval=True)
             if profile.profile_id != row["profile_id"]:
                 raise ValueError("EVENT_RELEVANCE_PROFILE_ID_MISMATCH")
             result.append(profile)
