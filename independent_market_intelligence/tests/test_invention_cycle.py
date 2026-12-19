@@ -186,7 +186,7 @@ def test_evaluator_requires_all_scientific_and_oos_gates_and_never_promotes():
         ],
         "holdout_costed_pairs": costed_pairs([
             {"timestamp": f"2026-01-{8 + i // 24:02d}T{i % 24:02d}:00:00Z",
-             "candidate_net_bps": 4.0 + (0.5 if i % 2 else -0.5), "baseline_net_bps": 1.0}
+             "candidate_net_bps": 5.5 if i % 5 else -2.0, "baseline_net_bps": 1.0}
             for i in range(150)], "holdout"),
         "holdout_bootstrap": {"block_length": 5, "bootstrap_samples": 1200, "seed": 8},
         "baseline_paired_outcomes": [
