@@ -182,3 +182,55 @@ def test_evaluator_fails_closed_on_non_finite_or_out_of_range_metrics():
     assert "NON_FINITE_METRIC_VALUE" in result.reason_codes
     assert "METRIC_OUT_OF_RANGE" in result.reason_codes
     assert result.production_promotion is False
+
+
+def test_evaluator_requires_computed_paired_baseline_not_a_boolean_claim():
+    inv = InventionComposer().compose(
+        ScientificGapDetector().detect(context(), evidence()), components(), "base", "pre"
+    )[0]
+    supplied = {
+        "gates": {gate: True for gate in InventionEvaluator.REQUIRED_GATES},
+        "sample_size": 150, "closed_outcomes_only": True, "preregistered": True,
+        "net_of_all_costs": True, "multiple_testing_adjusted": True,
+        "independent_holdout": True,
+        "temporal_evidence_manifest": {
+            "snapshot_time": "2026-12-19T10:00:00Z",
+            "records": [{"evidence_id": "bars-1", "source_id": "market-feed-v1",
+                         "observed_at": "2026-12-19T09:59:00Z"}],
+        },
+        "metrics": {"net_expectancy_bps": 2, "profit_factor": 1.2,
+                    "win_rate": .58, "coverage": .4, "drawdown": .1},
+    }
+    result = InventionEvaluator().evaluate(inv, supplied)
+    assert result.status == InventionStatus.REJECTED
+    assert "BASELINE_COMPARISON_INVALID:PAIRED_BASELINE_EVIDENCE_MISSING" in result.reason_codes
+    assert result.gates["baseline_comparison"] is False
+
+
+def test_evaluator_rejects_candidate_without_positive_bootstrap_baseline_edge():
+    inv = InventionComposer().compose(
+        ScientificGapDetector().detect(context(), evidence()), components(), "base", "pre"
+    )[0]
+    supplied = {
+        "gates": {gate: True for gate in InventionEvaluator.REQUIRED_GATES},
+        "sample_size": 150, "closed_outcomes_only": True, "preregistered": True,
+        "net_of_all_costs": True, "multiple_testing_adjusted": True,
+        "independent_holdout": True,
+        "temporal_evidence_manifest": {
+            "snapshot_time": "2026-12-19T10:00:00Z",
+            "records": [{"evidence_id": "bars-1", "source_id": "market-feed-v1",
+                         "observed_at": "2026-12-19T09:59:00Z"}],
+        },
+        "baseline_paired_outcomes": [
+            {"timestamp": f"2026-01-{1 + i // 24:02d}T{i % 24:02d}:00:00Z",
+             "candidate_net_bps": 1.0, "baseline_net_bps": 2.0}
+            for i in range(150)
+        ],
+        "baseline_bootstrap": {"block_length": 5, "bootstrap_samples": 1200},
+        "metrics": {"net_expectancy_bps": 2, "profit_factor": 1.2,
+                    "win_rate": .58, "coverage": .4, "drawdown": .1},
+    }
+    result = InventionEvaluator().evaluate(inv, supplied)
+    assert result.status == InventionStatus.REJECTED
+    assert "BASELINE_NET_EDGE_NOT_CONFIRMED" in result.reason_codes
+    assert result.gates["baseline_comparison"] is False
