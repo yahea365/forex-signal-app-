@@ -6,6 +6,7 @@ from app.research.adaptive_market_intelligence import (
     EconomicEvent, FamilyPolicy, MarketContext, SpecialistAssessment, ToolProfile,
     SQLiteToolOutcomeMemory, SQLiteToolRegistry,
     required_specialist_contracts, run_market_intelligence_cycle,
+    bind_session_calendar_snapshot,
 )
 
 
@@ -343,6 +344,21 @@ def test_full_market_cycle_runs_six_specialists_for_each_of_four_families():
             "session_liquidity_score": .9, "candle_alignment_score": .95,
             "minutes_since_session_open": 60, "minutes_to_session_close": 120},
     }
+    from app.research.market_calendar import DSTSafeSessionCalendar, SessionSchedule
+    schedule = SessionSchedule("LONDON", "Europe/London", (0,1,2,3,4),
+        "08:00", "17:00", "calendar-feed", "v1")
+    ctx = MarketContext("2026-12-21T08:30:00Z", "EURUSD", "OFF_HOURS",
+        "TRENDING", "NORMAL",
+        (CandleWindow("M5", "2026-12-21T08:25:00Z",
+                      "2026-12-21T08:35:00Z", "exchange-calendar-v1"),),
+        (), "macro-1", "cross-1", "liq-1")
+    snapshot = DSTSafeSessionCalendar().classify(ctx.as_of, [schedule])
+    ctx = bind_session_calendar_snapshot(ctx, snapshot)
+    features["session_calendar"].update({
+        "calendar_snapshot_id": snapshot.snapshot_id,
+        "calendar_source_ids": list(snapshot.source_ids),
+        "session": snapshot.session,
+    })
     evidence = [specialist_evidence(ctx, family, role, features[role], family)
                 for family in ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
                 for role in required_specialist_contracts()]
@@ -553,3 +569,49 @@ def test_event_actual_cannot_be_observed_before_scheduled_release():
 def _aware_for_test(value):
     from datetime import datetime
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+
+def test_full_market_cycle_requires_schedule_derived_session_snapshot():
+    ctx = context()
+    features = {
+        "price_structure": {"closes": [1.1, 1.1001, 1.1002, 1.1003, 1.1004],
+            "highs": [1.1001, 1.1002, 1.1003, 1.1004, 1.1005],
+            "lows": [1.0999, 1.1, 1.1001, 1.1002, 1.1003]},
+        "volatility_liquidity": {"atr_bps": 12, "spread_bps": 1,
+            "realized_vol_bps": 10, "liquidity_score": .9, "volume_zscore": .4},
+        "macro_indices": {"currency_strength": {"EUR": 10, "USD": -10},
+            "rate_differential_bps": 100, "normalization_bps": 10},
+        "news_events": {"calendar_complete": True,
+            "surprise_z_by_currency": {}, "event_impact": "LOW",
+            "release_uncertainty": .1},
+        "cross_asset": {"confirmation_scores": {"DXY": .8, "EURGBP": .7}},
+        "session_calendar": {"calendar_verified": True,
+            "session_liquidity_score": .9, "candle_alignment_score": .9,
+            "minutes_since_session_open": 10, "minutes_to_session_close": 100},
+    }
+    evidence = [specialist_evidence(ctx, family, role, features[role], family)
+        for family in ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
+        for role in required_specialist_contracts()]
+    try:
+        run_market_intelligence_cycle(ctx, evidence, [])
+    except ValueError as exc:
+        assert "SESSION_CALENDAR_SNAPSHOT_REQUIRED_FOR_FULL_CYCLE" in str(exc)
+    else:
+        raise AssertionError("full cycle must require verified schedule snapshot")
+
+
+def test_session_agent_rejects_mismatched_calendar_snapshot_id():
+    from app.research.adaptive_market_intelligence import SpecialistAgentSuite
+    from app.research.market_calendar import DSTSafeSessionCalendar, SessionSchedule
+    ctx = context()
+    schedule = SessionSchedule("LONDON", "Europe/London", (0,1,2,3,4),
+        "08:00", "17:00", "calendar-feed", "v1")
+    snapshot = DSTSafeSessionCalendar().classify("2026-12-21T08:00:00Z", [schedule])
+    # Context timestamp is deliberately different; binding must fail before use.
+    try:
+        bind_session_calendar_snapshot(ctx, snapshot)
+    except ValueError as exc:
+        assert "SESSION_CALENDAR_AS_OF_MISMATCH" in str(exc)
+    else:
+        raise AssertionError("calendar timestamp mismatch must fail")
