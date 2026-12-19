@@ -126,3 +126,42 @@ def test_full_cycle_reports_shadow_only_and_no_trading():
     assert result["production_promotion_enabled"] is False
     assert result["signal_delivery_enabled"] is False
     assert result["trade_execution_enabled"] is False
+
+
+def test_need_and_invention_ids_distinguish_separate_evidence_gaps():
+    c = context()
+    e = evidence()
+    e["unresolved_scientific_gaps"].append({
+        "description": "Unmodeled volatility interaction",
+        "severity": .6,
+        "target": "improve calibrated probability",
+    })
+    needs = ScientificGapDetector().detect(c, e)
+    assert len(needs) == 2
+    assert len({need.need_id for need in needs}) == 2
+    first = InventionComposer().compose([needs[0]], components(), "base", "pre")
+    second = InventionComposer().compose([needs[1]], components(), "base", "pre")
+    assert {item.invention_id for item in first}.isdisjoint(
+        {item.invention_id for item in second}
+    )
+
+
+def test_evaluator_fails_closed_on_non_finite_or_out_of_range_metrics():
+    inv = InventionComposer().compose(
+        ScientificGapDetector().detect(context(), evidence()), components(), "base", "pre"
+    )[0]
+    result = InventionEvaluator().evaluate(inv, {
+        "gates": {gate: True for gate in InventionEvaluator.REQUIRED_GATES},
+        "sample_size": 150,
+        "closed_outcomes_only": True,
+        "preregistered": True,
+        "net_of_all_costs": True,
+        "multiple_testing_adjusted": True,
+        "independent_holdout": True,
+        "metrics": {"net_expectancy_bps": float("nan"), "profit_factor": 1.2,
+                    "win_rate": 1.4, "coverage": .4, "drawdown": .1},
+    })
+    assert result.status == InventionStatus.REJECTED
+    assert "NON_FINITE_METRIC_VALUE" in result.reason_codes
+    assert "METRIC_OUT_OF_RANGE" in result.reason_codes
+    assert result.production_promotion is False
