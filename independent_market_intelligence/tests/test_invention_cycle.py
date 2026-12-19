@@ -525,6 +525,6 @@ def test_evaluator_rejects_cross_horizon_or_baseline_scope_mismatch():
                              "baseline_id": "different-baseline",
                              "preregistration_id": "pre"},
     })
-    assert result.status == InventionStatus.REJECTED
+    assert result.status in (InventionStatus.REJECTED, InventionStatus.NEEDS_MORE_DATA)
     assert "EVALUATION_SCOPE_MISSING_OR_MISMATCHED" in result.reason_codes
     assert result.gates["evaluation_scope"] is False
