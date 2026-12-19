@@ -64,3 +64,22 @@ def test_lifecycle_requires_source_provenance_and_known_state():
     with pytest.raises(ValueError):
         store.append(invalid_state)
     db.close()
+
+
+def test_closed_outcome_keeps_original_rejected_disposition_for_missed_opportunity_audit():
+    db = sqlite3.connect(":memory:")
+    db.row_factory = sqlite3.Row
+    store = OpportunityLifecycleStore(db)
+    rejected = make_event("e1", "REJECTED", reason="LOW_SCORE")
+    closed = make_event("e2", "CLOSED", outcome=14.0, oos=True, closed=True)
+    closed = LifecycleEvent(**{**closed.__dict__, "event_time": "2026-12-19T11:00:00Z"})
+    assert store.append(rejected)
+    assert store.append(closed)
+
+    report = store.report()
+    assert report["latest_state_counts"] == {"CLOSED": 1}
+    assert report["rejected_or_missed_closed_oos_n"] == 1
+    assert report["rejected_or_missed_mean_oos_bps"] == 14.0
+    assert report["accepted_closed_oos_n"] == 0
+    assert report["reason_counts"] == {"LOW_SCORE": 1}
+    db.close()
