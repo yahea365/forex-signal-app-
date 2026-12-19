@@ -8,12 +8,15 @@ from __future__ import annotations
 import json
 import sqlite3
 from dataclasses import dataclass
-from typing import Iterable
 
 
 FAMILIES = ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
 STATES = ("PROPOSED", "ACCEPTED", "REJECTED", "WATCHLIST", "BLOCKED",
           "EXPIRED", "MISSED", "WEAK_ACCEPTED", "CLOSED")
+REJECTED_STATES = ("REJECTED", "BLOCKED", "EXPIRED", "MISSED")
+ACCEPTED_STATES = ("ACCEPTED", "WEAK_ACCEPTED")
+DECISION_STATES = ("PROPOSED", *ACCEPTED_STATES, "REJECTED", "WATCHLIST",
+                   "BLOCKED", "EXPIRED", "MISSED")
 
 
 @dataclass(frozen=True)
@@ -49,6 +52,8 @@ class LifecycleEvent:
             raise ValueError("Lifecycle event missing context, identity, reason or provenance")
         if self.outcome_bps is not None and not (self.outcome_is_oos and self.outcome_closed):
             raise ValueError("Outcome metrics require explicitly closed OOS evidence")
+        if self.outcome_bps is None and (self.outcome_is_oos or self.outcome_closed):
+            raise ValueError("Outcome flags cannot be set without an outcome value")
 
 
 class OpportunityLifecycleStore:
@@ -65,6 +70,7 @@ class OpportunityLifecycleStore:
             outcome_bps REAL, outcome_is_oos INTEGER NOT NULL, outcome_closed INTEGER NOT NULL
         )""")
         self.db.execute("CREATE INDEX IF NOT EXISTS idx_lifecycle_context ON opportunity_lifecycle(family,symbol,session,regime,news_state,timeframe)")
+        self.db.execute("CREATE INDEX IF NOT EXISTS idx_lifecycle_opportunity_time ON opportunity_lifecycle(opportunity_id,event_time,event_id)")
         self.db.commit()
 
     def append(self, event: LifecycleEvent) -> bool:
@@ -91,32 +97,49 @@ class OpportunityLifecycleStore:
         params = tuple(value for value in filters.values() if value is not None)
         query = "SELECT * FROM opportunity_lifecycle" + ((" WHERE " + where) if where else "")
         rows = [dict(row) for row in self.db.execute(query, params).fetchall()]
-        # Keep all lifecycle events for traceability; current state is latest timestamp/event id.
-        latest: dict[str, dict] = {}
+
+        # A CLOSED event records the measured outcome, not the original decision.
+        # Keep those two concepts separate so rejected opportunities remain auditable.
+        histories: dict[str, list[dict]] = {}
         for row in rows:
-            previous = latest.get(row["opportunity_id"])
-            if previous is None or (row["event_time"], row["event_id"]) > (previous["event_time"], previous["event_id"]):
-                latest[row["opportunity_id"]] = row
+            histories.setdefault(row["opportunity_id"], []).append(row)
+        latest: dict[str, dict] = {}
+        dispositions: dict[str, dict] = {}
+        outcomes: dict[str, dict] = {}
+        for opportunity_id, history in histories.items():
+            ordered = sorted(history, key=lambda row: (row["event_time"], row["event_id"]))
+            latest[opportunity_id] = ordered[-1]
+            decisions = [row for row in ordered if row["state"] in DECISION_STATES]
+            if decisions:
+                dispositions[opportunity_id] = decisions[-1]
+            scored = [row for row in ordered if row["outcome_bps"] is not None
+                      and row["outcome_is_oos"] and row["outcome_closed"]]
+            if scored:
+                outcomes[opportunity_id] = scored[-1]
+
         counts: dict[str, int] = {}
         reason_counts: dict[str, int] = {}
         context_counts: dict[str, dict[str, int]] = {}
         for row in latest.values():
             counts[row["state"]] = counts.get(row["state"], 0) + 1
-            if row["state"] in ("REJECTED", "BLOCKED", "EXPIRED"):
+        for row in dispositions.values():
+            if row["state"] in REJECTED_STATES:
                 reason_counts[row["reason_code"]] = reason_counts.get(row["reason_code"], 0) + 1
             key = "|".join((row["family"], row["symbol"], row["session"],
                             row["regime"], row["news_state"], row["timeframe"]))
             context_counts.setdefault(key, {})
             context_counts[key][row["state"]] = context_counts[key].get(row["state"], 0) + 1
-        scored = [row for row in latest.values()
-                  if row["outcome_bps"] is not None and row["outcome_is_oos"] and row["outcome_closed"]]
-        rejected = [row for row in scored if row["state"] in ("REJECTED", "BLOCKED", "EXPIRED", "MISSED")]
-        accepted = [row for row in scored if row["state"] in ("ACCEPTED", "WEAK_ACCEPTED")]
+
+        scored_ids = set(outcomes).intersection(dispositions)
+        rejected = [outcomes[key] for key in scored_ids
+                    if dispositions[key]["state"] in REJECTED_STATES]
+        accepted = [outcomes[key] for key in scored_ids
+                    if dispositions[key]["state"] in ACCEPTED_STATES]
         return {
             "event_count": len(rows), "unique_opportunities": len(latest),
             "latest_state_counts": counts, "reason_counts": reason_counts,
             "context_counts": context_counts,
-            "closed_oos_scored_n": len(scored),
+            "closed_oos_scored_n": len(scored_ids),
             "rejected_or_missed_closed_oos_n": len(rejected),
             "rejected_or_missed_mean_oos_bps": (sum(r["outcome_bps"] for r in rejected)/len(rejected) if rejected else None),
             "accepted_closed_oos_n": len(accepted),
