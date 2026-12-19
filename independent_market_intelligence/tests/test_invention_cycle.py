@@ -1,6 +1,7 @@
 import hashlib
 import json
-\nfrom app.research.invention_cycle import (
+
+from app.research.invention_cycle import (
     Component, InventionComposer, InventionEvaluator, InventionStatus,
     MarketBehaviorGapDetector, NeedType, PerformanceGapDetector,
     ResearchContext, ScientificGapDetector, run_invention_cycle, _audit_gate_evidence,
