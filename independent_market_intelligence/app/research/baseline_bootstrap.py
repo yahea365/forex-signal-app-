@@ -101,6 +101,8 @@ def compare_against_baseline(
     p_value = min(1.0, (extreme + 1) / (bootstrap_samples + 1))
     return {
         "n": n,
+        "window_start_utc": times[0].isoformat(),
+        "window_end_utc": times[-1].isoformat(),
         "candidate_mean_net_bps": sum(candidate) / n,
         "baseline_mean_net_bps": sum(baseline) / n,
         "mean_paired_net_edge_bps": observed,
