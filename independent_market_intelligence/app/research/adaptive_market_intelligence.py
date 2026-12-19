@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 from hashlib import sha256
+import json
 from math import isfinite
 from typing import Any, Mapping, Sequence
 
@@ -180,6 +181,7 @@ class ToolProfile:
     approval_artifact_sha256: str = ""
     approval_evaluator_id: str = ""
     approved_at: str = ""
+    approval_artifact: Mapping[str, Any] = field(default_factory=dict)
 
     def validate(self) -> None:
         _nonempty(self.tool_id, "TOOL_ID_MISSING")
@@ -209,6 +211,24 @@ class ToolProfile:
             if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest.lower()):
                 raise ValueError("TOOL_APPROVAL_ARTIFACT_HASH_INVALID")
             _aware(self.approved_at, "TOOL_APPROVED_AT")
+            if not isinstance(self.approval_artifact, Mapping) or not self.approval_artifact:
+                raise ValueError("TOOL_APPROVAL_ARTIFACT_PAYLOAD_MISSING")
+            try:
+                canonical = json.dumps(self.approval_artifact, sort_keys=True,
+                                       separators=(",", ":"), allow_nan=False)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("TOOL_APPROVAL_ARTIFACT_NOT_CANONICAL_JSON") from exc
+            if sha256(canonical.encode("utf-8")).hexdigest() != digest:
+                raise ValueError("TOOL_APPROVAL_ARTIFACT_HASH_MISMATCH")
+            expected = {
+                "tool_id": self.tool_id, "version": self.version,
+                "family": self.family, "sessions": list(self.sessions),
+                "event_states": list(self.event_states), "regimes": list(self.regimes),
+                "evidence_bundle_id": self.evidence_bundle_id, "result": "PASS",
+            }
+            if any(self.approval_artifact.get(key) != value
+                   for key, value in expected.items()):
+                raise ValueError("TOOL_APPROVAL_ARTIFACT_SCOPE_MISMATCH")
 
     def eligible_for(self, context: MarketContext) -> bool:
         self.validate()
