@@ -98,6 +98,12 @@ def test_evaluator_requires_all_scientific_and_oos_gates_and_never_promotes():
                          "observed_at": "2026-12-19T09:59:00Z"}],
         },
         "multiple_testing_adjusted": True, "independent_holdout": True,
+        "baseline_paired_outcomes": [
+            {"timestamp": f"2026-01-{1 + i // 24:02d}T{i % 24:02d}:00:00Z",
+             "candidate_net_bps": 4.0, "baseline_net_bps": 1.0}
+            for i in range(150)
+        ],
+        "baseline_bootstrap": {"block_length": 5, "bootstrap_samples": 1200, "seed": 7},
         "metrics": {"net_expectancy_bps": 2, "profit_factor": 1.2,
                     "win_rate": .58, "coverage": .4, "drawdown": .1},
     })
