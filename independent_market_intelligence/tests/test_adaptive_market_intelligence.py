@@ -632,3 +632,48 @@ def test_session_agent_rejects_mismatched_calendar_snapshot_id():
         assert "SESSION_CALENDAR_AS_OF_MISMATCH" in str(exc)
     else:
         raise AssertionError("calendar timestamp mismatch must fail")
+
+
+
+def test_adaptive_tool_gap_runs_persisted_event_scoped_invention_cycles():
+    import sqlite3
+    from app.research.adaptive_market_intelligence import run_adaptive_invention_pipeline
+    from app.research.invention_cycle import Component
+    from app.research.invention_registry import InventionRegistry
+    ctx = context(event_state="RELEASE")
+    result = CentralDecisionEngineer().decide(ctx, specialists(), [])
+    db = sqlite3.connect(":memory:")
+    registry = InventionRegistry(db)
+    components = [
+        Component("atr", "indicator", "1", "ATR measures range", "ohlc", "atr"),
+        Component("entropy", "science", "1", "Entropy measures uncertainty",
+                  "returns", "entropy"),
+    ]
+    preregistrations = {
+        request.request_id: {
+            "baseline_id": f"baseline-{request.family}-{request.session}-{request.event_state}",
+            "preregistration_id": f"prereg-{request.request_id}",
+        } for request in result.invention_requests
+    }
+    pipeline = run_adaptive_invention_pipeline(
+        result, components, preregistrations, registry)
+    assert pipeline["requests_processed"] == 4
+    assert all(row["candidate_inventions_count"] > 0 for row in pipeline["results"])
+    assert all(row["event_state"] == "RELEASE" for row in pipeline["results"])
+    assert all(row["production_promotion_enabled"] is False for row in pipeline["results"])
+    assert registry.counts()["inventions"] > 0
+    db.close()
+
+
+def test_adaptive_invention_pipeline_waits_for_explicit_preregistration():
+    import sqlite3
+    from app.research.adaptive_market_intelligence import run_adaptive_invention_pipeline
+    from app.research.invention_registry import InventionRegistry
+    result = CentralDecisionEngineer().decide(context(), specialists(), [])
+    db = sqlite3.connect(":memory:")
+    registry = InventionRegistry(db)
+    pipeline = run_adaptive_invention_pipeline(result, [], {}, registry)
+    assert all(row["status"] == "AWAITING_PREREGISTRATION"
+               for row in pipeline["results"])
+    assert registry.counts()["inventions"] == 0
+    db.close()
