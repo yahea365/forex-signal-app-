@@ -151,7 +151,7 @@ class MarketContext:
             raise ValueError("SESSION_CALENDAR_SNAPSHOT_PROVENANCE_INCOMPLETE")
         if bool(self.event_calendar_snapshot_id) != bool(self.event_calendar_source_ids):
             raise ValueError("EVENT_CALENDAR_SNAPSHOT_PROVENANCE_INCOMPLETE")
-        if bool(self.event_ledger_snapshot_id) != bool(self.event_revision_ids):
+        if self.event_revision_ids and not self.event_ledger_snapshot_id:
             raise ValueError("EVENT_LEDGER_SNAPSHOT_PROVENANCE_INCOMPLETE")
         if not self.candles:
             raise ValueError("CANDLE_CALENDAR_EVIDENCE_MISSING")
