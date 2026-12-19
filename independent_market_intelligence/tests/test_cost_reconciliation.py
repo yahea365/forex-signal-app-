@@ -11,7 +11,7 @@ def leg(trade_id, *, gross=10, spread=1, commission=.5, slippage=.5,
         "gross_return_bps": gross, "spread_cost_bps": spread,
         "commission_cost_bps": commission, "slippage_cost_bps": slippage,
         "financing_cost_bps": financing, "cost_model_id": "broker-cost-model",
-        "cost_model_version": "v3", "source_ids": sources or ["fills", "broker-costs"],
+        "cost_model_version": "v3", "source_ids": sources if sources is not None else ["fills", "broker-costs"],
         "closed": closed,
     }
 
@@ -57,7 +57,7 @@ def test_non_financing_costs_cannot_be_negative_but_financing_can_be_credit():
     with pytest.raises(ValueError, match="NON_FINANCING_COST_NEGATIVE"):
         reconcile_costed_pairs([pair(candidate=leg("c1", spread=-.1))])
     rows, _ = reconcile_costed_pairs([pair(candidate=leg("c2", financing=-2))])
-    assert rows[0].candidate_net_bps == 9.0
+    assert rows[0].candidate_net_bps == 10.0
 
 
 def test_open_trade_future_timestamp_and_pair_timestamp_mismatch_are_rejected():
