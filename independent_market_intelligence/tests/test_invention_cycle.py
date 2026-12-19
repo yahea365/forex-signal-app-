@@ -161,6 +161,11 @@ def test_evaluator_fails_closed_on_non_finite_or_out_of_range_metrics():
         "closed_outcomes_only": True,
         "preregistered": True,
         "net_of_all_costs": True,
+        "temporal_evidence_manifest": {
+            "snapshot_time": "2026-12-19T10:00:00Z",
+            "records": [{"evidence_id": "bars-1", "source_id": "market-feed-v1",
+                         "observed_at": "2026-12-19T09:59:00Z"}],
+        },
         "multiple_testing_adjusted": True,
         "independent_holdout": True,
         "metrics": {"net_expectancy_bps": float("nan"), "profit_factor": 1.2,
