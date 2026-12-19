@@ -63,7 +63,7 @@ def evaluation(bundle_id):
             for i in range(150)
         ],
         "baseline_bootstrap": {"block_length": 5, "bootstrap_samples": 1200, "seed": 7},
-        "metrics": {"net_expectancy_bps": 2.0, "profit_factor": 1.2,
+        "metrics": {"net_expectancy_bps": 4.0, "profit_factor": 1.2,
                     "win_rate": 0.56, "coverage": 0.4, "drawdown": 0.1},
     }
 
