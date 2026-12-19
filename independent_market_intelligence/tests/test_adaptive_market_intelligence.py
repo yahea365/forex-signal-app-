@@ -167,9 +167,13 @@ def test_approved_tool_requires_evaluator_artifact_and_timestamp():
 
 
 def test_approval_artifact_hash_and_scope_are_recomputed():
-    invalid = tool(approval_artifact={"tool_id": "forged", "result": "PASS"})
-    result = CentralDecisionEngineer().decide(context(), specialists(), [invalid])
+    invalid_scope = tool(approval_artifact={"tool_id": "forged", "result": "PASS"})
+    result = CentralDecisionEngineer().decide(context(), specialists(), [invalid_scope])
     assert result.family_decisions["SCALP"].selected_tool_id is None
+    assert any("TOOL_APPROVAL_ARTIFACT_SCOPE_MISMATCH" in reason
+               for reason in result.audit["SCALP"]["tool_rejections"])
+    invalid_hash = tool(approval_artifact_sha256="b" * 64)
+    result = CentralDecisionEngineer().decide(context(), specialists(), [invalid_hash])
     assert any("TOOL_APPROVAL_ARTIFACT_HASH_MISMATCH" in reason
                for reason in result.audit["SCALP"]["tool_rejections"])
 
