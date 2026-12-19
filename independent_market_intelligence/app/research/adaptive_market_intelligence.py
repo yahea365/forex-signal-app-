@@ -1323,3 +1323,28 @@ def build_approved_tool_profile(invention: Any, evaluation_result: Any,
     )
     profile.validate()
     return profile
+
+
+
+def register_reviewed_tool(invention: Any, evaluation_result: Any,
+                           approval_artifact: Mapping[str, Any],
+                           registry: SQLiteToolRegistry,
+                           registered_at: str) -> dict[str, Any]:
+    """Build and append an approved tool profile after external reviewer attestation."""
+    profile = build_approved_tool_profile(invention, evaluation_result, approval_artifact)
+    profile_digest = registry.register(profile, registered_at)
+    return {
+        "tool_id": profile.tool_id,
+        "version": profile.version,
+        "profile_sha256": profile_digest,
+        "approval_artifact_sha256": profile.approval_artifact_sha256,
+        "status": profile.status,
+        "symbol": profile.symbol,
+        "family": profile.family,
+        "sessions": profile.sessions,
+        "event_states": profile.event_states,
+        "regimes": profile.regimes,
+        "production_promotion": False,
+        "signal_delivery_enabled": False,
+        "trade_execution_enabled": False,
+    }
