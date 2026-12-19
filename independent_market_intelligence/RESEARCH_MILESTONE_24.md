@@ -28,7 +28,9 @@ requests.
 - Tool selector only chooses APPROVED tools with sufficient OOS samples, positive
   net expectancy, PF > 1, exact session/event/regime/family scope, and a populated
   approval artifact ID/hash, evaluator ID, and timezone-aware approval timestamp.
-- Central engineer is the only decision arbiter. Specialists cannot issue signals.
+- `run_market_intelligence_cycle` wires all specialist processors into the central
+  arbiter for one complete four-family research pass. Central engineer is the only
+  decision arbiter. Specialists cannot issue signals.
   Median signed confidence and evidence quality are used to reduce domination by
   one extreme specialist. Missing macro, cross-asset, liquidity, source quorum,
   specialist coverage, or tool scope blocks candidate status.
