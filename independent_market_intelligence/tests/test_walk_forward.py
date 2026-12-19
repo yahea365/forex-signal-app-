@@ -54,7 +54,7 @@ def test_temporal_reversal_and_embargo_violation_are_rejected():
         evaluate_walk_forward(reversed_rows)
     rows=[row(1,"TRAIN"),row(2,"VALIDATION"),row(3,"OOS"),row(4,"HOLDOUT")]
     with pytest.raises(ValueError,match="Embargo gap too short"):
-        evaluate_walk_forward(rows,embargo_seconds=3601)
+        evaluate_walk_forward(rows,embargo_seconds=86401)
 
 
 def test_metrics_include_profit_factor_and_peak_to_trough_drawdown():
