@@ -72,6 +72,7 @@ class EconomicEvent:
     actual: float | None = None
     forecast: float | None = None
     previous: float | None = None
+    surprise_std: float | None = None
 
     def validate(self, as_of: datetime) -> None:
         _nonempty(self.event_id, "EVENT_ID_MISSING")
@@ -84,6 +85,14 @@ class EconomicEvent:
         observed = _aware(self.observed_at, "EVENT_OBSERVED_AT")
         if observed > as_of:
             raise ValueError("EVENT_OBSERVATION_LOOKAHEAD")
+        for field_name in ("actual", "forecast", "previous"):
+            value = getattr(self, field_name)
+            if value is not None and not isfinite(float(value)):
+                raise ValueError(f"EVENT_{field_name.upper()}_NON_FINITE")
+        if self.surprise_std is not None and (
+            not isfinite(float(self.surprise_std)) or float(self.surprise_std) <= 0
+        ):
+            raise ValueError("EVENT_SURPRISE_SCALE_INVALID")
         if scheduled < as_of and self.actual is None:
             # Past events without an actual are not silently treated as released.
             raise ValueError("PAST_EVENT_ACTUAL_MISSING")
@@ -107,7 +116,8 @@ class MarketContext:
         identity = repr((self.as_of, self.symbol, self.session, self.regime,
             self.event_state, tuple((c.timeframe, c.starts_at, c.closes_at, c.source_id)
                                     for c in self.candles),
-            tuple((e.event_id, e.scheduled_at, e.observed_at, e.source_id)
+            tuple((e.event_id, e.scheduled_at, e.observed_at, e.source_id,
+                   e.impact, e.actual, e.forecast, e.previous, e.surprise_std)
                   for e in self.events), self.macro_snapshot_id,
             self.cross_asset_snapshot_id, self.liquidity_snapshot_id))
         return "CTX-" + sha256(identity.encode()).hexdigest()[:20]
@@ -887,14 +897,33 @@ class SpecialistAgentSuite:
         if not isinstance(surprises, Mapping):
             raise ValueError("NEWS_SURPRISE_MAP_INVALID")
         base, quote = context.symbol[:3].upper(), context.symbol[3:6].upper()
-        base_z = float(surprises.get(base, 0.0))
-        quote_z = float(surprises.get(quote, 0.0))
-        if not isfinite(base_z) or not isfinite(quote_z):
+        currency_surprises = {str(k).upper(): float(v) for k, v in surprises.items()}
+        if not all(isfinite(v) for v in currency_surprises.values()):
             raise ValueError("NEWS_SURPRISE_NON_FINITE")
-        impact = str(item.features.get("event_impact", "LOW")).upper()
-        if impact not in {"HIGH", "MEDIUM", "LOW"}:
+        impact_weights = {"HIGH": 1.0, "MEDIUM": 0.5, "LOW": 0.2}
+        observed_impacts: list[str] = []
+        scales = item.features.get("surprise_std_by_event_id", {})
+        if not isinstance(scales, Mapping):
+            raise ValueError("NEWS_SURPRISE_SCALE_MAP_INVALID")
+        # Prefer observed actual-vs-forecast surprises from explicit event records.
+        for event in context.events:
+            if event.actual is None or event.forecast is None:
+                continue
+            scale = (float(event.surprise_std) if event.surprise_std is not None
+                     else _number(scales, event.event_id, minimum=0.000001))
+            z_score = (float(event.actual) - float(event.forecast)) / scale
+            if not isfinite(z_score):
+                raise ValueError("NEWS_COMPUTED_SURPRISE_NON_FINITE")
+            currency = event.currency.upper()
+            currency_surprises[currency] = currency_surprises.get(currency, 0.0) + z_score
+            observed_impacts.append(event.impact)
+        base_z = currency_surprises.get(base, 0.0)
+        quote_z = currency_surprises.get(quote, 0.0)
+        impact = (max(observed_impacts, key=lambda x: impact_weights[x])
+                  if observed_impacts else str(item.features.get("event_impact", "LOW")).upper())
+        if impact not in impact_weights:
             raise ValueError("NEWS_IMPACT_INVALID")
-        weight = {"HIGH": 1.0, "MEDIUM": 0.5, "LOW": 0.2}[impact]
+        weight = impact_weights[impact]
         uncertainty = _number(item.features, "release_uncertainty",
                               minimum=0, maximum=1)
         bias = (base_z - quote_z) * weight * (1.0 - uncertainty)
@@ -906,6 +935,44 @@ class SpecialistAgentSuite:
 
     def _cross_asset(self, context: MarketContext, item: SpecialistEvidence,
                      age: int) -> SpecialistAssessment:
+        related = item.features.get("related_returns_bps")
+        if isinstance(related, Mapping):
+            target = _series(item.features, "target_returns_bps", 5)
+            relationships = item.features.get("relationship_signs")
+            if not isinstance(relationships, Mapping) or len(related) < 2:
+                raise ValueError("CROSS_ASSET_RELATIONSHIP_MAP_MISSING")
+            scores: list[float] = []
+            correlations: dict[str, float] = {}
+            for instrument, raw_series in related.items():
+                values = [float(x) for x in raw_series]
+                if len(values) != len(target) or not all(isfinite(x) for x in values):
+                    raise ValueError("CROSS_ASSET_SERIES_ALIGNMENT_INVALID")
+                relation = float(relationships.get(instrument, 0))
+                if relation not in (-1.0, 1.0):
+                    raise ValueError("CROSS_ASSET_RELATIONSHIP_SIGN_INVALID")
+                target_mean = sum(target) / len(target)
+                related_mean = sum(values) / len(values)
+                covariance = sum((x-target_mean)*(y-related_mean)
+                                 for x, y in zip(target, values))
+                target_var = sum((x-target_mean)**2 for x in target)
+                related_var = sum((y-related_mean)**2 for y in values)
+                corr = (covariance / sqrt(target_var*related_var)
+                        if target_var > 0 and related_var > 0 else 0.0)
+                correlations[str(instrument)] = corr
+                expected_alignment = max(0.0, corr * relation)
+                recent = sum(values[-3:]) / 3.0
+                scale = sqrt(sum((x-related_mean)**2 for x in values) / len(values))
+                momentum = recent / max(scale, 0.000001)
+                score = max(-1.0, min(1.0, momentum / 3.0)) * relation * expected_alignment
+                scores.append(score)
+            mean_score = sum(scores) / len(scores)
+            direction = 1 if mean_score > 0 else -1 if mean_score < 0 else 0
+            agreement = (sum((v > 0) == (direction > 0) for v in scores if v != 0)
+                         / max(1, sum(v != 0 for v in scores)))
+            return self._result(item, age, direction, abs(mean_score), agreement,
+                facts={"mean_confirmation": mean_score,
+                       "independent_markets": len(scores), "agreement": agreement,
+                       "correlations": correlations})
         confirmations = item.features.get("confirmation_scores")
         if not isinstance(confirmations, Mapping) or len(confirmations) < 2:
             raise ValueError("CROSS_ASSET_CONFIRMATIONS_INSUFFICIENT")
