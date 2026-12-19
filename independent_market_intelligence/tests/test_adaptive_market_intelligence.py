@@ -463,7 +463,7 @@ def test_news_agent_computes_surprise_from_actual_forecast_and_event_scale():
         "event_impact": "LOW", "release_uncertainty": .1})
     result = SpecialistAgentSuite().evaluate(ctx, [item])[0]
     assert result.direction == 1
-    assert result.facts["surprise_bias_z"] == 1.8
+    assert abs(result.facts["surprise_bias_z"] - 1.8) < 1e-12
     assert result.facts["event_impact"] == "HIGH"
 
 
