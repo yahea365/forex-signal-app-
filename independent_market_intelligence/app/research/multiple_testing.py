@@ -30,17 +30,26 @@ def benjamini_hochberg(p_values: Sequence[float], alpha: float = 0.05) -> dict[s
             "warning": "BH assumes independence or suitable positive dependence; use stronger correction or resampling when dependence is not justified"}
 
 
-def invention_promotion_gate(p_value: float, hypotheses_tested: int,
+def invention_promotion_gate(p_values: Sequence[float], candidate_index: int,
                              independent_holdout_passed: bool,
                              minimum_oos_n: int, observed_oos_n: int,
                              net_expectancy_bps: float,
                              minimum_net_expectancy_bps: float) -> dict[str, object]:
-    adjusted = benjamini_hochberg([p_value] * max(1, hypotheses_tested))
-    p_adj = adjusted["adjusted_p_values"][0]
+    """Gate one invention using the complete preregistered p-value family.
+
+    Supplying a single p-value plus a guessed hypothesis count is deliberately
+    unsupported: BH needs the actual p-values for the tested family.
+    """
+    if not p_values:
+        raise ValueError("Full preregistered p-value vector is required")
+    if not 0 <= candidate_index < len(p_values):
+        raise ValueError("candidate_index outside p-value vector")
+    adjusted = benjamini_hochberg(p_values)
+    p_adj = adjusted["adjusted_p_values"][candidate_index]
     gates = {"multiple_testing_adjusted": p_adj <= 0.05,
              "independent_holdout": independent_holdout_passed,
              "minimum_oos_sample": observed_oos_n >= minimum_oos_n,
              "positive_preregistered_net_edge": net_expectancy_bps > minimum_net_expectancy_bps}
     return {"gates": gates, "research_candidate": all(gates.values()),
             "production_promotion": False, "adjusted_p_value": p_adj,
-            "research_only": True}
+            "hypotheses_tested": len(p_values), "research_only": True}
