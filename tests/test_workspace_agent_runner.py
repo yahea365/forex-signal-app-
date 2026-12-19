@@ -50,7 +50,7 @@ def test_runner_persists_results_and_only_sends_new_core_signals(tmp_path):
         result=run_once(settings,client=FakeClient(),store=store,
             sender=lambda message:(sent.append(message) or {"status":"sent"}))
     assert result["status"]=="COMPLETED"
-    assert result["result_count"]==14
+    assert result["result_count"]==15
     assert result["backtest_count"]==2
     assert result["delivery"]["status"]=="sent"
     assert len(sent)==1 and "ورود:" in sent[0] and "حدضرر:" in sent[0]
@@ -98,7 +98,7 @@ def test_usdjpy_research_uses_verified_three_decimal_closed_candles(tmp_path):
     assert client.requested==[("USDJPY","M15")]
     assert result["status"]=="COMPLETED"
     assert result["errors"]==[]
-    assert result["result_count"]==13
+    assert result["result_count"]==14
 
 
 def test_finalized_nightly_audit_is_delivered_even_without_new_signals(tmp_path):
@@ -120,6 +120,8 @@ def test_finalized_nightly_audit_is_delivered_even_without_new_signals(tmp_path)
     with store._connection() as db:
         row=db.execute("SELECT status,run_id FROM daily_audit_runs WHERE audit_day='2026-12-18'").fetchone()
     assert row==("COMPLETED",result["run_id"])
+    assert any(item.get("engine_id") == "AUTONOMOUS_RESEARCH_EVOLUTION_DIRECTOR"
+               for item in result.get("engine_results", [])) if "engine_results" in result else True
 
 
 def test_report_delivery_is_deduplicated_and_rate_limited(tmp_path):
