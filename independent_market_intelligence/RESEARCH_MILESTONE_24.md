@@ -16,6 +16,9 @@ requests.
 - Four independent families: SCALP, SWING, MULTI_DAY, FUTURE_TURNING_POINT.
 - Versioned tool profiles with family, session, event-state, regime, sample-size,
   net-expectancy, win-rate, profit-factor, evidence-bundle and limitation fields.
+- Every tool profile is atomic to exactly one family, one session, one event state,
+  and one regime; pooled multi-session/event/regime performance cannot authorize
+  cross-scope reuse.
 - Tool selector only chooses APPROVED tools with sufficient OOS samples, positive
   net expectancy, PF > 1, exact session/event/regime/family scope, and a populated
   approval artifact ID/hash, evaluator ID, and timezone-aware approval timestamp.
@@ -24,7 +27,9 @@ requests.
   one extreme specialist. Missing macro, cross-asset, liquidity, source quorum,
   specialist coverage, or tool scope blocks candidate status.
 - Self-audit groups closed net outcomes by tool × family × session × event state ×
-  regime. Duplicate evidence is rejected.
+  regime. Duplicate evidence is rejected. SQLiteToolOutcomeMemory persists outcomes
+  in an append-only table with update/delete triggers; metric refresh is restricted
+  to an atomic tool/family/session/event/regime scope and never auto-promotes tools.
 - When no suitable tool or specialist coverage exists, an immutable-ID research
   invention request describes the capability gap.
 - All outputs are research-only; signal delivery and order execution are hard false.
@@ -51,7 +56,8 @@ without representative historical and live-shadow evidence.
 2. Add validated outcome-ledger ingestion and link every approved tool profile
    to evaluator-issued approval artifacts.
 3. Add walk-forward session/event/regime-specific re-evaluation and minimum
-   sample/uncertainty controls before any tool can be marked APPROVED.
+   sample/uncertainty controls before any tool can be marked APPROVED. The current
+   persistent memory reports metrics but does not independently approve tools.
 4. Add explicit candle schedule definitions per instrument/timeframe/exchange and
    daylight-saving transitions.
 5. Add specialist implementations and calibration; these interfaces alone are
