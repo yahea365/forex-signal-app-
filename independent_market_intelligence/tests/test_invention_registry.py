@@ -32,6 +32,26 @@ def components():
     ]
 
 
+def costed_pairs(rows, prefix):
+    pairs = []
+    for index, row in enumerate(rows):
+        timestamp = row["timestamp"]
+        def leg(side, net):
+            return {
+                "trade_id": f"{prefix}-{side}-{index}", "timestamp": timestamp,
+                "gross_return_bps": float(net) + 2.0,
+                "spread_cost_bps": 1.0, "commission_cost_bps": 0.5,
+                "slippage_cost_bps": 0.5, "financing_cost_bps": 0.0,
+                "cost_model_id": "registry-cost-model", "cost_model_version": "v1",
+                "source_ids": ["registry-fill-ledger", "registry-broker-costs"],
+                "closed": True,
+            }
+        pairs.append({"pair_id": f"{prefix}-pair-{index}", "timestamp": timestamp,
+                      "candidate": leg("candidate", row["candidate_net_bps"]),
+                      "baseline": leg("baseline", row["baseline_net_bps"])})
+    return pairs
+
+
 def evaluation(bundle_id, invention_id):
     gates = (
         "math", "statistics", "out_of_sample", "information_leakage",
@@ -81,12 +101,20 @@ def evaluation(bundle_id, invention_id):
              "candidate_net_bps": 4.0 + (0.5 if i % 2 else -0.5), "baseline_net_bps": 1.0}
             for i in range(150)
         ],
+        "holdout_costed_pairs": costed_pairs([
+            {"timestamp": f"2026-01-{8 + i // 24:02d}T{i % 24:02d}:00:00Z",
+             "candidate_net_bps": 4.0 + (0.5 if i % 2 else -0.5), "baseline_net_bps": 1.0}
+            for i in range(150)], "registry-holdout"),
         "holdout_bootstrap": {"block_length": 5, "bootstrap_samples": 1200, "seed": 8},
         "baseline_paired_outcomes": [
             {"timestamp": f"2026-01-{1 + i // 24:02d}T{i % 24:02d}:00:00Z",
              "candidate_net_bps": 4.0 + (0.5 if i % 2 else -0.5), "baseline_net_bps": 1.0}
             for i in range(150)
         ],
+        "baseline_costed_pairs": costed_pairs([
+            {"timestamp": f"2026-01-{1 + i // 24:02d}T{i % 24:02d}:00:00Z",
+             "candidate_net_bps": 4.0 + (0.5 if i % 2 else -0.5), "baseline_net_bps": 1.0}
+            for i in range(150)], "registry-oos"),
         "baseline_bootstrap": {"block_length": 5, "bootstrap_samples": 1200, "seed": 7},
         "metrics": {"net_expectancy_bps": 4.0, "profit_factor": 1.2,
                     "win_rate": 0.56, "coverage": 0.4, "drawdown": 0.1},
