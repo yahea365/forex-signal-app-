@@ -498,3 +498,58 @@ def test_cross_asset_agent_rejects_unregistered_relationship_sign():
         assert "CROSS_ASSET_RELATIONSHIP_SIGN_INVALID" in str(exc)
     else:
         raise AssertionError("unregistered relationship sign must fail")
+
+
+
+def test_raw_event_surprise_uses_event_specific_currency_effect_sign():
+    from app.research.adaptive_market_intelligence import SpecialistAgentSuite, SpecialistEvidence
+    base = context(event_state="RELEASE")
+    event = EconomicEvent("cpi-us", "US CPI", "USD", "HIGH",
+        "2026-12-19T07:59:00Z", "calendar", "2026-12-19T08:00:00Z",
+        actual=3.5, forecast=3.0, surprise_std=.5, currency_effect_sign=-1)
+    ctx = MarketContext(base.as_of, base.symbol, base.session, base.regime,
+        base.event_state, base.candles, (event,), "macro", "cross", "liq")
+    evidence = SpecialistEvidence("SCALP", "news_events", ctx.context_id,
+        ("news-ev",), ("calendar-src",), ctx.as_of, {
+            "calendar_complete": True, "surprise_z_by_currency": {"USD": 99, "EUR": 0},
+            "event_impact": "HIGH", "release_uncertainty": 0.0})
+    assessment = SpecialistAgentSuite().evaluate(ctx, [evidence])[0]
+    assert assessment.direction == 1  # adverse USD surprise weakens quote currency
+    assert assessment.facts["fallback_aggregate_used"] is False
+    assert assessment.facts["directionally_mapped_event_count"] == 1
+
+
+def test_unmapped_raw_event_does_not_fall_back_to_vendor_bullish_surprise():
+    from app.research.adaptive_market_intelligence import SpecialistAgentSuite, SpecialistEvidence
+    base = context(event_state="RELEASE")
+    event = EconomicEvent("unknown-event", "Unclassified release", "EUR", "HIGH",
+        "2026-12-19T07:59:00Z", "calendar", "2026-12-19T08:00:00Z",
+        actual=105, forecast=100, surprise_std=5)
+    ctx = MarketContext(base.as_of, base.symbol, base.session, base.regime,
+        base.event_state, base.candles, (event,), "macro", "cross", "liq")
+    evidence = SpecialistEvidence("SCALP", "news_events", ctx.context_id,
+        ("news-ev",), ("calendar-src",), ctx.as_of, {
+            "calendar_complete": True, "surprise_z_by_currency": {"EUR": 3, "USD": -3},
+            "event_impact": "HIGH", "release_uncertainty": 0.0})
+    assessment = SpecialistAgentSuite().evaluate(ctx, [evidence])[0]
+    assert assessment.direction == 0
+    assert assessment.confidence == 0
+    assert "UNMAPPED_EVENT_DIRECTION" in assessment.limitations
+    assert assessment.facts["fallback_aggregate_used"] is False
+
+
+def test_event_actual_cannot_be_observed_before_scheduled_release():
+    event = EconomicEvent("early", "NFP", "USD", "HIGH",
+        "2026-12-19T08:30:00Z", "calendar", "2026-12-19T08:00:00Z",
+        actual=200, forecast=180, currency_effect_sign=1)
+    try:
+        event.validate(_aware_for_test("2026-12-19T08:30:00Z"))
+    except ValueError as exc:
+        assert "EVENT_ACTUAL_OBSERVED_BEFORE_SCHEDULED_TIME" in str(exc)
+    else:
+        raise AssertionError("early actual must be rejected")
+
+
+def _aware_for_test(value):
+    from datetime import datetime
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
