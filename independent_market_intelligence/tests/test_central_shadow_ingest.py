@@ -75,3 +75,32 @@ def test_ingest_keeps_four_families_independent_in_coverage_report():
             "SCALP": 1, "SWING": 1, "MULTI_DAY": 1, "FUTURE_TURNING_POINT": 1}
         assert result["persisted_candidates"] == 4
         store.close()
+
+
+def test_ingest_hashes_raw_source_bytes_and_does_not_store_payload_bytes_in_event_json():
+    raw = b'{"symbol":"EURUSD","close":1.0842}'
+    observation = {
+        "evidence_id": "bars-raw-1", "source_id": "vendor-bars-v1",
+        "source_record_id": "EURUSD-M5-20261219T0955Z",
+        "observed_at": "2026-12-19T09:59:00Z",
+        "captured_at": "2026-12-19T09:59:01Z",
+        "raw_payload": raw,
+    }
+    with tempfile.TemporaryDirectory() as d:
+        store = ShadowEventStore(Path(d) / "shadow.sqlite")
+        result = ingest_central_shadow_result(
+            store, {"candidates": [central_record(source_observations=[observation])]}
+        )
+        assert result["source_receipts_persisted"] == 1
+        receipt_id = store.db.execute(
+            "SELECT receipt_id FROM evidence_receipts"
+        ).fetchone()[0]
+        from app.research.evidence_receipts import EvidenceReceiptStore
+        receipts = EvidenceReceiptStore(store.db)
+        assert receipts.verify_content(receipt_id, raw)["matches"] is True
+        payload_json = store.db.execute(
+            "SELECT payload_json FROM shadow_events"
+        ).fetchone()[0]
+        assert "raw_payload" not in payload_json
+        assert "close" not in payload_json
+        store.close()
