@@ -332,6 +332,12 @@ class InventionEvaluator:
                 raise ValueError("COMPLETE_PREREGISTERED_P_VALUE_FAMILY_MISSING")
             if not 0 <= candidate_index < len(p_values):
                 raise ValueError("CANDIDATE_HYPOTHESIS_INDEX_INVALID")
+            if baseline_report is None:
+                raise ValueError("PAIRED_BASELINE_TEST_REQUIRED_FOR_MULTIPLICITY")
+            registered_candidate_p = float(p_values[candidate_index])
+            computed_candidate_p = float(baseline_report["empirical_two_sided_p_value"])
+            if abs(registered_candidate_p - computed_candidate_p) > 1e-9:
+                raise ValueError("CANDIDATE_P_VALUE_DOES_NOT_MATCH_PAIRED_BASELINE_TEST")
             correction = holm_bonferroni(p_values, alpha=.05)
             adjusted_p = float(correction["adjusted_p_values"][candidate_index])
             metrics["holm_adjusted_p_value"] = adjusted_p
