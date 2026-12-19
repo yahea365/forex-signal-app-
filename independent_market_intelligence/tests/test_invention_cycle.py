@@ -511,3 +511,19 @@ def test_scientific_gate_artifacts_cannot_be_replaced_by_boolean_flags():
     assert len([r for r in reasons if r.startswith("GATE_EVIDENCE_MISSING:")]) == len(
         InventionEvaluator.REQUIRED_GATES
     )
+
+
+def test_evaluator_rejects_cross_horizon_or_baseline_scope_mismatch():
+    inv = InventionComposer().compose(
+        ScientificGapDetector().detect(context("SCALP"), evidence()), components(), "base", "pre"
+    )[0]
+    result = InventionEvaluator().evaluate(inv, {
+        "gate_evidence": gate_evidence(inv),
+        "evaluation_scope": {"family": "SWING", "symbol": "EURUSD",
+                             "session": "LONDON", "regime": "TRENDING",
+                             "baseline_id": "different-baseline",
+                             "preregistration_id": "pre"},
+    })
+    assert result.status == InventionStatus.REJECTED
+    assert "EVALUATION_SCOPE_MISSING_OR_MISMATCHED" in result.reason_codes
+    assert result.gates["evaluation_scope"] is False
