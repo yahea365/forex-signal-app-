@@ -22,7 +22,12 @@ def central_record(**overrides):
 def test_ingest_persists_fully_scoped_central_candidate_and_audits_context():
     with tempfile.TemporaryDirectory() as d:
         store = ShadowEventStore(Path(d) / "shadow.sqlite")
-        result = ingest_central_shadow_result(store, {"candidates": [central_record()]})
+        result = ingest_central_shadow_result(store, {"candidates": [central_record(
+            source_observations=[{
+                "evidence_id": "bars-1", "source_id": "vendor-bars-v1",
+                "observed_at": "2026-12-19T09:59:00Z",
+            }]
+        )]})
         assert result["normalized_candidates"] == 1
         assert result["persisted_candidates"] == 1
         assert result["family_counts"] == {"SCALP": 1}
@@ -30,6 +35,7 @@ def test_ingest_persists_fully_scoped_central_candidate_and_audits_context():
         assert store.event_count("SCALP") == 1
         stored = store.db.execute("SELECT payload_json FROM shadow_events").fetchone()[0]
         assert "NO_HIGH_IMPACT" in stored and "M5" in stored
+        assert "vendor-bars-v1" in stored and "2026-12-19T09:59:00Z" in stored
         assert result["signal_delivery_enabled"] is False
         assert result["trade_execution_enabled"] is False
         store.close()
