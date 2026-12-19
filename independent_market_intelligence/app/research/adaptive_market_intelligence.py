@@ -536,3 +536,44 @@ class AdaptiveSelfAuditor:
 def required_specialist_contracts() -> tuple[str, ...]:
     """Stable contracts for upstream agents; missing agents fail closed."""
     return tuple(sorted(CentralDecisionEngineer.REQUIRED_SPECIALISTS))
+
+
+
+def invention_request_to_gap_evidence(request: InventionRequest) -> dict[str, Any]:
+    """Adapt one scoped capability gap into the existing invention-cycle input.
+
+    The caller must invoke the invention cycle with a ResearchContext matching
+    request.family/session/regime and provide preregistration plus a baseline.
+    This adapter records a need; it does not invent or approve a tool.
+    """
+    if request.family not in FAMILIES or request.session not in SESSIONS:
+        raise ValueError("INVENTION_REQUEST_SCOPE_INVALID")
+    if not request.evidence_ids:
+        raise ValueError("INVENTION_REQUEST_EVIDENCE_MISSING")
+    if not request.request_id or not request.requested_capabilities:
+        raise ValueError("INVENTION_REQUEST_ID_OR_CAPABILITY_MISSING")
+    description = (
+        f"Adaptive market intelligence gap {request.request_id}: "
+        f"{request.gap_type} for {request.family}/{request.session}/"
+        f"{request.event_state}/{request.regime}; requested capabilities: "
+        f"{', '.join(request.requested_capabilities)}"
+    )
+    return {
+        "evidence_ids": list(request.evidence_ids),
+        "provenance": {
+            "origin": "adaptive_market_intelligence",
+            "request_id": request.request_id,
+            "family": request.family,
+            "session": request.session,
+            "event_state": request.event_state,
+            "regime": request.regime,
+        },
+        "unresolved_scientific_gaps": [{
+            "description": description,
+            "severity": 0.7,
+            "target": "Develop and independently validate the requested capability",
+            "request_id": request.request_id,
+            "requested_capabilities": list(request.requested_capabilities),
+            "reason_codes": list(request.reason_codes),
+        }],
+    }
