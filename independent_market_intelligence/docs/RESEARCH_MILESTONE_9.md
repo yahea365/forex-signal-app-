@@ -39,3 +39,13 @@
   `a5e8d257e531b9eb0633528aec537d9ffe688747`.
 - Compile check: successful on the same commit.
 - The follow-up ordering-only commit is also checked separately by GitHub Actions.
+
+
+## Unified central audit output
+- The Shadow pipeline now emits `central_research_audit`, a compact cross-registry
+  summary of stored Shadow events, closed OOS outcomes, opportunity lifecycle states,
+  and invention-registry counts.
+- The registry is initialized against the same SQLite connection used by the Shadow
+  event store, so the audit is consolidated without introducing a second database.
+- CI on commit `e584e417bdab6c04624a21a8432da5ad3f83f1a1`: 61 tests passed and
+  module compilation succeeded.
