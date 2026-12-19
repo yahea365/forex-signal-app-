@@ -124,6 +124,41 @@ class EvidenceReceiptStore:
         self.db.commit()
         return True
 
+    def record_payload_receipt(
+        self, snapshot_id: str, *, evidence_id: str, source_id: str,
+        source_record_id: str, observed_at: str, captured_at: str,
+        payload: bytes, snapshot_time: str, metadata: Mapping[str, Any] | None = None,
+    ) -> bool:
+        """Hash exact captured response bytes before persisting their receipt."""
+        if not isinstance(payload, bytes) or not payload:
+            raise ValueError("RAW_SOURCE_PAYLOAD_BYTES_REQUIRED")
+        digest = sha256(payload).hexdigest()
+        return self.record_receipt(snapshot_id, {
+            "evidence_id": evidence_id, "source_id": source_id,
+            "source_record_id": source_record_id, "observed_at": observed_at,
+            "captured_at": captured_at, "content_sha256": digest,
+            "snapshot_time": snapshot_time, "metadata": dict(metadata or {}),
+        })
+
+    def verify_content(self, receipt_id: str, payload: bytes) -> dict[str, Any]:
+        """Compare a retained receipt digest with exact bytes supplied by caller."""
+        if not isinstance(payload, bytes):
+            raise ValueError("RAW_SOURCE_PAYLOAD_BYTES_REQUIRED")
+        row = self.db.execute(
+            "SELECT content_sha256 FROM evidence_receipts WHERE receipt_id=?",
+            (receipt_id,),
+        ).fetchone()
+        if row is None:
+            return {"found": False, "matches": False, "reason": "RECEIPT_NOT_FOUND"}
+        actual = sha256(payload).hexdigest()
+        matches = actual == row["content_sha256"]
+        return {
+            "found": True, "matches": matches,
+            "expected_sha256": row["content_sha256"],
+            "actual_sha256": actual,
+            "reason": None if matches else "CONTENT_HASH_MISMATCH",
+        }
+
     def verify_snapshot(self, snapshot_id: str, snapshot_time: str) -> dict[str, Any]:
         """Recheck receipt integrity/order against a caller-supplied snapshot boundary."""
         boundary = datetime.fromisoformat(_aware_utc(snapshot_time, "snapshot_time"))
