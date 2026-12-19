@@ -53,6 +53,10 @@ def evaluation(bundle_id, invention_id):
         }
     return {
         "gate_evidence": gate_evidence,
+        "evaluation_scope": {"family": "SCALP", "symbol": "EURUSD",
+                             "session": "LONDON", "regime": "TREND",
+                             "baseline_id": "baseline-v1",
+                             "preregistration_id": "prereg-v1"},
         "evidence_bundle_id": bundle_id,
         "gates": {gate: True for gate in (
             "math", "statistics", "out_of_sample", "information_leakage",
