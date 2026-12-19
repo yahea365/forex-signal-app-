@@ -239,3 +239,85 @@ def test_persistent_tool_memory_rejects_duplicate_and_mutation():
     else:
         raise AssertionError("outcome memory must be immutable")
     memory.close()
+
+
+
+def specialist_evidence(ctx, family, role, features, suffix="1"):
+    from app.research.adaptive_market_intelligence import SpecialistEvidence
+    return SpecialistEvidence(family, role, ctx.context_id,
+        (f"ev-{family}-{role}-{suffix}",), (f"src-{family}-{role}-{suffix}",),
+        ctx.as_of, features)
+
+
+def test_specialist_agent_suite_derives_six_family_scoped_assessments():
+    from app.research.adaptive_market_intelligence import SpecialistAgentSuite
+    ctx = context()
+    common = {
+        "price_structure": {"closes": [1.1000, 1.1002, 1.1004, 1.1005, 1.1008],
+            "highs": [1.1001, 1.1003, 1.1005, 1.1006, 1.1009],
+            "lows": [1.0999, 1.1001, 1.1003, 1.1004, 1.1007]},
+        "volatility_liquidity": {"atr_bps": 12, "spread_bps": 1,
+            "realized_vol_bps": 10, "liquidity_score": .9, "volume_zscore": .4},
+        "macro_indices": {"currency_strength": {"EUR": 5, "USD": -3},
+            "rate_differential_bps": 12, "dxy_return_bps": -4,
+            "normalization_bps": 20},
+        "news_events": {"calendar_complete": True,
+            "surprise_z_by_currency": {"EUR": .8, "USD": -.2},
+            "event_impact": "HIGH", "release_uncertainty": .1},
+        "cross_asset": {"confirmation_scores": {"DXY": .6, "EURGBP": .4, "GBPUSD": .5}},
+        "session_calendar": {"calendar_verified": True,
+            "session_liquidity_score": .9, "candle_alignment_score": .95,
+            "minutes_since_session_open": 60, "minutes_to_session_close": 120},
+    }
+    evidence = [specialist_evidence(ctx, "SCALP", role, features)
+                for role, features in common.items()]
+    result = SpecialistAgentSuite().evaluate(ctx, evidence)
+    assert len(result) == 6
+    by_role = {item.specialist_id: item for item in result}
+    assert by_role["price_structure"].direction == 1
+    assert by_role["macro_indices"].direction == 1
+    assert by_role["news_events"].direction == 1
+    assert by_role["volatility_liquidity"].direction == 0
+    assert all(item.family == "SCALP" for item in result)
+    assert all(item.context_id == ctx.context_id for item in result)
+
+
+def test_specialist_agent_rejects_future_observation_and_missing_raw_features():
+    from app.research.adaptive_market_intelligence import (
+        SpecialistAgentSuite, SpecialistEvidence,
+    )
+    ctx = context()
+    future = SpecialistEvidence("SCALP", "price_structure", ctx.context_id,
+        ("ev",), ("src",), "2026-12-19T08:01:00Z", {})
+    try:
+        SpecialistAgentSuite().evaluate(ctx, [future])
+    except ValueError as exc:
+        assert "SPECIALIST_EVIDENCE_LOOKAHEAD" in str(exc)
+    else:
+        raise AssertionError("future specialist evidence must fail")
+    missing = SpecialistEvidence("SCALP", "price_structure", ctx.context_id,
+        ("ev",), ("src",), ctx.as_of, {})
+    try:
+        SpecialistAgentSuite().evaluate(ctx, [missing])
+    except ValueError as exc:
+        assert "SPECIALIST_SERIES_MISSING_OR_SHORT:closes" in str(exc)
+    else:
+        raise AssertionError("missing raw price series must fail")
+
+
+def test_specialist_agent_suite_rejects_duplicate_role_within_family():
+    from app.research.adaptive_market_intelligence import (
+        SpecialistAgentSuite, SpecialistEvidence,
+    )
+    ctx = context()
+    one = SpecialistEvidence("SCALP", "session_calendar", ctx.context_id,
+        ("ev1",), ("src1",), ctx.as_of, {
+            "calendar_verified": True, "session_liquidity_score": .9,
+            "candle_alignment_score": .9, "minutes_since_session_open": 10,
+            "minutes_to_session_close": 120})
+    try:
+        SpecialistAgentSuite().evaluate(ctx, [one, one])
+    except ValueError as exc:
+        assert "DUPLICATE_SPECIALIST_EVIDENCE_SCOPE" in str(exc)
+    else:
+        raise AssertionError("duplicate agent evidence must fail")
