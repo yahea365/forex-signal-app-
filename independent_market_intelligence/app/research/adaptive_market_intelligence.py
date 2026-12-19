@@ -13,7 +13,7 @@ from enum import Enum
 from hashlib import sha256
 import json
 import sqlite3
-from math import isfinite
+from math import isfinite, log, sqrt
 from typing import Any, Mapping, Sequence
 
 
@@ -682,3 +682,219 @@ class SQLiteToolOutcomeMemory:
 
     def close(self) -> None:
         self._db.close()
+
+
+
+@dataclass(frozen=True)
+class SpecialistEvidence:
+    family: str
+    specialist_id: str
+    context_id: str
+    evidence_ids: tuple[str, ...]
+    source_ids: tuple[str, ...]
+    observed_at: str
+    features: Mapping[str, Any]
+
+    def validate(self, context: MarketContext) -> int:
+        if self.family not in FAMILIES:
+            raise ValueError("SPECIALIST_EVIDENCE_FAMILY_INVALID")
+        if self.specialist_id not in CentralDecisionEngineer.REQUIRED_SPECIALISTS:
+            raise ValueError("SPECIALIST_EVIDENCE_AGENT_UNKNOWN")
+        if self.context_id != context.context_id:
+            raise ValueError("SPECIALIST_EVIDENCE_CONTEXT_MISMATCH")
+        if not self.evidence_ids or not self.source_ids:
+            raise ValueError("SPECIALIST_EVIDENCE_PROVENANCE_MISSING")
+        if not isinstance(self.features, Mapping):
+            raise ValueError("SPECIALIST_FEATURES_INVALID")
+        observed = _aware(self.observed_at, "SPECIALIST_OBSERVED_AT")
+        age = (_aware(context.as_of, "MARKET_AS_OF") - observed).total_seconds()
+        if age < 0:
+            raise ValueError("SPECIALIST_EVIDENCE_LOOKAHEAD")
+        return int(age)
+
+
+def _number(features: Mapping[str, Any], key: str, *, minimum: float | None = None,
+            maximum: float | None = None) -> float:
+    try:
+        value = float(features[key])
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(f"SPECIALIST_FEATURE_MISSING_OR_INVALID:{key}") from exc
+    if not isfinite(value):
+        raise ValueError(f"SPECIALIST_FEATURE_NON_FINITE:{key}")
+    if minimum is not None and value < minimum:
+        raise ValueError(f"SPECIALIST_FEATURE_BELOW_MINIMUM:{key}")
+    if maximum is not None and value > maximum:
+        raise ValueError(f"SPECIALIST_FEATURE_ABOVE_MAXIMUM:{key}")
+    return value
+
+
+def _series(features: Mapping[str, Any], key: str, minimum_length: int = 3) -> list[float]:
+    raw = features.get(key)
+    if not isinstance(raw, (list, tuple)) or len(raw) < minimum_length:
+        raise ValueError(f"SPECIALIST_SERIES_MISSING_OR_SHORT:{key}")
+    values = [float(x) for x in raw]
+    if not all(isfinite(x) for x in values):
+        raise ValueError(f"SPECIALIST_SERIES_NON_FINITE:{key}")
+    return values
+
+
+class SpecialistAgentSuite:
+    """Six deterministic evidence processors; learned AI models can later implement
+    the same contract. No agent fetches data or invents missing observations.
+    """
+
+    def evaluate(self, context: MarketContext,
+                 evidence: Sequence[SpecialistEvidence]) -> tuple[SpecialistAssessment, ...]:
+        context.validate()
+        agents = {
+            "price_structure": self._price_structure,
+            "volatility_liquidity": self._volatility_liquidity,
+            "macro_indices": self._macro_indices,
+            "news_events": self._news_events,
+            "cross_asset": self._cross_asset,
+            "session_calendar": self._session_calendar,
+        }
+        seen: set[tuple[str, str]] = set()
+        assessments: list[SpecialistAssessment] = []
+        for item in evidence:
+            age = item.validate(context)
+            key = (item.family, item.specialist_id)
+            if key in seen:
+                raise ValueError("DUPLICATE_SPECIALIST_EVIDENCE_SCOPE")
+            seen.add(key)
+            assessment = agents[item.specialist_id](context, item, age)
+            assessment.validate()
+            assessments.append(assessment)
+        return tuple(assessments)
+
+    @staticmethod
+    def _result(item: SpecialistEvidence, age: int, direction: int,
+                confidence: float, quality: float,
+                limitations: tuple[str, ...] = (),
+                facts: Mapping[str, Any] | None = None) -> SpecialistAssessment:
+        return SpecialistAssessment(item.specialist_id, item.family, item.context_id,
+            item.evidence_ids, item.source_ids, direction,
+            max(0.0, min(1.0, confidence)), max(0.0, min(1.0, quality)),
+            age, limitations, facts or {})
+
+    def _price_structure(self, context: MarketContext, item: SpecialistEvidence,
+                         age: int) -> SpecialistAssessment:
+        closes = _series(item.features, "closes", 5)
+        highs = _series(item.features, "highs", 5)
+        lows = _series(item.features, "lows", 5)
+        if not (len(closes) == len(highs) == len(lows)):
+            raise ValueError("PRICE_OHLC_SERIES_LENGTH_MISMATCH")
+        if any(c <= 0 or h < l or c > h or c < l
+               for c, h, l in zip(closes, highs, lows)):
+            raise ValueError("PRICE_OHLC_INVALID")
+        changes = [log(closes[i] / closes[i-1]) * 10000
+                   for i in range(1, len(closes))]
+        path = sum(abs(x) for x in changes)
+        net = log(closes[-1] / closes[0]) * 10000
+        efficiency = abs(net) / path if path else 0.0
+        mean_range = sum((h-l)/c*10000 for h, l, c in zip(highs, lows, closes)) / len(closes)
+        confidence = min(1.0, abs(net) / max(mean_range * sqrt(len(closes)), 1.0))
+        return self._result(item, age, 1 if net > 0 else -1 if net < 0 else 0,
+            confidence, efficiency, facts={"net_move_bps": net,
+            "path_efficiency": efficiency, "mean_range_bps": mean_range})
+
+    def _volatility_liquidity(self, context: MarketContext, item: SpecialistEvidence,
+                              age: int) -> SpecialistAssessment:
+        atr = _number(item.features, "atr_bps", minimum=0.000001)
+        spread = _number(item.features, "spread_bps", minimum=0)
+        realized = _number(item.features, "realized_vol_bps", minimum=0.000001)
+        liquidity = _number(item.features, "liquidity_score", minimum=0, maximum=1)
+        volume_z = _number(item.features, "volume_zscore")
+        spread_load = min(1.0, spread / atr)
+        shock_load = min(1.0, abs(realized / atr - 1.0) / 3.0)
+        quality = liquidity * (1.0 - spread_load) * (1.0 - 0.5 * shock_load)
+        return self._result(item, age, 0, 0.0, quality,
+            facts={"atr_bps": atr, "spread_to_atr": spread_load,
+                   "realized_to_atr": realized/atr, "volume_zscore": volume_z})
+
+    def _macro_indices(self, context: MarketContext, item: SpecialistEvidence,
+                       age: int) -> SpecialistAssessment:
+        strengths = item.features.get("currency_strength")
+        if not isinstance(strengths, Mapping):
+            raise ValueError("MACRO_CURRENCY_STRENGTH_MISSING")
+        base, quote = context.symbol[:3].upper(), context.symbol[3:6].upper()
+        base_strength = _number(strengths, base)
+        quote_strength = _number(strengths, quote)
+        rate_diff = _number(item.features, "rate_differential_bps")
+        bias = base_strength - quote_strength + 0.1 * rate_diff
+        dxy = item.features.get("dxy_return_bps")
+        if dxy is not None:
+            dxy_value = float(dxy)
+            if not isfinite(dxy_value):
+                raise ValueError("MACRO_DXY_NON_FINITE")
+            if quote == "USD":
+                bias -= 0.25 * dxy_value
+            elif base == "USD":
+                bias += 0.25 * dxy_value
+        normalization = _number(item.features, "normalization_bps", minimum=0.000001)
+        confidence = min(1.0, abs(bias) / normalization)
+        return self._result(item, age, 1 if bias > 0 else -1 if bias < 0 else 0,
+            confidence, min(1.0, (len(strengths) >= 2) * 0.7 + 0.3),
+            facts={"macro_pair_bias_bps": bias, "base_strength": base_strength,
+                   "quote_strength": quote_strength, "dxy_return_bps": dxy})
+
+    def _news_events(self, context: MarketContext, item: SpecialistEvidence,
+                     age: int) -> SpecialistAssessment:
+        complete = item.features.get("calendar_complete")
+        if complete is not True:
+            raise ValueError("NEWS_CALENDAR_COMPLETENESS_UNCONFIRMED")
+        surprises = item.features.get("surprise_z_by_currency", {})
+        if not isinstance(surprises, Mapping):
+            raise ValueError("NEWS_SURPRISE_MAP_INVALID")
+        base, quote = context.symbol[:3].upper(), context.symbol[3:6].upper()
+        base_z = float(surprises.get(base, 0.0))
+        quote_z = float(surprises.get(quote, 0.0))
+        if not isfinite(base_z) or not isfinite(quote_z):
+            raise ValueError("NEWS_SURPRISE_NON_FINITE")
+        impact = str(item.features.get("event_impact", "LOW")).upper()
+        if impact not in {"HIGH", "MEDIUM", "LOW"}:
+            raise ValueError("NEWS_IMPACT_INVALID")
+        weight = {"HIGH": 1.0, "MEDIUM": 0.5, "LOW": 0.2}[impact]
+        uncertainty = _number(item.features, "release_uncertainty",
+                              minimum=0, maximum=1)
+        bias = (base_z - quote_z) * weight * (1.0 - uncertainty)
+        confidence = min(1.0, abs(bias) / 3.0)
+        quality = (1.0 - uncertainty) * (1.0 if context.event_state != "NORMAL" else 0.8)
+        return self._result(item, age, 1 if bias > 0 else -1 if bias < 0 else 0,
+            confidence, quality, facts={"surprise_bias_z": bias,
+            "event_impact": impact, "release_uncertainty": uncertainty})
+
+    def _cross_asset(self, context: MarketContext, item: SpecialistEvidence,
+                     age: int) -> SpecialistAssessment:
+        confirmations = item.features.get("confirmation_scores")
+        if not isinstance(confirmations, Mapping) or len(confirmations) < 2:
+            raise ValueError("CROSS_ASSET_CONFIRMATIONS_INSUFFICIENT")
+        values = [float(v) for v in confirmations.values()]
+        if not all(isfinite(v) and -1 <= v <= 1 for v in values):
+            raise ValueError("CROSS_ASSET_CONFIRMATION_OUT_OF_RANGE")
+        mean_score = sum(values) / len(values)
+        direction = 1 if mean_score > 0 else -1 if mean_score < 0 else 0
+        agreement = (sum((v > 0) == (direction > 0) for v in values if v != 0)
+                     / max(1, sum(v != 0 for v in values)))
+        return self._result(item, age, direction, abs(mean_score), agreement,
+            facts={"mean_confirmation": mean_score,
+                   "independent_markets": len(values), "agreement": agreement})
+
+    def _session_calendar(self, context: MarketContext, item: SpecialistEvidence,
+                          age: int) -> SpecialistAssessment:
+        if item.features.get("calendar_verified") is not True:
+            raise ValueError("SESSION_CALENDAR_NOT_VERIFIED")
+        liquidity = _number(item.features, "session_liquidity_score",
+                            minimum=0, maximum=1)
+        alignment = _number(item.features, "candle_alignment_score",
+                            minimum=0, maximum=1)
+        minutes_since_open = _number(item.features, "minutes_since_session_open",
+                                     minimum=0)
+        minutes_to_close = _number(item.features, "minutes_to_session_close",
+                                   minimum=0)
+        # A session near its close or with poor candle alignment receives less weight.
+        close_penalty = min(1.0, minutes_to_close / 30.0)
+        quality = liquidity * alignment * close_penalty
+        return self._result(item, age, 0, 0.0, quality,
+            facts={"session": context.session, "minutes_since_open": minutes_since_open,
+                   "minutes_to_close": minutes_to_close})
