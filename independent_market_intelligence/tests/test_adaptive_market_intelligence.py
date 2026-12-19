@@ -1101,3 +1101,69 @@ def test_full_market_cycle_requires_instrument_specific_event_exposure_profile()
         assert "INSTRUMENT_EVENT_RELEVANCE_PROFILE_REQUIRED" in str(exc)
     else:
         raise AssertionError("full cycle must require instrument event relevance")
+
+
+
+def test_instrument_event_category_map_filters_irrelevant_macro_releases():
+    cpi = EconomicEvent("us-cpi", "US CPI", "USD", "HIGH",
+        "2026-12-19T08:20:00Z", "calendar", "2026-12-19T07:00:00Z",
+        category="INFLATION")
+    oil = EconomicEvent("oil-inventory", "Crude inventory", "USD", "HIGH",
+        "2026-12-19T08:15:00Z", "energy-calendar", "2026-12-19T07:00:00Z",
+        category="ENERGY_SUPPLY")
+    profile = InstrumentEventRelevanceProfile(
+        "USOIL", "ENERGY", ("USD",), ("HIGH",),
+        "energy-exposure-map", "v2", ("ENERGY_SUPPLY",))
+    snapshot = classify_event_state_for_instrument(
+        "2026-12-19T08:00:00Z", [cpi, oil], ("calendar-index",), profile)
+    assert snapshot.state == "PRE_EVENT"
+    assert snapshot.event_ids == ("oil-inventory", "us-cpi")
+    assert snapshot.trigger_event_ids == ("oil-inventory",)
+    assert snapshot.event_categories_considered == ("ENERGY_SUPPLY",)
+
+
+def test_news_specialist_uses_only_events_allowed_by_bound_instrument_profile():
+    from app.research.adaptive_market_intelligence import SpecialistAgentSuite
+    cpi = EconomicEvent("cpi", "US CPI", "USD", "HIGH",
+        "2026-12-19T07:59:00Z", "calendar", "2026-12-19T08:00:00Z",
+        actual=3.5, forecast=3.0, surprise_std=.5, currency_effect_sign=-1,
+        category="INFLATION")
+    inventory = EconomicEvent("inventory", "Crude inventory", "USD", "HIGH",
+        "2026-12-19T07:59:00Z", "energy-calendar", "2026-12-19T08:00:00Z",
+        actual=2.0, forecast=1.0, surprise_std=1.0, currency_effect_sign=1,
+        category="ENERGY_SUPPLY")
+    base = MarketContext("2026-12-19T08:00:00Z", "USOIL", "LONDON", "VOLATILE",
+        "NORMAL", (CandleWindow("M5", "2026-12-19T07:55:00Z",
+        "2026-12-19T08:05:00Z", "calendar"),), (cpi, inventory),
+        "macro", "cross", "liq")
+    profile = InstrumentEventRelevanceProfile(
+        "USOIL", "ENERGY", ("USD",), ("HIGH",),
+        "energy-exposure-map", "v2", ("ENERGY_SUPPLY",))
+    snapshot = classify_event_state_for_instrument(
+        base.as_of, base.events, ("calendar-index",), profile)
+    ctx = bind_event_state_snapshot(base, snapshot)
+    evidence = specialist_evidence(ctx, "SCALP", "news_events", {
+        "calendar_complete": True,
+        "event_calendar_snapshot_id": snapshot.snapshot_id,
+        "event_calendar_source_ids": list(snapshot.source_ids),
+        "surprise_z_by_currency": {"USD": 100},
+        "event_impact": "HIGH", "release_uncertainty": 0.0})
+    assessment = SpecialistAgentSuite().evaluate(ctx, [evidence])[0]
+    assert assessment.facts["raw_event_count"] == 1
+    assert assessment.facts["directionally_mapped_event_count"] == 1
+    assert assessment.facts["unmapped_event_ids"] == ()
+
+
+def test_event_revision_ledger_round_trips_event_category():
+    from app.research.market_calendar import (
+        EconomicEventRevision, SQLiteEconomicEventLedger,
+    )
+    ledger = SQLiteEconomicEventLedger()
+    ledger.append(EconomicEventRevision(
+        "oil-inventory", "oil-r1", 1, "SCHEDULED", "Crude inventory",
+        "USD", "HIGH", "2026-12-19T08:20:00Z", "energy-calendar",
+        "oil-record-1", "2026-12-19T07:00:00Z", "2026-12-19T07:00:01Z",
+        b'{"event":"oil-inventory"}', forecast=1.0, category="ENERGY_SUPPLY"))
+    snapshot = ledger.snapshot_as_of("2026-12-19T08:00:00Z")
+    assert snapshot.events[0].category == "ENERGY_SUPPLY"
+    ledger.close()
