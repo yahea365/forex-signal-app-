@@ -641,7 +641,7 @@ def test_adaptive_tool_gap_runs_persisted_event_scoped_invention_cycles():
     from app.research.invention_cycle import Component
     from app.research.invention_registry import InventionRegistry
     ctx = context(event_state="RELEASE")
-    result = CentralDecisionEngineer().decide(ctx, specialists(), [])
+    result = CentralDecisionEngineer().decide(ctx, specialists(ctx), [])
     db = sqlite3.connect(":memory:")
     registry = InventionRegistry(db)
     components = [
