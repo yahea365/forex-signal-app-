@@ -402,3 +402,30 @@ def test_persistent_tool_registry_rejects_duplicate_and_mutation():
     else:
         raise AssertionError("tool registry must be immutable")
     registry.close()
+
+
+
+def test_family_policy_can_be_specialized_by_session_event_and_regime():
+    policies = [FamilyPolicy(family) for family in
+                ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")]
+    policies.append(FamilyPolicy("SCALP", minimum_confidence=.99,
+        session="LONDON", event_state="NORMAL", regime="TRENDING"))
+    result = CentralDecisionEngineer(policies).decide(context(), specialists(), [tool()])
+    assert result.family_decisions["SCALP"].status == "WATCHLIST"
+    assert result.audit["SCALP"]["minimum_confidence"] == .99
+    assert result.family_decisions["SWING"].status == "WATCHLIST"
+
+
+def test_family_policy_requires_unique_scoped_override_and_base_policy():
+    policies = [FamilyPolicy(family) for family in
+                ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")]
+    policies.extend([
+        FamilyPolicy("SCALP", minimum_confidence=.7, session="LONDON"),
+        FamilyPolicy("SCALP", minimum_confidence=.8, session="LONDON"),
+    ])
+    try:
+        CentralDecisionEngineer(policies)
+    except ValueError as exc:
+        assert "DUPLICATE_FAMILY_POLICY_SCOPE:SCALP" in str(exc)
+    else:
+        raise AssertionError("ambiguous scoped policies must fail")
