@@ -166,7 +166,7 @@ class EventStateSnapshot:
     """A time-bound, source-bound classification of the economic news regime."""
     as_of: str
     state: str
-    relevant_event_ids: tuple[str, ...]
+    event_ids: tuple[str, ...]
     trigger_event_ids: tuple[str, ...]
     source_ids: tuple[str, ...]
     impacts_considered: tuple[str, ...]
@@ -180,7 +180,7 @@ class EventStateSnapshot:
     def snapshot_id(self) -> str:
         payload = {
             "as_of": self.as_of, "state": self.state,
-            "relevant_event_ids": list(self.relevant_event_ids),
+            "event_ids": list(self.event_ids),
             "trigger_event_ids": list(self.trigger_event_ids),
             "source_ids": list(self.source_ids),
             "impacts_considered": list(self.impacts_considered),
@@ -258,7 +258,7 @@ def classify_event_state(
                      {event.source_id for event in relevant})
     return EventStateSnapshot(
         now.isoformat(), state,
-        tuple(sorted(event.event_id for event in relevant)),
+        tuple(sorted(event.event_id for event in events)),
         tuple(sorted(triggers)), tuple(sources), tuple(sorted(set(impacts))),
         pre_event_minutes, release_window_minutes, post_event_minutes,
         calendar_complete, True)
@@ -272,7 +272,7 @@ def bind_event_state_snapshot(context: MarketContext,
     if not snapshot.verified or not snapshot.calendar_complete or not snapshot.source_ids:
         raise ValueError("EVENT_STATE_SNAPSHOT_UNVERIFIED")
     context_event_ids = tuple(sorted(event.event_id for event in context.events))
-    if context_event_ids != snapshot.relevant_event_ids:
+    if context_event_ids != snapshot.event_ids:
         raise ValueError("EVENT_STATE_EVENT_LEDGER_MISMATCH")
     bound = replace(context, event_state=snapshot.state,
         event_calendar_snapshot_id=snapshot.snapshot_id,
@@ -1054,6 +1054,14 @@ class SpecialistAgentSuite:
         complete = item.features.get("calendar_complete")
         if complete is not True:
             raise ValueError("NEWS_CALENDAR_COMPLETENESS_UNCONFIRMED")
+        if context.event_calendar_snapshot_id:
+            if item.features.get("event_calendar_snapshot_id") != context.event_calendar_snapshot_id:
+                raise ValueError("NEWS_EVENT_CALENDAR_SNAPSHOT_MISMATCH")
+            source_ids = item.features.get("event_calendar_source_ids")
+            if not isinstance(source_ids, (list, tuple)) or set(source_ids) != set(
+                context.event_calendar_source_ids
+            ):
+                raise ValueError("NEWS_EVENT_CALENDAR_SOURCE_MISMATCH")
         surprises = item.features.get("surprise_z_by_currency", {})
         if not isinstance(surprises, Mapping):
             raise ValueError("NEWS_SURPRISE_MAP_INVALID")
