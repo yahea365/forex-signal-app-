@@ -1,4 +1,4 @@
-# Trigger isolated full research validation including autonomous evolution and market-formation tests.
+# Isolated full research validation: four families, source QA, wave lab, autonomous evolution.
 name: Workspace Four-Family Research Lab
 concurrency:
   group: workspace-four-family-research-${{ github.ref }}
