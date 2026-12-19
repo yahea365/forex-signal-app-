@@ -1167,3 +1167,68 @@ def test_event_revision_ledger_round_trips_event_category():
     snapshot = ledger.snapshot_as_of("2026-12-19T08:00:00Z")
     assert snapshot.events[0].category == "ENERGY_SUPPLY"
     ledger.close()
+
+
+
+def test_event_relevance_registry_persists_exact_symbol_and_version():
+    from app.research.event_relevance_registry import SQLiteEventRelevanceRegistry
+    registry = SQLiteEventRelevanceRegistry()
+    eurusd = InstrumentEventRelevanceProfile(
+        "EURUSD", "FX", ("EUR", "USD"), ("HIGH",),
+        "exposure-review-board", "v1", ("INFLATION", "MONETARY_POLICY"))
+    gbpusd = InstrumentEventRelevanceProfile(
+        "GBPUSD", "FX", ("GBP", "USD"), ("HIGH",),
+        "exposure-review-board", "v1", ("INFLATION", "MONETARY_POLICY"))
+    registry.register(eurusd, "2026-12-01T00:00:00Z")
+    registry.register(gbpusd, "2026-12-01T00:00:00Z")
+    loaded = registry.get("EURUSD", "v1")
+    assert loaded.profile_id == eurusd.profile_id
+    assert loaded.relevant_currencies == ("EUR", "USD")
+    assert loaded.event_categories == ("INFLATION", "MONETARY_POLICY")
+    assert registry.get("GBPUSD", "v1").profile_id == gbpusd.profile_id
+    registry.close()
+
+
+def test_event_relevance_registry_is_append_only_and_rejects_duplicate_versions():
+    import sqlite3
+    from app.research.event_relevance_registry import SQLiteEventRelevanceRegistry
+    registry = SQLiteEventRelevanceRegistry()
+    profile = InstrumentEventRelevanceProfile(
+        "EURUSD", "FX", ("EUR", "USD"), ("HIGH",),
+        "exposure-review-board", "v1")
+    registry.register(profile, "2026-12-01T00:00:00Z")
+    try:
+        registry.register(profile, "2026-12-02T00:00:00Z")
+    except ValueError as exc:
+        assert "EVENT_RELEVANCE_PROFILE_VERSION_ALREADY_REGISTERED" in str(exc)
+    else:
+        raise AssertionError("same profile version must not be overwritten")
+    try:
+        registry._db.execute("DELETE FROM instrument_event_relevance_profiles")
+    except sqlite3.IntegrityError as exc:
+        assert "EVENT_RELEVANCE_REGISTRY_APPEND_ONLY" in str(exc)
+    else:
+        raise AssertionError("profile registry must be append-only")
+    registry.close()
+
+
+def test_event_relevance_registry_requires_exact_version_not_implicit_latest():
+    from app.research.event_relevance_registry import SQLiteEventRelevanceRegistry
+    registry = SQLiteEventRelevanceRegistry()
+    first = InstrumentEventRelevanceProfile(
+        "EURUSD", "FX", ("EUR", "USD"), ("HIGH",),
+        "exposure-review-board", "v1")
+    second = InstrumentEventRelevanceProfile(
+        "EURUSD", "FX", ("EUR", "USD"), ("HIGH", "MEDIUM"),
+        "exposure-review-board", "v2")
+    registry.register(first, "2026-12-01T00:00:00Z")
+    registry.register(second, "2026-12-02T00:00:00Z")
+    assert registry.get("EURUSD", "v1").profile_id == first.profile_id
+    assert registry.get("EURUSD", "v2").profile_id == second.profile_id
+    try:
+        registry.get("EURUSD", "latest")
+    except ValueError as exc:
+        assert "EVENT_RELEVANCE_PROFILE_NOT_FOUND_OR_AMBIGUOUS" in str(exc)
+    else:
+        raise AssertionError("latest profile must never be guessed")
+    registry.close()
