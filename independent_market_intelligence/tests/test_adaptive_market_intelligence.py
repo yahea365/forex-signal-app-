@@ -52,9 +52,8 @@ def test_decision_engine_keeps_four_families_independent_and_shadow_only():
 
 
 def test_tool_is_not_selected_outside_its_session_or_event_scope():
-    result = CentralDecisionEngineer().decide(
-        context(session="NEW_YORK", event_state="RELEASE"), specialists(),
-        [tool()])
+    ctx = context(session="NEW_YORK", event_state="RELEASE")
+    result = CentralDecisionEngineer().decide(ctx, specialists(ctx), [tool()])
     assert result.family_decisions["SCALP"].selected_tool_id is None
     assert "NO_APPROVED_TOOL_FOR_SESSION_EVENT_REGIME" in (
         result.family_decisions["SCALP"].reason_codes)
