@@ -7,15 +7,18 @@ families, exact session/event/regime tool scoping, and self-audit-driven inventi
 requests.
 
 ## Implemented
-- Six mandatory specialist contracts: price/structure, volatility/liquidity,
-  macro/indices, news/events, cross-asset context, and session/calendar.
+- Six mandatory specialist contracts per family: price/structure, volatility/liquidity,
+  macro/indices, news/events, cross-asset context, and session/calendar. Assessments
+  are bound to an exact market-context fingerprint; cross-family reuse and stale-
+  context reuse are rejected.
 - Explicit market context with timezone-aware candle windows and economic event
   timestamps. Missing, stale, future, or unsupported context fails closed.
 - Four independent families: SCALP, SWING, MULTI_DAY, FUTURE_TURNING_POINT.
 - Versioned tool profiles with family, session, event-state, regime, sample-size,
   net-expectancy, win-rate, profit-factor, evidence-bundle and limitation fields.
 - Tool selector only chooses APPROVED tools with sufficient OOS samples, positive
-  net expectancy, PF > 1, and exact session/event/regime/family scope.
+  net expectancy, PF > 1, exact session/event/regime/family scope, and a populated
+  approval artifact ID/hash, evaluator ID, and timezone-aware approval timestamp.
 - Central engineer is the only decision arbiter. Specialists cannot issue signals.
   Median signed confidence and evidence quality are used to reduce domination by
   one extreme specialist. Missing macro, cross-asset, liquidity, source quorum,
@@ -32,8 +35,10 @@ central-bank data, exchange schedules, or execution systems. It does not claim
 that any specialist is an implemented AI model. The six contracts are interfaces
 for independently developed agents. Candle windows and event states must be
 provided by authenticated upstream collectors; timestamps alone do not prove
-source authenticity. Tool approval must be produced by the existing independent
-scientific evaluator and must not be inferred from this selector.
+source authenticity. Approval-artifact metadata is a traceability requirement,
+not a cryptographic signature or proof that an evaluator is trusted. Tool approval
+must be produced by the existing independent scientific evaluator and must not be
+inferred from this selector.
 
 The current implementation is a deterministic orchestration layer, not a claim
 of complete market awareness or guaranteed win rate. It does not generate actual
