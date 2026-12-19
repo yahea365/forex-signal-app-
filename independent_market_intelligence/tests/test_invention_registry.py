@@ -66,9 +66,11 @@ def test_need_invention_and_evaluation_registry_is_idempotent_and_append_only():
         evaluation_evidence_by_invention={invention_id: request},
     )
 
-    assert first["registry_counts"] == {"needs": 1, "inventions": 1, "evaluations": 0}
-    assert second["registry_counts"] == {"needs": 1, "inventions": 1, "evaluations": 1}
+    assert first["registry_counts"] == {"cycles": 1, "needs": 1, "inventions": 1, "evaluations": 0}
+    assert second["registry_counts"] == {"cycles": 1, "needs": 1, "inventions": 1, "evaluations": 1}
     assert third["registry_counts"] == {"needs": 1, "inventions": 1, "evaluations": 1}
+    assert first["cycle_persisted"] is True
+    assert second["cycle_persisted"] is False
     assert second["evaluation_persistence"][0]["persisted"] is True
     assert third["evaluation_persistence"][0]["persisted"] is False
     assert third["evaluation_history_counts"][invention_id] == 1
