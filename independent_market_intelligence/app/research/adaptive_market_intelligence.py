@@ -251,6 +251,31 @@ class InstrumentEventRelevanceProfile:
                 "reviewer_id": self.reviewer_id, "approved_at": self.approved_at,
                 "result": "PASS",
             }
+            required_research_lineage = (
+                "evaluator_id", "evaluation_id", "evidence_bundle_id",
+                "preregistration_id", "baseline_id",
+            )
+            if any(not str(self.approval_artifact.get(key, "")).strip()
+                   for key in required_research_lineage):
+                raise ValueError("EVENT_RELEVANCE_PROFILE_RESEARCH_LINEAGE_MISSING")
+            if self.approval_artifact.get("evaluator_id") == self.reviewer_id:
+                raise ValueError("EVENT_RELEVANCE_PROFILE_REVIEW_NOT_INDEPENDENT")
+            try:
+                oos_n = int(self.approval_artifact.get("oos_sample_size", 0))
+                minimum_n = int(self.approval_artifact.get("minimum_oos_samples", 0))
+            except (TypeError, ValueError) as exc:
+                raise ValueError("EVENT_RELEVANCE_PROFILE_OOS_SAMPLE_INVALID") from exc
+            if minimum_n < 1 or oos_n < minimum_n:
+                raise ValueError("EVENT_RELEVANCE_PROFILE_OOS_SAMPLE_INSUFFICIENT")
+            expected.update({
+                "evaluator_id": self.approval_artifact.get("evaluator_id"),
+                "evaluation_id": self.approval_artifact.get("evaluation_id"),
+                "evidence_bundle_id": self.approval_artifact.get("evidence_bundle_id"),
+                "preregistration_id": self.approval_artifact.get("preregistration_id"),
+                "baseline_id": self.approval_artifact.get("baseline_id"),
+                "oos_sample_size": oos_n,
+                "minimum_oos_samples": minimum_n,
+            })
             if any(self.approval_artifact.get(key) != value
                    for key, value in expected.items()):
                 raise ValueError("EVENT_RELEVANCE_PROFILE_APPROVAL_SCOPE_MISMATCH")
