@@ -50,7 +50,21 @@ def ingest_central_shadow_result(
             try:
                 receipt = dict(observation)
                 receipt["snapshot_time"] = row.get("snapshot_timestamp")
-                inserted = receipt_store.record_receipt(row.get("snapshot_id") or "", receipt)
+                raw_payload = receipt.pop("raw_payload", None)
+                if isinstance(raw_payload, bytes):
+                    inserted = receipt_store.record_payload_receipt(
+                        row.get("snapshot_id") or "",
+                        evidence_id=str(receipt.get("evidence_id") or ""),
+                        source_id=str(receipt.get("source_id") or ""),
+                        source_record_id=str(receipt.get("source_record_id") or ""),
+                        observed_at=receipt.get("observed_at"),
+                        captured_at=receipt.get("captured_at"),
+                        payload=raw_payload,
+                        snapshot_time=row.get("snapshot_timestamp"),
+                        metadata=receipt.get("metadata"),
+                    )
+                else:
+                    inserted = receipt_store.record_receipt(row.get("snapshot_id") or "", receipt)
                 receipt_results.append({
                     "candidate_id": row["candidate_id"],
                     "evidence_id": receipt.get("evidence_id"),
@@ -86,7 +100,10 @@ def ingest_central_shadow_result(
             "event_time": row["event_time"], "source_ids": row["source_ids"],
             "payload": {
                 "snapshot_timestamp": row["snapshot_timestamp"],
-                "source_observations": row.get("source_observations", ()),
+                "source_observations": [
+                    {key: value for key, value in item.items() if key != "raw_payload"}
+                    for item in row.get("source_observations", ())
+                ],
                 "news_state": row["news_state"], "timeframe": row["timeframe"],
                 "candle_open_time": row.get("candle_open_time"),
                 "candle_close_time": row.get("candle_close_time"),
