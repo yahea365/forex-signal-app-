@@ -43,6 +43,7 @@ class ToolObservation:
     closed: bool
     is_oos: bool
     preregistration_id: str
+    market_case_id: str | None = None
 
     def validate(self) -> None:
         self.identity.validate()
@@ -52,16 +53,19 @@ class ToolObservation:
             raise ValueError("Selector accepts closed OOS results only")
         if self.exit_time < self.entry_time:
             raise ValueError("Invalid temporal order")
+        if not self.market_case_id:
+            raise ValueError("Matched market-case identity required for paired comparison")
 
 def select_context_tool(observations: Sequence[ToolObservation], *,
                         family: str, symbol: str, session: str, regime: str,
                         news_state: str, timeframe: str, incumbent_tool_id: str,
                         minimum_n: int = 100, minimum_edge_bps: float = 1.0,
                         confidence_z: float = 1.96) -> dict:
-    """Compare fully context-matched, preregistered OOS tool outcomes.
+    """Compare preregistered OOS tools on the exact same market-case IDs.
 
-    Tool version and hypothesis remain visible in reports. If a candidate is
-    tested in a different news state/session/family/timeframe, it is not pooled.
+    Each tool must have one immutable version, hypothesis and preregistration
+    scope in this report. Unpaired outcomes or mixed versions are not pooled.
+    The estimate is a paired difference; it remains a research screen only.
     """
     if family not in FAMILIES or news_state not in NEWS_STATES:
         raise ValueError("Unknown selector context")
@@ -75,28 +79,50 @@ def select_context_tool(observations: Sequence[ToolObservation], *,
     by_tool={}
     for row in scoped:
         by_tool.setdefault(row.identity.tool_id,[]).append(row)
-    base=by_tool.get(incumbent_tool_id,[])
+
     reports={}
+    clean_by_tool={}
     for tool,rows in by_tool.items():
+        versions={r.identity.version for r in rows}
+        hypotheses={r.identity.hypothesis_id for r in rows}
+        preregistrations={r.preregistration_id for r in rows}
+        cases=[r.market_case_id for r in rows]
+        unique_cases=len(set(cases))==len(cases)
+        homogeneous=len(versions)==len(hypotheses)==len(preregistrations)==1
+        clean=unique_cases and homogeneous
+        if clean:
+            clean_by_tool[tool]={r.market_case_id:r for r in rows}
         vals=[r.net_return_bps for r in rows]
-        reports[tool]={"n":len(vals),"mean_net_bps":sum(vals)/len(vals) if vals else 0,
-            "versions":sorted({r.identity.version for r in rows}),
-            "hypotheses":sorted({r.identity.hypothesis_id for r in rows})}
+        reports[tool]={
+            "n":len(vals),"mean_net_bps":sum(vals)/len(vals) if vals else 0,
+            "versions":sorted(versions),"hypotheses":sorted(hypotheses),
+            "preregistrations":sorted(preregistrations),
+            "unique_market_cases":len(set(cases)),
+            "comparison_eligible":clean,
+            "ineligibility_reason":None if clean else
+                ("DUPLICATE_MARKET_CASE" if not unique_cases else "MIXED_VERSION_HYPOTHESIS_OR_PREREGISTRATION"),
+        }
+    base=clean_by_tool.get(incumbent_tool_id,{})
     eligible=[]
-    if len(base)>=minimum_n:
-        base_vals=[r.net_return_bps for r in base]
-        base_mean=sum(base_vals)/len(base_vals)
-        def se(values):
-            if len(values)<2:return float("inf")
-            mean=sum(values)/len(values)
-            return (sum((x-mean)**2 for x in values)/(len(values)-1)/len(values))**0.5
-        for tool,rows in by_tool.items():
-            if tool==incumbent_tool_id or len(rows)<minimum_n:continue
-            vals=[r.net_return_bps for r in rows]
-            delta=sum(vals)/len(vals)-base_mean
-            lower=delta-confidence_z*(se(vals)**2+se(base_vals)**2)**0.5
-            reports[tool].update({"delta_bps":delta,"ci_lower_bps":lower})
-            if delta>=minimum_edge_bps and lower>0:eligible.append((lower,delta,tool))
+    for tool,rows in clean_by_tool.items():
+        if tool==incumbent_tool_id:
+            continue
+        shared=sorted(set(base).intersection(rows))
+        if len(shared)<minimum_n:
+            reports[tool].update({"paired_n":len(shared),"status":"INSUFFICIENT_MATCHED_CASES"})
+            continue
+        differences=[rows[key].net_return_bps-base[key].net_return_bps for key in shared]
+        delta=sum(differences)/len(differences)
+        if len(differences)<2:
+            se=float("inf")
+        else:
+            variance=sum((x-delta)**2 for x in differences)/(len(differences)-1)
+            se=(variance/len(differences))**0.5
+        lower=delta-confidence_z*se
+        reports[tool].update({"paired_n":len(shared),"paired_delta_bps":delta,
+                              "ci_lower_bps":lower,"status":"PAIRED_OOS_RESEARCH_SCREEN"})
+        if delta>=minimum_edge_bps and lower>0:
+            eligible.append((lower,delta,tool))
     eligible.sort(reverse=True)
     recommendation=eligible[0][2] if eligible else None
     return {"scope":{"family":family,"symbol":symbol,"session":session,"regime":regime,
@@ -106,7 +132,7 @@ def select_context_tool(observations: Sequence[ToolObservation], *,
         "status":"RESEARCH_CHALLENGER_FOUND" if recommendation else "KEEP_INCUMBENT_OR_COLLECT",
         "automatic_switch":False,"signal_delivery_enabled":False,
         "execution_enabled":False,"production_promotion":False,
-        "limitations":["Normal CI is a preliminary screen; serial dependence needs block bootstrap",
-        "Repeated tool invention/selection requires correction across the full preregistered test pool",
+        "limitations":["Paired normal CI is preliminary; serial dependence needs block bootstrap",
+        "Unequal/unmatched market-case outcomes are excluded from paired estimates",
+        "Multiple tools/hypotheses require correction across the full preregistered test pool",
         "Selection results do not prove stable future performance"]}
-
