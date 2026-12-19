@@ -172,3 +172,18 @@ def test_approval_artifact_hash_and_scope_are_recomputed():
     assert result.family_decisions["SCALP"].selected_tool_id is None
     assert any("TOOL_APPROVAL_ARTIFACT_HASH_MISMATCH" in reason
                for reason in result.audit["SCALP"]["tool_rejections"])
+
+
+
+def test_invention_request_is_adapted_to_existing_invention_cycle_contract():
+    from app.research.adaptive_market_intelligence import (
+        invention_request_to_gap_evidence,
+    )
+    result = CentralDecisionEngineer().decide(context(), specialists(), [])
+    request = next(item for item in result.invention_requests if item.family == "SCALP")
+    evidence = invention_request_to_gap_evidence(request)
+    gap = evidence["unresolved_scientific_gaps"][0]
+    assert evidence["evidence_ids"] == list(request.evidence_ids)
+    assert evidence["provenance"]["family"] == "SCALP"
+    assert request.request_id in gap["description"]
+    assert gap["requested_capabilities"] == ["session_event_regime_specialist_tool"]
