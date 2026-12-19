@@ -73,6 +73,9 @@ class EconomicEvent:
     forecast: float | None = None
     previous: float | None = None
     surprise_std: float | None = None
+    # Effect of a positive actual-vs-forecast surprise on this currency:
+    # +1 supportive, -1 adverse, 0 economically neutral, None unmapped.
+    currency_effect_sign: int | None = None
 
     def validate(self, as_of: datetime) -> None:
         _nonempty(self.event_id, "EVENT_ID_MISSING")
@@ -93,6 +96,10 @@ class EconomicEvent:
             not isfinite(float(self.surprise_std)) or float(self.surprise_std) <= 0
         ):
             raise ValueError("EVENT_SURPRISE_SCALE_INVALID")
+        if self.currency_effect_sign not in (None, -1, 0, 1):
+            raise ValueError("EVENT_CURRENCY_EFFECT_SIGN_INVALID")
+        if self.actual is not None and self.forecast is not None and observed < scheduled:
+            raise ValueError("EVENT_ACTUAL_OBSERVED_BEFORE_SCHEDULED_TIME")
         if scheduled < as_of and self.actual is None:
             # Past events without an actual are not silently treated as released.
             raise ValueError("PAST_EVENT_ACTUAL_MISSING")
@@ -117,7 +124,8 @@ class MarketContext:
             self.event_state, tuple((c.timeframe, c.starts_at, c.closes_at, c.source_id)
                                     for c in self.candles),
             tuple((e.event_id, e.scheduled_at, e.observed_at, e.source_id,
-                   e.impact, e.actual, e.forecast, e.previous, e.surprise_std)
+                   e.impact, e.actual, e.forecast, e.previous, e.surprise_std,
+                   e.currency_effect_sign)
                   for e in self.events), self.macro_snapshot_id,
             self.cross_asset_snapshot_id, self.liquidity_snapshot_id))
         return "CTX-" + sha256(identity.encode()).hexdigest()[:20]
@@ -903,12 +911,20 @@ class SpecialistAgentSuite:
         observed_surprises: dict[str, float] = {}
         impact_weights = {"HIGH": 1.0, "MEDIUM": 0.5, "LOW": 0.2}
         observed_impacts: list[str] = []
+        unmapped_event_ids: list[str] = []
         scales = item.features.get("surprise_std_by_event_id", {})
         if not isinstance(scales, Mapping):
             raise ValueError("NEWS_SURPRISE_SCALE_MAP_INVALID")
-        # Prefer observed actual-vs-forecast surprises from explicit event records.
-        for event in context.events:
-            if event.actual is None or event.forecast is None:
+        # A raw surprise has no universal bullish/bearish meaning. The event
+        # taxonomy must explicitly state whether a positive surprise supports
+        # or harms its currency (e.g. inflation and employment differ).
+        raw_event_observations = [
+            event for event in context.events
+            if event.actual is not None and event.forecast is not None
+        ]
+        for event in raw_event_observations:
+            if event.currency_effect_sign is None:
+                unmapped_event_ids.append(event.event_id)
                 continue
             scale = (float(event.surprise_std) if event.surprise_std is not None
                      else _number(scales, event.event_id, minimum=0.000001))
@@ -916,15 +932,20 @@ class SpecialistAgentSuite:
             if not isfinite(z_score):
                 raise ValueError("NEWS_COMPUTED_SURPRISE_NON_FINITE")
             currency = event.currency.upper()
-            observed_surprises[currency] = observed_surprises.get(currency, 0.0) + z_score
+            adjusted = z_score * event.currency_effect_sign
+            observed_surprises[currency] = observed_surprises.get(currency, 0.0) + adjusted
             observed_impacts.append(event.impact)
-        # Do not double-count a vendor/model surprise map when the raw event
-        # actual and forecast are available for the same observation window.
-        currency_surprises = observed_surprises if observed_impacts else fallback_surprises
+        # Never fall back to a model/vendor aggregate when raw observations
+        # exist but their economic direction has not been mapped.
+        if raw_event_observations:
+            currency_surprises = observed_surprises
+            impact = (max(observed_impacts, key=lambda x: impact_weights[x])
+                      if observed_impacts else "LOW")
+        else:
+            currency_surprises = fallback_surprises
+            impact = str(item.features.get("event_impact", "LOW")).upper()
         base_z = currency_surprises.get(base, 0.0)
         quote_z = currency_surprises.get(quote, 0.0)
-        impact = (max(observed_impacts, key=lambda x: impact_weights[x])
-                  if observed_impacts else str(item.features.get("event_impact", "LOW")).upper())
         if impact not in impact_weights:
             raise ValueError("NEWS_IMPACT_INVALID")
         weight = impact_weights[impact]
@@ -932,10 +953,19 @@ class SpecialistAgentSuite:
                               minimum=0, maximum=1)
         bias = (base_z - quote_z) * weight * (1.0 - uncertainty)
         confidence = min(1.0, abs(bias) / 3.0)
-        quality = (1.0 - uncertainty) * (1.0 if context.event_state != "NORMAL" else 0.8)
+        mapping_quality = (1.0 if not unmapped_event_ids else
+                           len(observed_impacts) / max(1, len(raw_event_observations)))
+        quality = ((1.0 - uncertainty) *
+                   (1.0 if context.event_state != "NORMAL" else 0.8) *
+                   mapping_quality)
+        limitations = (("UNMAPPED_EVENT_DIRECTION",) if unmapped_event_ids else ())
         return self._result(item, age, 1 if bias > 0 else -1 if bias < 0 else 0,
-            confidence, quality, facts={"surprise_bias_z": bias,
-            "event_impact": impact, "release_uncertainty": uncertainty})
+            confidence, quality, limitations, facts={"surprise_bias_z": bias,
+            "event_impact": impact, "release_uncertainty": uncertainty,
+            "raw_event_count": len(raw_event_observations),
+            "directionally_mapped_event_count": len(observed_impacts),
+            "unmapped_event_ids": tuple(unmapped_event_ids),
+            "fallback_aggregate_used": not raw_event_observations})
 
     def _cross_asset(self, context: MarketContext, item: SpecialistEvidence,
                      age: int) -> SpecialistAssessment:
