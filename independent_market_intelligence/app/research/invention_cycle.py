@@ -9,6 +9,7 @@ from dataclasses import asdict, dataclass, field
 from enum import Enum
 from hashlib import sha256
 from itertools import combinations
+import json
 from math import isfinite
 from typing import Any, Iterable, Mapping, Sequence
 
@@ -293,8 +294,18 @@ def run_invention_cycle(context: ResearchContext, evidence: Mapping[str, Any],
     needs = [need for detector in detectors for need in detector.detect(context, evidence)]
     inventions = InventionComposer().compose(needs, components, baseline_id,
                                               preregistration_id) if needs else []
+    cycle_identity = {
+        "context": asdict(context),
+        "evidence": evidence,
+        "components": [asdict(component) for component in components],
+        "baseline_id": baseline_id,
+        "preregistration_id": preregistration_id,
+    }
+    cycle_payload = json.dumps(cycle_identity, sort_keys=True, default=str, allow_nan=False)
     return {
-        "cycle_id": sha256((context.snapshot_id + "|" + preregistration_id).encode()).hexdigest()[:16],
+        "cycle_id": sha256(cycle_payload.encode()).hexdigest()[:16],
+        "evidence_hash": sha256(json.dumps(evidence, sort_keys=True, default=str,
+                                             allow_nan=False).encode()).hexdigest(),
         "context": asdict(context),
         "detector_ids": [d.detector_id for d in detectors],
         "needs": [dict(asdict(n), need_id=n.need_id) for n in needs],
