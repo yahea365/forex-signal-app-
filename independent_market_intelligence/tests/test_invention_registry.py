@@ -107,7 +107,7 @@ def evaluation(bundle_id, invention_id):
         "gates": {gate: True for gate in (
             "math", "statistics", "out_of_sample", "information_leakage",
             "temporal_alignment", "economic_net_costs", "baseline_comparison",
-            "reproducibility")},
+            "outcome_metrics_reconciled", "reproducibility")},
         "sample_size": 150,
         "closed_outcomes_only": True,
         "preregistered": True,
@@ -129,7 +129,7 @@ def evaluation(bundle_id, invention_id):
         ],
         "holdout_costed_pairs": costed_pairs([
             {"timestamp": f"2026-01-{8 + i // 24:02d}T{i % 24:02d}:00:00Z",
-             "candidate_net_bps": 4.0 + (0.5 if i % 2 else -0.5), "baseline_net_bps": 1.0}
+             "candidate_net_bps": 5.5 if i % 5 else -2.0, "baseline_net_bps": 1.0}
             for i in range(150)], "registry-holdout"),
         "holdout_bootstrap": {"block_length": 5, "bootstrap_samples": 1200, "seed": 8},
         "baseline_paired_outcomes": [
