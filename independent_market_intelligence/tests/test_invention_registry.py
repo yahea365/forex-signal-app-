@@ -47,6 +47,8 @@ def evaluation(bundle_id):
                          "observed_at": "2026-12-19T09:59:00Z"}],
         },
         "multiple_testing_adjusted": True,
+        "preregistered_p_values": [0.001, 0.12, 0.24, 0.55],
+        "candidate_hypothesis_index": 0,
         "independent_holdout": True,
         "baseline_paired_outcomes": [
             {"timestamp": f"2026-01-{1 + i // 24:02d}T{i % 24:02d}:00:00Z",
