@@ -22,8 +22,9 @@ class MarketFormationLabTests(unittest.TestCase):
         self.assertEqual(mid[0]["timestamp"],bid[0]["timestamp"])
 
     def test_complete_aggregation_drops_incomplete_and_gapped_buckets(self):
-        data=rows(10)
+        data=rows(10,start=1.1)
         data[4]["timestamp"]+=60000
+        data.pop(4)
         aggregated=aggregate_complete(data,5,0.0001)
         self.assertEqual(len(aggregated),1)
         self.assertEqual(aggregated[0]["timestamp"],data[5]["timestamp"]//300000*300000)
