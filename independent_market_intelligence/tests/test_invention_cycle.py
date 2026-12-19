@@ -197,7 +197,8 @@ def test_evaluator_fails_closed_on_non_finite_or_out_of_range_metrics():
         ScientificGapDetector().detect(context(), evidence()), components(), "base", "pre"
     )[0]
     result = InventionEvaluator().evaluate(inv, {
-        "gates": {gate: True for gate in InventionEvaluator.REQUIRED_GATES},\n        "gate_evidence": gate_evidence(inv),
+        "gates": {gate: True for gate in InventionEvaluator.REQUIRED_GATES},
+        "gate_evidence": gate_evidence(inv),
         "sample_size": 150,
         "closed_outcomes_only": True,
         "preregistered": True,
