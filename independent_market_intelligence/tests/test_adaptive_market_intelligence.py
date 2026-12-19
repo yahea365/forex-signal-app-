@@ -7,6 +7,7 @@ from app.research.adaptive_market_intelligence import (
     SQLiteToolOutcomeMemory, SQLiteToolRegistry,
     required_specialist_contracts, run_market_intelligence_cycle,
     bind_session_calendar_snapshot, classify_event_state, bind_event_state_snapshot,
+    InstrumentEventRelevanceProfile, classify_event_state_for_instrument,
 )
 
 
@@ -30,8 +31,11 @@ def bind_calendar_for_test(ctx):
 
 
 def bind_event_calendar_for_test(ctx):
-    snapshot = classify_event_state(ctx.as_of, ctx.events,
-        ("test-economic-calendar",), relevant_currencies=("EUR", "USD", "GBP", "JPY"))
+    profile = InstrumentEventRelevanceProfile(
+        ctx.symbol, "FX", ("EUR", "USD", "GBP", "JPY"),
+        ("HIGH",), "test-event-relevance-map", "v1")
+    snapshot = classify_event_state_for_instrument(
+        ctx.as_of, ctx.events, ("test-economic-calendar",), profile)
     return bind_event_state_snapshot(ctx, snapshot), snapshot
 
 
@@ -1053,3 +1057,47 @@ def test_event_state_binding_preserves_event_ledger_revision_lineage():
     assert bound.event_state == "PRE_EVENT"
     assert bound.context_id != ctx.context_id
     ledger.close()
+
+
+
+def test_instrument_event_relevance_profile_is_explicit_and_symbol_scoped():
+    event = EconomicEvent("us-cpi", "US CPI", "USD", "HIGH",
+        "2026-12-19T08:20:00Z", "calendar", "2026-12-19T07:00:00Z")
+    profile = InstrumentEventRelevanceProfile(
+        "EURUSD", "FX", ("EUR", "USD"), ("HIGH",),
+        "instrument-exposure-map", "v1")
+    snapshot = classify_event_state_for_instrument(
+        "2026-12-19T08:00:00Z", [event], ("calendar-index",), profile)
+    assert snapshot.state == "PRE_EVENT"
+    assert snapshot.symbol == "EURUSD"
+    assert snapshot.relevance_profile_id == profile.profile_id
+    assert snapshot.relevance_profile_version == "v1"
+
+
+def test_instrument_event_relevance_profile_does_not_apply_to_another_symbol():
+    profile = InstrumentEventRelevanceProfile(
+        "EURUSD", "FX", ("EUR", "USD"), ("HIGH",),
+        "instrument-exposure-map", "v1")
+    snapshot = classify_event_state_for_instrument(
+        "2026-12-19T08:00:00Z", [], ("calendar-index",), profile)
+    ctx = MarketContext("2026-12-19T08:00:00Z", "GBPUSD", "LONDON", "TRENDING",
+        "NORMAL", (CandleWindow("M5", "2026-12-19T07:55:00Z",
+        "2026-12-19T08:05:00Z", "calendar"),))
+    try:
+        bind_event_state_snapshot(ctx, snapshot)
+    except ValueError as exc:
+        assert "EVENT_RELEVANCE_PROFILE_SYMBOL_MISMATCH" in str(exc)
+    else:
+        raise AssertionError("instrument event map must not cross symbols")
+
+
+def test_full_market_cycle_requires_instrument_specific_event_exposure_profile():
+    ctx, session_snapshot = bind_calendar_for_test(context())
+    generic = classify_event_state(ctx.as_of, ctx.events, ("calendar",))
+    ctx = bind_event_state_snapshot(ctx, generic)
+    try:
+        run_market_intelligence_cycle(ctx, [], [])
+    except ValueError as exc:
+        assert "INSTRUMENT_EVENT_RELEVANCE_PROFILE_REQUIRED" in str(exc)
+    else:
+        raise AssertionError("full cycle must require instrument event relevance")
