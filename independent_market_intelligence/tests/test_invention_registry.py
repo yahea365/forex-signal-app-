@@ -50,6 +50,13 @@ def evaluation(bundle_id):
         "preregistered_p_values": [1 / 1201, 0.12, 0.24, 0.55],
         "candidate_hypothesis_index": 0,
         "independent_holdout": True,
+        "holdout_preregistered_before_opening": True,
+        "holdout_paired_outcomes": [
+            {"timestamp": f"2026-01-{8 + i // 24:02d}T{i % 24:02d}:00:00Z",
+             "candidate_net_bps": 4.0 + (0.5 if i % 2 else -0.5), "baseline_net_bps": 1.0}
+            for i in range(150)
+        ],
+        "holdout_bootstrap": {"block_length": 5, "bootstrap_samples": 1200, "seed": 8},
         "baseline_paired_outcomes": [
             {"timestamp": f"2026-01-{1 + i // 24:02d}T{i % 24:02d}:00:00Z",
              "candidate_net_bps": 4.0 + (0.5 if i % 2 else -0.5), "baseline_net_bps": 1.0}
