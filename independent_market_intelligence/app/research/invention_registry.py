@@ -40,6 +40,10 @@ class InventionRegistry:
 
     def __init__(self, connection: sqlite3.Connection):
         self.db = connection
+        self.db.execute("""CREATE TABLE IF NOT EXISTS research_cycles (
+            cycle_id TEXT PRIMARY KEY, payload_hash TEXT NOT NULL,
+            payload_json TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )""")
         self.db.execute("""CREATE TABLE IF NOT EXISTS research_needs (
             need_id TEXT PRIMARY KEY, payload_hash TEXT NOT NULL,
             payload_json TEXT NOT NULL, first_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -59,6 +63,26 @@ class InventionRegistry:
         self.db.execute("""CREATE INDEX IF NOT EXISTS idx_invention_evaluations_lookup
             ON invention_evaluations(invention_id, evidence_bundle_id)""")
         self.db.commit()
+
+    def register_cycle(self, cycle: Mapping[str, Any]) -> bool:
+        cycle_id = str(cycle.get("cycle_id", "")).strip()
+        if not cycle_id:
+            raise ValueError("CYCLE_ID_REQUIRED")
+        payload_json = _canonical(cycle)
+        digest = hashlib.sha256(payload_json.encode("utf-8")).hexdigest()
+        existing = self.db.execute(
+            "SELECT payload_hash FROM research_cycles WHERE cycle_id=?", (cycle_id,)
+        ).fetchone()
+        if existing:
+            if existing[0] != digest:
+                raise ValueError("CYCLE_IDENTITY_COLLISION")
+            return False
+        self.db.execute(
+            "INSERT INTO research_cycles(cycle_id,payload_hash,payload_json) VALUES(?,?,?)",
+            (cycle_id, digest, payload_json),
+        )
+        self.db.commit()
+        return True
 
     def register_need(self, need: NeedSignal) -> bool:
         need.validate()
@@ -115,8 +139,13 @@ class InventionRegistry:
         ).fetchone():
             raise ValueError("UNKNOWN_INVENTION")
         evidence_hash = _digest(evidence)
+        result_hash = _digest({
+            "status": result.status.value, "gates": result.gates,
+            "reason_codes": result.reason_codes, "metrics": result.metrics,
+            "sample_size": result.sample_size,
+        })
         evaluation_id = hashlib.sha256(
-            f"{invention_id}|{evidence_bundle_id}|{evidence_hash}".encode("utf-8")
+            f"{invention_id}|{evidence_bundle_id}|{evidence_hash}|{result_hash}".encode("utf-8")
         ).hexdigest()
         payload = {
             "invention_id": invention_id,
@@ -146,6 +175,7 @@ class InventionRegistry:
 
     def counts(self) -> dict[str, int]:
         return {
+            "cycles": int(self.db.execute("SELECT COUNT(*) FROM research_cycles").fetchone()[0]),
             "needs": int(self.db.execute("SELECT COUNT(*) FROM research_needs").fetchone()[0]),
             "inventions": int(self.db.execute("SELECT COUNT(*) FROM research_inventions").fetchone()[0]),
             "evaluations": int(self.db.execute("SELECT COUNT(*) FROM invention_evaluations").fetchone()[0]),
