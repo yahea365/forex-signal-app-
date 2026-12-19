@@ -24,6 +24,7 @@ def compute_outcome_metrics(costed_pairs: Any, opportunity_ledger: Any,
                             expected_scope: Mapping[str, str]) -> dict[str, Any]:
     """Derive expectancy, PF, win rate, drawdown and coverage without caller metrics."""
     paired, cost_audit = reconcile_costed_pairs(costed_pairs)
+    paired = tuple(sorted(paired, key=lambda row: _utc(row.timestamp)))
     if not isinstance(opportunity_ledger, list) or not opportunity_ledger:
         raise ValueError("OPPORTUNITY_LEDGER_MISSING")
     candidate_trade_times: dict[str, str] = {}
@@ -48,7 +49,9 @@ def compute_outcome_metrics(costed_pairs: Any, opportunity_ledger: Any,
         timestamp = _utc(row.get("timestamp"))
         if row.get("eligible") not in (True, False) or row.get("accepted") not in (True, False):
             raise ValueError("OPPORTUNITY_ELIGIBILITY_OR_ACCEPTANCE_INVALID")
-        if not row.get("source_ids") or any(not str(x).strip() for x in row["source_ids"]):
+        if (not isinstance(row.get("source_ids"), (list, tuple))
+                or not row["source_ids"]
+                or any(not str(x).strip() for x in row["source_ids"])):
             raise ValueError("OPPORTUNITY_SOURCE_PROVENANCE_MISSING")
         for key in ("family", "symbol", "session", "regime"):
             if row.get(key) != expected_scope.get(key):
