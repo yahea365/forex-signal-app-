@@ -1,4 +1,4 @@
-# Trigger full isolated research validation after single-family runner import fix.
+# Trigger isolated full research validation including autonomous evolution and market-formation tests.
 name: Workspace Four-Family Research Lab
 concurrency:
   group: workspace-four-family-research-${{ github.ref }}
