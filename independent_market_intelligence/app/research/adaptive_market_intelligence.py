@@ -7,7 +7,7 @@ provided by explicit upstream evidence; this module never fabricates them.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 from hashlib import sha256
