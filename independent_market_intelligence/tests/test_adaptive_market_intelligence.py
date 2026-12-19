@@ -4,6 +4,7 @@ import json
 from app.research.adaptive_market_intelligence import (
     AdaptiveSelfAuditor, CandleWindow, CentralDecisionEngineer, ClosedToolOutcome,
     EconomicEvent, FamilyPolicy, MarketContext, SpecialistAssessment, ToolProfile,
+    SQLiteToolOutcomeMemory,
     required_specialist_contracts,
 )
 
@@ -191,3 +192,50 @@ def test_invention_request_is_adapted_to_existing_invention_cycle_contract():
     assert evidence["provenance"]["family"] == "SCALP"
     assert request.request_id in gap["description"]
     assert gap["requested_capabilities"] == ["session_event_regime_specialist_tool"]
+
+
+
+def test_tool_profile_must_have_one_atomic_session_event_and_regime():
+    invalid = tool(sessions=("LONDON", "NEW_YORK"))
+    result = CentralDecisionEngineer().decide(context(), specialists(), [invalid])
+    assert result.family_decisions["SCALP"].selected_tool_id is None
+    assert any("TOOL_SESSION_SCOPE_MUST_BE_ATOMIC" in reason
+               for reason in result.audit["SCALP"]["tool_rejections"])
+
+
+def test_persistent_tool_memory_recalculates_metrics_in_exact_scope_only():
+    memory = SQLiteToolOutcomeMemory()
+    profile = tool()
+    memory.append(ClosedToolOutcome("tool-europe-trend", "SCALP", "LONDON",
+        "NORMAL", "TRENDING", "2026-12-19T09:00:00Z", 5.0, "london-1"))
+    memory.append(ClosedToolOutcome("tool-europe-trend", "SCALP", "NEW_YORK",
+        "RELEASE", "VOLATILE", "2026-12-19T14:00:00Z", -9.0, "newyork-1"))
+    summary = memory.refresh_profile_metrics(profile)
+    assert summary["sample_size"] == 1
+    assert summary["net_expectancy_bps"] == 5.0
+    assert summary["scope"]["session"] == "LONDON"
+    assert summary["evaluation_state"] == "NEEDS_MORE_DATA"
+    assert summary["promotion_allowed"] is False
+    assert memory.audit()["group_count"] == 2
+    memory.close()
+
+
+def test_persistent_tool_memory_rejects_duplicate_and_mutation():
+    import sqlite3
+    memory = SQLiteToolOutcomeMemory()
+    outcome = ClosedToolOutcome("tool-a", "SCALP", "LONDON", "NORMAL", "TRENDING",
+        "2026-12-19T09:00:00Z", 1.0, "same")
+    memory.append(outcome)
+    try:
+        memory.append(outcome)
+    except ValueError as exc:
+        assert "DUPLICATE_TOOL_OUTCOME_EVIDENCE" in str(exc)
+    else:
+        raise AssertionError("duplicate must fail")
+    try:
+        memory._db.execute("UPDATE adaptive_tool_outcomes SET net_return_bps=99")
+    except sqlite3.IntegrityError as exc:
+        assert "ADAPTIVE_OUTCOME_MEMORY_APPEND_ONLY" in str(exc)
+    else:
+        raise AssertionError("outcome memory must be immutable")
+    memory.close()
