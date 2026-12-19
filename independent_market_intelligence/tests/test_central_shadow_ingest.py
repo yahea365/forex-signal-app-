@@ -25,7 +25,10 @@ def test_ingest_persists_fully_scoped_central_candidate_and_audits_context():
         result = ingest_central_shadow_result(store, {"candidates": [central_record(
             source_observations=[{
                 "evidence_id": "bars-1", "source_id": "vendor-bars-v1",
+                "source_record_id": "EURUSD-M5-20261219T0955Z",
                 "observed_at": "2026-12-19T09:59:00Z",
+                "captured_at": "2026-12-19T09:59:01Z",
+                "content_sha256": "a" * 64,
             }]
         )]})
         assert result["normalized_candidates"] == 1
@@ -36,6 +39,10 @@ def test_ingest_persists_fully_scoped_central_candidate_and_audits_context():
         stored = store.db.execute("SELECT payload_json FROM shadow_events").fetchone()[0]
         assert "NO_HIGH_IMPACT" in stored and "M5" in stored
         assert "vendor-bars-v1" in stored and "2026-12-19T09:59:00Z" in stored
+        assert result["source_receipts_persisted"] == 1
+        assert result["source_receipt_results"][0]["persisted"] is True
+        receipt = store.db.execute("SELECT content_sha256 FROM evidence_receipts").fetchone()[0]
+        assert receipt == "a" * 64
         assert result["signal_delivery_enabled"] is False
         assert result["trade_execution_enabled"] is False
         store.close()
