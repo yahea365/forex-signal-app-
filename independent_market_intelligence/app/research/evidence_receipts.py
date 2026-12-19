@@ -59,6 +59,7 @@ class EvidenceReceiptStore:
 
     def __init__(self, db: sqlite3.Connection) -> None:
         self.db = db
+        self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
         self.db.commit()
 
