@@ -154,3 +154,28 @@ def reconcile_costed_pairs(raw_pairs: Any) -> tuple[tuple[PairedNetOutcome, ...]
         "source_authenticity_proven": False,
         "research_only": True,
     }
+
+
+
+def verify_net_rows_match_costed(raw_net_rows: Sequence[PairedNetOutcome],
+                                 costed_rows: Sequence[PairedNetOutcome],
+                                 tolerance: float = 1e-8) -> bool:
+    """Require every declared paired net return to equal the itemized recomputation."""
+    if tolerance < 0 or len(raw_net_rows) != len(costed_rows) or not raw_net_rows:
+        return False
+    def key(row: PairedNetOutcome) -> str:
+        return _timestamp(row.timestamp)
+    try:
+        raw = {key(row): row for row in raw_net_rows}
+        costed = {key(row): row for row in costed_rows}
+        if len(raw) != len(raw_net_rows) or len(costed) != len(costed_rows):
+            return False
+        if raw.keys() != costed.keys():
+            return False
+        return all(
+            abs(float(raw[t].candidate_net_bps) - float(costed[t].candidate_net_bps)) <= tolerance
+            and abs(float(raw[t].baseline_net_bps) - float(costed[t].baseline_net_bps)) <= tolerance
+            for t in raw
+        )
+    except (TypeError, ValueError, OverflowError, AttributeError):
+        return False
