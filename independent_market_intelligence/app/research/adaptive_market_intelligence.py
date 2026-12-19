@@ -13,7 +13,7 @@ from enum import Enum
 from hashlib import sha256
 import json
 import sqlite3
-from math import isfinite, log, sqrt
+from math import ceil, isfinite, log, sqrt
 from typing import Any, Mapping, Sequence
 
 
@@ -459,8 +459,7 @@ class CentralDecisionEngineer:
                 "evidence_count": len(evidence_ids),
                 "reason_codes": family_results[family].reason_codes,
             }
-        identity = "|".join((context.as_of, context.symbol, context.session,
-                             context.event_state, *(f"{k}:{v.status}:{v.direction}"
+        identity = "|".join((context.context_id, *(f"{k}:{v.status}:{v.direction}"
                              for k, v in sorted(family_results.items()))))
         decision_id = "MKT-" + sha256(identity.encode()).hexdigest()[:20]
         return MarketDecision(decision_id, context.as_of, context.symbol, context.session,
@@ -710,7 +709,7 @@ class SpecialistEvidence:
         age = (_aware(context.as_of, "MARKET_AS_OF") - observed).total_seconds()
         if age < 0:
             raise ValueError("SPECIALIST_EVIDENCE_LOOKAHEAD")
-        return int(age)
+        return ceil(age)
 
 
 def _number(features: Mapping[str, Any], key: str, *, minimum: float | None = None,
@@ -898,3 +897,15 @@ class SpecialistAgentSuite:
         return self._result(item, age, 0, 0.0, quality,
             facts={"session": context.session, "minutes_since_open": minutes_since_open,
                    "minutes_to_close": minutes_to_close})
+
+
+
+def run_market_intelligence_cycle(
+    context: MarketContext,
+    specialist_evidence: Sequence[SpecialistEvidence],
+    tools: Sequence[ToolProfile],
+    policies: Sequence[FamilyPolicy] | None = None,
+) -> MarketDecision:
+    """Run evidence processors and the single central arbiter for all four families."""
+    assessments = SpecialistAgentSuite().evaluate(context, specialist_evidence)
+    return CentralDecisionEngineer(policies).decide(context, assessments, tools)
