@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from hashlib import sha256
 import json
+import sqlite3
 from math import isfinite
 from typing import Any, Mapping, Sequence
 
@@ -188,12 +189,12 @@ class ToolProfile:
         _nonempty(self.version, "TOOL_VERSION_MISSING")
         if self.family not in FAMILIES:
             raise ValueError("TOOL_FAMILY_INVALID")
-        if not self.sessions or any(x not in SESSIONS for x in self.sessions):
-            raise ValueError("TOOL_SESSION_SCOPE_INVALID")
-        if not self.event_states or any(x not in EVENT_STATES for x in self.event_states):
-            raise ValueError("TOOL_EVENT_SCOPE_INVALID")
-        if not self.regimes:
-            raise ValueError("TOOL_REGIME_SCOPE_MISSING")
+        if len(self.sessions) != 1 or any(x not in SESSIONS for x in self.sessions):
+            raise ValueError("TOOL_SESSION_SCOPE_MUST_BE_ATOMIC")
+        if len(self.event_states) != 1 or any(x not in EVENT_STATES for x in self.event_states):
+            raise ValueError("TOOL_EVENT_SCOPE_MUST_BE_ATOMIC")
+        if len(self.regimes) != 1 or not self.regimes[0]:
+            raise ValueError("TOOL_REGIME_SCOPE_MUST_BE_ATOMIC")
         if self.status not in {"RESEARCH_ONLY", "SHADOW_VALIDATED", "APPROVED"}:
             raise ValueError("TOOL_STATUS_INVALID")
         if self.minimum_oos_samples < 1 or self.oos_samples < 0:
@@ -577,3 +578,107 @@ def invention_request_to_gap_evidence(request: InventionRequest) -> dict[str, An
             "reason_codes": list(request.reason_codes),
         }],
     }
+
+
+
+class SQLiteToolOutcomeMemory:
+    """Append-only persistent memory for closed, net tool outcomes.
+
+    Performance is recalculated only inside the exact tool × family × session ×
+    event-state × regime scope. A refreshed summary never auto-approves a tool.
+    """
+
+    def __init__(self, database_path: str = ":memory:"):
+        self._db = sqlite3.connect(database_path)
+        self._db.row_factory = sqlite3.Row
+        self._db.execute("""
+            CREATE TABLE IF NOT EXISTS adaptive_tool_outcomes (
+                tool_id TEXT NOT NULL,
+                family TEXT NOT NULL,
+                session TEXT NOT NULL,
+                event_state TEXT NOT NULL,
+                regime TEXT NOT NULL,
+                closed_at TEXT NOT NULL,
+                net_return_bps REAL NOT NULL,
+                evidence_id TEXT NOT NULL,
+                PRIMARY KEY (tool_id, evidence_id)
+            )
+        """)
+        self._db.executescript("""
+            CREATE TRIGGER IF NOT EXISTS adaptive_tool_outcomes_no_update
+            BEFORE UPDATE ON adaptive_tool_outcomes
+            BEGIN SELECT RAISE(ABORT, 'ADAPTIVE_OUTCOME_MEMORY_APPEND_ONLY'); END;
+            CREATE TRIGGER IF NOT EXISTS adaptive_tool_outcomes_no_delete
+            BEFORE DELETE ON adaptive_tool_outcomes
+            BEGIN SELECT RAISE(ABORT, 'ADAPTIVE_OUTCOME_MEMORY_APPEND_ONLY'); END;
+        """)
+        self._db.commit()
+
+    def append(self, outcome: ClosedToolOutcome) -> None:
+        outcome.validate()
+        try:
+            self._db.execute("""
+                INSERT INTO adaptive_tool_outcomes
+                (tool_id, family, session, event_state, regime, closed_at,
+                 net_return_bps, evidence_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, (outcome.tool_id, outcome.family, outcome.session,
+                  outcome.event_state, outcome.regime, outcome.closed_at,
+                  outcome.net_return_bps, outcome.evidence_id))
+            self._db.commit()
+        except sqlite3.IntegrityError as exc:
+            self._db.rollback()
+            raise ValueError("DUPLICATE_TOOL_OUTCOME_EVIDENCE") from exc
+
+    def outcomes(self) -> tuple[ClosedToolOutcome, ...]:
+        rows = self._db.execute("""
+            SELECT tool_id, family, session, event_state, regime, closed_at,
+                   net_return_bps, evidence_id
+            FROM adaptive_tool_outcomes ORDER BY closed_at, tool_id, evidence_id
+        """).fetchall()
+        return tuple(ClosedToolOutcome(
+            row["tool_id"], row["family"], row["session"], row["event_state"],
+            row["regime"], row["closed_at"], float(row["net_return_bps"]),
+            row["evidence_id"]) for row in rows)
+
+    def audit(self) -> dict[str, Any]:
+        return AdaptiveSelfAuditor().audit(self.outcomes())
+
+    def refresh_profile_metrics(self, profile: ToolProfile) -> dict[str, Any]:
+        profile.validate()
+        row = self._db.execute("""
+            SELECT COUNT(*) AS n,
+                   AVG(net_return_bps) AS expectancy,
+                   SUM(CASE WHEN net_return_bps > 0 THEN 1 ELSE 0 END) AS wins,
+                   SUM(CASE WHEN net_return_bps > 0 THEN net_return_bps ELSE 0 END) AS gains,
+                   ABS(SUM(CASE WHEN net_return_bps < 0 THEN net_return_bps ELSE 0 END)) AS losses
+            FROM adaptive_tool_outcomes
+            WHERE tool_id = ? AND family = ? AND session = ?
+              AND event_state = ? AND regime = ?
+        """, (profile.tool_id, profile.family, profile.sessions[0],
+              profile.event_states[0], profile.regimes[0])).fetchone()
+        n = int(row["n"])
+        if n == 0:
+            return {"tool_id": profile.tool_id, "scope": {
+                "family": profile.family, "session": profile.sessions[0],
+                "event_state": profile.event_states[0], "regime": profile.regimes[0]},
+                "sample_size": 0, "evaluation_state": "NEEDS_MORE_DATA",
+                "promotion_allowed": False}
+        losses = float(row["losses"] or 0.0)
+        gains = float(row["gains"] or 0.0)
+        return {
+            "tool_id": profile.tool_id,
+            "scope": {"family": profile.family, "session": profile.sessions[0],
+                      "event_state": profile.event_states[0], "regime": profile.regimes[0]},
+            "sample_size": n,
+            "net_expectancy_bps": float(row["expectancy"]),
+            "win_rate": int(row["wins"]) / n,
+            "profit_factor": gains / losses if losses else (float("inf") if gains else 0.0),
+            "evaluation_state": ("READY_FOR_INDEPENDENT_REEVALUATION"
+                                 if n >= profile.minimum_oos_samples else "NEEDS_MORE_DATA"),
+            "promotion_allowed": False,
+            "source": "append_only_closed_outcome_memory",
+        }
+
+    def close(self) -> None:
+        self._db.close()
