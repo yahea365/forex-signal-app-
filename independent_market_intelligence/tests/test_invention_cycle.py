@@ -8,6 +8,32 @@ from app.research.invention_cycle import (
 )
 
 
+def costed_pairs(net_rows, prefix):
+    result = []
+    for index, row in enumerate(net_rows):
+        timestamp = row["timestamp"]
+        def leg(side, net):
+            return {
+                "trade_id": f"{prefix}-{side}-{index}",
+                "timestamp": timestamp,
+                "gross_return_bps": float(net) + 2.0,
+                "spread_cost_bps": 1.0,
+                "commission_cost_bps": 0.5,
+                "slippage_cost_bps": 0.5,
+                "financing_cost_bps": 0.0,
+                "cost_model_id": "test-broker-cost-model",
+                "cost_model_version": "v1",
+                "source_ids": ["test-fill-ledger", "test-broker-cost-schedule"],
+                "closed": True,
+            }
+        result.append({
+            "pair_id": f"{prefix}-pair-{index}", "timestamp": timestamp,
+            "candidate": leg("candidate", row["candidate_net_bps"]),
+            "baseline": leg("baseline", row["baseline_net_bps"]),
+        })
+    return result
+
+
 def gate_evidence(invention):
     result = {}
     for gate in InventionEvaluator.REQUIRED_GATES:
@@ -131,12 +157,20 @@ def test_evaluator_requires_all_scientific_and_oos_gates_and_never_promotes():
              "candidate_net_bps": 4.0 + (0.5 if i % 2 else -0.5), "baseline_net_bps": 1.0}
             for i in range(150)
         ],
+        "holdout_costed_pairs": costed_pairs([
+            {"timestamp": f"2026-01-{8 + i // 24:02d}T{i % 24:02d}:00:00Z",
+             "candidate_net_bps": 4.0 + (0.5 if i % 2 else -0.5), "baseline_net_bps": 1.0}
+            for i in range(150)], "holdout"),
         "holdout_bootstrap": {"block_length": 5, "bootstrap_samples": 1200, "seed": 8},
         "baseline_paired_outcomes": [
             {"timestamp": f"2026-01-{1 + i // 24:02d}T{i % 24:02d}:00:00Z",
              "candidate_net_bps": 4.0 + (0.5 if i % 2 else -0.5), "baseline_net_bps": 1.0}
             for i in range(150)
         ],
+        "baseline_costed_pairs": costed_pairs([
+            {"timestamp": f"2026-01-{1 + i // 24:02d}T{i % 24:02d}:00:00Z",
+             "candidate_net_bps": 4.0 + (0.5 if i % 2 else -0.5), "baseline_net_bps": 1.0}
+            for i in range(150)], "baseline"),
         "baseline_bootstrap": {"block_length": 5, "bootstrap_samples": 1200, "seed": 7},
         "metrics": {"net_expectancy_bps": 4, "profit_factor": 1.2,
                     "win_rate": .58, "coverage": .4, "drawdown": .1},
@@ -528,3 +562,39 @@ def test_evaluator_rejects_cross_horizon_or_baseline_scope_mismatch():
     assert result.status in (InventionStatus.REJECTED, InventionStatus.NEEDS_MORE_DATA)
     assert "EVALUATION_SCOPE_MISSING_OR_MISMATCHED" in result.reason_codes
     assert result.gates["evaluation_scope"] is False
+
+
+
+def test_evaluator_rejects_boolean_only_cost_claim_without_itemized_ledgers():
+    inv = InventionComposer().compose(
+        ScientificGapDetector().detect(context(), evidence()), components(), "base", "pre"
+    )[0]
+    supplied = {
+        "gate_evidence": gate_evidence(inv),
+        "evaluation_scope": {"family": "SCALP", "symbol": "EURUSD",
+            "session": "LONDON", "regime": "TRENDING",
+            "baseline_id": "base", "preregistration_id": "pre"},
+        "sample_size": 150, "closed_outcomes_only": True,
+        "preregistered": True, "net_of_all_costs": True,
+        "baseline_paired_outcomes": [
+            {"timestamp": f"2026-01-{1 + i // 24:02d}T{i % 24:02d}:00:00Z",
+             "candidate_net_bps": 4.0, "baseline_net_bps": 1.0}
+            for i in range(150)],
+        "baseline_bootstrap": {"block_length": 5, "bootstrap_samples": 1200},
+        "holdout_paired_outcomes": [
+            {"timestamp": f"2026-01-{8 + i // 24:02d}T{i % 24:02d}:00:00Z",
+             "candidate_net_bps": 4.0, "baseline_net_bps": 1.0}
+            for i in range(150)],
+        "holdout_bootstrap": {"block_length": 5, "bootstrap_samples": 1200},
+        "holdout_preregistered_before_opening": True,
+        "temporal_evidence_manifest": {
+            "snapshot_time": "2026-12-19T10:00:00Z",
+            "records": [{"evidence_id": "bars", "source_id": "feed",
+                         "observed_at": "2026-12-19T09:59:00Z"}]},
+        "metrics": {"net_expectancy_bps": 4, "profit_factor": 1.2,
+                    "win_rate": .6, "coverage": .5, "drawdown": .1},
+    }
+    result = InventionEvaluator().evaluate(inv, supplied)
+    assert result.gates["economic_net_costs"] is False
+    assert "BASELINE_ITEMIZED_COST_RECONCILIATION_FAILED" in result.reason_codes
+    assert "HOLDOUT_ITEMIZED_COST_RECONCILIATION_FAILED" in result.reason_codes
