@@ -189,8 +189,13 @@ class InstrumentEventRelevanceProfile:
     source_id: str
     version: str
     event_categories: tuple[str, ...] = ()
+    approval_artifact_id: str = ""
+    approval_artifact_sha256: str = ""
+    reviewer_id: str = ""
+    approved_at: str = ""
+    approval_artifact: Mapping[str, Any] = field(default_factory=dict)
 
-    def validate(self) -> None:
+    def validate(self, require_approval: bool = False) -> None:
         _nonempty(self.symbol, "EVENT_PROFILE_SYMBOL_MISSING")
         if self.asset_class not in {
             "FX", "INDEX", "EQUITY", "BOND", "METAL", "ENERGY",
@@ -214,6 +219,39 @@ class InstrumentEventRelevanceProfile:
             raise ValueError("EVENT_PROFILE_CATEGORIES_DUPLICATED")
         _nonempty(self.source_id, "EVENT_PROFILE_SOURCE_MISSING")
         _nonempty(self.version, "EVENT_PROFILE_VERSION_MISSING")
+        approval_fields = (self.approval_artifact_id, self.approval_artifact_sha256,
+                           self.reviewer_id, self.approved_at)
+        if require_approval and not all(str(value).strip() for value in approval_fields):
+            raise ValueError("EVENT_RELEVANCE_PROFILE_APPROVAL_REQUIRED")
+        if any(str(value).strip() for value in approval_fields):
+            if not all(str(value).strip() for value in approval_fields):
+                raise ValueError("EVENT_RELEVANCE_PROFILE_APPROVAL_INCOMPLETE")
+            _aware(self.approved_at, "EVENT_RELEVANCE_PROFILE_APPROVED_AT")
+            if not isinstance(self.approval_artifact, Mapping) or not self.approval_artifact:
+                raise ValueError("EVENT_RELEVANCE_PROFILE_APPROVAL_PAYLOAD_MISSING")
+            try:
+                canonical = json.dumps(self.approval_artifact, sort_keys=True,
+                                       separators=(",", ":"), allow_nan=False)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("EVENT_RELEVANCE_PROFILE_APPROVAL_NOT_CANONICAL_JSON") from exc
+            if sha256(canonical.encode("utf-8")).hexdigest() != self.approval_artifact_sha256:
+                raise ValueError("EVENT_RELEVANCE_PROFILE_APPROVAL_HASH_MISMATCH")
+            expected = {
+                "profile_id": self.profile_id, "symbol": self.symbol,
+                "asset_class": self.asset_class,
+                "relevant_currencies": list(self.relevant_currencies),
+                "impact_levels": list(self.impact_levels),
+                "event_categories": list(self.event_categories),
+                "source_id": self.source_id, "version": self.version,
+                "approval_artifact_id": self.approval_artifact_id,
+                "reviewer_id": self.reviewer_id, "approved_at": self.approved_at,
+                "result": "PASS",
+            }
+            if any(self.approval_artifact.get(key) != value
+                   for key, value in expected.items()):
+                raise ValueError("EVENT_RELEVANCE_PROFILE_APPROVAL_SCOPE_MISMATCH")
+        elif require_approval:
+            raise ValueError("EVENT_RELEVANCE_PROFILE_APPROVAL_REQUIRED")
 
     @property
     def profile_id(self) -> str:
@@ -365,7 +403,7 @@ def classify_event_state_for_instrument(
     ledger_snapshot_id: str = "",
 ) -> EventStateSnapshot:
     """Classify news only through an explicitly versioned instrument exposure map."""
-    profile.validate()
+    profile.validate(require_approval=True)
     snapshot = classify_event_state(
         as_of, events, calendar_source_ids,
         relevant_currencies=profile.relevant_currencies,
