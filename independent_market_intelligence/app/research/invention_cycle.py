@@ -538,6 +538,7 @@ class InventionEvaluator:
             gates.get("outcome_metrics_reconciled", False)
             and oos_outcome_metrics is not None
             and holdout_outcome_metrics is not None
+            and baseline_cost_valid and holdout_cost_valid
             and declared_metrics_match
         )
         if not gates["outcome_metrics_reconciled"]:
