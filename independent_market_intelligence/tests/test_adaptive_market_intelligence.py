@@ -1246,3 +1246,41 @@ def test_event_relevance_registry_requires_exact_version_not_implicit_latest():
     else:
         raise AssertionError("latest profile must never be guessed")
     registry.close()
+
+
+
+def test_instrument_event_relevance_profile_requires_separate_review_attestation():
+    unapproved = InstrumentEventRelevanceProfile(
+        "EURUSD", "FX", ("EUR", "USD"), ("HIGH",),
+        "unreviewed-map", "v1")
+    try:
+        classify_event_state_for_instrument(
+            "2026-12-19T08:00:00Z", [], ("calendar",), unapproved)
+    except ValueError as exc:
+        assert "EVENT_RELEVANCE_PROFILE_APPROVAL_REQUIRED" in str(exc)
+    else:
+        raise AssertionError("unreviewed event relevance profile must not be used")
+
+
+def test_instrument_event_relevance_approval_hash_and_scope_are_recomputed():
+    from dataclasses import replace
+    profile = approved_event_profile("EURUSD", "FX", ("EUR", "USD"),
+        ("HIGH",), "review-board", "v1", ("INFLATION",))
+    wrong_hash = replace(profile, approval_artifact_sha256="f" * 64)
+    try:
+        classify_event_state_for_instrument(
+            "2026-12-19T08:00:00Z", [], ("calendar",), wrong_hash)
+    except ValueError as exc:
+        assert "EVENT_RELEVANCE_PROFILE_APPROVAL_HASH_MISMATCH" in str(exc)
+    else:
+        raise AssertionError("altered approval digest must fail")
+    altered_artifact = dict(profile.approval_artifact)
+    altered_artifact["asset_class"] = "ENERGY"
+    wrong_scope = replace(profile, approval_artifact=altered_artifact)
+    try:
+        classify_event_state_for_instrument(
+            "2026-12-19T08:00:00Z", [], ("calendar",), wrong_scope)
+    except ValueError as exc:
+        assert "EVENT_RELEVANCE_PROFILE_APPROVAL_HASH_MISMATCH" in str(exc)
+    else:
+        raise AssertionError("altered approval artifact must fail")
