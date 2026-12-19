@@ -49,7 +49,7 @@ def load_side(symbol: str, side: str) -> list[dict]:
     return rows
 
 
-def synchronized_mid(bid_rows: list[dict], ask_rows: list[dict]) -> list[dict]:
+def synchronized_mid(bid_rows: list[dict], ask_rows: list[dict], pip: float) -> list[dict]:
     bid = {x["timestamp"]: x for x in bid_rows}
     ask = {x["timestamp"]: x for x in ask_rows}
     result = []
@@ -63,7 +63,7 @@ def synchronized_mid(bid_rows: list[dict], ask_rows: list[dict]) -> list[dict]:
             "high": (b["high"] + a["high"]) / 2,
             "low": (b["low"] + a["low"]) / 2,
             "close": (b["close"] + a["close"]) / 2,
-            "spread_pips": (a["close"] - b["close"]) / PIPS["eurusd"],
+            "spread_pips": (a["close"] - b["close"]) / pip,
         })
     return result
 
@@ -173,7 +173,7 @@ def main() -> None:
     for symbol in PIPS:
         bid = load_side(symbol, "bid")
         ask = load_side(symbol, "ask")
-        mid = synchronized_mid(bid, ask)
+        mid = synchronized_mid(bid, ask, PIPS[symbol])
         report["data_coverage"][symbol.upper()] = {
             "bid_rows": len(bid), "ask_rows": len(ask), "matched_mid_rows": len(mid),
             "source_hashes": {"bid": __import__("hashlib").sha256((DATA / f"{symbol}-m1-bid-{FROM}-{TO}.csv").read_bytes()).hexdigest(),
