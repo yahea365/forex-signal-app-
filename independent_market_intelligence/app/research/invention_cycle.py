@@ -17,6 +17,7 @@ from .temporal_evidence import audit_temporal_evidence
 from .baseline_bootstrap import PairedNetOutcome, compare_against_baseline
 from .multiple_testing import holm_bonferroni
 from .cost_reconciliation import reconcile_costed_pairs, verify_net_rows_match_costed
+from .outcome_metrics import compute_outcome_metrics
 
 
 FAMILIES = ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
@@ -296,7 +297,7 @@ class InventionEvaluator:
 
     REQUIRED_GATES = ("math", "statistics", "out_of_sample", "information_leakage",
                       "temporal_alignment", "economic_net_costs", "baseline_comparison",
-                      "reproducibility")
+                      "outcome_metrics_reconciled", "reproducibility")
 
     def evaluate(self, invention: Invention, evidence: Mapping[str, Any],
                  minimum_sample: int = 100, minimum_expectancy_bps: float = 0.0,
@@ -397,10 +398,6 @@ class InventionEvaluator:
             reasons.append("METRIC_OUT_OF_RANGE")
         if metrics["profit_factor"] < 0 or metrics["drawdown"] < 0:
             reasons.append("INVALID_RISK_OR_PROFIT_FACTOR")
-        if metrics["net_expectancy_bps"] <= minimum_expectancy_bps:
-            reasons.append("NET_EXPECTANCY_BELOW_THRESHOLD")
-        if metrics["profit_factor"] < minimum_profit_factor:
-            reasons.append("PROFIT_FACTOR_BELOW_THRESHOLD")
         if baseline_report is not None:
             metrics["baseline_net_edge_bps"] = float(baseline_report["mean_paired_net_edge_bps"])
             metrics["baseline_ci_lower_bps"] = float(baseline_report["ci_lower_bps"])
@@ -483,6 +480,68 @@ class InventionEvaluator:
             holdout_cost_valid = True
         except (KeyError, TypeError, ValueError, OverflowError) as exc:
             reasons.append(f"HOLDOUT_ITEMIZED_COST_RECONCILIATION_INVALID:{str(exc)}")
+
+        # Recompute all reported performance metrics from the same closed,
+        # cost-reconciled OOS and independent holdout ledgers.
+        oos_outcome_metrics = None
+        holdout_outcome_metrics = None
+        declared_metrics_match = True
+        try:
+            oos_outcome_metrics = compute_outcome_metrics(
+                evidence.get("baseline_costed_pairs"),
+                evidence.get("opportunity_ledger"), expected_scope)
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            reasons.append(f"OOS_OUTCOME_METRICS_INVALID:{str(exc)}")
+            declared_metrics_match = False
+        try:
+            holdout_outcome_metrics = compute_outcome_metrics(
+                evidence.get("holdout_costed_pairs"),
+                evidence.get("holdout_opportunity_ledger"), expected_scope)
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            reasons.append(f"HOLDOUT_OUTCOME_METRICS_INVALID:{str(exc)}")
+            declared_metrics_match = False
+        if oos_outcome_metrics is not None:
+            for key in ("net_expectancy_bps", "profit_factor", "win_rate", "coverage", "drawdown"):
+                if key in metrics_raw:
+                    try:
+                        declared = float(metrics_raw[key])
+                        computed = float(oos_outcome_metrics[key])
+                        if not isfinite(declared) or abs(declared - computed) > 1e-6:
+                            reasons.append(f"DECLARED_METRIC_DOES_NOT_MATCH_OUTCOME_LEDGER:{key}")
+                            declared_metrics_match = False
+                    except (TypeError, ValueError, OverflowError):
+                        reasons.append(f"DECLARED_METRIC_INVALID:{key}")
+                        declared_metrics_match = False
+                metrics[key] = float(oos_outcome_metrics[key])
+            metrics["eligible_opportunities"] = float(oos_outcome_metrics["eligible_opportunities"])
+            metrics["accepted_signals"] = float(oos_outcome_metrics["accepted_signals"])
+            metrics["profit_factor_defined"] = float(bool(oos_outcome_metrics["profit_factor_defined"]))
+            if not oos_outcome_metrics["profit_factor_defined"]:
+                reasons.append("PROFIT_FACTOR_UNDEFINED_NO_LOSSES")
+        if holdout_outcome_metrics is not None:
+            for key in ("net_expectancy_bps", "profit_factor", "win_rate", "coverage", "drawdown"):
+                metrics[f"holdout_{key}"] = float(holdout_outcome_metrics[key])
+            metrics["holdout_eligible_opportunities"] = float(
+                holdout_outcome_metrics["eligible_opportunities"])
+            metrics["holdout_accepted_signals"] = float(
+                holdout_outcome_metrics["accepted_signals"])
+            if not holdout_outcome_metrics["profit_factor_defined"]:
+                reasons.append("HOLDOUT_PROFIT_FACTOR_UNDEFINED_NO_LOSSES")
+
+        if oos_outcome_metrics is not None:
+            if metrics["net_expectancy_bps"] <= minimum_expectancy_bps:
+                reasons.append("NET_EXPECTANCY_BELOW_THRESHOLD")
+            if metrics["profit_factor"] < minimum_profit_factor:
+                reasons.append("PROFIT_FACTOR_BELOW_THRESHOLD")
+
+        gates["outcome_metrics_reconciled"] = (
+            gates.get("outcome_metrics_reconciled", False)
+            and oos_outcome_metrics is not None
+            and holdout_outcome_metrics is not None
+            and declared_metrics_match
+        )
+        if not gates["outcome_metrics_reconciled"]:
+            reasons.append("OUTCOME_METRICS_NOT_RECONCILED")
 
         gates["economic_net_costs"] = (
             gates.get("economic_net_costs", False)
