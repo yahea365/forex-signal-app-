@@ -206,9 +206,15 @@ class InventionComposer:
                 if len(kinds) < 2:
                     continue
                 names = tuple(c.component_id for c in combo)
+                component_identity = tuple(
+                    (c.component_id, c.kind, c.version, c.input_contract,
+                     c.output_contract, c.hypothesis, c.known_limitations)
+                    for c in combo
+                )
                 need_ids = tuple(sorted({n.need_id for n in needs}))
-                digest = sha256(("|".join(names) + "|" + "|".join(need_ids) +
-                                 "|" + ctx.snapshot_id + "|" + preregistration_id).encode()).hexdigest()[:16]
+                digest_input = repr((component_identity, need_ids, ctx, baseline_id,
+                                     preregistration_id))
+                digest = sha256(digest_input.encode()).hexdigest()[:16]
                 invention = Invention(
                     invention_id=f"INV-{digest}", context=ctx,
                     need_ids=need_ids,
