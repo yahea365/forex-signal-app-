@@ -32,6 +32,7 @@ def ingest_central_shadow_result(
     """Normalize, validate and persist decision/candidate records in shadow mode."""
     receipt_store = EvidenceReceiptStore(store.db)
     receipt_results: list[dict[str, Any]] = []
+    receipt_snapshots: dict[str, str] = {}
     normalized = normalize_central_result(
         central_result, snapshot_id=snapshot_id,
         snapshot_timestamp=snapshot_timestamp, symbol=symbol,
@@ -43,6 +44,8 @@ def ingest_central_shadow_result(
     family_counts: Counter[str] = Counter()
     for row in normalized:
         family_counts[row["family"]] += 1
+        if row.get("snapshot_id") and row.get("snapshot_timestamp"):
+            receipt_snapshots[str(row["snapshot_id"])] = str(row["snapshot_timestamp"])
         for observation in row.get("source_observations", ()):
             try:
                 receipt = dict(observation)
@@ -103,12 +106,17 @@ def ingest_central_shadow_result(
                              "persisted": ok,
                              "reason": None if ok else "DUPLICATE_EVENT_ID"})
     total = len(normalized)
+    receipt_audits = [
+        receipt_store.verify_snapshot(sid, snapshot_time)
+        for sid, snapshot_time in sorted(receipt_snapshots.items())
+    ]
     return {
         "normalized_candidates": total,
         "persisted_candidates": sum(bool(item["persisted"]) for item in persisted),
         "candidate_results": persisted,
         "source_receipt_results": receipt_results,
         "source_receipts_persisted": sum(bool(item["persisted"]) for item in receipt_results),
+        "source_receipt_audits": receipt_audits,
         "family_counts": dict(family_counts),
         "metadata_coverage_counts": dict(coverage),
         "metadata_missing_counts": dict(missing_counts),
