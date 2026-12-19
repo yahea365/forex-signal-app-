@@ -100,6 +100,16 @@ class MarketContext:
     cross_asset_snapshot_id: str = ""
     liquidity_snapshot_id: str = ""
 
+    @property
+    def context_id(self) -> str:
+        identity = repr((self.as_of, self.symbol, self.session, self.regime,
+            self.event_state, tuple((c.timeframe, c.starts_at, c.closes_at, c.source_id)
+                                    for c in self.candles),
+            tuple((e.event_id, e.scheduled_at, e.observed_at, e.source_id)
+                  for e in self.events), self.macro_snapshot_id,
+            self.cross_asset_snapshot_id, self.liquidity_snapshot_id))
+        return "CTX-" + sha256(identity.encode()).hexdigest()[:20]
+
     def validate(self) -> None:
         now = _aware(self.as_of, "MARKET_AS_OF")
         _nonempty(self.symbol, "SYMBOL_MISSING")
@@ -125,6 +135,7 @@ class MarketContext:
 class SpecialistAssessment:
     specialist_id: str
     family: str
+    context_id: str
     evidence_ids: tuple[str, ...]
     source_ids: tuple[str, ...]
     direction: int  # -1 sell bias, 0 neutral, +1 buy bias
@@ -138,6 +149,7 @@ class SpecialistAssessment:
         _nonempty(self.specialist_id, "SPECIALIST_ID_MISSING")
         if self.family not in FAMILIES:
             raise ValueError("SPECIALIST_FAMILY_SCOPE_INVALID")
+        _nonempty(self.context_id, "SPECIALIST_CONTEXT_ID_MISSING")
         if not self.evidence_ids or not self.source_ids:
             raise ValueError("SPECIALIST_EVIDENCE_OR_SOURCE_MISSING")
         if self.direction not in (-1, 0, 1):
@@ -164,6 +176,10 @@ class ToolProfile:
     profit_factor: float
     evidence_bundle_id: str
     known_limitations: tuple[str, ...] = ()
+    approval_artifact_id: str = ""
+    approval_artifact_sha256: str = ""
+    approval_evaluator_id: str = ""
+    approved_at: str = ""
 
     def validate(self) -> None:
         _nonempty(self.tool_id, "TOOL_ID_MISSING")
@@ -186,6 +202,13 @@ class ToolProfile:
         if not 0 <= self.win_rate <= 1 or self.profit_factor < 0:
             raise ValueError("TOOL_METRIC_OUT_OF_RANGE")
         _nonempty(self.evidence_bundle_id, "TOOL_EVIDENCE_BUNDLE_MISSING")
+        if self.status == "APPROVED":
+            _nonempty(self.approval_artifact_id, "TOOL_APPROVAL_ARTIFACT_MISSING")
+            _nonempty(self.approval_evaluator_id, "TOOL_APPROVAL_EVALUATOR_MISSING")
+            digest = self.approval_artifact_sha256
+            if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest.lower()):
+                raise ValueError("TOOL_APPROVAL_ARTIFACT_HASH_INVALID")
+            _aware(self.approved_at, "TOOL_APPROVED_AT")
 
     def eligible_for(self, context: MarketContext) -> bool:
         self.validate()
@@ -327,6 +350,8 @@ class CentralDecisionEngineer:
         context.validate()
         for assessment in assessments:
             assessment.validate()
+            if assessment.context_id != context.context_id:
+                raise ValueError("SPECIALIST_CONTEXT_MISMATCH")
         by_family: dict[str, dict[str, SpecialistAssessment]] = {f: {} for f in FAMILIES}
         for assessment in assessments:
             scoped = by_family[assessment.family]
