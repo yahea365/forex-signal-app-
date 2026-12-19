@@ -113,7 +113,7 @@ def test_evaluator_requires_all_scientific_and_oos_gates_and_never_promotes():
             for i in range(150)
         ],
         "baseline_bootstrap": {"block_length": 5, "bootstrap_samples": 1200, "seed": 7},
-        "metrics": {"net_expectancy_bps": 2, "profit_factor": 1.2,
+        "metrics": {"net_expectancy_bps": 4, "profit_factor": 1.2,
                     "win_rate": .58, "coverage": .4, "drawdown": .1},
     })
     assert result.status == InventionStatus.VALIDATION_CANDIDATE
