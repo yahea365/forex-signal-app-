@@ -5,7 +5,7 @@ the research collector claims to have captured; it does not authenticate a vendo
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from hashlib import sha256
 import json
 import re
@@ -51,7 +51,7 @@ def _aware_utc(value: Any, field: str) -> str:
         raise ValueError(f"INVALID_{field.upper()}") from exc
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise ValueError(f"TIMEZONE_REQUIRED_{field.upper()}")
-    return parsed.astimezone().isoformat()
+    return parsed.astimezone(timezone.utc).isoformat()
 
 
 class EvidenceReceiptStore:
