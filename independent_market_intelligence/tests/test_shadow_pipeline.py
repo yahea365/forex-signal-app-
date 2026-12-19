@@ -60,3 +60,23 @@ def test_pipeline_can_ingest_central_decisions_and_report_coverage():
         assert report["signal_delivery_enabled"] is False
         assert report["trade_execution_enabled"] is False
         store.close()
+
+
+def test_pipeline_persists_lifecycle_and_returns_rejection_opportunity_audit():
+    from app.research.opportunity_lifecycle import LifecycleEvent
+    with tempfile.TemporaryDirectory() as d:
+        store = ShadowEventStore(Path(d) / "shadow.sqlite")
+        lifecycle = LifecycleEvent("life-1", "opp-1", "cand-1", "SCALP",
+            "EURUSD", "LONDON", "TREND", "PRE_NEWS", "M5", "snap-1",
+            "2026-12-19T10:00:00Z", "REJECTED", "LOW_SCORE", ("feed:1",),
+            7.0, True, True)
+        report = run_shadow_pipeline(store, [], [], {}, [], {}, {}, {},
+                                     lifecycle_events=[lifecycle])
+        assert report["opportunity_lifecycle_persistence"] == [
+            {"event_id": "life-1", "persisted": True}]
+        audit = report["opportunity_lifecycle_audit"]
+        assert audit["latest_state_counts"] == {"REJECTED": 1}
+        assert audit["rejected_or_missed_closed_oos_n"] == 1
+        assert audit["rejected_or_missed_mean_oos_bps"] == 7.0
+        assert report["signal_delivery_enabled"] is False
+        store.close()
