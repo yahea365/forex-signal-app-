@@ -71,7 +71,7 @@ class OpportunityLifecycleStore:
         event.validate()
         try:
             self.db.execute("""INSERT INTO opportunity_lifecycle VALUES
-                (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (event.event_id, event.opportunity_id, event.candidate_id, event.family,
                  event.symbol, event.session, event.regime, event.news_state,
                  event.timeframe, event.snapshot_id, event.event_time, event.state,
