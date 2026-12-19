@@ -839,7 +839,7 @@ def test_event_state_classifier_ignores_low_impact_and_unrelated_currency():
         [low, unrelated], ("calendar-index",), relevant_currencies=("EUR", "USD"))
     assert snapshot.state == "NORMAL"
     assert snapshot.trigger_event_ids == ()
-    assert snapshot.relevant_event_ids == ()
+    assert snapshot.event_ids == ("gbp", "low")
 
 
 def test_event_state_classifier_uses_actual_observation_time_for_post_event():
@@ -883,3 +883,48 @@ def test_full_market_cycle_requires_event_calendar_snapshot_even_if_no_release()
         assert "EVENT_CALENDAR_SNAPSHOT_REQUIRED_FOR_FULL_CYCLE" in str(exc)
     else:
         raise AssertionError("full cycle must require complete event calendar snapshot")
+
+
+
+def test_news_agent_rejects_event_calendar_snapshot_or_source_mismatch():
+    from app.research.adaptive_market_intelligence import SpecialistAgentSuite
+    ctx, event_snapshot = bind_event_calendar_for_test(context())
+    item = specialist_evidence(ctx, "SCALP", "news_events", {
+        "calendar_complete": True,
+        "event_calendar_snapshot_id": "wrong-snapshot",
+        "event_calendar_source_ids": list(event_snapshot.source_ids),
+        "surprise_z_by_currency": {}, "event_impact": "LOW",
+        "release_uncertainty": .1})
+    try:
+        SpecialistAgentSuite().evaluate(ctx, [item])
+    except ValueError as exc:
+        assert "NEWS_EVENT_CALENDAR_SNAPSHOT_MISMATCH" in str(exc)
+    else:
+        raise AssertionError("news specialist must reject another event snapshot")
+
+
+def test_event_calendar_completeness_and_source_are_mandatory():
+    try:
+        classify_event_state("2026-12-19T08:00:00Z", [], ("calendar",),
+            calendar_complete=False)
+    except ValueError as exc:
+        assert "EVENT_CALENDAR_COMPLETENESS_UNCONFIRMED" in str(exc)
+    else:
+        raise AssertionError("incomplete event calendar must fail closed")
+    try:
+        classify_event_state("2026-12-19T08:00:00Z", [], ())
+    except ValueError as exc:
+        assert "EVENT_CALENDAR_SOURCE_MISSING" in str(exc)
+    else:
+        raise AssertionError("event calendar source must be explicit")
+
+
+def test_event_state_classifier_does_not_infer_past_release_without_actual():
+    event = EconomicEvent("past-release", "Past release", "USD", "HIGH",
+        "2026-12-19T07:30:00Z", "calendar", "2026-12-19T07:00:00Z")
+    try:
+        classify_event_state("2026-12-19T08:00:00Z", [event], ("calendar",))
+    except ValueError as exc:
+        assert "PAST_EVENT_ACTUAL_MISSING" in str(exc)
+    else:
+        raise AssertionError("past event without actual must not be inferred")
