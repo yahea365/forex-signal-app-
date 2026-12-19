@@ -20,6 +20,10 @@ requests.
 - Explicit market context with timezone-aware candle windows and economic event
   timestamps. Missing, stale, future, or unsupported context fails closed.
 - Four independent families: SCALP, SWING, MULTI_DAY, FUTURE_TURNING_POINT.
+- Each family supports its own base decision policy plus optional session/event/regime
+  overrides. More-specific policies win; equal-specificity overlaps are rejected.
+  Initial confidence/quality thresholds are conservative engineering defaults, not
+  empirically calibrated win-rate guarantees; they must be tuned with walk-forward data.
 - Versioned tool profiles with family, session, event-state, regime, sample-size,
   net-expectancy, win-rate, profit-factor, evidence-bundle and limitation fields.
 - Every tool profile is atomic to exactly one family, one session, one event state,
