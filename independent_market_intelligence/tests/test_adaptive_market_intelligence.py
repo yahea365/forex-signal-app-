@@ -22,6 +22,30 @@ def context(session="LONDON", event_state="NORMAL"):
     )
 
 
+def approved_event_profile(symbol, asset_class, currencies, impacts,
+                           source_id, version, categories=()):
+    base = InstrumentEventRelevanceProfile(
+        symbol, asset_class, tuple(currencies), tuple(impacts),
+        source_id, version, tuple(categories))
+    artifact = {
+        "profile_id": base.profile_id, "symbol": symbol,
+        "asset_class": asset_class, "relevant_currencies": list(currencies),
+        "impact_levels": list(impacts), "event_categories": list(categories),
+        "source_id": source_id, "version": version,
+        "approval_artifact_id": f"approval-{symbol}-{version}",
+        "reviewer_id": "independent-domain-reviewer",
+        "approved_at": "2026-12-01T00:00:00Z", "result": "PASS",
+    }
+    digest = hashlib.sha256(json.dumps(
+        artifact, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode()).hexdigest()
+    return InstrumentEventRelevanceProfile(
+        symbol, asset_class, tuple(currencies), tuple(impacts),
+        source_id, version, tuple(categories),
+        artifact["approval_artifact_id"], digest,
+        artifact["reviewer_id"], artifact["approved_at"], artifact)
+
+
 def bind_calendar_for_test(ctx):
     from app.research.market_calendar import DSTSafeSessionCalendar, SessionSchedule
     schedule = SessionSchedule("LONDON", "Europe/London", tuple(range(7)),
@@ -31,8 +55,7 @@ def bind_calendar_for_test(ctx):
 
 
 def bind_event_calendar_for_test(ctx):
-    profile = InstrumentEventRelevanceProfile(
-        ctx.symbol, "FX", ("EUR", "USD", "GBP", "JPY"),
+    profile = approved_event_profile(ctx.symbol, "FX", ("EUR", "USD", "GBP", "JPY"),
         ("HIGH",), "test-event-relevance-map", "v1")
     snapshot = classify_event_state_for_instrument(
         ctx.as_of, ctx.events, ("test-economic-calendar",), profile)
@@ -1063,8 +1086,7 @@ def test_event_state_binding_preserves_event_ledger_revision_lineage():
 def test_instrument_event_relevance_profile_is_explicit_and_symbol_scoped():
     event = EconomicEvent("us-cpi", "US CPI", "USD", "HIGH",
         "2026-12-19T08:20:00Z", "calendar", "2026-12-19T07:00:00Z")
-    profile = InstrumentEventRelevanceProfile(
-        "EURUSD", "FX", ("EUR", "USD"), ("HIGH",),
+    profile = approved_event_profile("EURUSD", "FX", ("EUR", "USD"), ("HIGH",),
         "instrument-exposure-map", "v1")
     snapshot = classify_event_state_for_instrument(
         "2026-12-19T08:00:00Z", [event], ("calendar-index",), profile)
@@ -1075,8 +1097,7 @@ def test_instrument_event_relevance_profile_is_explicit_and_symbol_scoped():
 
 
 def test_instrument_event_relevance_profile_does_not_apply_to_another_symbol():
-    profile = InstrumentEventRelevanceProfile(
-        "EURUSD", "FX", ("EUR", "USD"), ("HIGH",),
+    profile = approved_event_profile("EURUSD", "FX", ("EUR", "USD"), ("HIGH",),
         "instrument-exposure-map", "v1")
     snapshot = classify_event_state_for_instrument(
         "2026-12-19T08:00:00Z", [], ("calendar-index",), profile)
@@ -1111,8 +1132,7 @@ def test_instrument_event_category_map_filters_irrelevant_macro_releases():
     oil = EconomicEvent("oil-inventory", "Crude inventory", "USD", "HIGH",
         "2026-12-19T08:15:00Z", "energy-calendar", "2026-12-19T07:00:00Z",
         category="ENERGY_SUPPLY")
-    profile = InstrumentEventRelevanceProfile(
-        "USOIL", "ENERGY", ("USD",), ("HIGH",),
+    profile = approved_event_profile("USOIL", "ENERGY", ("USD",), ("HIGH",),
         "energy-exposure-map", "v2", ("ENERGY_SUPPLY",))
     snapshot = classify_event_state_for_instrument(
         "2026-12-19T08:00:00Z", [cpi, oil], ("calendar-index",), profile)
@@ -1136,8 +1156,7 @@ def test_news_specialist_uses_only_events_allowed_by_bound_instrument_profile():
         "NORMAL", (CandleWindow("M5", "2026-12-19T07:55:00Z",
         "2026-12-19T08:05:00Z", "calendar"),), (cpi, inventory),
         "macro", "cross", "liq")
-    profile = InstrumentEventRelevanceProfile(
-        "USOIL", "ENERGY", ("USD",), ("HIGH",),
+    profile = approved_event_profile("USOIL", "ENERGY", ("USD",), ("HIGH",),
         "energy-exposure-map", "v2", ("ENERGY_SUPPLY",))
     snapshot = classify_event_state_for_instrument(
         base.as_of, base.events, ("calendar-index",), profile)
@@ -1173,11 +1192,9 @@ def test_event_revision_ledger_round_trips_event_category():
 def test_event_relevance_registry_persists_exact_symbol_and_version():
     from app.research.event_relevance_registry import SQLiteEventRelevanceRegistry
     registry = SQLiteEventRelevanceRegistry()
-    eurusd = InstrumentEventRelevanceProfile(
-        "EURUSD", "FX", ("EUR", "USD"), ("HIGH",),
+    eurusd = approved_event_profile("EURUSD", "FX", ("EUR", "USD"), ("HIGH",),
         "exposure-review-board", "v1", ("INFLATION", "MONETARY_POLICY"))
-    gbpusd = InstrumentEventRelevanceProfile(
-        "GBPUSD", "FX", ("GBP", "USD"), ("HIGH",),
+    gbpusd = approved_event_profile("GBPUSD", "FX", ("GBP", "USD"), ("HIGH",),
         "exposure-review-board", "v1", ("INFLATION", "MONETARY_POLICY"))
     registry.register(eurusd, "2026-12-01T00:00:00Z")
     registry.register(gbpusd, "2026-12-01T00:00:00Z")
@@ -1193,8 +1210,7 @@ def test_event_relevance_registry_is_append_only_and_rejects_duplicate_versions(
     import sqlite3
     from app.research.event_relevance_registry import SQLiteEventRelevanceRegistry
     registry = SQLiteEventRelevanceRegistry()
-    profile = InstrumentEventRelevanceProfile(
-        "EURUSD", "FX", ("EUR", "USD"), ("HIGH",),
+    profile = approved_event_profile("EURUSD", "FX", ("EUR", "USD"), ("HIGH",),
         "exposure-review-board", "v1")
     registry.register(profile, "2026-12-01T00:00:00Z")
     try:
@@ -1215,11 +1231,9 @@ def test_event_relevance_registry_is_append_only_and_rejects_duplicate_versions(
 def test_event_relevance_registry_requires_exact_version_not_implicit_latest():
     from app.research.event_relevance_registry import SQLiteEventRelevanceRegistry
     registry = SQLiteEventRelevanceRegistry()
-    first = InstrumentEventRelevanceProfile(
-        "EURUSD", "FX", ("EUR", "USD"), ("HIGH",),
+    first = approved_event_profile("EURUSD", "FX", ("EUR", "USD"), ("HIGH",),
         "exposure-review-board", "v1")
-    second = InstrumentEventRelevanceProfile(
-        "EURUSD", "FX", ("EUR", "USD"), ("HIGH", "MEDIUM"),
+    second = approved_event_profile("EURUSD", "FX", ("EUR", "USD"), ("HIGH", "MEDIUM"),
         "exposure-review-board", "v2")
     registry.register(first, "2026-12-01T00:00:00Z")
     registry.register(second, "2026-12-02T00:00:00Z")
