@@ -124,6 +124,7 @@ class MarketContext:
 @dataclass(frozen=True)
 class SpecialistAssessment:
     specialist_id: str
+    family: str
     evidence_ids: tuple[str, ...]
     source_ids: tuple[str, ...]
     direction: int  # -1 sell bias, 0 neutral, +1 buy bias
@@ -135,6 +136,8 @@ class SpecialistAssessment:
 
     def validate(self) -> None:
         _nonempty(self.specialist_id, "SPECIALIST_ID_MISSING")
+        if self.family not in FAMILIES:
+            raise ValueError("SPECIALIST_FAMILY_SCOPE_INVALID")
         if not self.evidence_ids or not self.source_ids:
             raise ValueError("SPECIALIST_EVIDENCE_OR_SOURCE_MISSING")
         if self.direction not in (-1, 0, 1):
@@ -324,25 +327,31 @@ class CentralDecisionEngineer:
         context.validate()
         for assessment in assessments:
             assessment.validate()
-        by_id = {a.specialist_id: a for a in assessments}
-        if len(by_id) != len(assessments):
-            raise ValueError("DUPLICATE_SPECIALIST_ASSESSMENT")
+        by_family: dict[str, dict[str, SpecialistAssessment]] = {f: {} for f in FAMILIES}
+        for assessment in assessments:
+            scoped = by_family[assessment.family]
+            if assessment.specialist_id in scoped:
+                raise ValueError("DUPLICATE_SPECIALIST_ASSESSMENT")
+            scoped[assessment.specialist_id] = assessment
         selector = SessionAwareToolSelector()
         family_results: dict[str, FamilyDecision] = {}
         requests: list[InventionRequest] = []
         audit: dict[str, Any] = {
             "context_validated": True,
             "specialist_count": len(assessments),
-            "required_specialists_present": sorted(self.REQUIRED_SPECIALISTS.intersection(by_id)),
+            "required_specialists_present_by_family": {},
             "family_isolation": True,
             "tool_selection_policy": "APPROVED_ONLY_EXACT_SCOPE",
         }
         for family in FAMILIES:
             policy = self.policies[family]
             tool_selection = selector.select(family, context, tools)
-            relevant = list(assessments)
+            family_agents = by_family[family]
+            relevant = list(family_agents.values())
+            audit["required_specialists_present_by_family"][family] = sorted(
+                self.REQUIRED_SPECIALISTS.intersection(family_agents))
             reasons: list[str] = []
-            if not self.REQUIRED_SPECIALISTS.issubset(by_id):
+            if not self.REQUIRED_SPECIALISTS.issubset(family_agents):
                 reasons.append("REQUIRED_SPECIALIST_MISSING")
             fresh = [a for a in relevant
                      if a.freshness_seconds <= policy.maximum_specialist_freshness_seconds]
@@ -387,7 +396,8 @@ class CentralDecisionEngineer:
             family_results[family] = FamilyDecision(
                 family, status, direction if status == "RESEARCH_CANDIDATE" else 0,
                 confidence, quality, tool_selection.tool_id,
-                tuple(sorted(by_id)), evidence_ids, source_ids, tuple(sorted(set(reasons))))
+                tuple(sorted(family_agents)), evidence_ids, source_ids,
+                tuple(sorted(set(reasons))))
             if tool_selection.tool_id is None:
                 requests.append(self._invention_request(family, context, evidence_ids,
                     ("session_event_regime_specialist_tool",), ("NO_APPROVED_TOOL_IN_SCOPE",)))
