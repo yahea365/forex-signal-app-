@@ -123,6 +123,8 @@ class MarketContext:
     event_calendar_source_ids: tuple[str, ...] = ()
     event_revision_ids: tuple[str, ...] = ()
     event_ledger_snapshot_id: str = ""
+    event_relevance_profile_id: str = ""
+    event_relevance_profile_version: str = ""
 
     @property
     def context_id(self) -> str:
@@ -136,7 +138,8 @@ class MarketContext:
             self.cross_asset_snapshot_id, self.liquidity_snapshot_id,
             self.session_calendar_snapshot_id, self.session_calendar_source_ids,
             self.event_calendar_snapshot_id, self.event_calendar_source_ids,
-            self.event_revision_ids, self.event_ledger_snapshot_id))
+            self.event_revision_ids, self.event_ledger_snapshot_id,
+            self.event_relevance_profile_id, self.event_relevance_profile_version))
         return "CTX-" + sha256(identity.encode()).hexdigest()[:20]
 
     def validate(self) -> None:
@@ -153,6 +156,8 @@ class MarketContext:
             raise ValueError("EVENT_CALENDAR_SNAPSHOT_PROVENANCE_INCOMPLETE")
         if self.event_revision_ids and not self.event_ledger_snapshot_id:
             raise ValueError("EVENT_LEDGER_SNAPSHOT_PROVENANCE_INCOMPLETE")
+        if bool(self.event_relevance_profile_id) != bool(self.event_relevance_profile_version):
+            raise ValueError("EVENT_RELEVANCE_PROFILE_PROVENANCE_INCOMPLETE")
         if not self.candles:
             raise ValueError("CANDLE_CALENDAR_EVIDENCE_MISSING")
         seen: set[str] = set()
@@ -164,6 +169,45 @@ class MarketContext:
             seen.add(key)
         for event in self.events:
             event.validate(now)
+
+
+@dataclass(frozen=True)
+class InstrumentEventRelevanceProfile:
+    """Explicit event-to-instrument exposure map; never inferred from symbol text."""
+    symbol: str
+    asset_class: str
+    relevant_currencies: tuple[str, ...]
+    impact_levels: tuple[str, ...]
+    source_id: str
+    version: str
+
+    def validate(self) -> None:
+        _nonempty(self.symbol, "EVENT_PROFILE_SYMBOL_MISSING")
+        if self.asset_class not in {
+            "FX", "INDEX", "EQUITY", "BOND", "METAL", "ENERGY",
+            "COMMODITY", "CRYPTO", "OTHER",
+        }:
+            raise ValueError("EVENT_PROFILE_ASSET_CLASS_INVALID")
+        if not self.relevant_currencies or any(
+            not str(value).strip() or str(value).upper() != str(value)
+            for value in self.relevant_currencies
+        ):
+            raise ValueError("EVENT_PROFILE_CURRENCIES_INVALID")
+        if len(set(self.relevant_currencies)) != len(self.relevant_currencies):
+            raise ValueError("EVENT_PROFILE_CURRENCIES_DUPLICATED")
+        if not self.impact_levels or any(
+            value not in {"HIGH", "MEDIUM", "LOW"} for value in self.impact_levels
+        ):
+            raise ValueError("EVENT_PROFILE_IMPACT_LEVELS_INVALID")
+        _nonempty(self.source_id, "EVENT_PROFILE_SOURCE_MISSING")
+        _nonempty(self.version, "EVENT_PROFILE_VERSION_MISSING")
+
+    @property
+    def profile_id(self) -> str:
+        self.validate()
+        identity = repr((self.symbol, self.asset_class, self.relevant_currencies,
+                         self.impact_levels, self.source_id, self.version))
+        return "EVREL-" + sha256(identity.encode()).hexdigest()[:20]
 
 
 @dataclass(frozen=True)
@@ -182,6 +226,9 @@ class EventStateSnapshot:
     verified: bool = True
     revision_ids: tuple[str, ...] = ()
     ledger_snapshot_id: str = ""
+    symbol: str = ""
+    relevance_profile_id: str = ""
+    relevance_profile_version: str = ""
 
     @property
     def snapshot_id(self) -> str:
@@ -197,6 +244,9 @@ class EventStateSnapshot:
             "calendar_complete": self.calendar_complete,
             "revision_ids": list(self.revision_ids),
             "ledger_snapshot_id": self.ledger_snapshot_id,
+            "symbol": self.symbol,
+            "relevance_profile_id": self.relevance_profile_id,
+            "relevance_profile_version": self.relevance_profile_version,
         }
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return "EVT-" + sha256(canonical.encode()).hexdigest()[:24]
@@ -275,11 +325,43 @@ def classify_event_state(
         calendar_complete, True, tuple(sorted(revision_ids)), ledger_snapshot_id)
 
 
+def classify_event_state_for_instrument(
+    as_of: str | datetime,
+    events: Sequence[EconomicEvent],
+    calendar_source_ids: Sequence[str],
+    profile: InstrumentEventRelevanceProfile,
+    *,
+    pre_event_minutes: int = 30,
+    release_window_minutes: int = 2,
+    post_event_minutes: int = 30,
+    revision_ids: Sequence[str] = (),
+    ledger_snapshot_id: str = "",
+) -> EventStateSnapshot:
+    """Classify news only through an explicitly versioned instrument exposure map."""
+    profile.validate()
+    snapshot = classify_event_state(
+        as_of, events, calendar_source_ids,
+        relevant_currencies=profile.relevant_currencies,
+        impacts=profile.impact_levels,
+        pre_event_minutes=pre_event_minutes,
+        release_window_minutes=release_window_minutes,
+        post_event_minutes=post_event_minutes,
+        calendar_complete=True,
+        revision_ids=revision_ids,
+        ledger_snapshot_id=ledger_snapshot_id,
+    )
+    return replace(snapshot, symbol=profile.symbol,
+                   relevance_profile_id=profile.profile_id,
+                   relevance_profile_version=profile.version)
+
+
 def bind_event_state_snapshot(context: MarketContext,
                               snapshot: EventStateSnapshot) -> MarketContext:
     """Bind event classification to the exact market snapshot and event ledger."""
     if _aware(context.as_of, "MARKET_AS_OF") != _aware(snapshot.as_of, "EVENT_STATE_AS_OF"):
         raise ValueError("EVENT_STATE_AS_OF_MISMATCH")
+    if snapshot.symbol and snapshot.symbol != context.symbol:
+        raise ValueError("EVENT_RELEVANCE_PROFILE_SYMBOL_MISMATCH")
     if not snapshot.verified or not snapshot.calendar_complete or not snapshot.source_ids:
         raise ValueError("EVENT_STATE_SNAPSHOT_UNVERIFIED")
     context_event_ids = tuple(sorted(event.event_id for event in context.events))
@@ -289,7 +371,9 @@ def bind_event_state_snapshot(context: MarketContext,
         event_calendar_snapshot_id=snapshot.snapshot_id,
         event_calendar_source_ids=snapshot.source_ids,
         event_revision_ids=snapshot.revision_ids,
-        event_ledger_snapshot_id=snapshot.ledger_snapshot_id)
+        event_ledger_snapshot_id=snapshot.ledger_snapshot_id,
+        event_relevance_profile_id=snapshot.relevance_profile_id,
+        event_relevance_profile_version=snapshot.relevance_profile_version)
     bound.validate()
     return bound
 
@@ -1251,6 +1335,8 @@ def run_market_intelligence_cycle(
         raise ValueError("SESSION_CALENDAR_SNAPSHOT_REQUIRED_FOR_FULL_CYCLE")
     if not context.event_calendar_snapshot_id or not context.event_calendar_source_ids:
         raise ValueError("EVENT_CALENDAR_SNAPSHOT_REQUIRED_FOR_FULL_CYCLE")
+    if not context.event_relevance_profile_id or not context.event_relevance_profile_version:
+        raise ValueError("INSTRUMENT_EVENT_RELEVANCE_PROFILE_REQUIRED")
     assessments = SpecialistAgentSuite().evaluate(context, specialist_evidence)
     return CentralDecisionEngineer(policies).decide(context, assessments, tools)
 
