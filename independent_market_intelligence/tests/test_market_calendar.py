@@ -54,7 +54,7 @@ def test_off_hours_and_holiday_are_not_mislabeled_as_active():
 
 
 def test_overnight_session_is_resolved_from_previous_local_start_day():
-    snapshot = DSTSafeSessionCalendar().classify("2026-12-22T01:00:00Z", [
+    snapshot = DSTSafeSessionCalendar().classify("2026-12-21T20:00:00Z", [
         schedule("ASIA", "Asia/Tokyo", "22:00", "06:00")])
     assert snapshot.session == "ASIA"
     assert snapshot.windows[0].starts_at == "2026-12-21T13:00:00+00:00"
