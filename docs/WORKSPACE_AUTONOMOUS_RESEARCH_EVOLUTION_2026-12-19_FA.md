@@ -20,3 +20,10 @@ Runner با چرخه پیوسته 60 ثانیه‌ای، ممیزی را پس ا
 
 ## وضعیت استقرار
 کدهای افزوده در PR #190 / شاخه تحقیقاتی Draft هستند. Railway Worker فعلی روی شاخه staging قبلی اجرا می‌شود؛ کد جدید به Railway یا ELIA QUANT Production منتقل نشده. CI و آزمایش داده واقعی باید موفق شوند و سپس مرحله استقرار Shadow جداگانه بررسی شود.
+
+
+## پنل متخصصان موازی (افزوده‌شده)
+ماژول `workspace_agent/specialist_panel.py` شش نقش نرم‌افزاری موازی را اجرا می‌کند: Data Steward، Quant Statistician، Microstructure Researcher، Signal Engineer، Risk & Execution Reviewer و Adversarial Auditor. خروجی هر نقش برای هر چهار خانواده در گزارش تکامل شبانه ثبت می‌شود. این‌ها متخصصان نرم‌افزاری قطعی و قابل تکرارند، نه شش مدل زبانی بیرونی یا ابرکامپیوتر؛ Runner فعلی GitHub hosted Ubuntu با منابع محدود است.
+
+## وضعیت تغییر خودکار روش
+انتخاب خودکار روش فقط در Workspace Shadow و از candidate registry مستقل که تمام گیت‌های Research Director را پاس کرده باشد امکان‌پذیر است. Runner فعلی registry خالی ارسال می‌کند؛ بنابراین نتیجه واقعی فعلی `NO_VALIDATED_METHOD` است و روش خانواده عملاً جایگزین نمی‌شود. گام بعدی، اتصال registry معتبر مبتنی بر نتایج واقعی و ذخیره Shadow canary/rollback است. تا آن زمان ساخت ابزار و فرضیه خودکار انجام می‌شود اما انتخاب روش جدید باید fail-closed باقی بماند.
