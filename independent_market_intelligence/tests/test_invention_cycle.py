@@ -3,7 +3,7 @@ import json
 \nfrom app.research.invention_cycle import (
     Component, InventionComposer, InventionEvaluator, InventionStatus,
     MarketBehaviorGapDetector, NeedType, PerformanceGapDetector,
-    ResearchContext, ScientificGapDetector, run_invention_cycle,
+    ResearchContext, ScientificGapDetector, run_invention_cycle, _audit_gate_evidence,
 )
 
 
@@ -471,3 +471,38 @@ def test_evaluator_rejects_declared_oos_sample_size_that_disagrees_with_paired_r
     result = InventionEvaluator().evaluate(inv, supplied)
     assert result.status == InventionStatus.REJECTED
     assert "OOS_SAMPLE_SIZE_DOES_NOT_MATCH_PAIRED_OUTCOMES" in result.reason_codes
+
+
+def test_scientific_gate_artifacts_are_hash_and_scope_verified():
+    inv = InventionComposer().compose(
+        ScientificGapDetector().detect(context(), evidence()), components(), "base", "pre"
+    )[0]
+    valid = gate_evidence(inv)
+    gates, reasons = _audit_gate_evidence({"gate_evidence": valid}, inv)
+    assert all(gates.values())
+    assert reasons == []
+
+    tampered = {key: dict(value) for key, value in valid.items()}
+    tampered["math"]["artifact"] = {"gate": "math", "result": "FAIL"}
+    gates, reasons = _audit_gate_evidence({"gate_evidence": tampered}, inv)
+    assert gates["math"] is False
+    assert any("ARTIFACT_HASH_MISMATCH" in reason for reason in reasons)
+
+    wrong_scope = {key: dict(value) for key, value in valid.items()}
+    wrong_scope["statistics"]["invention_id"] = "INV-OTHER"
+    gates, reasons = _audit_gate_evidence({"gate_evidence": wrong_scope}, inv)
+    assert gates["statistics"] is False
+    assert any("GATE_INVENTION_SCOPE_MISMATCH" in reason for reason in reasons)
+
+
+def test_scientific_gate_artifacts_cannot_be_replaced_by_boolean_flags():
+    inv = InventionComposer().compose(
+        ScientificGapDetector().detect(context(), evidence()), components(), "base", "pre"
+    )[0]
+    gates, reasons = _audit_gate_evidence({
+        "gates": {gate: True for gate in InventionEvaluator.REQUIRED_GATES}
+    }, inv)
+    assert not any(gates.values())
+    assert len([r for r in reasons if r.startswith("GATE_EVIDENCE_MISSING:")]) == len(
+        InventionEvaluator.REQUIRED_GATES
+    )
