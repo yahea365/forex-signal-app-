@@ -120,8 +120,15 @@ def test_finalized_nightly_audit_is_delivered_even_without_new_signals(tmp_path)
     with store._connection() as db:
         row=db.execute("SELECT status,run_id FROM daily_audit_runs WHERE audit_day='2026-12-18'").fetchone()
     assert row==("COMPLETED",result["run_id"])
-    assert any(item.get("engine_id") == "AUTONOMOUS_RESEARCH_EVOLUTION_DIRECTOR"
-               for item in result.get("engine_results", [])) if "engine_results" in result else True
+    with store._connection() as db:
+        evolution=db.execute("SELECT result_json FROM engine_results WHERE run_id=? AND engine_id='AUTONOMOUS_RESEARCH_EVOLUTION_DIRECTOR'",(result["run_id"],)).fetchone()
+    assert evolution is not None
+    facts=__import__("json").loads(evolution[0])["facts"]
+    assert facts["autonomous_research_generation_enabled"] is True
+    assert facts["specialist_panel_count"] == 6
+    assert facts["specialist_panel"]["specialist_count"] == 6
+    assert facts["live_strategy_change_allowed"] is False
+    assert facts["specialist_panel"]["family_synthesis"]["FUTURE_TURNING_POINT"]["priority"] == "DATA_AND_LABEL_REPAIR_FIRST"
 
 
 def test_report_delivery_is_deduplicated_and_rate_limited(tmp_path):
