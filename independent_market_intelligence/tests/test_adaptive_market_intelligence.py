@@ -858,7 +858,7 @@ def test_event_state_binding_rejects_mismatched_event_ledger_and_time():
     ctx = MarketContext("2026-12-19T08:00:00Z", "EURUSD", "LONDON", "TRENDING",
         "NORMAL", (CandleWindow("M5", "2026-12-19T07:55:00Z",
         "2026-12-19T08:05:00Z", "calendar"),), (event,))
-    snapshot = classify_event_state(ctx.as_of, [event], ("calendar-index",))
+    snapshot = classify_event_state(ctx.as_of, [], ("calendar-index",))
     try:
         bind_event_state_snapshot(ctx, snapshot)
     except ValueError as exc:
