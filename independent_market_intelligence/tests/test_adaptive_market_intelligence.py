@@ -34,6 +34,12 @@ def approved_event_profile(symbol, asset_class, currencies, impacts,
         "source_id": source_id, "version": version,
         "approval_artifact_id": f"approval-{symbol}-{version}",
         "reviewer_id": "independent-domain-reviewer",
+        "evaluator_id": "separate-event-study-evaluator",
+        "evaluation_id": f"event-study-{symbol}-{version}",
+        "evidence_bundle_id": f"event-study-bundle-{symbol}-{version}",
+        "preregistration_id": f"event-prereg-{symbol}-{version}",
+        "baseline_id": f"event-baseline-{symbol}-{version}",
+        "oos_sample_size": 240, "minimum_oos_samples": 200,
         "approved_at": "2026-12-01T00:00:00Z", "result": "PASS",
     }
     digest = hashlib.sha256(json.dumps(
@@ -1284,3 +1290,58 @@ def test_instrument_event_relevance_approval_hash_and_scope_are_recomputed():
         assert "EVENT_RELEVANCE_PROFILE_APPROVAL_HASH_MISMATCH" in str(exc)
     else:
         raise AssertionError("altered approval artifact must fail")
+
+
+
+def test_event_relevance_profile_requires_preregistered_oos_evaluation_lineage():
+    from dataclasses import replace
+    profile = approved_event_profile("EURUSD", "FX", ("EUR", "USD"),
+        ("HIGH",), "review-board", "v1")
+    artifact = dict(profile.approval_artifact)
+    artifact.pop("preregistration_id")
+    canonical = json.dumps(artifact, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    digest = hashlib.sha256(canonical.encode()).hexdigest()
+    missing_lineage = replace(profile, approval_artifact=artifact,
+                              approval_artifact_sha256=digest)
+    try:
+        classify_event_state_for_instrument(
+            "2026-12-19T08:00:00Z", [], ("calendar",), missing_lineage)
+    except ValueError as exc:
+        assert "EVENT_RELEVANCE_PROFILE_RESEARCH_LINEAGE_MISSING" in str(exc)
+    else:
+        raise AssertionError("event profile without preregistered evaluation must fail")
+
+
+def test_event_relevance_profile_requires_independent_reviewer_and_oos_sample_floor():
+    from dataclasses import replace
+    profile = approved_event_profile("EURUSD", "FX", ("EUR", "USD"),
+        ("HIGH",), "review-board", "v1")
+    same_person_artifact = dict(profile.approval_artifact)
+    same_person_artifact["evaluator_id"] = profile.reviewer_id
+    same_person_artifact["oos_sample_size"] = 240
+    same_person_artifact["minimum_oos_samples"] = 200
+    digest = hashlib.sha256(json.dumps(same_person_artifact, sort_keys=True,
+        separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+    same_person = replace(profile, approval_artifact=same_person_artifact,
+                          approval_artifact_sha256=digest)
+    try:
+        classify_event_state_for_instrument(
+            "2026-12-19T08:00:00Z", [], ("calendar",), same_person)
+    except ValueError as exc:
+        assert "EVENT_RELEVANCE_PROFILE_REVIEW_NOT_INDEPENDENT" in str(exc)
+    else:
+        raise AssertionError("evaluator and reviewer must be separate")
+
+    small_artifact = dict(profile.approval_artifact)
+    small_artifact["oos_sample_size"] = 20
+    digest = hashlib.sha256(json.dumps(small_artifact, sort_keys=True,
+        separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+    small_sample = replace(profile, approval_artifact=small_artifact,
+                           approval_artifact_sha256=digest)
+    try:
+        classify_event_state_for_instrument(
+            "2026-12-19T08:00:00Z", [], ("calendar",), small_sample)
+    except ValueError as exc:
+        assert "EVENT_RELEVANCE_PROFILE_OOS_SAMPLE_INSUFFICIENT" in str(exc)
+    else:
+        raise AssertionError("undersampled event profile must fail")
