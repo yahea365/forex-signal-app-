@@ -7,6 +7,12 @@ families, exact session/event/regime tool scoping, and self-audit-driven inventi
 requests.
 
 ## Implemented
+- Six executable evidence-driven specialist processors now calculate price-structure
+  trend efficiency, volatility/spread/liquidity quality, currency-strength/DXY/rate
+  context, event surprise context, cross-asset confirmation, and session/candle
+  alignment. They require explicit raw feature bundles and provenance, reject
+  lookahead, and emit family/context-bound assessments. These are deterministic
+  baseline analyzers, not trained AI models or live data collectors.
 - Six mandatory specialist contracts per family: price/structure, volatility/liquidity,
   macro/indices, news/events, cross-asset context, and session/calendar. Assessments
   are bound to an exact market-context fingerprint; cross-family reuse and stale-
@@ -62,5 +68,8 @@ without representative historical and live-shadow evidence.
    daylight-saving transitions.
 5. Add specialist implementations and calibration; these interfaces alone are
    not specialist intelligence.
-6. Extend invention lifecycle so each invention request is preregistered,
+6. Replace/augment deterministic specialist baselines with independently trained,
+   calibrated models only after data licensing, walk-forward tests, and per-family
+   evaluation; no model is assumed to exist merely because its interface exists.
+7. Extend invention lifecycle so each invention request is preregistered,
    composed, independently evaluated, and versioned before use.
