@@ -1154,3 +1154,73 @@ class SQLiteToolRegistry:
 
     def close(self) -> None:
         self._db.close()
+
+
+
+def run_adaptive_invention_pipeline(
+    decision: MarketDecision,
+    components: Sequence[Any],
+    preregistrations: Mapping[str, Mapping[str, str]],
+    registry: Any,
+    evaluation_evidence_by_invention: Mapping[str, Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Turn scoped tool gaps into persisted inventions and independent evaluations.
+
+    Every gap requires an explicitly supplied baseline and preregistration. The
+    bridge never invents preregistration IDs, auto-approves tools, or promotes
+    candidates. The existing invention orchestrator persists each scoped cycle.
+    """
+    from .invention_cycle import ResearchContext
+    from .invention_orchestrator import run_persisted_invention_cycle
+
+    if not decision.research_only or decision.signal_delivery_enabled or decision.order_execution_enabled:
+        raise ValueError("ADAPTIVE_INVENTION_PIPELINE_RESEARCH_ONLY_REQUIRED")
+    results: list[dict[str, Any]] = []
+    supplied_evaluations = evaluation_evidence_by_invention or {}
+    for request in decision.invention_requests:
+        preregistration = preregistrations.get(request.request_id)
+        if not isinstance(preregistration, Mapping):
+            results.append({"request_id": request.request_id,
+                "status": "AWAITING_PREREGISTRATION", "persisted": False,
+                "reason_codes": ["PREREGISTRATION_REQUIRED"]})
+            continue
+        baseline_id = str(preregistration.get("baseline_id", "")).strip()
+        preregistration_id = str(preregistration.get("preregistration_id", "")).strip()
+        if not baseline_id or not preregistration_id:
+            results.append({"request_id": request.request_id,
+                "status": "AWAITING_PREREGISTRATION", "persisted": False,
+                "reason_codes": ["BASELINE_AND_PREREGISTRATION_REQUIRED"]})
+            continue
+        research_context = ResearchContext(
+            family=request.family, symbol=decision.symbol, session=request.session,
+            regime=request.regime, snapshot_id=decision.decision_id,
+            event_state=request.event_state)
+        gap_evidence = invention_request_to_gap_evidence(request)
+        report = run_persisted_invention_cycle(
+            registry, research_context, gap_evidence, components,
+            baseline_id, preregistration_id, supplied_evaluations)
+        results.append({
+            "request_id": request.request_id,
+            "status": report["status"],
+            "persisted": report["cycle_persisted"],
+            "cycle_id": report["cycle"]["cycle_id"],
+            "event_state": request.event_state,
+            "family": request.family,
+            "session": request.session,
+            "regime": request.regime,
+            "candidate_inventions_count": report["cycle"]["candidate_inventions_count"],
+            "evaluation_persistence": report["evaluation_persistence"],
+            "registry_counts": report["registry_counts"],
+            "production_promotion_enabled": False,
+            "signal_delivery_enabled": False,
+            "trade_execution_enabled": False,
+        })
+    return {
+        "decision_id": decision.decision_id,
+        "requests_processed": len(results),
+        "results": results,
+        "research_only": True,
+        "production_promotion_enabled": False,
+        "signal_delivery_enabled": False,
+        "trade_execution_enabled": False,
+    }
