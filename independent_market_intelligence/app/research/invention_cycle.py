@@ -63,7 +63,8 @@ class NeedSignal:
         identity = "|".join((self.detector_id, self.need_type.value,
             self.context.family, self.context.symbol, self.context.session,
             self.context.regime, self.context.snapshot_id,
-            ",".join(self.evidence_ids), self.description, self.measurable_target))
+            ",".join(self.evidence_ids), self.description, self.measurable_target,
+            str(self.severity), repr(sorted(self.provenance.items()))))
         return "NEED-" + sha256(identity.encode()).hexdigest()[:16]
 
     def validate(self) -> None:
