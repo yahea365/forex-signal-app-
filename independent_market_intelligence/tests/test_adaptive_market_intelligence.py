@@ -688,3 +688,99 @@ def test_tool_profile_is_instrument_scoped_and_not_reused_for_another_symbol():
     assert result.family_decisions["SCALP"].selected_tool_id is None
     assert "NO_APPROVED_TOOL_FOR_SESSION_EVENT_REGIME" in (
         result.family_decisions["SCALP"].reason_codes)
+
+
+
+def _validated_invention_and_result():
+    from app.research.invention_cycle import (
+        Component, EvaluationResult, InventionComposer, InventionStatus,
+        ResearchContext, ScientificGapDetector,
+    )
+    ctx = ResearchContext("SCALP", "EURUSD", "LONDON", "TRENDING",
+                         "market-snapshot-1", "RELEASE")
+    need = ScientificGapDetector().detect(ctx, {
+        "evidence_ids": ["ev-approval-1"],
+        "unresolved_scientific_gaps": [{
+            "description": "Need a release-specific tool",
+            "severity": .7, "target": "improve release-window net expectancy"}],
+    })
+    components = [
+        Component("atr", "indicator", "1", "ATR baseline", "ohlc", "atr"),
+        Component("entropy", "science", "1", "Entropy baseline", "returns", "entropy"),
+    ]
+    invention = InventionComposer().compose(
+        need, components, "baseline-release", "prereg-release")[0]
+    gates = {name: True for name in (
+        "math", "statistics", "out_of_sample", "information_leakage",
+        "temporal_alignment", "economic_net_costs", "baseline_comparison",
+        "outcome_metrics_reconciled", "reproducibility", "evaluation_scope",
+        "independent_holdout")}
+    evaluation = EvaluationResult(invention.invention_id,
+        InventionStatus.VALIDATION_CANDIDATE, gates, (),
+        {"net_expectancy_bps": 4.0, "profit_factor": 2.0,
+         "win_rate": .62, "coverage": .4, "drawdown": .1},
+        250, True, False)
+    return invention, evaluation
+
+
+def approval_artifact(invention):
+    return {
+        "tool_id": "tool-eurusd-release-scalp-v1",
+        "version": "1.0.0",
+        "approval_artifact_id": "approval-artifact-release-1",
+        "evaluator_id": "independent-evaluator-1",
+        "reviewer_id": "human-reviewer-1",
+        "approved_at": "2026-12-19T10:00:00Z",
+        "minimum_oos_samples": 200,
+        "evidence_bundle_id": "oos-holdout-bundle-release-1",
+        "implementation_artifact_id": "implementation-commit-abc123",
+        "implementation_sha256": "a" * 64,
+        "result": "PASS",
+        "invention_id": invention.invention_id,
+        "preregistration_id": invention.preregistration_id,
+        "baseline_id": invention.baseline_id,
+        "family": invention.context.family,
+        "symbol": invention.context.symbol,
+        "session": invention.context.session,
+        "event_state": invention.context.event_state,
+        "regime": invention.context.regime,
+        "sessions": [invention.context.session],
+        "event_states": [invention.context.event_state],
+        "regimes": [invention.context.regime],
+    }
+
+
+def test_only_separately_reviewed_implemented_invention_becomes_scoped_tool():
+    from app.research.adaptive_market_intelligence import build_approved_tool_profile
+    invention, evaluation = _validated_invention_and_result()
+    profile = build_approved_tool_profile(invention, evaluation, approval_artifact(invention))
+    assert profile.status == "APPROVED"
+    assert profile.symbol == "EURUSD"
+    assert profile.sessions == ("LONDON",)
+    assert profile.event_states == ("RELEASE",)
+    ctx = MarketContext("2026-12-19T08:00:00Z", "EURUSD", "LONDON", "TRENDING",
+        "RELEASE", (CandleWindow("M5", "2026-12-19T07:55:00Z",
+        "2026-12-19T08:05:00Z", "calendar"),))
+    assert profile.eligible_for(ctx)
+
+
+def test_tool_cannot_be_approved_from_rejected_evaluation_or_wrong_scope():
+    from app.research.adaptive_market_intelligence import build_approved_tool_profile
+    from app.research.invention_cycle import EvaluationResult, InventionStatus
+    invention, evaluation = _validated_invention_and_result()
+    rejected = EvaluationResult(invention.invention_id, InventionStatus.REJECTED,
+        evaluation.gates, ("FAILED_GATE",), evaluation.metrics, evaluation.sample_size)
+    try:
+        build_approved_tool_profile(invention, rejected, approval_artifact(invention))
+    except ValueError as exc:
+        assert "TOOL_REQUIRES_VALIDATION_CANDIDATE" in str(exc)
+    else:
+        raise AssertionError("rejected invention cannot create an approved tool")
+    artifact = approval_artifact(invention)
+    artifact["event_state"] = "NORMAL"
+    try:
+        build_approved_tool_profile(invention, evaluation, artifact)
+    except ValueError as exc:
+        assert "TOOL_APPROVAL_SCOPE_MISMATCH" in str(exc)
+    else:
+        raise AssertionError("cross-event tool approval must fail")
