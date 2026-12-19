@@ -92,3 +92,16 @@ def test_candle_schedule_rejects_future_anchor_and_missing_provenance():
         "2026-12-19T00:00:00Z", "", "")
     with pytest.raises(ValueError, match="CANDLE_SCHEDULE_PROVENANCE_MISSING"):
         build_current_candle_window("2026-12-19T08:00:00Z", invalid)
+
+
+
+def test_snapshot_id_changes_when_session_schedule_provenance_changes():
+    calendar = DSTSafeSessionCalendar()
+    first = calendar.classify("2026-12-21T09:00:00Z", [
+        schedule("LONDON", "Europe/London", "08:00", "17:00",
+                 source_id="provider-a", version="v1")])
+    second = calendar.classify("2026-12-21T09:00:00Z", [
+        schedule("LONDON", "Europe/London", "08:00", "17:00",
+                 source_id="provider-b", version="v1")])
+    assert first.snapshot_id != second.snapshot_id
+    assert first.source_ids == ("provider-a",)
