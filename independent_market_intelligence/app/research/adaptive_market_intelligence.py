@@ -121,6 +121,8 @@ class MarketContext:
     session_calendar_source_ids: tuple[str, ...] = ()
     event_calendar_snapshot_id: str = ""
     event_calendar_source_ids: tuple[str, ...] = ()
+    event_revision_ids: tuple[str, ...] = ()
+    event_ledger_snapshot_id: str = ""
 
     @property
     def context_id(self) -> str:
@@ -133,7 +135,8 @@ class MarketContext:
                   for e in self.events), self.macro_snapshot_id,
             self.cross_asset_snapshot_id, self.liquidity_snapshot_id,
             self.session_calendar_snapshot_id, self.session_calendar_source_ids,
-            self.event_calendar_snapshot_id, self.event_calendar_source_ids))
+            self.event_calendar_snapshot_id, self.event_calendar_source_ids,
+            self.event_revision_ids, self.event_ledger_snapshot_id))
         return "CTX-" + sha256(identity.encode()).hexdigest()[:20]
 
     def validate(self) -> None:
@@ -148,6 +151,8 @@ class MarketContext:
             raise ValueError("SESSION_CALENDAR_SNAPSHOT_PROVENANCE_INCOMPLETE")
         if bool(self.event_calendar_snapshot_id) != bool(self.event_calendar_source_ids):
             raise ValueError("EVENT_CALENDAR_SNAPSHOT_PROVENANCE_INCOMPLETE")
+        if bool(self.event_ledger_snapshot_id) != bool(self.event_revision_ids):
+            raise ValueError("EVENT_LEDGER_SNAPSHOT_PROVENANCE_INCOMPLETE")
         if not self.candles:
             raise ValueError("CANDLE_CALENDAR_EVIDENCE_MISSING")
         seen: set[str] = set()
@@ -175,6 +180,8 @@ class EventStateSnapshot:
     post_event_minutes: int
     calendar_complete: bool
     verified: bool = True
+    revision_ids: tuple[str, ...] = ()
+    ledger_snapshot_id: str = ""
 
     @property
     def snapshot_id(self) -> str:
@@ -188,6 +195,8 @@ class EventStateSnapshot:
             "release_window_minutes": self.release_window_minutes,
             "post_event_minutes": self.post_event_minutes,
             "calendar_complete": self.calendar_complete,
+            "revision_ids": list(self.revision_ids),
+            "ledger_snapshot_id": self.ledger_snapshot_id,
         }
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return "EVT-" + sha256(canonical.encode()).hexdigest()[:24]
@@ -203,6 +212,8 @@ def classify_event_state(
     release_window_minutes: int = 2,
     post_event_minutes: int = 30,
     calendar_complete: bool = True,
+    revision_ids: Sequence[str] = (),
+    ledger_snapshot_id: str = "",
 ) -> EventStateSnapshot:
     """Derive NORMAL/PRE_EVENT/RELEASE/POST_EVENT from explicit event timestamps.
 
@@ -261,7 +272,7 @@ def classify_event_state(
         tuple(sorted(event.event_id for event in events)),
         tuple(sorted(triggers)), tuple(sources), tuple(sorted(set(impacts))),
         pre_event_minutes, release_window_minutes, post_event_minutes,
-        calendar_complete, True)
+        calendar_complete, True, tuple(sorted(revision_ids)), ledger_snapshot_id)
 
 
 def bind_event_state_snapshot(context: MarketContext,
@@ -276,7 +287,9 @@ def bind_event_state_snapshot(context: MarketContext,
         raise ValueError("EVENT_STATE_EVENT_LEDGER_MISMATCH")
     bound = replace(context, event_state=snapshot.state,
         event_calendar_snapshot_id=snapshot.snapshot_id,
-        event_calendar_source_ids=snapshot.source_ids)
+        event_calendar_source_ids=snapshot.source_ids,
+        event_revision_ids=snapshot.revision_ids,
+        event_ledger_snapshot_id=snapshot.ledger_snapshot_id)
     bound.validate()
     return bound
 
