@@ -6,6 +6,8 @@ from .shadow_event_store import ShadowEventStore
 from .central_shadow_ingest import ingest_central_shadow_result
 from .shadow_replay import ReplaySpec, replay_candidate
 from .opportunity_lifecycle import LifecycleEvent, OpportunityLifecycleStore
+from .invention_registry import InventionRegistry
+from .invention_orchestrator import run_persisted_invention_cycle
 
 
 def run_shadow_pipeline(store: ShadowEventStore, events: Sequence[Mapping[str, Any]],
@@ -21,7 +23,8 @@ def run_shadow_pipeline(store: ShadowEventStore, events: Sequence[Mapping[str, A
                         central_symbol: str | None = None,
                         central_session: str | None = None,
                         central_regime: str | None = None,
-                        lifecycle_events: Sequence[LifecycleEvent] = ()) -> dict[str, Any]:
+                        lifecycle_events: Sequence[LifecycleEvent] = (),
+                        invention_cycle_request: Mapping[str, Any] | None = None) -> dict[str, Any]:
     central_ingest_report = None
     if central_result is not None:
         central_ingest_report = ingest_central_shadow_result(
@@ -66,6 +69,21 @@ def run_shadow_pipeline(store: ShadowEventStore, events: Sequence[Mapping[str, A
             "persisted": lifecycle_store.append(lifecycle_event),
         })
     lifecycle_report = lifecycle_store.report()
+    invention_cycle_report = None
+    if invention_cycle_request is not None:
+        required = ("context", "evidence", "components", "baseline_id", "preregistration_id")
+        missing = [key for key in required if key not in invention_cycle_request]
+        if missing:
+            raise ValueError("INVENTION_CYCLE_REQUEST_MISSING:" + ",".join(missing))
+        invention_cycle_report = run_persisted_invention_cycle(
+            InventionRegistry(store.db),
+            invention_cycle_request["context"],
+            invention_cycle_request["evidence"],
+            invention_cycle_request["components"],
+            invention_cycle_request["baseline_id"],
+            invention_cycle_request["preregistration_id"],
+            invention_cycle_request.get("evaluation_evidence_by_invention"),
+        )
     ledger=store.load_ledger()
     return {"central_shadow_ingest":central_ingest_report,
         "event_persistence":event_results,
@@ -73,7 +91,7 @@ def run_shadow_pipeline(store: ShadowEventStore, events: Sequence[Mapping[str, A
         "outcome_persistence":outcome_results,
         "opportunity_audit":audit_opportunities(opportunities),
         "opportunity_lifecycle_persistence":lifecycle_results,
-        "opportunity_lifecycle_audit":lifecycle_report,
+        "opportunity_lifecycle_audit":lifecycle_report,\n        "invention_cycle_audit":invention_cycle_report,
         "persisted_closed_oos_outcomes":store.outcome_count(),
         "loaded_ledger_size":store.outcome_count(),
         "shadow_only":True,"signal_delivery_enabled":False,"trade_execution_enabled":False,
