@@ -13,6 +13,7 @@ import json
 from math import isfinite
 from typing import Any, Iterable, Mapping, Sequence
 from .temporal_evidence import audit_temporal_evidence
+from .baseline_bootstrap import PairedNetOutcome, compare_against_baseline
 
 
 FAMILIES = ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
@@ -242,7 +243,7 @@ class EvaluationResult:
 
 
 class InventionEvaluator:
-    """Conservative acceptance gates over a preregistered, temporally clean OOS test."""
+    """Conservative acceptance gates over preregistered OOS and paired baseline evidence."""
 
     REQUIRED_GATES = ("math", "statistics", "out_of_sample", "information_leakage",
                       "temporal_alignment", "economic_net_costs", "baseline_comparison",
@@ -266,6 +267,39 @@ class InventionEvaluator:
             reasons.append("NOT_PREREGISTERED")
         if evidence.get("net_of_all_costs") is not True:
             reasons.append("COSTS_NOT_FULLY_INCLUDED")
+
+        # A caller-supplied boolean is not proof: compute paired net baseline edge.
+        baseline_report = None
+        paired_raw = evidence.get("baseline_paired_outcomes")
+        try:
+            if not isinstance(paired_raw, list):
+                raise ValueError("PAIRED_BASELINE_EVIDENCE_MISSING")
+            paired = [PairedNetOutcome(
+                timestamp=str(item["timestamp"]),
+                candidate_net_bps=float(item["candidate_net_bps"]),
+                baseline_net_bps=float(item["baseline_net_bps"]),
+            ) for item in paired_raw]
+            config = evidence.get("baseline_bootstrap", {})
+            if not isinstance(config, Mapping):
+                raise ValueError("INVALID_BASELINE_BOOTSTRAP_CONFIG")
+            baseline_report = compare_against_baseline(
+                paired,
+                block_length=int(config.get("block_length", 5)),
+                bootstrap_samples=int(config.get("bootstrap_samples", 1200)),
+                confidence_level=float(config.get("confidence_level", .95)),
+                seed=int(config.get("seed", 20261219)),
+                minimum_observations=minimum_sample,
+            )
+            gates["baseline_comparison"] = (
+                gates["baseline_comparison"]
+                and baseline_report["positive_edge_supported"] is True
+            )
+            if not gates["baseline_comparison"]:
+                reasons.append("BASELINE_NET_EDGE_NOT_CONFIRMED")
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            gates["baseline_comparison"] = False
+            reasons.append(f"BASELINE_COMPARISON_INVALID:{str(exc)}")
+
         metrics_raw = evidence.get("metrics", {})
         metric_names = ("net_expectancy_bps", "profit_factor", "win_rate", "coverage", "drawdown")
         try:
@@ -283,6 +317,11 @@ class InventionEvaluator:
             reasons.append("NET_EXPECTANCY_BELOW_THRESHOLD")
         if metrics["profit_factor"] < minimum_profit_factor:
             reasons.append("PROFIT_FACTOR_BELOW_THRESHOLD")
+        if baseline_report is not None:
+            metrics["baseline_net_edge_bps"] = float(baseline_report["mean_paired_net_edge_bps"])
+            metrics["baseline_ci_lower_bps"] = float(baseline_report["ci_lower_bps"])
+            metrics["baseline_ci_upper_bps"] = float(baseline_report["ci_upper_bps"])
+            metrics["baseline_p_value"] = float(baseline_report["empirical_two_sided_p_value"])
         if evidence.get("multiple_testing_adjusted") is not True:
             reasons.append("MULTIPLE_TESTING_NOT_ADJUSTED")
         if evidence.get("independent_holdout") is not True:
