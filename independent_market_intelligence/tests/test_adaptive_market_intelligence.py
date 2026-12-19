@@ -44,7 +44,7 @@ def tool(**overrides):
         sessions=("LONDON",), event_states=("NORMAL",), regimes=("TRENDING",),
         status="APPROVED", minimum_oos_samples=100, oos_samples=500,
         net_expectancy_bps=4.0, win_rate=.61, profit_factor=1.35,
-        evidence_bundle_id="oos-bundle-1",
+        evidence_bundle_id="oos-bundle-1", symbol="EURUSD",
         approval_artifact_id="approval-tool-europe-1",
         approval_artifact_sha256="a" * 64,
         approval_evaluator_id="independent-evaluator-1",
@@ -52,7 +52,8 @@ def tool(**overrides):
     values.update(overrides)
     artifact = values.get("approval_artifact") or {
         "tool_id": values["tool_id"], "version": values["version"],
-        "family": values["family"], "sessions": list(values["sessions"]),
+        "family": values["family"], "symbol": values["symbol"],
+        "sessions": list(values["sessions"]),
         "event_states": list(values["event_states"]), "regimes": list(values["regimes"]),
         "evidence_bundle_id": values["evidence_bundle_id"], "result": "PASS",
     }
@@ -677,3 +678,13 @@ def test_adaptive_invention_pipeline_waits_for_explicit_preregistration():
                for row in pipeline["results"])
     assert registry.counts()["inventions"] == 0
     db.close()
+
+
+
+def test_tool_profile_is_instrument_scoped_and_not_reused_for_another_symbol():
+    ctx = context()
+    result = CentralDecisionEngineer().decide(ctx, specialists(), [
+        tool(symbol="GBPUSD")])
+    assert result.family_decisions["SCALP"].selected_tool_id is None
+    assert "NO_APPROVED_TOOL_FOR_SESSION_EVENT_REGIME" in (
+        result.family_decisions["SCALP"].reason_codes)
