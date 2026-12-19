@@ -397,7 +397,12 @@ class CentralDecisionEngineer:
             and (policy.regime is None or policy.regime == context.regime)]
         if not matches:
             raise ValueError(f"NO_FAMILY_POLICY_FOR_CONTEXT:{family}")
-        return max(matches, key=lambda policy: policy.specificity)
+        best_specificity = max(policy.specificity for policy in matches)
+        best = [policy for policy in matches
+                if policy.specificity == best_specificity]
+        if len(best) != 1:
+            raise ValueError(f"AMBIGUOUS_FAMILY_POLICY_FOR_CONTEXT:{family}")
+        return best[0]
 
     def decide(self, context: MarketContext, assessments: Sequence[SpecialistAssessment],
                tools: Sequence[ToolProfile]) -> MarketDecision:
