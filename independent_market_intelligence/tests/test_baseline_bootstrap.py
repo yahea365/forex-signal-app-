@@ -5,7 +5,7 @@ from app.research.baseline_bootstrap import PairedNetOutcome, compare_against_ba
 
 def sample(n=120, edge=2.0):
     return [PairedNetOutcome(f"2026-01-{1 + i // 24:02d}T{i % 24:02d}:00:00Z",
-                             1.0 + edge, 1.0) for i in range(n)]
+                             1.0 + edge + (0.5 if i % 2 else -0.5), 1.0) for i in range(n)]
 
 
 def test_paired_block_bootstrap_detects_large_stable_net_edge_deterministically():
