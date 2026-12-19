@@ -357,7 +357,7 @@ def test_full_market_cycle_runs_six_specialists_for_each_of_four_families():
 
 
 def test_specialist_freshness_uses_ceiling_not_truncated_seconds():
-    from app.research.adaptive_market_intelligence import SpecialistEvidence
+    from app.research.adaptive_market_intelligence import SpecialistEvidence, SpecialistAgentSuite
     ctx = context()
     item = SpecialistEvidence("SCALP", "session_calendar", ctx.context_id,
         ("ev",), ("src",), "2026-12-19T07:44:59.500000Z", {
