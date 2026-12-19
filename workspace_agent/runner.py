@@ -9,6 +9,7 @@ from .market_intelligence import build_market_intelligence
 from .research_director import generate_research_hypotheses, select_methods
 from .daily_audit import build_daily_audit
 from .autonomous_evolution import build_autonomous_evolution_plan
+from .specialist_panel import run_specialist_panel
 from .daily_audit_schedule import due_audit_day
 from .tool_inventor import invent_research_tools, evaluate_invented_tools
 from .cards import build_workspace_cards
@@ -250,6 +251,9 @@ def run_once(settings: Settings | None=None, *, client=None, store=None, sender=
         store.save_engine_results(run_id, [daily_audit_result])
         if nightly_finalized:
             evolution_plan = build_autonomous_evolution_plan(daily_audit)
+            specialist_panel = run_specialist_panel(daily_audit)
+            evolution_plan["specialist_panel"] = specialist_panel
+            evolution_plan["specialist_panel_count"] = specialist_panel["specialist_count"]
             evolution_result = {
                 "engine_id": "AUTONOMOUS_RESEARCH_EVOLUTION_DIRECTOR",
                 "symbol": "FX_UNIVERSE",
