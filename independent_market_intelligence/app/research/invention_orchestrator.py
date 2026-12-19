@@ -29,6 +29,7 @@ def run_persisted_invention_cycle(
         for need in cycle["needs"]
     ]
     invention_objects = _inventions_from_cycle(cycle)
+    cycle_persisted = registry.register_cycle(cycle)
     invention_persistence = [
         {"invention_id": invention.invention_id,
          "persisted": registry.register_invention(invention)}
@@ -60,6 +61,7 @@ def run_persisted_invention_cycle(
 
     return {
         "cycle": cycle,
+        "cycle_persisted": cycle_persisted,
         "need_persistence": need_persistence,
         "invention_persistence": invention_persistence,
         "evaluation_persistence": evaluation_persistence,
