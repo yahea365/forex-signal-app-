@@ -5,7 +5,7 @@ from app.research.adaptive_market_intelligence import (
     AdaptiveSelfAuditor, CandleWindow, CentralDecisionEngineer, ClosedToolOutcome,
     EconomicEvent, FamilyPolicy, MarketContext, SpecialistAssessment, ToolProfile,
     SQLiteToolOutcomeMemory,
-    required_specialist_contracts,
+    required_specialist_contracts, run_market_intelligence_cycle,
 )
 
 
@@ -321,3 +321,48 @@ def test_specialist_agent_suite_rejects_duplicate_role_within_family():
         assert "DUPLICATE_SPECIALIST_EVIDENCE_SCOPE" in str(exc)
     else:
         raise AssertionError("duplicate agent evidence must fail")
+
+
+
+def test_full_market_cycle_runs_six_specialists_for_each_of_four_families():
+    ctx = context()
+    features = {
+        "price_structure": {"closes": [1.1000, 1.1002, 1.1004, 1.1005, 1.1008],
+            "highs": [1.1001, 1.1003, 1.1005, 1.1006, 1.1009],
+            "lows": [1.0999, 1.1001, 1.1003, 1.1004, 1.1007]},
+        "volatility_liquidity": {"atr_bps": 12, "spread_bps": 1,
+            "realized_vol_bps": 10, "liquidity_score": .9, "volume_zscore": .4},
+        "macro_indices": {"currency_strength": {"EUR": 5, "USD": -3},
+            "rate_differential_bps": 12, "dxy_return_bps": -4,
+            "normalization_bps": 20},
+        "news_events": {"calendar_complete": True,
+            "surprise_z_by_currency": {"EUR": .8, "USD": -.2},
+            "event_impact": "HIGH", "release_uncertainty": .1},
+        "cross_asset": {"confirmation_scores": {"DXY": .6, "EURGBP": .4, "GBPUSD": .5}},
+        "session_calendar": {"calendar_verified": True,
+            "session_liquidity_score": .9, "candle_alignment_score": .95,
+            "minutes_since_session_open": 60, "minutes_to_session_close": 120},
+    }
+    evidence = [specialist_evidence(ctx, family, role, features[role], family)
+                for family in ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
+                for role in required_specialist_contracts()]
+    tools = [tool(family=family, tool_id=f"approved-{family}") for family in
+             ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")]
+    result = run_market_intelligence_cycle(ctx, evidence, tools)
+    assert all(item.status == "RESEARCH_CANDIDATE"
+               for item in result.family_decisions.values())
+    assert len(result.family_decisions) == 4
+    assert result.signal_delivery_enabled is False
+    assert result.order_execution_enabled is False
+
+
+def test_specialist_freshness_uses_ceiling_not_truncated_seconds():
+    from app.research.adaptive_market_intelligence import SpecialistEvidence
+    ctx = context()
+    item = SpecialistEvidence("SCALP", "session_calendar", ctx.context_id,
+        ("ev",), ("src",), "2026-12-19T07:44:59.500000Z", {
+            "calendar_verified": True, "session_liquidity_score": .9,
+            "candle_alignment_score": .9, "minutes_since_session_open": 10,
+            "minutes_to_session_close": 120})
+    result = SpecialistAgentSuite().evaluate(ctx, [item])
+    assert result[0].freshness_seconds == 901
