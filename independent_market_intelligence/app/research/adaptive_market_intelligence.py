@@ -76,11 +76,14 @@ class EconomicEvent:
     # Effect of a positive actual-vs-forecast surprise on this currency:
     # +1 supportive, -1 adverse, 0 economically neutral, None unmapped.
     currency_effect_sign: int | None = None
+    category: str = "GENERAL"
 
     def validate(self, as_of: datetime) -> None:
         _nonempty(self.event_id, "EVENT_ID_MISSING")
         _nonempty(self.title, "EVENT_TITLE_MISSING")
         _nonempty(self.currency, "EVENT_CURRENCY_MISSING")
+        if not self.category or self.category != self.category.upper():
+            raise ValueError("EVENT_CATEGORY_INVALID")
         if self.impact not in {"HIGH", "MEDIUM", "LOW"}:
             raise ValueError("EVENT_IMPACT_INVALID")
         _nonempty(self.source_id, "EVENT_SOURCE_MISSING")
@@ -133,7 +136,7 @@ class MarketContext:
                                     for c in self.candles),
             tuple((e.event_id, e.scheduled_at, e.observed_at, e.source_id,
                    e.impact, e.actual, e.forecast, e.previous, e.surprise_std,
-                   e.currency_effect_sign)
+                   e.currency_effect_sign, e.category)
                   for e in self.events), self.macro_snapshot_id,
             self.cross_asset_snapshot_id, self.liquidity_snapshot_id,
             self.session_calendar_snapshot_id, self.session_calendar_source_ids,
@@ -180,6 +183,7 @@ class InstrumentEventRelevanceProfile:
     impact_levels: tuple[str, ...]
     source_id: str
     version: str
+    event_categories: tuple[str, ...] = ()
 
     def validate(self) -> None:
         _nonempty(self.symbol, "EVENT_PROFILE_SYMBOL_MISSING")
@@ -199,6 +203,10 @@ class InstrumentEventRelevanceProfile:
             value not in {"HIGH", "MEDIUM", "LOW"} for value in self.impact_levels
         ):
             raise ValueError("EVENT_PROFILE_IMPACT_LEVELS_INVALID")
+        if any(not value or value != value.upper() for value in self.event_categories):
+            raise ValueError("EVENT_PROFILE_CATEGORIES_INVALID")
+        if len(set(self.event_categories)) != len(self.event_categories):
+            raise ValueError("EVENT_PROFILE_CATEGORIES_DUPLICATED")
         _nonempty(self.source_id, "EVENT_PROFILE_SOURCE_MISSING")
         _nonempty(self.version, "EVENT_PROFILE_VERSION_MISSING")
 
@@ -206,7 +214,8 @@ class InstrumentEventRelevanceProfile:
     def profile_id(self) -> str:
         self.validate()
         identity = repr((self.symbol, self.asset_class, self.relevant_currencies,
-                         self.impact_levels, self.source_id, self.version))
+                         self.impact_levels, self.source_id, self.version,
+                         self.event_categories))
         return "EVREL-" + sha256(identity.encode()).hexdigest()[:20]
 
 
@@ -229,6 +238,7 @@ class EventStateSnapshot:
     symbol: str = ""
     relevance_profile_id: str = ""
     relevance_profile_version: str = ""
+    event_categories_considered: tuple[str, ...] = ()
 
     @property
     def snapshot_id(self) -> str:
@@ -247,6 +257,7 @@ class EventStateSnapshot:
             "symbol": self.symbol,
             "relevance_profile_id": self.relevance_profile_id,
             "relevance_profile_version": self.relevance_profile_version,
+            "event_categories_considered": list(self.event_categories_considered),
         }
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return "EVT-" + sha256(canonical.encode()).hexdigest()[:24]
@@ -264,6 +275,7 @@ def classify_event_state(
     calendar_complete: bool = True,
     revision_ids: Sequence[str] = (),
     ledger_snapshot_id: str = "",
+    event_categories: Sequence[str] | None = None,
 ) -> EventStateSnapshot:
     """Derive NORMAL/PRE_EVENT/RELEASE/POST_EVENT from explicit event timestamps.
 
@@ -280,6 +292,10 @@ def classify_event_state(
         raise ValueError("EVENT_STATE_WINDOW_INVALID")
     if not impacts or any(value not in {"HIGH", "MEDIUM", "LOW"} for value in impacts):
         raise ValueError("EVENT_STATE_IMPACT_FILTER_INVALID")
+    categories = ({str(value).upper() for value in event_categories}
+                  if event_categories is not None else None)
+    if categories is not None and (not categories or any(not value for value in categories)):
+        raise ValueError("EVENT_STATE_CATEGORY_FILTER_INVALID")
     currencies = ({str(value).upper() for value in relevant_currencies}
                   if relevant_currencies is not None else None)
     if currencies is not None and not currencies:
@@ -291,6 +307,8 @@ def classify_event_state(
     for event in events:
         event.validate(now)
         if event.impact not in impacts:
+            continue
+        if categories is not None and event.category not in categories:
             continue
         if currencies is not None and event.currency.upper() not in currencies:
             continue
@@ -322,7 +340,8 @@ def classify_event_state(
         tuple(sorted(event.event_id for event in events)),
         tuple(sorted(triggers)), tuple(sources), tuple(sorted(set(impacts))),
         pre_event_minutes, release_window_minutes, post_event_minutes,
-        calendar_complete, True, tuple(sorted(revision_ids)), ledger_snapshot_id)
+        calendar_complete, True, tuple(sorted(revision_ids)), ledger_snapshot_id,
+        "", "", "", tuple(sorted(categories)) if categories is not None else ())
 
 
 def classify_event_state_for_instrument(
@@ -349,6 +368,7 @@ def classify_event_state_for_instrument(
         calendar_complete=True,
         revision_ids=revision_ids,
         ledger_snapshot_id=ledger_snapshot_id,
+        event_categories=profile.event_categories or None,
     )
     return replace(snapshot, symbol=profile.symbol,
                    relevance_profile_id=profile.profile_id,
