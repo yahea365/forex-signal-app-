@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from enum import Enum
+from datetime import datetime
 from hashlib import sha256
 from itertools import combinations
 import json
@@ -243,6 +244,52 @@ class EvaluationResult:
     production_promotion: bool = False
 
 
+def _audit_gate_evidence(evidence: Mapping[str, Any], invention: Invention
+                         ) -> tuple[dict[str, bool], list[str]]:
+    """Verify scoped, content-hashed audit artifacts for every scientific gate."""
+    raw = evidence.get("gate_evidence")
+    gates: dict[str, bool] = {}
+    reasons: list[str] = []
+    for gate in InventionEvaluator.REQUIRED_GATES:
+        record = raw.get(gate) if isinstance(raw, Mapping) else None
+        valid = isinstance(record, Mapping)
+        if not valid:
+            reasons.append(f"GATE_EVIDENCE_MISSING:{gate}")
+            gates[gate] = False
+            continue
+        artifact = record.get("artifact")
+        try:
+            if not isinstance(artifact, Mapping) or not artifact:
+                raise ValueError("ARTIFACT_PAYLOAD_MISSING")
+            canonical = json.dumps(artifact, sort_keys=True, separators=(",", ":"),
+                                   allow_nan=False)
+            digest = sha256(canonical.encode("utf-8")).hexdigest()
+            if record.get("artifact_sha256") != digest:
+                raise ValueError("ARTIFACT_HASH_MISMATCH")
+            if artifact.get("gate") != gate or artifact.get("result") != "PASS":
+                raise ValueError("ARTIFACT_GATE_RESULT_MISMATCH")
+            if record.get("passed") is not True:
+                raise ValueError("GATE_NOT_PASSED")
+            if record.get("invention_id") != invention.invention_id:
+                raise ValueError("GATE_INVENTION_SCOPE_MISMATCH")
+            if record.get("preregistration_id") != invention.preregistration_id:
+                raise ValueError("GATE_PREREGISTRATION_SCOPE_MISMATCH")
+            if not str(record.get("artifact_id", "")).strip():
+                raise ValueError("ARTIFACT_ID_MISSING")
+            if not str(record.get("evaluator_id", "")).strip():
+                raise ValueError("EVALUATOR_ID_MISSING")
+            evaluated_at = datetime.fromisoformat(
+                str(record.get("evaluated_at", "")).replace("Z", "+00:00")
+            )
+            if evaluated_at.tzinfo is None or evaluated_at.utcoffset() is None:
+                raise ValueError("GATE_EVALUATION_TIMEZONE_MISSING")
+            gates[gate] = True
+        except (TypeError, ValueError) as exc:
+            gates[gate] = False
+            reasons.append(f"GATE_EVIDENCE_INVALID:{gate}:{str(exc)}")
+    return gates, reasons
+
+
 class InventionEvaluator:
     """Conservative acceptance gates over preregistered OOS and paired baseline evidence."""
 
@@ -254,9 +301,9 @@ class InventionEvaluator:
                  minimum_sample: int = 100, minimum_expectancy_bps: float = 0.0,
                  minimum_profit_factor: float = 1.05) -> EvaluationResult:
         invention.validate()
-        gates_raw = evidence.get("gates", {})
-        gates = {name: gates_raw.get(name) is True for name in self.REQUIRED_GATES}
-        reasons = [f"GATE_FAILED:{name}" for name, passed in gates.items() if not passed]
+        gates, gate_evidence_reasons = _audit_gate_evidence(evidence, invention)
+        reasons = list(gate_evidence_reasons)
+        reasons.extend(f"GATE_FAILED:{name}" for name, passed in gates.items() if not passed)
         temporal_audit = audit_temporal_evidence(evidence.get("temporal_evidence_manifest"))
         reasons.extend(temporal_audit["reason_codes"])
         n = int(evidence.get("sample_size", 0))
