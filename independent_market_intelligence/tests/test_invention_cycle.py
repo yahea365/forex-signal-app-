@@ -98,7 +98,7 @@ def test_evaluator_requires_all_scientific_and_oos_gates_and_never_promotes():
                          "observed_at": "2026-12-19T09:59:00Z"}],
         },
         "multiple_testing_adjusted": True,
-        "preregistered_p_values": [0.001, 0.12, 0.24, 0.55],
+        "preregistered_p_values": [1 / 1201, 0.12, 0.24, 0.55],
         "candidate_hypothesis_index": 0, "independent_holdout": True,
         "baseline_paired_outcomes": [
             {"timestamp": f"2026-01-{1 + i // 24:02d}T{i % 24:02d}:00:00Z",
@@ -279,7 +279,7 @@ def test_evaluator_rejects_candidate_after_holm_familywise_correction():
         "gates": {gate: True for gate in InventionEvaluator.REQUIRED_GATES},
         "sample_size": 150, "closed_outcomes_only": True, "preregistered": True,
         "net_of_all_costs": True, "independent_holdout": True,
-        "preregistered_p_values": [.04, .045, .05, .06, .07, .08],
+        "preregistered_p_values": [1 / 1201] + [.0001] * 100,
         "candidate_hypothesis_index": 0,
         "baseline_paired_outcomes": [
             {"timestamp": f"2026-01-{1 + i // 24:02d}T{i % 24:02d}:00:00Z",
