@@ -16,10 +16,12 @@ def context(session="LONDON", event_state="NORMAL"):
     )
 
 
-def specialists():
+def specialists(ctx=None):
+    ctx = ctx or context()
     roles = required_specialist_contracts()
-    return [SpecialistAssessment(role, family, (f"evidence-{family}-{i}",),
-            (f"source-{family}-{i}",), 1, .82, .80, 60)
+    return [SpecialistAssessment(role, family, ctx.context_id,
+            (f"evidence-{family}-{i}",), (f"source-{family}-{i}",),
+            1, .82, .80, 60)
             for family in ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
             for i, role in enumerate(roles)]
 
@@ -29,7 +31,11 @@ def tool(**overrides):
         sessions=("LONDON",), event_states=("NORMAL",), regimes=("TRENDING",),
         status="APPROVED", minimum_oos_samples=100, oos_samples=500,
         net_expectancy_bps=4.0, win_rate=.61, profit_factor=1.35,
-        evidence_bundle_id="oos-bundle-1")
+        evidence_bundle_id="oos-bundle-1",
+        approval_artifact_id="approval-tool-europe-1",
+        approval_artifact_sha256="a" * 64,
+        approval_evaluator_id="independent-evaluator-1",
+        approved_at="2026-12-01T00:00:00Z")
     values.update(overrides)
     return ToolProfile(**values)
 
@@ -65,7 +71,7 @@ def test_missing_macro_cross_asset_or_liquidity_blocks_candidate():
     ctx = context()
     ctx = MarketContext(ctx.as_of, ctx.symbol, ctx.session, ctx.regime, ctx.event_state,
         ctx.candles, ctx.events, "", "", "")
-    result = CentralDecisionEngineer().decide(ctx, specialists(), [tool()])
+    result = CentralDecisionEngineer().decide(ctx, specialists(ctx), [tool()])
     assert result.family_decisions["SCALP"].status == "WATCHLIST"
     assert "MACRO_INDICES_SNAPSHOT_MISSING" in result.family_decisions["SCALP"].reason_codes
 
@@ -127,3 +133,20 @@ def test_specialist_evidence_cannot_be_reused_across_families():
     assert result.family_decisions["SWING"].status == "BLOCKED"
     assert "REQUIRED_SPECIALIST_MISSING" in result.family_decisions["SWING"].reason_codes
     assert result.audit["family_isolation"] is True
+
+
+
+def test_specialist_assessment_from_another_market_snapshot_is_rejected():
+    other_context = context(session="NEW_YORK")
+    try:
+        CentralDecisionEngineer().decide(context(), specialists(other_context), [tool()])
+    except ValueError as exc:
+        assert "SPECIALIST_CONTEXT_MISMATCH" in str(exc)
+    else:
+        raise AssertionError("cross-context specialist evidence must be rejected")
+
+
+def test_approved_tool_requires_evaluator_artifact_and_timestamp():
+    invalid = tool(approval_artifact_sha256="", approval_evaluator_id="")
+    result = CentralDecisionEngineer().decide(context(), specialists(), [invalid])
+    assert result.family_decisions["SCALP"].selected_tool_id is None
