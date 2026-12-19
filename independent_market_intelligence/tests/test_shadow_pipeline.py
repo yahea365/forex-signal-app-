@@ -39,3 +39,24 @@ def test_pipeline_does_not_store_outcome_without_context_dimensions():
         assert report["outcome_persistence"][0]["persisted"] is False
         assert report["persisted_closed_oos_outcomes"]==0
         store.close()
+
+def test_pipeline_can_ingest_central_decisions_and_report_coverage():
+    candidate = {
+        "candidate_id": "central-1", "family": "SWING", "symbol": "GBPUSD",
+        "session": "NEW_YORK", "regime": "RANGE", "snapshot_id": "s-2",
+        "timestamp": "2026-12-19T12:00:00Z", "news_state": "POST_NEWS",
+        "timeframe": "H1", "source_ids": ["feed:market-v2"],
+        "disposition": "WATCHLIST", "reason": "CENTRAL_REVIEW",
+    }
+    with tempfile.TemporaryDirectory() as d:
+        store = ShadowEventStore(Path(d) / "shadow.sqlite")
+        report = run_shadow_pipeline(store, [], [], {}, [], {}, {}, {},
+            central_result={"final_decision_engine": {"candidates": [candidate]}})
+        ingest = report["central_shadow_ingest"]
+        assert ingest["normalized_candidates"] == 1
+        assert ingest["persisted_candidates"] == 1
+        assert ingest["family_counts"] == {"SWING": 1}
+        assert store.event_count("SWING") == 1
+        assert report["signal_delivery_enabled"] is False
+        assert report["trade_execution_enabled"] is False
+        store.close()
