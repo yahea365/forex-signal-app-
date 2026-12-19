@@ -278,7 +278,7 @@ def test_orchestrator_builds_temporal_manifest_from_explicit_source_observations
         registry, context(), evidence(), components(), "baseline-v1", "prereg-v1",
         evaluation_evidence_by_invention={invention_id: supplied},
     )
-    assert report["evaluation_persistence"][0]["status"] == "VALIDATION_CANDIDATE"
+    assert report["evaluation_persistence"][0]["status"] == "VALIDATION_CANDIDATE", report["evaluation_persistence"][0]
     assert report["registry_counts"]["evaluations"] == 1
     db.close()
 
