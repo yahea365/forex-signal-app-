@@ -102,7 +102,7 @@ def test_evaluator_requires_all_scientific_and_oos_gates_and_never_promotes():
         "candidate_hypothesis_index": 0, "independent_holdout": True,
         "baseline_paired_outcomes": [
             {"timestamp": f"2026-01-{1 + i // 24:02d}T{i % 24:02d}:00:00Z",
-             "candidate_net_bps": 4.0, "baseline_net_bps": 1.0}
+             "candidate_net_bps": 4.0 + (0.5 if i % 2 else -0.5), "baseline_net_bps": 1.0}
             for i in range(150)
         ],
         "baseline_bootstrap": {"block_length": 5, "bootstrap_samples": 1200, "seed": 7},
@@ -231,7 +231,7 @@ def test_evaluator_rejects_candidate_without_positive_bootstrap_baseline_edge():
         },
         "baseline_paired_outcomes": [
             {"timestamp": f"2026-01-{1 + i // 24:02d}T{i % 24:02d}:00:00Z",
-             "candidate_net_bps": 1.0, "baseline_net_bps": 2.0}
+             "candidate_net_bps": 1.0 + (0.5 if i % 2 else -0.5), "baseline_net_bps": 2.0}
             for i in range(150)
         ],
         "baseline_bootstrap": {"block_length": 5, "bootstrap_samples": 1200},
@@ -254,7 +254,7 @@ def test_evaluator_requires_complete_preregistered_pvalue_family():
         "net_of_all_costs": True, "independent_holdout": True,
         "baseline_paired_outcomes": [
             {"timestamp": f"2026-01-{1 + i // 24:02d}T{i % 24:02d}:00:00Z",
-             "candidate_net_bps": 4.0, "baseline_net_bps": 1.0}
+             "candidate_net_bps": 4.0 + (0.5 if i % 2 else -0.5), "baseline_net_bps": 1.0}
             for i in range(150)
         ],
         "baseline_bootstrap": {"block_length": 5, "bootstrap_samples": 1200},
@@ -283,7 +283,7 @@ def test_evaluator_rejects_candidate_after_holm_familywise_correction():
         "candidate_hypothesis_index": 0,
         "baseline_paired_outcomes": [
             {"timestamp": f"2026-01-{1 + i // 24:02d}T{i % 24:02d}:00:00Z",
-             "candidate_net_bps": 4.0, "baseline_net_bps": 1.0}
+             "candidate_net_bps": 4.0 + (0.5 if i % 2 else -0.5), "baseline_net_bps": 1.0}
             for i in range(150)
         ],
         "baseline_bootstrap": {"block_length": 5, "bootstrap_samples": 1200},
@@ -312,7 +312,7 @@ def test_evaluator_rejects_candidate_pvalue_not_matching_paired_edge_test():
         "candidate_hypothesis_index": 0,
         "baseline_paired_outcomes": [
             {"timestamp": f"2026-01-{1 + i // 24:02d}T{i % 24:02d}:00:00Z",
-             "candidate_net_bps": 4.0, "baseline_net_bps": 1.0}
+             "candidate_net_bps": 4.0 + (0.5 if i % 2 else -0.5), "baseline_net_bps": 1.0}
             for i in range(150)
         ],
         "baseline_bootstrap": {"block_length": 5, "bootstrap_samples": 1200},
