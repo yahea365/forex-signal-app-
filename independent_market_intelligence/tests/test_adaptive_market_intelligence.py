@@ -928,3 +928,122 @@ def test_event_state_classifier_does_not_infer_past_release_without_actual():
         assert "PAST_EVENT_ACTUAL_MISSING" in str(exc)
     else:
         raise AssertionError("past event without actual must not be inferred")
+
+
+
+def test_event_revision_ledger_preserves_as_known_schedule_corrections_and_cancellations():
+    from app.research.market_calendar import (
+        EconomicEventRevision, SQLiteEconomicEventLedger,
+    )
+    ledger = SQLiteEconomicEventLedger()
+    ledger.append(EconomicEventRevision(
+        "us-cpi", "rev-1", 1, "SCHEDULED", "US CPI", "USD", "HIGH",
+        "2026-12-19T09:00:00Z", "calendar-vendor", "record-1",
+        "2026-12-19T07:00:00Z", "2026-12-19T07:00:01Z", b'{"revision":1}',
+        forecast=2.8))
+    ledger.append(EconomicEventRevision(
+        "us-cpi", "rev-2", 2, "SCHEDULED", "US CPI", "USD", "HIGH",
+        "2026-12-19T09:30:00Z", "calendar-vendor", "record-2",
+        "2026-12-19T07:30:00Z", "2026-12-19T07:30:01Z", b'{"revision":2}',
+        forecast=2.9))
+    before_correction = ledger.snapshot_as_of("2026-12-19T07:15:00Z")
+    after_correction = ledger.snapshot_as_of("2026-12-19T07:45:00Z")
+    assert before_correction.events[0].scheduled_at == "2026-12-19T09:00:00Z"
+    assert after_correction.events[0].scheduled_at == "2026-12-19T09:30:00Z"
+    assert before_correction.revision_ids == ("rev-1",)
+    assert after_correction.revision_ids == ("rev-2",)
+    ledger.append(EconomicEventRevision(
+        "us-cpi", "rev-3", 3, "CANCELLED", "US CPI", "USD", "HIGH",
+        "2026-12-19T09:30:00Z", "calendar-vendor", "record-3",
+        "2026-12-19T08:00:00Z", "2026-12-19T08:00:01Z", b'{"revision":3}'))
+    before_cancel_known = ledger.snapshot_as_of("2026-12-19T07:50:00Z")
+    after_cancel_known = ledger.snapshot_as_of("2026-12-19T08:05:00Z")
+    assert len(before_cancel_known.events) == 1
+    assert after_cancel_known.events == ()
+    assert after_cancel_known.revision_ids == ("rev-3",)
+    ledger.close()
+
+
+def test_event_revision_ledger_never_uses_release_actual_before_capture_time():
+    from app.research.market_calendar import (
+        EconomicEventRevision, SQLiteEconomicEventLedger,
+    )
+    ledger = SQLiteEconomicEventLedger()
+    ledger.append(EconomicEventRevision(
+        "nfp", "scheduled", 1, "SCHEDULED", "NFP", "USD", "HIGH",
+        "2026-12-19T08:30:00Z", "calendar", "nfp-1",
+        "2026-12-19T07:00:00Z", "2026-12-19T07:00:01Z", b'{"status":"scheduled"}',
+        forecast=180))
+    ledger.append(EconomicEventRevision(
+        "nfp", "released", 2, "RELEASED", "NFP", "USD", "HIGH",
+        "2026-12-19T08:30:00Z", "calendar", "nfp-2",
+        "2026-12-19T08:30:00Z", "2026-12-19T08:30:05Z", b'{"status":"released"}',
+        actual=200, forecast=180, surprise_std=20, currency_effect_sign=1))
+    before = ledger.snapshot_as_of("2026-12-19T08:30:02Z")
+    after = ledger.snapshot_as_of("2026-12-19T08:30:06Z")
+    assert before.revision_ids == ("scheduled",)
+    assert before.events[0].actual is None
+    assert after.revision_ids == ("released",)
+    assert after.events[0].actual == 200
+    event_state = ledger.classify_as_of("2026-12-19T08:30:06Z",
+        ("calendar-index",), relevant_currencies=("USD",))
+    assert event_state.state == "RELEASE"
+    assert event_state.ledger_snapshot_id.startswith("EVL-")
+    assert event_state.revision_ids == ("released",)
+    ledger.close()
+
+
+def test_event_revision_ledger_rejects_reversed_revision_and_mutation():
+    import sqlite3
+    from app.research.market_calendar import (
+        EconomicEventRevision, SQLiteEconomicEventLedger,
+    )
+    ledger = SQLiteEconomicEventLedger()
+    first = EconomicEventRevision(
+        "rate", "r1", 1, "SCHEDULED", "Rate", "USD", "HIGH",
+        "2026-12-19T10:00:00Z", "calendar", "rate-1",
+        "2026-12-19T07:00:00Z", "2026-12-19T07:00:01Z", b'{"r":1}',
+        forecast=4.5)
+    ledger.append(first)
+    reversed_revision = EconomicEventRevision(
+        "rate", "r2", 2, "SCHEDULED", "Rate", "USD", "HIGH",
+        "2026-12-19T10:00:00Z", "calendar", "rate-2",
+        "2026-12-19T06:59:00Z", "2026-12-19T07:01:00Z", b'{"r":2}',
+        forecast=4.6)
+    try:
+        ledger.append(reversed_revision)
+    except ValueError as exc:
+        assert "EVENT_REVISION_OBSERVATION_TIME_REVERSED" in str(exc)
+    else:
+        raise AssertionError("reversed revisions must fail")
+    try:
+        ledger._db.execute("DELETE FROM economic_event_revisions")
+    except sqlite3.IntegrityError as exc:
+        assert "ECONOMIC_EVENT_LEDGER_APPEND_ONLY" in str(exc)
+    else:
+        raise AssertionError("event history must be append-only")
+    ledger.close()
+
+
+def test_event_state_binding_preserves_event_ledger_revision_lineage():
+    from app.research.market_calendar import (
+        EconomicEventRevision, SQLiteEconomicEventLedger,
+    )
+    ledger = SQLiteEconomicEventLedger()
+    ledger.append(EconomicEventRevision(
+        "cpi", "cpi-r1", 1, "SCHEDULED", "CPI", "USD", "HIGH",
+        "2026-12-19T08:20:00Z", "calendar", "cpi-1",
+        "2026-12-19T07:00:00Z", "2026-12-19T07:00:01Z", b'{"cpi":1}',
+        forecast=2.8))
+    snapshot = ledger.classify_as_of("2026-12-19T08:00:00Z",
+        ("calendar-index",), relevant_currencies=("USD",))
+    ledger_snapshot = ledger.snapshot_as_of("2026-12-19T08:00:00Z")
+    ctx = MarketContext("2026-12-19T08:00:00Z", "EURUSD", "LONDON", "TRENDING",
+        "NORMAL", (CandleWindow("M5", "2026-12-19T07:55:00Z",
+        "2026-12-19T08:05:00Z", "calendar"),), ledger_snapshot.events)
+    bound = bind_event_state_snapshot(ctx, snapshot)
+    assert bound.event_revision_ids == ("cpi-r1",)
+    assert bound.event_ledger_snapshot_id == ledger_snapshot.snapshot_id
+    assert bound.event_state == "PRE_EVENT"
+    assert bound.context_id != ctx.context_id
+    ledger.close()
