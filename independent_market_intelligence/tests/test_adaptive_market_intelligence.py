@@ -1,3 +1,6 @@
+import hashlib
+import json
+
 from app.research.adaptive_market_intelligence import (
     AdaptiveSelfAuditor, CandleWindow, CentralDecisionEngineer, ClosedToolOutcome,
     EconomicEvent, FamilyPolicy, MarketContext, SpecialistAssessment, ToolProfile,
@@ -37,6 +40,17 @@ def tool(**overrides):
         approval_evaluator_id="independent-evaluator-1",
         approved_at="2026-12-01T00:00:00Z")
     values.update(overrides)
+    artifact = values.get("approval_artifact") or {
+        "tool_id": values["tool_id"], "version": values["version"],
+        "family": values["family"], "sessions": list(values["sessions"]),
+        "event_states": list(values["event_states"]), "regimes": list(values["regimes"]),
+        "evidence_bundle_id": values["evidence_bundle_id"], "result": "PASS",
+    }
+    values["approval_artifact"] = artifact
+    if "approval_artifact_sha256" not in overrides:
+        values["approval_artifact_sha256"] = hashlib.sha256(json.dumps(
+            artifact, sort_keys=True, separators=(",", ":"), allow_nan=False
+        ).encode()).hexdigest()
     return ToolProfile(**values)
 
 
@@ -149,3 +163,12 @@ def test_approved_tool_requires_evaluator_artifact_and_timestamp():
     invalid = tool(approval_artifact_sha256="", approval_evaluator_id="")
     result = CentralDecisionEngineer().decide(context(), specialists(), [invalid])
     assert result.family_decisions["SCALP"].selected_tool_id is None
+
+
+
+def test_approval_artifact_hash_and_scope_are_recomputed():
+    invalid = tool(approval_artifact={"tool_id": "forged", "result": "PASS"})
+    result = CentralDecisionEngineer().decide(context(), specialists(), [invalid])
+    assert result.family_decisions["SCALP"].selected_tool_id is None
+    assert any("TOOL_APPROVAL_ARTIFACT_HASH_MISMATCH" in reason
+               for reason in result.audit["SCALP"]["tool_rejections"])
