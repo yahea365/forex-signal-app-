@@ -1,0 +1,103 @@
+import sqlite3
+
+from app.research.invention_cycle import Component, ResearchContext
+from app.research.invention_registry import InventionRegistry
+from app.research.invention_orchestrator import run_persisted_invention_cycle
+
+
+def context():
+    return ResearchContext("SCALP", "EURUSD", "LONDON", "TREND", "snap-registry-1")
+
+
+def evidence():
+    return {
+        "evidence_ids": ["bars:2026-12-19:M5"],
+        "provenance": {"source": "immutable-shadow-fixture", "as_of": "2026-12-19T10:00:00Z"},
+        "unresolved_scientific_gaps": [{
+            "description": "Unmodeled volatility transition",
+            "severity": 0.7,
+            "target": "improve calibrated probability",
+        }],
+    }
+
+
+def components():
+    return [
+        Component("volatility", "statistical_method", "1.0", "Estimate volatility state",
+                  "ohlc", "volatility_state"),
+        Component("entropy", "science", "1.0", "Measure return uncertainty",
+                  "returns", "entropy_state"),
+    ]
+
+
+def evaluation(bundle_id):
+    return {
+        "evidence_bundle_id": bundle_id,
+        "gates": {gate: True for gate in (
+            "math", "statistics", "out_of_sample", "information_leakage",
+            "temporal_alignment", "economic_net_costs", "baseline_comparison",
+            "reproducibility")},
+        "sample_size": 150,
+        "closed_outcomes_only": True,
+        "preregistered": True,
+        "net_of_all_costs": True,
+        "multiple_testing_adjusted": True,
+        "independent_holdout": True,
+        "metrics": {"net_expectancy_bps": 2.0, "profit_factor": 1.2,
+                    "win_rate": 0.56, "coverage": 0.4, "drawdown": 0.1},
+    }
+
+
+def test_need_invention_and_evaluation_registry_is_idempotent_and_append_only():
+    db = sqlite3.connect(":memory:")
+    registry = InventionRegistry(db)
+    request = evaluation("holdout-v1")
+    first = run_persisted_invention_cycle(
+        registry, context(), evidence(), components(), "baseline-v1", "prereg-v1",
+        evaluation_evidence_by_invention={},
+    )
+    invention_id = first["cycle"]["inventions"][0]["invention_id"]
+    second = run_persisted_invention_cycle(
+        registry, context(), evidence(), components(), "baseline-v1", "prereg-v1",
+        evaluation_evidence_by_invention={invention_id: request},
+    )
+    third = run_persisted_invention_cycle(
+        registry, context(), evidence(), components(), "baseline-v1", "prereg-v1",
+        evaluation_evidence_by_invention={invention_id: request},
+    )
+
+    assert first["registry_counts"] == {"needs": 1, "inventions": 1, "evaluations": 0}
+    assert second["registry_counts"] == {"needs": 1, "inventions": 1, "evaluations": 1}
+    assert third["registry_counts"] == {"needs": 1, "inventions": 1, "evaluations": 1}
+    assert second["evaluation_persistence"][0]["persisted"] is True
+    assert third["evaluation_persistence"][0]["persisted"] is False
+    assert third["evaluation_history_counts"][invention_id] == 1
+    assert second["production_promotion_enabled"] is False
+    assert second["signal_delivery_enabled"] is False
+    assert second["trade_execution_enabled"] is False
+
+    # A new independently identified holdout bundle is retained as a separate evaluation.
+    new_bundle = dict(request)
+    new_bundle["evidence_bundle_id"] = "holdout-v2"
+    fourth = run_persisted_invention_cycle(
+        registry, context(), evidence(), components(), "baseline-v1", "prereg-v1",
+        evaluation_evidence_by_invention={invention_id: new_bundle},
+    )
+    assert fourth["registry_counts"]["evaluations"] == 2
+    db.close()
+
+
+def test_need_identity_collision_is_rejected_not_silently_overwritten():
+    from app.research.invention_cycle import NeedSignal, NeedType
+
+    db = sqlite3.connect(":memory:")
+    registry = InventionRegistry(db)
+    original = NeedSignal("detector", NeedType.SCIENTIFIC_GAP, context(),
+                          ("ev-1",), "Gap", 0.5, "Improve calibration", {"source": "A"})
+    changed_provenance = NeedSignal("detector", NeedType.SCIENTIFIC_GAP, context(),
+                                    ("ev-1",), "Gap", 0.5, "Improve calibration", {"source": "B"})
+    assert registry.register_need(original)
+    assert original.need_id != changed_provenance.need_id
+    assert registry.register_need(changed_provenance)
+    assert registry.counts()["needs"] == 2
+    db.close()
