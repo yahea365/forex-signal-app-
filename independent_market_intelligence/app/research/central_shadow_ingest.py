@@ -6,10 +6,12 @@ completed by guessing; only records meeting the event-store schema are persisted
 from __future__ import annotations
 
 from collections import Counter
+import sqlite3
 from typing import Any, Mapping
 
 from .central_shadow_adapter import normalize_central_result
 from .shadow_event_store import ShadowEventStore
+from .evidence_receipts import EvidenceReceiptStore
 
 COVERAGE_FIELDS = (
     "family", "symbol", "session", "regime", "snapshot_id",
@@ -28,6 +30,8 @@ def ingest_central_shadow_result(
     regime: str | None = None,
 ) -> dict[str, Any]:
     """Normalize, validate and persist decision/candidate records in shadow mode."""
+    receipt_store = EvidenceReceiptStore(store.db)
+    receipt_results: list[dict[str, Any]] = []
     normalized = normalize_central_result(
         central_result, snapshot_id=snapshot_id,
         snapshot_timestamp=snapshot_timestamp, symbol=symbol,
@@ -39,6 +43,24 @@ def ingest_central_shadow_result(
     family_counts: Counter[str] = Counter()
     for row in normalized:
         family_counts[row["family"]] += 1
+        for observation in row.get("source_observations", ()):
+            try:
+                receipt = dict(observation)
+                receipt["snapshot_time"] = row.get("snapshot_timestamp")
+                inserted = receipt_store.record_receipt(row.get("snapshot_id") or "", receipt)
+                receipt_results.append({
+                    "candidate_id": row["candidate_id"],
+                    "evidence_id": receipt.get("evidence_id"),
+                    "persisted": inserted,
+                    "reason": None if inserted else "DUPLICATE_RECEIPT",
+                })
+            except (TypeError, ValueError, sqlite3.Error) as exc:
+                receipt_results.append({
+                    "candidate_id": row["candidate_id"],
+                    "evidence_id": observation.get("evidence_id") if isinstance(observation, Mapping) else None,
+                    "persisted": False,
+                    "reason": str(exc),
+                })
         missing = [field for field in COVERAGE_FIELDS if not row.get(field)]
         for field in missing:
             missing_counts[field] += 1
@@ -85,6 +107,8 @@ def ingest_central_shadow_result(
         "normalized_candidates": total,
         "persisted_candidates": sum(bool(item["persisted"]) for item in persisted),
         "candidate_results": persisted,
+        "source_receipt_results": receipt_results,
+        "source_receipts_persisted": sum(bool(item["persisted"]) for item in receipt_results),
         "family_counts": dict(family_counts),
         "metadata_coverage_counts": dict(coverage),
         "metadata_missing_counts": dict(missing_counts),
