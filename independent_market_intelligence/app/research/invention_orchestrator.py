@@ -7,6 +7,19 @@ from .invention_cycle import (
     Component, InventionEvaluator, ResearchContext, run_invention_cycle,
 )
 from .invention_registry import InventionRegistry
+from .temporal_evidence import build_temporal_evidence_manifest
+
+
+def _with_source_temporal_manifest(evidence: Mapping[str, Any]) -> dict[str, Any]:
+    """Attach a manifest from explicit source observations, never inferred times."""
+    normalized = dict(evidence)
+    if ("temporal_evidence_manifest" not in normalized
+            and "snapshot_time" in normalized
+            and "source_observations" in normalized):
+        normalized["temporal_evidence_manifest"] = build_temporal_evidence_manifest(
+            normalized["snapshot_time"], normalized["source_observations"]
+        )
+    return normalized
 
 
 def run_persisted_invention_cycle(
@@ -23,7 +36,8 @@ def run_persisted_invention_cycle(
     Evaluation evidence must carry a stable evidence_bundle_id. Repeating the same
     bundle is idempotent; a genuinely different bundle remains a separate history row.
     """
-    cycle = run_invention_cycle(context, evidence, components, baseline_id, preregistration_id)
+    cycle_evidence = _with_source_temporal_manifest(evidence)
+    cycle = run_invention_cycle(context, cycle_evidence, components, baseline_id, preregistration_id)
     need_persistence = [
         {"need_id": need["need_id"], "persisted": registry.register_need(_need_from_dict(need))}
         for need in cycle["needs"]
@@ -46,9 +60,10 @@ def run_persisted_invention_cycle(
         bundle_id = str(evaluation.get("evidence_bundle_id", "")).strip()
         if not bundle_id:
             raise ValueError("EVIDENCE_BUNDLE_ID_REQUIRED")
-        result = evaluator.evaluate(invention, evaluation)
+        evaluation_input = _with_source_temporal_manifest(evaluation)
+        result = evaluator.evaluate(invention, evaluation_input)
         persisted = registry.record_evaluation(
-            invention.invention_id, bundle_id, evaluation, result
+            invention.invention_id, bundle_id, evaluation_input, result
         )
         evaluation_persistence.append({
             "invention_id": invention.invention_id,
