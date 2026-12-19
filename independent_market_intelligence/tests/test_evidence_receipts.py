@@ -70,3 +70,38 @@ def test_same_receipt_identity_cannot_be_silently_replaced_by_changed_content():
     assert result["passed"] is False
     assert "DUPLICATE_EVIDENCE_ID:bars-1" in result["reason_codes"]
     db.close()
+
+
+def test_raw_payload_receipt_hashes_exact_bytes_and_detects_tampering():
+    db = sqlite3.connect(":memory:")
+    store = EvidenceReceiptStore(db)
+    payload = b'{"symbol":"EURUSD","close":1.0842}'
+    assert store.record_payload_receipt(
+        "snap-raw", evidence_id="bars-raw-1", source_id="provider-v1",
+        source_record_id="record-001", observed_at="2026-12-19T09:59:00Z",
+        captured_at="2026-12-19T09:59:01Z", payload=payload,
+        snapshot_time="2026-12-19T10:00:00Z",
+    ) is True
+    receipt_id = db.execute(
+        "SELECT receipt_id FROM evidence_receipts"
+    ).fetchone()[0]
+    assert store.verify_content(receipt_id, payload)["matches"] is True
+    mismatch = store.verify_content(receipt_id, b'{"symbol":"EURUSD","close":1.0999}')
+    assert mismatch["matches"] is False
+    assert mismatch["reason"] == "CONTENT_HASH_MISMATCH"
+    assert store.verify_content("missing", payload)["reason"] == "RECEIPT_NOT_FOUND"
+    db.close()
+
+
+def test_payload_receipt_rejects_non_bytes_and_empty_payload():
+    db = sqlite3.connect(":memory:")
+    store = EvidenceReceiptStore(db)
+    for payload in ("not bytes", b""):
+        with pytest.raises(ValueError, match="RAW_SOURCE_PAYLOAD_BYTES_REQUIRED"):
+            store.record_payload_receipt(
+                "snap", evidence_id="ev", source_id="feed", source_record_id="r",
+                observed_at="2026-12-19T09:59:00Z",
+                captured_at="2026-12-19T09:59:01Z", payload=payload,
+                snapshot_time="2026-12-19T10:00:00Z",
+            )
+    db.close()
