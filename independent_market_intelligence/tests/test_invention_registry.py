@@ -68,7 +68,7 @@ def test_need_invention_and_evaluation_registry_is_idempotent_and_append_only():
 
     assert first["registry_counts"] == {"cycles": 1, "needs": 1, "inventions": 1, "evaluations": 0}
     assert second["registry_counts"] == {"cycles": 1, "needs": 1, "inventions": 1, "evaluations": 1}
-    assert third["registry_counts"] == {"needs": 1, "inventions": 1, "evaluations": 1}
+    assert third["registry_counts"] == {"cycles": 1, "needs": 1, "inventions": 1, "evaluations": 1}
     assert first["cycle_persisted"] is True
     assert second["cycle_persisted"] is False
     assert second["evaluation_persistence"][0]["persisted"] is True
@@ -120,6 +120,7 @@ def test_shadow_pipeline_runs_and_persists_invention_cycle_in_same_audit_databas
     report = run_shadow_pipeline(store, [], [], {}, [], {}, {}, {},
                                  invention_cycle_request=request)
     audit = report["invention_cycle_audit"]
+    assert audit["registry_counts"]["cycles"] == 1
     assert audit["registry_counts"]["needs"] == 1
     assert audit["registry_counts"]["inventions"] == 1
     assert audit["registry_counts"]["evaluations"] == 0
