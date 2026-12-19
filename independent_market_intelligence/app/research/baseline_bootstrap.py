@@ -76,6 +76,8 @@ def compare_against_baseline(
     if n < minimum_observations:
         raise ValueError("INSUFFICIENT_PAIRED_BASELINE_SAMPLE")
     differences = [c - b for c, b in zip(candidate, baseline)]
+    if len(set(differences)) < 2:
+        raise ValueError("ZERO_VARIANCE_PAIRED_DIFFERENCES")
     observed = sum(differences) / n
     rng = random.Random(seed)
     boot_means = []
