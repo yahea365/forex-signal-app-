@@ -36,7 +36,9 @@ requests.
   specialist coverage, or tool scope blocks candidate status.
 - Self-audit groups closed net outcomes by tool × family × session × event state ×
   regime. Duplicate evidence is rejected. SQLiteToolOutcomeMemory persists outcomes
-  in an append-only table with update/delete triggers; metric refresh is restricted
+  in an append-only table with update/delete triggers. `SQLiteToolRegistry` also
+  stores versioned tool IDs and exact scope in an append-only, content-hashed
+  registry; metric refresh is restricted
   to an atomic tool/family/session/event/regime scope and never auto-promotes tools.
 - When no suitable tool or specialist coverage exists, an immutable-ID research
   invention request describes the capability gap.
