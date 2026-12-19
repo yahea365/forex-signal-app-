@@ -45,6 +45,7 @@ class ResearchContext:
     session: str
     regime: str
     snapshot_id: str
+    event_state: str | None = None
 
     def validate(self) -> None:
         if self.family not in FAMILIES:
@@ -52,6 +53,10 @@ class ResearchContext:
         for key in ("symbol", "session", "regime", "snapshot_id"):
             if not getattr(self, key) or getattr(self, key) == "UNKNOWN":
                 raise ValueError(f"Missing context dimension: {key}")
+        if self.event_state is not None and self.event_state not in (
+            "NORMAL", "PRE_EVENT", "RELEASE", "POST_EVENT"
+        ):
+            raise ValueError("Invalid event_state context dimension")
 
 
 @dataclass(frozen=True)
@@ -70,6 +75,7 @@ class NeedSignal:
         identity = "|".join((self.detector_id, self.need_type.value,
             self.context.family, self.context.symbol, self.context.session,
             self.context.regime, self.context.snapshot_id,
+            str(self.context.event_state),
             ",".join(self.evidence_ids), self.description, self.measurable_target,
             str(self.severity), repr(sorted(self.provenance.items()))))
         return "NEED-" + sha256(identity.encode()).hexdigest()[:16]
@@ -314,6 +320,8 @@ class InventionEvaluator:
             "baseline_id": invention.baseline_id,
             "preregistration_id": invention.preregistration_id,
         }
+        if invention.context.event_state is not None:
+            expected_scope["event_state"] = invention.context.event_state
         supplied_scope = evidence.get("evaluation_scope")
         scope_matches = isinstance(supplied_scope, Mapping) and all(
             supplied_scope.get(key) == value for key, value in expected_scope.items()
