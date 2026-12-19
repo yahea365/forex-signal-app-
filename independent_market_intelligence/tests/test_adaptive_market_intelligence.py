@@ -454,8 +454,8 @@ def test_news_agent_computes_surprise_from_actual_forecast_and_event_scale():
     )
     ctx = context()
     event = EconomicEvent("eur-cpi", "Euro CPI", "EUR", "HIGH",
-        "2026-12-19T07:59:00Z", "calendar-feed", "2026-12-19T07:58:00Z",
-        actual=3.2, forecast=2.8, surprise_std=.2)
+        "2026-12-19T07:59:00Z", "calendar-feed", "2026-12-19T08:00:00Z",
+        actual=3.2, forecast=2.8, surprise_std=.2, currency_effect_sign=1)
     ctx = MarketContext(ctx.as_of, ctx.symbol, ctx.session, ctx.regime,
         "POST_EVENT", ctx.candles, (event,), "macro-1", "cross-1", "liq-1")
     item = specialist_evidence(ctx, "SCALP", "news_events", {
