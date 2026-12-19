@@ -236,8 +236,12 @@ class InstrumentEventRelevanceProfile:
                 raise ValueError("EVENT_RELEVANCE_PROFILE_APPROVAL_NOT_CANONICAL_JSON") from exc
             if sha256(canonical.encode("utf-8")).hexdigest() != self.approval_artifact_sha256:
                 raise ValueError("EVENT_RELEVANCE_PROFILE_APPROVAL_HASH_MISMATCH")
+            identity = repr((self.symbol, self.asset_class, self.relevant_currencies,
+                             self.impact_levels, self.source_id, self.version,
+                             self.event_categories))
+            expected_profile_id = "EVREL-" + sha256(identity.encode()).hexdigest()[:20]
             expected = {
-                "profile_id": self.profile_id, "symbol": self.symbol,
+                "profile_id": expected_profile_id, "symbol": self.symbol,
                 "asset_class": self.asset_class,
                 "relevant_currencies": list(self.relevant_currencies),
                 "impact_levels": list(self.impact_levels),
