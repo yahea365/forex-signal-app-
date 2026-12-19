@@ -69,6 +69,7 @@ def run_shadow_pipeline(store: ShadowEventStore, events: Sequence[Mapping[str, A
             "persisted": lifecycle_store.append(lifecycle_event),
         })
     lifecycle_report = lifecycle_store.report()
+    invention_registry = InventionRegistry(store.db)
     invention_cycle_report = None
     if invention_cycle_request is not None:
         required = ("context", "evidence", "components", "baseline_id", "preregistration_id")
@@ -76,7 +77,7 @@ def run_shadow_pipeline(store: ShadowEventStore, events: Sequence[Mapping[str, A
         if missing:
             raise ValueError("INVENTION_CYCLE_REQUEST_MISSING:" + ",".join(missing))
         invention_cycle_report = run_persisted_invention_cycle(
-            InventionRegistry(store.db),
+            invention_registry,
             invention_cycle_request["context"],
             invention_cycle_request["evidence"],
             invention_cycle_request["components"],
@@ -85,7 +86,23 @@ def run_shadow_pipeline(store: ShadowEventStore, events: Sequence[Mapping[str, A
             invention_cycle_request.get("evaluation_evidence_by_invention"),
         )
     ledger=store.load_ledger()
-    return {"central_shadow_ingest":central_ingest_report,
+    central_research_audit = {
+        "shadow_events": store.event_count(),
+        "closed_oos_outcomes": store.outcome_count(),
+        "opportunity_lifecycle": {
+            "unique_opportunities": lifecycle_report["unique_opportunities"],
+            "latest_state_counts": lifecycle_report["latest_state_counts"],
+            "closed_oos_scored_n": lifecycle_report["closed_oos_scored_n"],
+        },
+        "invention_registry": invention_registry.counts(),
+        "invention_cycle_executed": invention_cycle_report is not None,
+        "shadow_only": True,
+        "production_promotion_enabled": False,
+        "signal_delivery_enabled": False,
+        "trade_execution_enabled": False,
+    }
+    return {"central_research_audit":central_research_audit,
+        "central_shadow_ingest":central_ingest_report,
         "event_persistence":event_results,
         "replay_results":[r.__dict__ for r in replay_results],
         "outcome_persistence":outcome_results,
