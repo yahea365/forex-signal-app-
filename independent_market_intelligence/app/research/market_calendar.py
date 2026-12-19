@@ -221,6 +221,7 @@ class EconomicEventRevision:
     previous: float | None = None
     surprise_std: float | None = None
     currency_effect_sign: int | None = None
+    category: str = "GENERAL"
 
     def validate(self) -> None:
         from .adaptive_market_intelligence import EconomicEvent
@@ -254,7 +255,7 @@ class EconomicEventRevision:
                 self.event_id, self.title, self.currency, self.impact,
                 self.scheduled_at, self.source_id, self.observed_at,
                 self.actual, self.forecast, self.previous, self.surprise_std,
-                self.currency_effect_sign,
+                self.currency_effect_sign, self.category,
             ).validate(observed)
 
     @property
@@ -323,6 +324,7 @@ class SQLiteEconomicEventLedger:
             "actual": revision.actual, "forecast": revision.forecast,
             "previous": revision.previous, "surprise_std": revision.surprise_std,
             "currency_effect_sign": revision.currency_effect_sign,
+            "category": revision.category,
         }
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"),
                                allow_nan=False)
@@ -373,7 +375,8 @@ class SQLiteEconomicEventLedger:
                 event_id, data["title"], data["currency"], data["impact"],
                 data["scheduled_at"], row["source_id"], row["observed_at"],
                 data["actual"], data["forecast"], data["previous"],
-                data["surprise_std"], data["currency_effect_sign"])
+                data["surprise_std"], data["currency_effect_sign"],
+                data.get("category", "GENERAL"))
             # Validate the revision against the time it was actually observed.
             # At a later as-of time, a scheduled event with no released actual is
             # preserved as known-but-unconfirmed; the regime classifier then
