@@ -119,6 +119,8 @@ class MarketContext:
     liquidity_snapshot_id: str = ""
     session_calendar_snapshot_id: str = ""
     session_calendar_source_ids: tuple[str, ...] = ()
+    event_calendar_snapshot_id: str = ""
+    event_calendar_source_ids: tuple[str, ...] = ()
 
     @property
     def context_id(self) -> str:
@@ -130,7 +132,8 @@ class MarketContext:
                    e.currency_effect_sign)
                   for e in self.events), self.macro_snapshot_id,
             self.cross_asset_snapshot_id, self.liquidity_snapshot_id,
-            self.session_calendar_snapshot_id, self.session_calendar_source_ids))
+            self.session_calendar_snapshot_id, self.session_calendar_source_ids,
+            self.event_calendar_snapshot_id, self.event_calendar_source_ids))
         return "CTX-" + sha256(identity.encode()).hexdigest()[:20]
 
     def validate(self) -> None:
@@ -143,6 +146,8 @@ class MarketContext:
             raise ValueError("EVENT_STATE_MISSING_OR_INVALID")
         if bool(self.session_calendar_snapshot_id) != bool(self.session_calendar_source_ids):
             raise ValueError("SESSION_CALENDAR_SNAPSHOT_PROVENANCE_INCOMPLETE")
+        if bool(self.event_calendar_snapshot_id) != bool(self.event_calendar_source_ids):
+            raise ValueError("EVENT_CALENDAR_SNAPSHOT_PROVENANCE_INCOMPLETE")
         if not self.candles:
             raise ValueError("CANDLE_CALENDAR_EVIDENCE_MISSING")
         seen: set[str] = set()
@@ -154,6 +159,126 @@ class MarketContext:
             seen.add(key)
         for event in self.events:
             event.validate(now)
+
+
+@dataclass(frozen=True)
+class EventStateSnapshot:
+    """A time-bound, source-bound classification of the economic news regime."""
+    as_of: str
+    state: str
+    relevant_event_ids: tuple[str, ...]
+    trigger_event_ids: tuple[str, ...]
+    source_ids: tuple[str, ...]
+    impacts_considered: tuple[str, ...]
+    pre_event_minutes: int
+    release_window_minutes: int
+    post_event_minutes: int
+    calendar_complete: bool
+    verified: bool = True
+
+    @property
+    def snapshot_id(self) -> str:
+        payload = {
+            "as_of": self.as_of, "state": self.state,
+            "relevant_event_ids": list(self.relevant_event_ids),
+            "trigger_event_ids": list(self.trigger_event_ids),
+            "source_ids": list(self.source_ids),
+            "impacts_considered": list(self.impacts_considered),
+            "pre_event_minutes": self.pre_event_minutes,
+            "release_window_minutes": self.release_window_minutes,
+            "post_event_minutes": self.post_event_minutes,
+            "calendar_complete": self.calendar_complete,
+        }
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+        return "EVT-" + sha256(canonical.encode()).hexdigest()[:24]
+
+
+def classify_event_state(
+    as_of: str | datetime,
+    events: Sequence[EconomicEvent],
+    calendar_source_ids: Sequence[str],
+    relevant_currencies: Sequence[str] | None = None,
+    impacts: Sequence[str] = ("HIGH",),
+    pre_event_minutes: int = 30,
+    release_window_minutes: int = 2,
+    post_event_minutes: int = 30,
+    calendar_complete: bool = True,
+) -> EventStateSnapshot:
+    """Derive NORMAL/PRE_EVENT/RELEASE/POST_EVENT from explicit event timestamps.
+
+    The default policy uses high-impact events only. Event actuals become usable
+    only at/after their recorded observation time. No scheduled/actual time is
+    inferred. The caller must attest calendar completeness and provide source IDs.
+    """
+    now = _aware(as_of, "EVENT_STATE_AS_OF")
+    if not calendar_complete:
+        raise ValueError("EVENT_CALENDAR_COMPLETENESS_UNCONFIRMED")
+    if not calendar_source_ids or any(not str(x).strip() for x in calendar_source_ids):
+        raise ValueError("EVENT_CALENDAR_SOURCE_MISSING")
+    if min(pre_event_minutes, release_window_minutes, post_event_minutes) < 0:
+        raise ValueError("EVENT_STATE_WINDOW_INVALID")
+    if not impacts or any(value not in {"HIGH", "MEDIUM", "LOW"} for value in impacts):
+        raise ValueError("EVENT_STATE_IMPACT_FILTER_INVALID")
+    currencies = ({str(value).upper() for value in relevant_currencies}
+                  if relevant_currencies is not None else None)
+    if currencies is not None and not currencies:
+        raise ValueError("EVENT_RELEVANT_CURRENCY_FILTER_EMPTY")
+    relevant: list[EconomicEvent] = []
+    release: list[str] = []
+    pre: list[str] = []
+    post: list[str] = []
+    for event in events:
+        event.validate(now)
+        if event.impact not in impacts:
+            continue
+        if currencies is not None and event.currency.upper() not in currencies:
+            continue
+        relevant.append(event)
+        scheduled = _aware(event.scheduled_at, "EVENT_SCHEDULED_AT")
+        observed = _aware(event.observed_at, "EVENT_OBSERVED_AT")
+        if event.actual is not None:
+            elapsed = (now - observed).total_seconds() / 60.0
+            if 0 <= elapsed <= release_window_minutes:
+                release.append(event.event_id)
+            elif 0 <= elapsed <= post_event_minutes:
+                post.append(event.event_id)
+        else:
+            minutes_until = (scheduled - now).total_seconds() / 60.0
+            if 0 <= minutes_until <= pre_event_minutes:
+                pre.append(event.event_id)
+    if release:
+        state, triggers = "RELEASE", release
+    elif pre:
+        state, triggers = "PRE_EVENT", pre
+    elif post:
+        state, triggers = "POST_EVENT", post
+    else:
+        state, triggers = "NORMAL", []
+    sources = sorted(set(str(x).strip() for x in calendar_source_ids) |
+                     {event.source_id for event in relevant})
+    return EventStateSnapshot(
+        now.isoformat(), state,
+        tuple(sorted(event.event_id for event in relevant)),
+        tuple(sorted(triggers)), tuple(sources), tuple(sorted(set(impacts))),
+        pre_event_minutes, release_window_minutes, post_event_minutes,
+        calendar_complete, True)
+
+
+def bind_event_state_snapshot(context: MarketContext,
+                              snapshot: EventStateSnapshot) -> MarketContext:
+    """Bind event classification to the exact market snapshot and event ledger."""
+    if _aware(context.as_of, "MARKET_AS_OF") != _aware(snapshot.as_of, "EVENT_STATE_AS_OF"):
+        raise ValueError("EVENT_STATE_AS_OF_MISMATCH")
+    if not snapshot.verified or not snapshot.calendar_complete or not snapshot.source_ids:
+        raise ValueError("EVENT_STATE_SNAPSHOT_UNVERIFIED")
+    context_event_ids = tuple(sorted(event.event_id for event in context.events))
+    if context_event_ids != snapshot.relevant_event_ids:
+        raise ValueError("EVENT_STATE_EVENT_LEDGER_MISMATCH")
+    bound = replace(context, event_state=snapshot.state,
+        event_calendar_snapshot_id=snapshot.snapshot_id,
+        event_calendar_source_ids=snapshot.source_ids)
+    bound.validate()
+    return bound
 
 
 @dataclass(frozen=True)
@@ -1103,6 +1228,8 @@ def run_market_intelligence_cycle(
     context.validate()
     if not context.session_calendar_snapshot_id or not context.session_calendar_source_ids:
         raise ValueError("SESSION_CALENDAR_SNAPSHOT_REQUIRED_FOR_FULL_CYCLE")
+    if not context.event_calendar_snapshot_id or not context.event_calendar_source_ids:
+        raise ValueError("EVENT_CALENDAR_SNAPSHOT_REQUIRED_FOR_FULL_CYCLE")
     assessments = SpecialistAgentSuite().evaluate(context, specialist_evidence)
     return CentralDecisionEngineer(policies).decide(context, assessments, tools)
 
