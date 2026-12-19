@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
+from hashlib import sha256
+import json
 from typing import Sequence
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -104,6 +106,18 @@ class SessionCalendarSnapshot:
     schedule_versions: tuple[str, ...]
     verified: bool = True
 
+    @property
+    def snapshot_id(self) -> str:
+        payload = {
+            "as_of": self.as_of, "session": self.session,
+            "active_sessions": list(self.active_sessions),
+            "windows": [window.__dict__ for window in self.windows],
+            "source_ids": list(self.source_ids),
+            "schedule_versions": list(self.schedule_versions),
+        }
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+        return "CAL-" + sha256(canonical.encode()).hexdigest()[:24]
+
 
 class DSTSafeSessionCalendar:
     """Classify a timestamp using only explicitly supplied session schedules."""
@@ -144,8 +158,8 @@ class DSTSafeSessionCalendar:
         return SessionCalendarSnapshot(
             now.isoformat(), session, active, tuple(sorted(
                 windows, key=lambda window: window.session)),
-            tuple(sorted({window.schedule_source_id for window in windows})),
-            tuple(sorted({window.schedule_version for window in windows})),
+            tuple(sorted({schedule.source_id for schedule in schedules})),
+            tuple(sorted({schedule.version for schedule in schedules})),
         )
 
 
