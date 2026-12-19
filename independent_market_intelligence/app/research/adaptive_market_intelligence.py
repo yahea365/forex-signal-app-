@@ -909,3 +909,75 @@ def run_market_intelligence_cycle(
     """Run evidence processors and the single central arbiter for all four families."""
     assessments = SpecialistAgentSuite().evaluate(context, specialist_evidence)
     return CentralDecisionEngineer(policies).decide(context, assessments, tools)
+
+
+
+class SQLiteToolRegistry:
+    """Versioned append-only registry for session/event/regime-specific tool IDs."""
+
+    def __init__(self, database_path: str = ":memory:"):
+        self._db = sqlite3.connect(database_path)
+        self._db.row_factory = sqlite3.Row
+        self._db.execute("""
+            CREATE TABLE IF NOT EXISTS adaptive_tool_registry (
+                tool_id TEXT NOT NULL,
+                version TEXT NOT NULL,
+                registered_at TEXT NOT NULL,
+                profile_json TEXT NOT NULL,
+                profile_sha256 TEXT NOT NULL,
+                PRIMARY KEY (tool_id, version)
+            )
+        """)
+        self._db.executescript("""
+            CREATE TRIGGER IF NOT EXISTS adaptive_tool_registry_no_update
+            BEFORE UPDATE ON adaptive_tool_registry
+            BEGIN SELECT RAISE(ABORT, 'ADAPTIVE_TOOL_REGISTRY_APPEND_ONLY'); END;
+            CREATE TRIGGER IF NOT EXISTS adaptive_tool_registry_no_delete
+            BEFORE DELETE ON adaptive_tool_registry
+            BEGIN SELECT RAISE(ABORT, 'ADAPTIVE_TOOL_REGISTRY_APPEND_ONLY'); END;
+        """)
+        self._db.commit()
+
+    def register(self, profile: ToolProfile, registered_at: str) -> str:
+        profile.validate()
+        timestamp = _aware(registered_at, "TOOL_REGISTRATION_TIME").isoformat()
+        payload = asdict(profile)
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                               allow_nan=False)
+        digest = sha256(canonical.encode("utf-8")).hexdigest()
+        try:
+            self._db.execute("""
+                INSERT INTO adaptive_tool_registry
+                (tool_id, version, registered_at, profile_json, profile_sha256)
+                VALUES (?, ?, ?, ?, ?)
+            """, (profile.tool_id, profile.version, timestamp, canonical, digest))
+            self._db.commit()
+        except sqlite3.IntegrityError as exc:
+            self._db.rollback()
+            raise ValueError("TOOL_ID_VERSION_ALREADY_REGISTERED") from exc
+        return digest
+
+    def profiles(self) -> tuple[ToolProfile, ...]:
+        rows = self._db.execute("""
+            SELECT profile_json, profile_sha256
+            FROM adaptive_tool_registry ORDER BY tool_id, version
+        """).fetchall()
+        result: list[ToolProfile] = []
+        for row in rows:
+            payload = row["profile_json"]
+            if sha256(payload.encode("utf-8")).hexdigest() != row["profile_sha256"]:
+                raise ValueError("TOOL_REGISTRY_PROFILE_HASH_MISMATCH")
+            data = json.loads(payload)
+            for key in ("sessions", "event_states", "regimes", "known_limitations"):
+                data[key] = tuple(data.get(key, ()))
+            result.append(ToolProfile(**data))
+            result[-1].validate()
+        return tuple(result)
+
+    def profiles_for_context(self, context: MarketContext) -> tuple[ToolProfile, ...]:
+        context.validate()
+        return tuple(profile for profile in self.profiles()
+                     if profile.eligible_for(context))
+
+    def close(self) -> None:
+        self._db.close()
