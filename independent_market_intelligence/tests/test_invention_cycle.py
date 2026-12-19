@@ -1,0 +1,128 @@
+from app.research.invention_cycle import (
+    Component, InventionComposer, InventionEvaluator, InventionStatus,
+    MarketBehaviorGapDetector, NeedType, PerformanceGapDetector,
+    ResearchContext, ScientificGapDetector, run_invention_cycle,
+)
+
+
+def context(family="SCALP", snapshot="snap-001"):
+    return ResearchContext(family, "EURUSD", "LONDON", "TRENDING", snapshot)
+
+
+def evidence():
+    return {
+        "evidence_ids": ["ev-1"],
+        "provenance": {"source": "test-feed", "as_of": "2026-01-01T10:00:00Z"},
+        "unresolved_scientific_gaps": [{"description": "Unmodeled nonlinear interaction",
+                                        "severity": .8, "target": "improve calibrated probability"}],
+        "oos_closed_net_performance": {"is_oos": True, "n": 200,
+                                       "net_expectancy_bps": -3.0},
+        "unmodeled_market_behaviors": [{"description": "Volatility burst not represented",
+                                        "severity": .7, "target": "detect burst regimes"}],
+        "minimum_sample": 50,
+        "net_expectancy_floor_bps": 0,
+    }
+
+
+def components():
+    return [
+        Component("atr", "indicator", "1", "ATR measures realized volatility",
+                  "ohlc", "volatility"),
+        Component("entropy", "science", "1", "Entropy measures uncertainty",
+                  "returns", "uncertainty"),
+        Component("hmm", "model", "1", "HMM estimates latent regime",
+                  "features", "regime_probability"),
+        Component("wavelet", "statistical_method", "1", "Wavelet separates scales",
+                  "prices", "scale_features"),
+    ]
+
+
+def test_three_need_detectors_are_independent_and_emit_evidence_backed_needs():
+    c, e = context(), evidence()
+    assert len(ScientificGapDetector().detect(c, e)) == 1
+    assert len(PerformanceGapDetector().detect(c, e)) == 1
+    assert len(MarketBehaviorGapDetector().detect(c, e)) == 1
+    assert {n.need_type for n in [
+        ScientificGapDetector().detect(c, e)[0],
+        PerformanceGapDetector().detect(c, e)[0],
+        MarketBehaviorGapDetector().detect(c, e)[0],
+    ]} == set(NeedType)
+
+
+def test_performance_detector_ignores_non_oos_and_small_sample():
+    e = evidence()
+    e["oos_closed_net_performance"]["is_oos"] = False
+    assert PerformanceGapDetector().detect(context(), e) == []
+    e["oos_closed_net_performance"]["is_oos"] = True
+    e["oos_closed_net_performance"]["n"] = 2
+    assert PerformanceGapDetector().detect(context(), e) == []
+
+
+def test_composer_creates_multi_discipline_candidates_and_requires_preregistration():
+    needs = ScientificGapDetector().detect(context(), evidence())
+    candidates = InventionComposer().compose(needs, components(), "baseline-v1", "prereg-1")
+    assert candidates
+    assert all(len(i.components) >= 2 for i in candidates)
+    assert all(len({c.kind for c in i.components}) >= 2 for i in candidates)
+    assert all(i.research_only for i in candidates)
+    try:
+        InventionComposer().compose(needs, components(), "", "prereg-1")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("missing baseline must be rejected")
+
+
+def test_context_isolation_prevents_cross_family_invention_mix():
+    needs = ScientificGapDetector().detect(context("SCALP"), evidence())
+    needs += ScientificGapDetector().detect(context("SWING"), evidence())
+    try:
+        InventionComposer().compose(needs, components(), "base", "pre")
+    except ValueError as exc:
+        assert "Cannot mix" in str(exc)
+    else:
+        raise AssertionError("mixed family contexts must not be composed")
+
+
+def test_evaluator_requires_all_scientific_and_oos_gates_and_never_promotes():
+    inv = InventionComposer().compose(
+        ScientificGapDetector().detect(context(), evidence()), components(), "base", "pre"
+    )[0]
+    passed = {g: True for g in InventionEvaluator.REQUIRED_GATES}
+    result = InventionEvaluator().evaluate(inv, {
+        "gates": passed, "sample_size": 150, "closed_outcomes_only": True,
+        "preregistered": True, "net_of_all_costs": True,
+        "multiple_testing_adjusted": True, "independent_holdout": True,
+        "metrics": {"net_expectancy_bps": 2, "profit_factor": 1.2,
+                    "win_rate": .58, "coverage": .4, "drawdown": .1},
+    })
+    assert result.status == InventionStatus.VALIDATION_CANDIDATE
+    assert result.production_promotion is False
+    assert result.research_only is True
+
+
+def test_evaluator_rejects_leakage_and_missing_holdout():
+    inv = InventionComposer().compose(
+        ScientificGapDetector().detect(context(), evidence()), components(), "base", "pre"
+    )[0]
+    result = InventionEvaluator().evaluate(inv, {
+        "gates": {}, "sample_size": 5, "closed_outcomes_only": False,
+        "preregistered": False, "net_of_all_costs": False,
+        "multiple_testing_adjusted": False, "independent_holdout": False,
+        "metrics": {},
+    })
+    assert result.status in (InventionStatus.REJECTED, InventionStatus.NEEDS_MORE_DATA)
+    assert "GATE_FAILED:information_leakage" in result.reason_codes
+    assert "INDEPENDENT_HOLDOUT_MISSING" in result.reason_codes
+    assert result.production_promotion is False
+
+
+def test_full_cycle_reports_shadow_only_and_no_trading():
+    result = run_invention_cycle(context(), evidence(), components(), "base", "pre")
+    assert len(result["detector_ids"]) == 3
+    assert result["needs_count"] >= 3
+    assert result["candidate_inventions_count"] > 0
+    assert result["status"] == "SHADOW_RESEARCH_ONLY"
+    assert result["production_promotion_enabled"] is False
+    assert result["signal_delivery_enabled"] is False
+    assert result["trade_execution_enabled"] is False
