@@ -176,7 +176,7 @@ def test_evaluator_fails_closed_on_non_finite_or_out_of_range_metrics():
                          "observed_at": "2026-12-19T09:59:00Z"}],
         },
         "multiple_testing_adjusted": True,
-        "preregistered_p_values": [0.001, 0.12, 0.24, 0.55],
+        "preregistered_p_values": [1 / 1201, 0.12, 0.24, 0.55],
         "candidate_hypothesis_index": 0,
         "independent_holdout": True,
         "metrics": {"net_expectancy_bps": float("nan"), "profit_factor": 1.2,
@@ -196,7 +196,7 @@ def test_evaluator_requires_computed_paired_baseline_not_a_boolean_claim():
         "gates": {gate: True for gate in InventionEvaluator.REQUIRED_GATES},
         "sample_size": 150, "closed_outcomes_only": True, "preregistered": True,
         "net_of_all_costs": True, "multiple_testing_adjusted": True,
-        "preregistered_p_values": [0.001, 0.12, 0.24, 0.55],
+        "preregistered_p_values": [1 / 1201, 0.12, 0.24, 0.55],
         "candidate_hypothesis_index": 0,
         "independent_holdout": True,
         "temporal_evidence_manifest": {
@@ -221,7 +221,7 @@ def test_evaluator_rejects_candidate_without_positive_bootstrap_baseline_edge():
         "gates": {gate: True for gate in InventionEvaluator.REQUIRED_GATES},
         "sample_size": 150, "closed_outcomes_only": True, "preregistered": True,
         "net_of_all_costs": True, "multiple_testing_adjusted": True,
-        "preregistered_p_values": [0.001, 0.12, 0.24, 0.55],
+        "preregistered_p_values": [1 / 1201, 0.12, 0.24, 0.55],
         "candidate_hypothesis_index": 0,
         "independent_holdout": True,
         "temporal_evidence_manifest": {
