@@ -18,8 +18,10 @@ def context(session="LONDON", event_state="NORMAL"):
 
 def specialists():
     roles = required_specialist_contracts()
-    return [SpecialistAssessment(role, (f"evidence-{i}",), (f"source-{i}",),
-            1, .82, .80, 60) for i, role in enumerate(roles)]
+    return [SpecialistAssessment(role, family, (f"evidence-{family}-{i}",),
+            (f"source-{family}-{i}",), 1, .82, .80, 60)
+            for family in ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
+            for i, role in enumerate(roles)]
 
 
 def tool(**overrides):
@@ -114,3 +116,14 @@ def test_duplicate_outcome_evidence_is_rejected():
         assert "DUPLICATE_TOOL_OUTCOME_EVIDENCE" in str(exc)
     else:
         raise AssertionError("duplicate outcome evidence must fail")
+
+
+
+def test_specialist_evidence_cannot_be_reused_across_families():
+    all_agents = specialists()
+    scalp_only = [agent for agent in all_agents if agent.family == "SCALP"]
+    result = CentralDecisionEngineer().decide(context(), scalp_only, [tool()])
+    assert result.family_decisions["SCALP"].status == "RESEARCH_CANDIDATE"
+    assert result.family_decisions["SWING"].status == "BLOCKED"
+    assert "REQUIRED_SPECIALIST_MISSING" in result.family_decisions["SWING"].reason_codes
+    assert result.audit["family_isolation"] is True
