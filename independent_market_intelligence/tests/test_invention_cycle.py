@@ -118,6 +118,7 @@ def test_evaluator_rejects_leakage_and_missing_holdout():
     })
     assert result.status in (InventionStatus.REJECTED, InventionStatus.NEEDS_MORE_DATA)
     assert "GATE_FAILED:information_leakage" in result.reason_codes
+    assert "TEMPORAL_MANIFEST_MISSING" in result.reason_codes
     assert "INDEPENDENT_HOLDOUT_MISSING" in result.reason_codes
     assert result.production_promotion is False
 
