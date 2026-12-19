@@ -14,6 +14,7 @@ from math import isfinite
 from typing import Any, Iterable, Mapping, Sequence
 from .temporal_evidence import audit_temporal_evidence
 from .baseline_bootstrap import PairedNetOutcome, compare_against_baseline
+from .multiple_testing import holm_bonferroni
 
 
 FAMILIES = ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
@@ -322,8 +323,23 @@ class InventionEvaluator:
             metrics["baseline_ci_lower_bps"] = float(baseline_report["ci_lower_bps"])
             metrics["baseline_ci_upper_bps"] = float(baseline_report["ci_upper_bps"])
             metrics["baseline_p_value"] = float(baseline_report["empirical_two_sided_p_value"])
-        if evidence.get("multiple_testing_adjusted") is not True:
-            reasons.append("MULTIPLE_TESTING_NOT_ADJUSTED")
+        # Compute family-wise correction from the complete preregistered family.
+        # A caller-supplied boolean is not accepted as statistical evidence.
+        try:
+            p_values = evidence.get("preregistered_p_values")
+            candidate_index = int(evidence.get("candidate_hypothesis_index", -1))
+            if not isinstance(p_values, list) or not p_values:
+                raise ValueError("COMPLETE_PREREGISTERED_P_VALUE_FAMILY_MISSING")
+            if not 0 <= candidate_index < len(p_values):
+                raise ValueError("CANDIDATE_HYPOTHESIS_INDEX_INVALID")
+            correction = holm_bonferroni(p_values, alpha=.05)
+            adjusted_p = float(correction["adjusted_p_values"][candidate_index])
+            metrics["holm_adjusted_p_value"] = adjusted_p
+            metrics["hypotheses_tested"] = float(len(p_values))
+            if adjusted_p > .05:
+                reasons.append("MULTIPLE_TESTING_NOT_SIGNIFICANT_AFTER_HOLM")
+        except (TypeError, ValueError, OverflowError) as exc:
+            reasons.append(f"MULTIPLE_TESTING_EVIDENCE_INVALID:{str(exc)}")
         if evidence.get("independent_holdout") is not True:
             reasons.append("INDEPENDENT_HOLDOUT_MISSING")
         status = (InventionStatus.VALIDATION_CANDIDATE if not reasons
