@@ -897,9 +897,10 @@ class SpecialistAgentSuite:
         if not isinstance(surprises, Mapping):
             raise ValueError("NEWS_SURPRISE_MAP_INVALID")
         base, quote = context.symbol[:3].upper(), context.symbol[3:6].upper()
-        currency_surprises = {str(k).upper(): float(v) for k, v in surprises.items()}
-        if not all(isfinite(v) for v in currency_surprises.values()):
+        fallback_surprises = {str(k).upper(): float(v) for k, v in surprises.items()}
+        if not all(isfinite(v) for v in fallback_surprises.values()):
             raise ValueError("NEWS_SURPRISE_NON_FINITE")
+        observed_surprises: dict[str, float] = {}
         impact_weights = {"HIGH": 1.0, "MEDIUM": 0.5, "LOW": 0.2}
         observed_impacts: list[str] = []
         scales = item.features.get("surprise_std_by_event_id", {})
@@ -915,8 +916,11 @@ class SpecialistAgentSuite:
             if not isfinite(z_score):
                 raise ValueError("NEWS_COMPUTED_SURPRISE_NON_FINITE")
             currency = event.currency.upper()
-            currency_surprises[currency] = currency_surprises.get(currency, 0.0) + z_score
+            observed_surprises[currency] = observed_surprises.get(currency, 0.0) + z_score
             observed_impacts.append(event.impact)
+        # Do not double-count a vendor/model surprise map when the raw event
+        # actual and forecast are available for the same observation window.
+        currency_surprises = observed_surprises if observed_impacts else fallback_surprises
         base_z = currency_surprises.get(base, 0.0)
         quote_z = currency_surprises.get(quote, 0.0)
         impact = (max(observed_impacts, key=lambda x: impact_weights[x])
