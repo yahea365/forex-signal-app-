@@ -128,3 +128,22 @@ def test_shadow_pipeline_runs_and_persists_invention_cycle_in_same_audit_databas
     assert report["signal_delivery_enabled"] is False
     assert report["trade_execution_enabled"] is False
     store.close()
+
+
+def test_changed_research_evidence_creates_a_new_cycle_and_need_lineage():
+    db = sqlite3.connect(":memory:")
+    registry = InventionRegistry(db)
+    original = evidence()
+    revised = evidence()
+    revised["unresolved_scientific_gaps"][0]["severity"] = 0.9
+    first = run_persisted_invention_cycle(
+        registry, context(), original, components(), "baseline-v1", "prereg-v1"
+    )
+    second = run_persisted_invention_cycle(
+        registry, context(), revised, components(), "baseline-v1", "prereg-v1"
+    )
+    assert first["cycle"]["cycle_id"] != second["cycle"]["cycle_id"]
+    assert second["registry_counts"] == {
+        "cycles": 2, "needs": 2, "inventions": 2, "evaluations": 0
+    }
+    db.close()
