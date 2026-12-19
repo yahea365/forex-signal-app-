@@ -983,6 +983,12 @@ def test_event_revision_ledger_never_uses_release_actual_before_capture_time():
     after = ledger.snapshot_as_of("2026-12-19T08:30:06Z")
     assert before.revision_ids == ("scheduled",)
     assert before.events[0].actual is None
+    try:
+        ledger.classify_as_of("2026-12-19T08:30:02Z", ("calendar-index",))
+    except ValueError as exc:
+        assert "PAST_EVENT_ACTUAL_MISSING" in str(exc)
+    else:
+        raise AssertionError("an unconfirmed past release must fail closed")
     assert after.revision_ids == ("released",)
     assert after.events[0].actual == 200
     event_state = ledger.classify_as_of("2026-12-19T08:30:06Z",
