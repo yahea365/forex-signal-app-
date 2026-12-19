@@ -7,7 +7,7 @@ provided by explicit upstream evidence; this module never fabricates them.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from enum import Enum
 from hashlib import sha256
@@ -117,6 +117,8 @@ class MarketContext:
     macro_snapshot_id: str = ""
     cross_asset_snapshot_id: str = ""
     liquidity_snapshot_id: str = ""
+    session_calendar_snapshot_id: str = ""
+    session_calendar_source_ids: tuple[str, ...] = ()
 
     @property
     def context_id(self) -> str:
@@ -127,7 +129,8 @@ class MarketContext:
                    e.impact, e.actual, e.forecast, e.previous, e.surprise_std,
                    e.currency_effect_sign)
                   for e in self.events), self.macro_snapshot_id,
-            self.cross_asset_snapshot_id, self.liquidity_snapshot_id))
+            self.cross_asset_snapshot_id, self.liquidity_snapshot_id,
+            self.session_calendar_snapshot_id, self.session_calendar_source_ids))
         return "CTX-" + sha256(identity.encode()).hexdigest()[:20]
 
     def validate(self) -> None:
@@ -138,6 +141,8 @@ class MarketContext:
         _nonempty(self.regime, "REGIME_MISSING")
         if self.event_state not in EVENT_STATES:
             raise ValueError("EVENT_STATE_MISSING_OR_INVALID")
+        if bool(self.session_calendar_snapshot_id) != bool(self.session_calendar_source_ids):
+            raise ValueError("SESSION_CALENDAR_SNAPSHOT_PROVENANCE_INCOMPLETE")
         if not self.candles:
             raise ValueError("CANDLE_CALENDAR_EVIDENCE_MISSING")
         seen: set[str] = set()
@@ -1025,6 +1030,15 @@ class SpecialistAgentSuite:
                           age: int) -> SpecialistAssessment:
         if item.features.get("calendar_verified") is not True:
             raise ValueError("SESSION_CALENDAR_NOT_VERIFIED")
+        if item.features.get("calendar_snapshot_id") != context.session_calendar_snapshot_id:
+            raise ValueError("SESSION_CALENDAR_SNAPSHOT_MISMATCH")
+        if item.features.get("session") != context.session:
+            raise ValueError("SESSION_CALENDAR_LABEL_MISMATCH")
+        source_ids = item.features.get("calendar_source_ids")
+        if not isinstance(source_ids, (list, tuple)) or set(source_ids) != set(
+            context.session_calendar_source_ids
+        ):
+            raise ValueError("SESSION_CALENDAR_SOURCE_MISMATCH")
         liquidity = _number(item.features, "session_liquidity_score",
                             minimum=0, maximum=1)
         alignment = _number(item.features, "candle_alignment_score",
@@ -1038,8 +1052,22 @@ class SpecialistAgentSuite:
         quality = liquidity * alignment * close_penalty
         return self._result(item, age, 0, 0.0, quality,
             facts={"session": context.session, "minutes_since_open": minutes_since_open,
-                   "minutes_to_close": minutes_to_close})
+                   "minutes_to_close": minutes_to_close,
+                   "calendar_snapshot_id": context.session_calendar_snapshot_id})
 
+
+
+def bind_session_calendar_snapshot(context: MarketContext, snapshot: Any) -> MarketContext:
+    """Bind the schedule-derived session label and provenance to a market context."""
+    if _aware(context.as_of, "MARKET_AS_OF") != _aware(snapshot.as_of, "SESSION_AS_OF"):
+        raise ValueError("SESSION_CALENDAR_AS_OF_MISMATCH")
+    if not snapshot.verified or not snapshot.snapshot_id or not snapshot.source_ids:
+        raise ValueError("SESSION_CALENDAR_SNAPSHOT_UNVERIFIED")
+    bound = replace(context, session=snapshot.session,
+        session_calendar_snapshot_id=snapshot.snapshot_id,
+        session_calendar_source_ids=tuple(snapshot.source_ids))
+    bound.validate()
+    return bound
 
 
 def run_market_intelligence_cycle(
@@ -1049,6 +1077,9 @@ def run_market_intelligence_cycle(
     policies: Sequence[FamilyPolicy] | None = None,
 ) -> MarketDecision:
     """Run evidence processors and the single central arbiter for all four families."""
+    context.validate()
+    if not context.session_calendar_snapshot_id or not context.session_calendar_source_ids:
+        raise ValueError("SESSION_CALENDAR_SNAPSHOT_REQUIRED_FOR_FULL_CYCLE")
     assessments = SpecialistAgentSuite().evaluate(context, specialist_evidence)
     return CentralDecisionEngineer(policies).decide(context, assessments, tools)
 
