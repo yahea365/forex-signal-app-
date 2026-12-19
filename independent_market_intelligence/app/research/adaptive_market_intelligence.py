@@ -201,6 +201,7 @@ class ToolProfile:
     profit_factor: float
     evidence_bundle_id: str
     known_limitations: tuple[str, ...] = ()
+    symbol: str = ""
     approval_artifact_id: str = ""
     approval_artifact_sha256: str = ""
     approval_evaluator_id: str = ""
@@ -210,6 +211,7 @@ class ToolProfile:
     def validate(self) -> None:
         _nonempty(self.tool_id, "TOOL_ID_MISSING")
         _nonempty(self.version, "TOOL_VERSION_MISSING")
+        _nonempty(self.symbol, "TOOL_SYMBOL_SCOPE_MISSING")
         if self.family not in FAMILIES:
             raise ValueError("TOOL_FAMILY_INVALID")
         if len(self.sessions) != 1 or any(x not in SESSIONS for x in self.sessions):
@@ -246,7 +248,8 @@ class ToolProfile:
                 raise ValueError("TOOL_APPROVAL_ARTIFACT_HASH_MISMATCH")
             expected = {
                 "tool_id": self.tool_id, "version": self.version,
-                "family": self.family, "sessions": list(self.sessions),
+                "family": self.family, "symbol": self.symbol,
+                "sessions": list(self.sessions),
                 "event_states": list(self.event_states), "regimes": list(self.regimes),
                 "evidence_bundle_id": self.evidence_bundle_id, "result": "PASS",
             }
@@ -260,6 +263,7 @@ class ToolProfile:
             self.status == "APPROVED"
             and self.oos_samples >= self.minimum_oos_samples
             and self.family in FAMILIES
+            and context.symbol == self.symbol
             and context.session in self.sessions
             and context.event_state in self.event_states
             and context.regime in self.regimes
