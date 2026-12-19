@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any, Mapping, Sequence
 from .shadow_adaptation import OpportunityRecord, ShadowOutcome, audit_opportunities
 from .shadow_event_store import ShadowEventStore
+from .central_shadow_ingest import ingest_central_shadow_result
 from .shadow_replay import ReplaySpec, replay_candidate
 
 
@@ -12,7 +13,19 @@ def run_shadow_pipeline(store: ShadowEventStore, events: Sequence[Mapping[str, A
                         opportunities: Sequence[OpportunityRecord],
                         is_oos_by_candidate: Mapping[str, bool],
                         session_by_candidate: Mapping[str, str],
-                        regime_by_candidate: Mapping[str, str]) -> dict[str, Any]:
+                        regime_by_candidate: Mapping[str, str],
+                        *, central_result: Mapping[str, Any] | None = None,
+                        central_snapshot_id: str | None = None,
+                        central_snapshot_timestamp: str | None = None,
+                        central_symbol: str | None = None,
+                        central_session: str | None = None,
+                        central_regime: str | None = None) -> dict[str, Any]:
+    central_ingest_report = None
+    if central_result is not None:
+        central_ingest_report = ingest_central_shadow_result(
+            store, central_result, snapshot_id=central_snapshot_id,
+            snapshot_timestamp=central_snapshot_timestamp, symbol=central_symbol,
+            session=central_session, regime=central_regime)
     event_results=[]
     for event in events:
         event_results.append({"event_id":event.get("event_id"),
@@ -44,7 +57,8 @@ def run_shadow_pipeline(store: ShadowEventStore, events: Sequence[Mapping[str, A
             outcome_results.append({"candidate_id":spec.candidate_id,
                                    "persisted":store.record_outcome(outcome)})
     ledger=store.load_ledger()
-    return {"event_persistence":event_results,
+    return {"central_shadow_ingest":central_ingest_report,
+        "event_persistence":event_results,
         "replay_results":[r.__dict__ for r in replay_results],
         "outcome_persistence":outcome_results,
         "opportunity_audit":audit_opportunities(opportunities),
