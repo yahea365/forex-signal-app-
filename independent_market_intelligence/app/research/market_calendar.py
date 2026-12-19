@@ -10,7 +10,8 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from hashlib import sha256
 import json
-from typing import Sequence
+import sqlite3
+from typing import Any, Sequence
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .adaptive_market_intelligence import CandleWindow, SESSIONS
@@ -196,3 +197,209 @@ def build_current_candle_window(as_of: str | datetime,
     end = start + timedelta(seconds=schedule.interval_seconds)
     return CandleWindow(schedule.timeframe, start.isoformat(), end.isoformat(),
                         f"{schedule.source_id}:{schedule.version}")
+
+
+
+@dataclass(frozen=True)
+class EconomicEventRevision:
+    """One immutable vendor-observed revision of an economic calendar event."""
+    event_id: str
+    revision_id: str
+    revision_number: int
+    status: str  # SCHEDULED, RELEASED, CANCELLED
+    title: str
+    currency: str
+    impact: str
+    scheduled_at: str
+    source_id: str
+    source_record_id: str
+    observed_at: str
+    captured_at: str
+    raw_payload: bytes
+    actual: float | None = None
+    forecast: float | None = None
+    previous: float | None = None
+    surprise_std: float | None = None
+    currency_effect_sign: int | None = None
+
+    def validate(self) -> None:
+        from .adaptive_market_intelligence import EconomicEvent
+        for name in ("event_id", "revision_id", "title", "currency",
+                     "source_id", "source_record_id"):
+            if not str(getattr(self, name) or "").strip():
+                raise ValueError(f"EVENT_REVISION_{name.upper()}_MISSING")
+        if self.revision_number < 1:
+            raise ValueError("EVENT_REVISION_NUMBER_INVALID")
+        if self.status not in {"SCHEDULED", "RELEASED", "CANCELLED"}:
+            raise ValueError("EVENT_REVISION_STATUS_INVALID")
+        scheduled = _utc(self.scheduled_at, "EVENT_REVISION_SCHEDULED_AT")
+        observed = _utc(self.observed_at, "EVENT_REVISION_OBSERVED_AT")
+        captured = _utc(self.captured_at, "EVENT_REVISION_CAPTURED_AT")
+        if captured < observed:
+            raise ValueError("EVENT_REVISION_CAPTURE_BEFORE_OBSERVATION")
+        if not isinstance(self.raw_payload, bytes) or not self.raw_payload:
+            raise ValueError("EVENT_REVISION_RAW_PAYLOAD_REQUIRED")
+        if self.status == "RELEASED":
+            if self.actual is None:
+                raise ValueError("RELEASED_EVENT_ACTUAL_MISSING")
+            if observed < scheduled:
+                raise ValueError("EVENT_ACTUAL_OBSERVED_BEFORE_SCHEDULED_TIME")
+        elif self.actual is not None:
+            raise ValueError("NON_RELEASED_EVENT_HAS_ACTUAL")
+        if self.status == "CANCELLED" and self.forecast is not None:
+            # Keep cancellation rows unambiguous; prior forecast remains in history.
+            raise ValueError("CANCELLED_EVENT_FORECAST_NOT_ALLOWED")
+        if self.status != "CANCELLED":
+            EconomicEvent(
+                self.event_id, self.title, self.currency, self.impact,
+                self.scheduled_at, self.source_id, self.observed_at,
+                self.actual, self.forecast, self.previous, self.surprise_std,
+                self.currency_effect_sign,
+            ).validate(observed)
+
+    @property
+    def raw_payload_sha256(self) -> str:
+        return sha256(self.raw_payload).hexdigest()
+
+
+@dataclass(frozen=True)
+class EconomicEventLedgerSnapshot:
+    as_of: str
+    events: tuple[object, ...]
+    revision_ids: tuple[str, ...]
+    source_ids: tuple[str, ...]
+    snapshot_id: str
+
+
+class SQLiteEconomicEventLedger:
+    """Append-only event revision history preserving what was known at each time."""
+
+    def __init__(self, database_path: str = ":memory:"):
+        self._db = sqlite3.connect(database_path)
+        self._db.row_factory = sqlite3.Row
+        self._db.execute("""
+            CREATE TABLE IF NOT EXISTS economic_event_revisions (
+                event_id TEXT NOT NULL,
+                revision_id TEXT NOT NULL,
+                revision_number INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                event_json TEXT NOT NULL,
+                source_id TEXT NOT NULL,
+                source_record_id TEXT NOT NULL,
+                observed_at TEXT NOT NULL,
+                captured_at TEXT NOT NULL,
+                raw_payload BLOB NOT NULL,
+                raw_payload_sha256 TEXT NOT NULL,
+                PRIMARY KEY (event_id, revision_id),
+                UNIQUE (event_id, revision_number)
+            )
+        """)
+        self._db.executescript("""
+            CREATE TRIGGER IF NOT EXISTS economic_event_revisions_no_update
+            BEFORE UPDATE ON economic_event_revisions
+            BEGIN SELECT RAISE(ABORT, 'ECONOMIC_EVENT_LEDGER_APPEND_ONLY'); END;
+            CREATE TRIGGER IF NOT EXISTS economic_event_revisions_no_delete
+            BEFORE DELETE ON economic_event_revisions
+            BEGIN SELECT RAISE(ABORT, 'ECONOMIC_EVENT_LEDGER_APPEND_ONLY'); END;
+        """)
+        self._db.commit()
+
+    def append(self, revision: EconomicEventRevision) -> str:
+        revision.validate()
+        previous = self._db.execute("""
+            SELECT revision_number, observed_at FROM economic_event_revisions
+            WHERE event_id = ? ORDER BY revision_number DESC LIMIT 1
+        """, (revision.event_id,)).fetchone()
+        if previous is not None:
+            if revision.revision_number <= int(previous["revision_number"]):
+                raise ValueError("EVENT_REVISION_NUMBER_NOT_MONOTONIC")
+            if _utc(revision.observed_at, "EVENT_REVISION_OBSERVED_AT") < _utc(
+                previous["observed_at"], "EVENT_PREVIOUS_OBSERVED_AT"
+            ):
+                raise ValueError("EVENT_REVISION_OBSERVATION_TIME_REVERSED")
+        payload = {
+            "title": revision.title, "currency": revision.currency,
+            "impact": revision.impact, "scheduled_at": revision.scheduled_at,
+            "actual": revision.actual, "forecast": revision.forecast,
+            "previous": revision.previous, "surprise_std": revision.surprise_std,
+            "currency_effect_sign": revision.currency_effect_sign,
+        }
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                               allow_nan=False)
+        digest = revision.raw_payload_sha256
+        try:
+            self._db.execute("""
+                INSERT INTO economic_event_revisions
+                (event_id, revision_id, revision_number, status, event_json,
+                 source_id, source_record_id, observed_at, captured_at,
+                 raw_payload, raw_payload_sha256)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (revision.event_id, revision.revision_id, revision.revision_number,
+                  revision.status, canonical, revision.source_id,
+                  revision.source_record_id, _utc(revision.observed_at, "EVENT_OBSERVED_AT").isoformat(),
+                  _utc(revision.captured_at, "EVENT_CAPTURED_AT").isoformat(),
+                  sqlite3.Binary(revision.raw_payload), digest))
+            self._db.commit()
+        except sqlite3.IntegrityError as exc:
+            self._db.rollback()
+            raise ValueError("EVENT_REVISION_DUPLICATE") from exc
+        return digest
+
+    def snapshot_as_of(self, as_of: str | datetime) -> EconomicEventLedgerSnapshot:
+        from .adaptive_market_intelligence import EconomicEvent
+        now = _utc(as_of, "EVENT_LEDGER_AS_OF")
+        rows = self._db.execute("""
+            SELECT * FROM economic_event_revisions
+            WHERE observed_at <= ? AND captured_at <= ?
+            ORDER BY event_id, revision_number
+        """, (now.isoformat(), now.isoformat())).fetchall()
+        latest: dict[str, sqlite3.Row] = {}
+        for row in rows:
+            latest[row["event_id"]] = row
+        events = []
+        revisions = []
+        sources = set()
+        hashes = []
+        for event_id, row in sorted(latest.items()):
+            if sha256(bytes(row["raw_payload"])).hexdigest() != row["raw_payload_sha256"]:
+                raise ValueError("EVENT_REVISION_RAW_PAYLOAD_HASH_MISMATCH")
+            revisions.append(row["revision_id"])
+            sources.add(row["source_id"])
+            hashes.append((event_id, row["revision_id"], row["raw_payload_sha256"]))
+            if row["status"] == "CANCELLED":
+                continue
+            data = json.loads(row["event_json"])
+            event = EconomicEvent(
+                event_id, data["title"], data["currency"], data["impact"],
+                data["scheduled_at"], row["source_id"], row["observed_at"],
+                data["actual"], data["forecast"], data["previous"],
+                data["surprise_std"], data["currency_effect_sign"])
+            event.validate(now)
+            events.append(event)
+        snapshot_payload = {
+            "as_of": now.isoformat(), "revisions": hashes,
+            "revision_ids": revisions, "source_ids": sorted(sources),
+        }
+        snapshot_id = "EVL-" + sha256(json.dumps(snapshot_payload, sort_keys=True,
+            separators=(",", ":")).encode()).hexdigest()[:24]
+        return EconomicEventLedgerSnapshot(
+            now.isoformat(), tuple(events), tuple(revisions), tuple(sorted(sources)),
+            snapshot_id)
+
+    def classify_as_of(
+        self, as_of: str | datetime, calendar_source_ids: Sequence[str],
+        relevant_currencies: Sequence[str] | None = None,
+        impacts: Sequence[str] = ("HIGH",), pre_event_minutes: int = 30,
+        release_window_minutes: int = 2, post_event_minutes: int = 30,
+    ):
+        from .adaptive_market_intelligence import classify_event_state
+        snapshot = self.snapshot_as_of(as_of)
+        return classify_event_state(
+            as_of, snapshot.events,
+            tuple(sorted(set(calendar_source_ids) | set(snapshot.source_ids))),
+            relevant_currencies, impacts, pre_event_minutes,
+            release_window_minutes, post_event_minutes, True,
+            snapshot.revision_ids, snapshot.snapshot_id)
+
+    def close(self) -> None:
+        self._db.close()
