@@ -445,3 +445,56 @@ def test_overlapping_equal_specificity_family_policies_fail_closed():
         assert "AMBIGUOUS_FAMILY_POLICY_FOR_CONTEXT:SCALP" in str(exc)
     else:
         raise AssertionError("ambiguous overlapping policies must fail")
+
+
+
+def test_news_agent_computes_surprise_from_actual_forecast_and_event_scale():
+    from app.research.adaptive_market_intelligence import (
+        EconomicEvent, SpecialistAgentSuite,
+    )
+    ctx = context()
+    event = EconomicEvent("eur-cpi", "Euro CPI", "EUR", "HIGH",
+        "2026-12-19T07:59:00Z", "calendar-feed", "2026-12-19T07:58:00Z",
+        actual=3.2, forecast=2.8, surprise_std=.2)
+    ctx = MarketContext(ctx.as_of, ctx.symbol, ctx.session, ctx.regime,
+        "POST_EVENT", ctx.candles, (event,), "macro-1", "cross-1", "liq-1")
+    item = specialist_evidence(ctx, "SCALP", "news_events", {
+        "calendar_complete": True, "surprise_z_by_currency": {"USD": 0},
+        "event_impact": "LOW", "release_uncertainty": .1})
+    result = SpecialistAgentSuite().evaluate(ctx, [item])[0]
+    assert result.direction == 1
+    assert result.facts["surprise_bias_z"] == 1.8
+    assert result.facts["event_impact"] == "HIGH"
+
+
+def test_cross_asset_agent_computes_relationship_adjusted_confirmation():
+    from app.research.adaptive_market_intelligence import SpecialistAgentSuite
+    ctx = context()
+    item = specialist_evidence(ctx, "SCALP", "cross_asset", {
+        "target_returns_bps": [1, 2, 1, 3, 2],
+        "related_returns_bps": {
+            "DXY": [-1, -2, -1, -3, -2],
+            "EURGBP": [1, 1, 2, 2, 3],
+        },
+        "relationship_signs": {"DXY": -1, "EURGBP": 1},
+    })
+    result = SpecialistAgentSuite().evaluate(ctx, [item])[0]
+    assert result.direction == 1
+    assert result.facts["independent_markets"] == 2
+    assert result.facts["correlations"]["DXY"] < 0
+
+
+def test_cross_asset_agent_rejects_unregistered_relationship_sign():
+    from app.research.adaptive_market_intelligence import SpecialistAgentSuite
+    ctx = context()
+    item = specialist_evidence(ctx, "SCALP", "cross_asset", {
+        "target_returns_bps": [1, 2, 1, 3, 2],
+        "related_returns_bps": {"DXY": [-1, -2, -1, -3, -2], "EURGBP": [1, 1, 2, 2, 3]},
+        "relationship_signs": {"DXY": 0, "EURGBP": 1},
+    })
+    try:
+        SpecialistAgentSuite().evaluate(ctx, [item])
+    except ValueError as exc:
+        assert "CROSS_ASSET_RELATIONSHIP_SIGN_INVALID" in str(exc)
+    else:
+        raise AssertionError("unregistered relationship sign must fail")
