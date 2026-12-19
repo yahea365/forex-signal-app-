@@ -374,7 +374,11 @@ class SQLiteEconomicEventLedger:
                 data["scheduled_at"], row["source_id"], row["observed_at"],
                 data["actual"], data["forecast"], data["previous"],
                 data["surprise_std"], data["currency_effect_sign"])
-            event.validate(now)
+            # Validate the revision against the time it was actually observed.
+            # At a later as-of time, a scheduled event with no released actual is
+            # preserved as known-but-unconfirmed; the regime classifier then
+            # fails closed rather than pretending it was a normal session.
+            event.validate(_utc(row["observed_at"], "EVENT_REVISION_OBSERVED_AT"))
             events.append(event)
         snapshot_payload = {
             "as_of": now.isoformat(), "revisions": hashes,
