@@ -111,7 +111,11 @@ def test_evaluator_requires_all_scientific_and_oos_gates_and_never_promotes():
     )[0]
     passed = {g: True for g in InventionEvaluator.REQUIRED_GATES}
     result = InventionEvaluator().evaluate(inv, {
-        "gates": passed, "gate_evidence": gate_evidence(inv), "sample_size": 150, "closed_outcomes_only": True,
+        "gates": passed, "gate_evidence": gate_evidence(inv),
+        "evaluation_scope": {"family": "SCALP", "symbol": "EURUSD",
+                            "session": "LONDON", "regime": "TRENDING",
+                            "baseline_id": "base", "preregistration_id": "pre"},
+        "sample_size": 150, "closed_outcomes_only": True,
         "preregistered": True, "net_of_all_costs": True,
         "temporal_evidence_manifest": {
             "snapshot_time": "2026-12-19T10:00:00Z",
