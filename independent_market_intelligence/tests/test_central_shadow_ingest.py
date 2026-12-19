@@ -41,6 +41,7 @@ def test_ingest_persists_fully_scoped_central_candidate_and_audits_context():
         assert "vendor-bars-v1" in stored and "2026-12-19T09:59:00Z" in stored
         assert result["source_receipts_persisted"] == 1
         assert result["source_receipt_results"][0]["persisted"] is True
+        assert result["source_receipt_audits"][0]["passed"] is True
         receipt = store.db.execute("SELECT content_sha256 FROM evidence_receipts").fetchone()[0]
         assert receipt == "a" * 64
         assert result["signal_delivery_enabled"] is False
