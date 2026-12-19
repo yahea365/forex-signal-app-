@@ -4,7 +4,7 @@ import json
 from app.research.adaptive_market_intelligence import (
     AdaptiveSelfAuditor, CandleWindow, CentralDecisionEngineer, ClosedToolOutcome,
     EconomicEvent, FamilyPolicy, MarketContext, SpecialistAssessment, ToolProfile,
-    SQLiteToolOutcomeMemory,
+    SQLiteToolOutcomeMemory, SQLiteToolRegistry,
     required_specialist_contracts, run_market_intelligence_cycle,
 )
 
@@ -366,3 +366,39 @@ def test_specialist_freshness_uses_ceiling_not_truncated_seconds():
             "minutes_to_session_close": 120})
     result = SpecialistAgentSuite().evaluate(ctx, [item])
     assert result[0].freshness_seconds == 901
+
+
+
+def test_persistent_tool_registry_preserves_scoped_identifiers_and_versions():
+    registry = SQLiteToolRegistry()
+    london = tool()
+    new_york = tool(tool_id="tool-newyork-release", sessions=("NEW_YORK",),
+                    event_states=("RELEASE",), regimes=("VOLATILE",))
+    registry.register(london, "2026-12-01T00:00:00Z")
+    registry.register(new_york, "2026-12-01T00:00:00Z")
+    loaded = registry.profiles()
+    assert {profile.tool_id for profile in loaded} == {
+        "tool-europe-trend", "tool-newyork-release"}
+    assert [profile.tool_id for profile in registry.profiles_for_context(context())] == [
+        "tool-europe-trend"]
+    registry.close()
+
+
+def test_persistent_tool_registry_rejects_duplicate_and_mutation():
+    import sqlite3
+    registry = SQLiteToolRegistry()
+    profile = tool()
+    registry.register(profile, "2026-12-01T00:00:00Z")
+    try:
+        registry.register(profile, "2026-12-02T00:00:00Z")
+    except ValueError as exc:
+        assert "TOOL_ID_VERSION_ALREADY_REGISTERED" in str(exc)
+    else:
+        raise AssertionError("duplicate tool version must fail")
+    try:
+        registry._db.execute("DELETE FROM adaptive_tool_registry")
+    except sqlite3.IntegrityError as exc:
+        assert "ADAPTIVE_TOOL_REGISTRY_APPEND_ONLY" in str(exc)
+    else:
+        raise AssertionError("tool registry must be immutable")
+    registry.close()
