@@ -1,4 +1,6 @@
-from app.research.temporal_evidence import audit_temporal_evidence
+from app.research.temporal_evidence import (
+    audit_temporal_evidence, build_temporal_evidence_manifest,
+)
 
 
 def manifest(observed_at="2026-12-19T09:59:00Z"):
@@ -41,3 +43,23 @@ def test_temporal_audit_rejects_duplicate_evidence_ids():
     result = audit_temporal_evidence(data)
     assert result["passed"] is False
     assert "DUPLICATE_EVIDENCE_ID:ev-1" in result["reason_codes"]
+
+
+def test_manifest_builder_uses_only_explicit_source_observation_timestamps():
+    source_rows = [{
+        "evidence_id": "bars-20261219-001",
+        "source_id": "vendor-bars-v1",
+        "observed_at": "2026-12-19T09:59:30Z",
+    }]
+    built = build_temporal_evidence_manifest("2026-12-19T10:00:00Z", source_rows)
+    assert built["records"] == source_rows
+    assert audit_temporal_evidence(built)["passed"] is True
+
+
+def test_manifest_builder_does_not_invent_observation_time_from_snapshot_time():
+    built = build_temporal_evidence_manifest(
+        "2026-12-19T10:00:00Z", [{"evidence_id": "bars-1", "source_id": "feed"}]
+    )
+    result = audit_temporal_evidence(built)
+    assert result["passed"] is False
+    assert "INCOMPLETE_TEMPORAL_PROVENANCE:0" in result["reason_codes"]
