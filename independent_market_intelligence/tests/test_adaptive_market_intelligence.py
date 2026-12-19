@@ -1,0 +1,116 @@
+from app.research.adaptive_market_intelligence import (
+    AdaptiveSelfAuditor, CandleWindow, CentralDecisionEngineer, ClosedToolOutcome,
+    EconomicEvent, FamilyPolicy, MarketContext, SpecialistAssessment, ToolProfile,
+    required_specialist_contracts,
+)
+
+
+def context(session="LONDON", event_state="NORMAL"):
+    return MarketContext(
+        as_of="2026-12-19T08:00:00Z", symbol="EURUSD", session=session,
+        regime="TRENDING", event_state=event_state,
+        candles=(CandleWindow("M5", "2026-12-19T07:55:00Z",
+                              "2026-12-19T08:05:00Z", "exchange-calendar-v1"),),
+        events=(), macro_snapshot_id="macro-1",
+        cross_asset_snapshot_id="cross-1", liquidity_snapshot_id="liq-1",
+    )
+
+
+def specialists():
+    roles = required_specialist_contracts()
+    return [SpecialistAssessment(role, (f"evidence-{i}",), (f"source-{i}",),
+            1, .82, .80, 60) for i, role in enumerate(roles)]
+
+
+def tool(**overrides):
+    values = dict(tool_id="tool-europe-trend", version="1.0", family="SCALP",
+        sessions=("LONDON",), event_states=("NORMAL",), regimes=("TRENDING",),
+        status="APPROVED", minimum_oos_samples=100, oos_samples=500,
+        net_expectancy_bps=4.0, win_rate=.61, profit_factor=1.35,
+        evidence_bundle_id="oos-bundle-1")
+    values.update(overrides)
+    return ToolProfile(**values)
+
+
+def test_decision_engine_keeps_four_families_independent_and_shadow_only():
+    result = CentralDecisionEngineer().decide(context(), specialists(), [tool()])
+    assert set(result.family_decisions) == {
+        "SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT"}
+    assert result.family_decisions["SCALP"].selected_tool_id == "tool-europe-trend"
+    assert result.family_decisions["SWING"].selected_tool_id is None
+    assert result.signal_delivery_enabled is False
+    assert result.order_execution_enabled is False
+    assert result.family_decisions["SCALP"].status == "RESEARCH_CANDIDATE"
+
+
+def test_tool_is_not_selected_outside_its_session_or_event_scope():
+    result = CentralDecisionEngineer().decide(
+        context(session="NEW_YORK", event_state="RELEASE"), specialists(),
+        [tool()])
+    assert result.family_decisions["SCALP"].selected_tool_id is None
+    assert "NO_APPROVED_TOOL_FOR_SESSION_EVENT_REGIME" in (
+        result.family_decisions["SCALP"].reason_codes)
+
+
+def test_unapproved_or_under_sampled_tool_never_selected():
+    result = CentralDecisionEngineer().decide(context(), specialists(), [
+        tool(status="SHADOW_VALIDATED"),
+        tool(tool_id="small", oos_samples=12)])
+    assert result.family_decisions["SCALP"].selected_tool_id is None
+
+
+def test_missing_macro_cross_asset_or_liquidity_blocks_candidate():
+    ctx = context()
+    ctx = MarketContext(ctx.as_of, ctx.symbol, ctx.session, ctx.regime, ctx.event_state,
+        ctx.candles, ctx.events, "", "", "")
+    result = CentralDecisionEngineer().decide(ctx, specialists(), [tool()])
+    assert result.family_decisions["SCALP"].status == "WATCHLIST"
+    assert "MACRO_INDICES_SNAPSHOT_MISSING" in result.family_decisions["SCALP"].reason_codes
+
+
+def test_invalid_or_future_candle_calendar_fails_closed():
+    ctx = MarketContext("2026-12-19T08:00:00Z", "EURUSD", "LONDON", "TRENDING",
+        "NORMAL", (CandleWindow("M5", "2026-12-19T08:05:00Z",
+        "2026-12-19T08:10:00Z", "calendar"),))
+    try:
+        CentralDecisionEngineer().decide(ctx, specialists(), [tool()])
+    except ValueError as exc:
+        assert "CANDLE_START_IN_FUTURE" in str(exc)
+    else:
+        raise AssertionError("future candle must fail closed")
+
+
+def test_economic_event_requires_explicit_source_and_observation_time():
+    event = EconomicEvent("evt-1", "CPI", "USD", "HIGH",
+        "2026-12-19T08:30:00Z", "calendar-source", "2026-12-19T07:00:00Z")
+    ctx = context()
+    ctx = MarketContext(ctx.as_of, ctx.symbol, ctx.session, "TRENDING", "PRE_EVENT",
+        ctx.candles, (event,), "macro", "cross", "liq")
+    ctx.validate()
+
+
+def test_self_audit_separates_family_session_event_and_regime():
+    outcomes = [
+        ClosedToolOutcome("tool-a", "SCALP", "LONDON", "RELEASE", "VOLATILE",
+                          "2026-12-19T09:00:00Z", 8.0, "o1"),
+        ClosedToolOutcome("tool-a", "SCALP", "LONDON", "RELEASE", "VOLATILE",
+                          "2026-12-19T09:05:00Z", -4.0, "o2"),
+        ClosedToolOutcome("tool-a", "SCALP", "NEW_YORK", "NORMAL", "TRENDING",
+                          "2026-12-19T14:00:00Z", 2.0, "o3"),
+    ]
+    report = AdaptiveSelfAuditor().audit(outcomes)
+    assert report["group_count"] == 2
+    assert report["scope_isolation"] is True
+    assert {g["session"] for g in report["groups"]} == {"LONDON", "NEW_YORK"}
+    assert report["groups"][0]["n"] == 2
+
+
+def test_duplicate_outcome_evidence_is_rejected():
+    outcome = ClosedToolOutcome("tool-a", "SCALP", "LONDON", "NORMAL", "TRENDING",
+        "2026-12-19T09:00:00Z", 1.0, "same")
+    try:
+        AdaptiveSelfAuditor().audit([outcome, outcome])
+    except ValueError as exc:
+        assert "DUPLICATE_TOOL_OUTCOME_EVIDENCE" in str(exc)
+    else:
+        raise AssertionError("duplicate outcome evidence must fail")
