@@ -6,7 +6,7 @@ exchange calendars. Ambiguous/nonexistent local wall-clock times fail closed.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from hashlib import sha256
 import json
