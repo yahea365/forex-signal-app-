@@ -346,8 +346,47 @@ class InventionEvaluator:
                 reasons.append("MULTIPLE_TESTING_NOT_SIGNIFICANT_AFTER_HOLM")
         except (TypeError, ValueError, OverflowError) as exc:
             reasons.append(f"MULTIPLE_TESTING_EVIDENCE_INVALID:{str(exc)}")
-        if evidence.get("independent_holdout") is not True:
-            reasons.append("INDEPENDENT_HOLDOUT_MISSING")
+        # Independently re-evaluate on a later, separately supplied holdout window.
+        # The legacy boolean is not accepted as proof of holdout independence.
+        holdout_report = None
+        try:
+            holdout_raw = evidence.get("holdout_paired_outcomes")
+            if not isinstance(holdout_raw, list):
+                raise ValueError("HOLDOUT_PAIRED_EVIDENCE_MISSING")
+            holdout_paired = [PairedNetOutcome(
+                timestamp=str(item["timestamp"]),
+                candidate_net_bps=float(item["candidate_net_bps"]),
+                baseline_net_bps=float(item["baseline_net_bps"]),
+            ) for item in holdout_raw]
+            holdout_config = evidence.get("holdout_bootstrap", evidence.get("baseline_bootstrap", {}))
+            if not isinstance(holdout_config, Mapping):
+                raise ValueError("INVALID_HOLDOUT_BOOTSTRAP_CONFIG")
+            holdout_report = compare_against_baseline(
+                holdout_paired,
+                block_length=int(holdout_config.get("block_length", 5)),
+                bootstrap_samples=int(holdout_config.get("bootstrap_samples", 1200)),
+                confidence_level=float(holdout_config.get("confidence_level", .95)),
+                seed=int(holdout_config.get("seed", 20261220)),
+                minimum_observations=minimum_sample,
+            )
+            if baseline_report is None:
+                raise ValueError("OOS_BASELINE_WINDOW_REQUIRED")
+            if holdout_report["window_start_utc"] <= baseline_report["window_end_utc"]:
+                raise ValueError("HOLDOUT_MUST_BE_STRICTLY_AFTER_OOS_WINDOW")
+            if evidence.get("holdout_preregistered_before_opening") is not True:
+                raise ValueError("HOLDOUT_NOT_PREREGISTERED_BEFORE_OPENING")
+            gates["independent_holdout"] = holdout_report["positive_edge_supported"] is True
+            if not gates["independent_holdout"]:
+                reasons.append("HOLDOUT_NET_EDGE_NOT_CONFIRMED")
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            gates["independent_holdout"] = False
+            reasons.append(f"INDEPENDENT_HOLDOUT_INVALID:{str(exc)}")
+
+        if holdout_report is not None:
+            metrics["holdout_net_edge_bps"] = float(holdout_report["mean_paired_net_edge_bps"])
+            metrics["holdout_ci_lower_bps"] = float(holdout_report["ci_lower_bps"])
+            metrics["holdout_ci_upper_bps"] = float(holdout_report["ci_upper_bps"])
+            metrics["holdout_p_value"] = float(holdout_report["empirical_two_sided_p_value"])
         status = (InventionStatus.VALIDATION_CANDIDATE if not reasons
                   else InventionStatus.NEEDS_MORE_DATA if "INSUFFICIENT_OOS_SAMPLE" in reasons
                   else InventionStatus.REJECTED)
