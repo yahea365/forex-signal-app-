@@ -304,6 +304,21 @@ class InventionEvaluator:
         gates, gate_evidence_reasons = _audit_gate_evidence(evidence, invention)
         reasons = list(gate_evidence_reasons)
         reasons.extend(f"GATE_FAILED:{name}" for name, passed in gates.items() if not passed)
+        expected_scope = {
+            "family": invention.context.family,
+            "symbol": invention.context.symbol,
+            "session": invention.context.session,
+            "regime": invention.context.regime,
+            "baseline_id": invention.baseline_id,
+            "preregistration_id": invention.preregistration_id,
+        }
+        supplied_scope = evidence.get("evaluation_scope")
+        scope_matches = isinstance(supplied_scope, Mapping) and all(
+            supplied_scope.get(key) == value for key, value in expected_scope.items()
+        )
+        gates["evaluation_scope"] = scope_matches
+        if not scope_matches:
+            reasons.append("EVALUATION_SCOPE_MISSING_OR_MISMATCHED")
         temporal_audit = audit_temporal_evidence(evidence.get("temporal_evidence_manifest"))
         reasons.extend(temporal_audit["reason_codes"])
         n = int(evidence.get("sample_size", 0))
