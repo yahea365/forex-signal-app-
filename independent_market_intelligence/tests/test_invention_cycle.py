@@ -279,7 +279,7 @@ def test_evaluator_rejects_candidate_after_holm_familywise_correction():
         "gates": {gate: True for gate in InventionEvaluator.REQUIRED_GATES},
         "sample_size": 150, "closed_outcomes_only": True, "preregistered": True,
         "net_of_all_costs": True, "independent_holdout": True,
-        "preregistered_p_values": [1 / 1201] + [.0001] * 100,
+        "preregistered_p_values": [1 / 1201] + [.01] * 100,
         "candidate_hypothesis_index": 0,
         "baseline_paired_outcomes": [
             {"timestamp": f"2026-01-{1 + i // 24:02d}T{i % 24:02d}:00:00Z",
