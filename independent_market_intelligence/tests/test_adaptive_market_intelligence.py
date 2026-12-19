@@ -21,6 +21,14 @@ def context(session="LONDON", event_state="NORMAL"):
     )
 
 
+def bind_calendar_for_test(ctx):
+    from app.research.market_calendar import DSTSafeSessionCalendar, SessionSchedule
+    schedule = SessionSchedule("LONDON", "Europe/London", tuple(range(7)),
+        "00:00", "23:59", "test-session-calendar", "test-v1")
+    snapshot = DSTSafeSessionCalendar().classify(ctx.as_of, [schedule])
+    return bind_session_calendar_snapshot(ctx, snapshot), snapshot
+
+
 def specialists(ctx=None):
     ctx = ctx or context()
     roles = required_specialist_contracts()
@@ -252,7 +260,7 @@ def specialist_evidence(ctx, family, role, features, suffix="1"):
 
 def test_specialist_agent_suite_derives_six_family_scoped_assessments():
     from app.research.adaptive_market_intelligence import SpecialistAgentSuite
-    ctx = context()
+    ctx, calendar_snapshot = bind_calendar_for_test(context())
     common = {
         "price_structure": {"closes": [1.1000, 1.1002, 1.1004, 1.1005, 1.1008],
             "highs": [1.1001, 1.1003, 1.1005, 1.1006, 1.1009],
@@ -268,7 +276,10 @@ def test_specialist_agent_suite_derives_six_family_scoped_assessments():
         "cross_asset": {"confirmation_scores": {"DXY": .9, "EURGBP": .8, "GBPUSD": .9}},
         "session_calendar": {"calendar_verified": True,
             "session_liquidity_score": .9, "candle_alignment_score": .95,
-            "minutes_since_session_open": 60, "minutes_to_session_close": 120},
+            "minutes_since_session_open": 60, "minutes_to_session_close": 120,
+            "calendar_snapshot_id": calendar_snapshot.snapshot_id,
+            "calendar_source_ids": list(calendar_snapshot.source_ids),
+            "session": ctx.session},
     }
     evidence = [specialist_evidence(ctx, "SCALP", role, features)
                 for role, features in common.items()]
@@ -310,12 +321,15 @@ def test_specialist_agent_suite_rejects_duplicate_role_within_family():
     from app.research.adaptive_market_intelligence import (
         SpecialistAgentSuite, SpecialistEvidence,
     )
-    ctx = context()
+    ctx, calendar_snapshot = bind_calendar_for_test(context())
     one = SpecialistEvidence("SCALP", "session_calendar", ctx.context_id,
         ("ev1",), ("src1",), ctx.as_of, {
             "calendar_verified": True, "session_liquidity_score": .9,
             "candle_alignment_score": .9, "minutes_since_session_open": 10,
-            "minutes_to_session_close": 120})
+            "minutes_to_session_close": 120,
+            "calendar_snapshot_id": calendar_snapshot.snapshot_id,
+            "calendar_source_ids": list(calendar_snapshot.source_ids),
+            "session": ctx.session})
     try:
         SpecialistAgentSuite().evaluate(ctx, [one, one])
     except ValueError as exc:
@@ -374,12 +388,15 @@ def test_full_market_cycle_runs_six_specialists_for_each_of_four_families():
 
 def test_specialist_freshness_uses_ceiling_not_truncated_seconds():
     from app.research.adaptive_market_intelligence import SpecialistEvidence, SpecialistAgentSuite
-    ctx = context()
+    ctx, calendar_snapshot = bind_calendar_for_test(context())
     item = SpecialistEvidence("SCALP", "session_calendar", ctx.context_id,
         ("ev",), ("src",), "2026-12-19T07:44:59.500000Z", {
             "calendar_verified": True, "session_liquidity_score": .9,
             "candle_alignment_score": .9, "minutes_since_session_open": 10,
-            "minutes_to_session_close": 120})
+            "minutes_to_session_close": 120,
+            "calendar_snapshot_id": calendar_snapshot.snapshot_id,
+            "calendar_source_ids": list(calendar_snapshot.source_ids),
+            "session": ctx.session})
     result = SpecialistAgentSuite().evaluate(ctx, [item])
     assert result[0].freshness_seconds == 901
 
