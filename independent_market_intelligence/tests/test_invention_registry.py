@@ -1,6 +1,7 @@
 import hashlib
 import json
 import sqlite3
+from datetime import datetime, timedelta
 
 from app.research.invention_cycle import Component, ResearchContext
 from app.research.invention_registry import InventionRegistry
@@ -52,11 +53,36 @@ def costed_pairs(rows, prefix):
     return pairs
 
 
+def opportunity_ledger(costed, prefix, eligible_extra=150):
+    rows = []
+    for pair in costed:
+        rows.append({
+            "opportunity_id": pair["pair_id"], "timestamp": pair["timestamp"],
+            "eligible": True, "accepted": True,
+            "candidate_trade_id": pair["candidate"]["trade_id"],
+            "source_ids": ["registry-opportunity-ledger"],
+            "family": "SCALP", "symbol": "EURUSD",
+            "session": "LONDON", "regime": "TREND",
+        })
+    last = max(datetime.fromisoformat(row["timestamp"].replace("Z", "+00:00"))
+               for row in rows)
+    for index in range(eligible_extra):
+        rows.append({
+            "opportunity_id": f"{prefix}-unaccepted-{index}",
+            "timestamp": (last + timedelta(seconds=index + 1)).isoformat(),
+            "eligible": True, "accepted": False, "candidate_trade_id": "",
+            "source_ids": ["registry-opportunity-ledger"],
+            "family": "SCALP", "symbol": "EURUSD",
+            "session": "LONDON", "regime": "TREND",
+        })
+    return rows
+
+
 def evaluation(bundle_id, invention_id):
     gates = (
         "math", "statistics", "out_of_sample", "information_leakage",
         "temporal_alignment", "economic_net_costs", "baseline_comparison",
-        "reproducibility",
+        "outcome_metrics_reconciled", "reproducibility",
     )
     gate_evidence = {}
     for gate in gates:
@@ -98,7 +124,7 @@ def evaluation(bundle_id, invention_id):
         "holdout_preregistered_before_opening": True,
         "holdout_paired_outcomes": [
             {"timestamp": f"2026-01-{8 + i // 24:02d}T{i % 24:02d}:00:00Z",
-             "candidate_net_bps": 4.0 + (0.5 if i % 2 else -0.5), "baseline_net_bps": 1.0}
+             "candidate_net_bps": 5.5 if i % 5 else -2.0, "baseline_net_bps": 1.0}
             for i in range(150)
         ],
         "holdout_costed_pairs": costed_pairs([
@@ -116,8 +142,15 @@ def evaluation(bundle_id, invention_id):
              "candidate_net_bps": 4.0 + (0.5 if i % 2 else -0.5), "baseline_net_bps": 1.0}
             for i in range(150)], "registry-oos"),
         "baseline_bootstrap": {"block_length": 5, "bootstrap_samples": 1200, "seed": 7},
-        "metrics": {"net_expectancy_bps": 4.0, "profit_factor": 1.2,
-                    "win_rate": 0.56, "coverage": 0.4, "drawdown": 0.1},
+        "opportunity_ledger": opportunity_ledger(costed_pairs([
+            {"timestamp": f"2026-01-{1 + i // 24:02d}T{i % 24:02d}:00:00Z",
+             "candidate_net_bps": 5.5 if i % 5 else -2.0, "baseline_net_bps": 1.0}
+            for i in range(150)], "registry-oos"), "registry-oos"),
+        "holdout_opportunity_ledger": opportunity_ledger(costed_pairs([
+            {"timestamp": f"2026-01-{8 + i // 24:02d}T{i % 24:02d}:00:00Z",
+             "candidate_net_bps": 5.5 if i % 5 else -2.0, "baseline_net_bps": 1.0}
+            for i in range(150)], "registry-holdout"), "registry-holdout"),
+        "metrics": {"net_expectancy_bps": 4.0},
     }
 
 
