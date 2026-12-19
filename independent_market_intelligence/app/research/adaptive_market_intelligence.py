@@ -254,6 +254,9 @@ class FamilyPolicy:
     minimum_quality: float = 0.60
     maximum_specialist_freshness_seconds: int = 900
     require_approved_tool: bool = True
+    session: str | None = None
+    event_state: str | None = None
+    regime: str | None = None
 
     def validate(self) -> None:
         if self.family not in FAMILIES:
@@ -262,6 +265,20 @@ class FamilyPolicy:
             raise ValueError("FAMILY_QUORUM_INVALID")
         if not 0 <= self.minimum_confidence <= 1 or not 0 <= self.minimum_quality <= 1:
             raise ValueError("FAMILY_THRESHOLD_INVALID")
+        if self.session is not None and self.session not in SESSIONS:
+            raise ValueError("FAMILY_POLICY_SESSION_INVALID")
+        if self.event_state is not None and self.event_state not in EVENT_STATES:
+            raise ValueError("FAMILY_POLICY_EVENT_STATE_INVALID")
+        if self.regime is not None and not self.regime.strip():
+            raise ValueError("FAMILY_POLICY_REGIME_INVALID")
+
+    @property
+    def scope_key(self) -> tuple[str | None, str | None, str | None]:
+        return self.session, self.event_state, self.regime
+
+    @property
+    def specificity(self) -> int:
+        return sum(value is not None for value in self.scope_key)
 
 
 @dataclass(frozen=True)
@@ -360,11 +377,27 @@ class CentralDecisionEngineer:
 
     def __init__(self, policies: Sequence[FamilyPolicy] | None = None):
         supplied = policies or tuple(FamilyPolicy(f) for f in FAMILIES)
-        self.policies = {p.family: p for p in supplied}
-        if set(self.policies) != set(FAMILIES):
-            raise ValueError("ALL_FOUR_INDEPENDENT_FAMILY_POLICIES_REQUIRED")
-        for policy in self.policies.values():
+        self.policies: dict[str, list[FamilyPolicy]] = {f: [] for f in FAMILIES}
+        for policy in supplied:
             policy.validate()
+            self.policies[policy.family].append(policy)
+        if any(not items for items in self.policies.values()):
+            raise ValueError("ALL_FOUR_INDEPENDENT_FAMILY_POLICIES_REQUIRED")
+        for family, items in self.policies.items():
+            keys = [item.scope_key for item in items]
+            if len(keys) != len(set(keys)):
+                raise ValueError(f"DUPLICATE_FAMILY_POLICY_SCOPE:{family}")
+            if (None, None, None) not in keys:
+                raise ValueError(f"BASE_FAMILY_POLICY_REQUIRED:{family}")
+
+    def _policy_for(self, family: str, context: MarketContext) -> FamilyPolicy:
+        matches = [policy for policy in self.policies[family]
+            if (policy.session is None or policy.session == context.session)
+            and (policy.event_state is None or policy.event_state == context.event_state)
+            and (policy.regime is None or policy.regime == context.regime)]
+        if not matches:
+            raise ValueError(f"NO_FAMILY_POLICY_FOR_CONTEXT:{family}")
+        return max(matches, key=lambda policy: policy.specificity)
 
     def decide(self, context: MarketContext, assessments: Sequence[SpecialistAssessment],
                tools: Sequence[ToolProfile]) -> MarketDecision:
@@ -390,7 +423,7 @@ class CentralDecisionEngineer:
             "tool_selection_policy": "APPROVED_ONLY_EXACT_SCOPE",
         }
         for family in FAMILIES:
-            policy = self.policies[family]
+            policy = self._policy_for(family, context)
             tool_selection = selector.select(family, context, tools)
             family_agents = by_family[family]
             relevant = list(family_agents.values())
@@ -451,7 +484,10 @@ class CentralDecisionEngineer:
                 requests.append(self._invention_request(family, context, evidence_ids,
                     ("specialist_coverage_or_data_adapter",), ("SPECIALIST_COVERAGE_GAP",)))
             audit[family] = {
-                "status": status, "selected_tool_id": tool_selection.tool_id,
+                "status": status, "policy_scope": policy.scope_key,
+                "minimum_confidence": policy.minimum_confidence,
+                "minimum_quality": policy.minimum_quality,
+                "selected_tool_id": tool_selection.tool_id,
                 "eligible_tool_ids": tool_selection.eligible_tool_ids,
                 "tool_rejections": tool_selection.reason_codes,
                 "fresh_specialist_count": len(fresh),
