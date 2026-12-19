@@ -51,3 +51,10 @@ def test_paired_bootstrap_does_not_claim_positive_edge_when_candidate_underperfo
                                       minimum_observations=100)
     assert result["mean_paired_net_edge_bps"] == -2.0
     assert result["positive_edge_supported"] is False
+
+
+def test_paired_bootstrap_rejects_degenerate_zero_variance_series():
+    rows = [PairedNetOutcome(f"2026-01-{1 + i // 24:02d}T{i % 24:02d}:00:00Z", 3.0, 1.0)
+            for i in range(100)]
+    with pytest.raises(ValueError, match="ZERO_VARIANCE"):
+        compare_against_baseline(rows, block_length=5, bootstrap_samples=1200)
