@@ -377,3 +377,77 @@ def test_evaluator_rejects_candidate_pvalue_not_matching_paired_edge_test():
     assert result.status == InventionStatus.REJECTED
     assert any("CANDIDATE_P_VALUE_DOES_NOT_MATCH_PAIRED_BASELINE_TEST" in reason
                for reason in result.reason_codes)
+
+
+def test_evaluator_rejects_declared_oos_metrics_that_disagree_with_paired_returns():
+    inv = InventionComposer().compose(
+        ScientificGapDetector().detect(context(), evidence()), components(), "base", "pre"
+    )[0]
+    supplied = {
+        "gates": {gate: True for gate in InventionEvaluator.REQUIRED_GATES},
+        "sample_size": 150, "closed_outcomes_only": True, "preregistered": True,
+        "net_of_all_costs": True, "independent_holdout": True,
+        "holdout_preregistered_before_opening": True,
+        "preregistered_p_values": [1 / 1201, .12, .24],
+        "candidate_hypothesis_index": 0,
+        "baseline_paired_outcomes": [
+            {"timestamp": f"2026-01-{1 + i // 24:02d}T{i % 24:02d}:00:00Z",
+             "candidate_net_bps": 4.0 + (.5 if i % 2 else -.5), "baseline_net_bps": 1.0}
+            for i in range(150)
+        ],
+        "baseline_bootstrap": {"block_length": 5, "bootstrap_samples": 1200},
+        "holdout_paired_outcomes": [
+            {"timestamp": f"2026-01-{8 + i // 24:02d}T{i % 24:02d}:00:00Z",
+             "candidate_net_bps": 4.0 + (.5 if i % 2 else -.5), "baseline_net_bps": 1.0}
+            for i in range(150)
+        ],
+        "holdout_bootstrap": {"block_length": 5, "bootstrap_samples": 1200},
+        "holdout_preregistered_before_opening": True,
+        "temporal_evidence_manifest": {
+            "snapshot_time": "2026-12-19T10:00:00Z",
+            "records": [{"evidence_id": "bars-1", "source_id": "market-feed-v1",
+                         "observed_at": "2026-12-19T09:59:00Z"}],
+        },
+        "metrics": {"net_expectancy_bps": 2.0, "profit_factor": 1.2,
+                    "win_rate": .58, "coverage": .4, "drawdown": .1},
+    }
+    result = InventionEvaluator().evaluate(inv, supplied)
+    assert result.status == InventionStatus.REJECTED
+    assert "NET_EXPECTANCY_DOES_NOT_MATCH_PAIRED_OUTCOMES" in result.reason_codes
+
+
+def test_evaluator_rejects_declared_oos_sample_size_that_disagrees_with_paired_returns():
+    inv = InventionComposer().compose(
+        ScientificGapDetector().detect(context(), evidence()), components(), "base", "pre"
+    )[0]
+    supplied = {
+        "gates": {gate: True for gate in InventionEvaluator.REQUIRED_GATES},
+        "sample_size": 149, "closed_outcomes_only": True, "preregistered": True,
+        "net_of_all_costs": True, "independent_holdout": True,
+        "holdout_preregistered_before_opening": True,
+        "preregistered_p_values": [1 / 1201, .12, .24],
+        "candidate_hypothesis_index": 0,
+        "baseline_paired_outcomes": [
+            {"timestamp": f"2026-01-{1 + i // 24:02d}T{i % 24:02d}:00:00Z",
+             "candidate_net_bps": 4.0 + (.5 if i % 2 else -.5), "baseline_net_bps": 1.0}
+            for i in range(150)
+        ],
+        "baseline_bootstrap": {"block_length": 5, "bootstrap_samples": 1200},
+        "holdout_paired_outcomes": [
+            {"timestamp": f"2026-01-{8 + i // 24:02d}T{i % 24:02d}:00:00Z",
+             "candidate_net_bps": 4.0 + (.5 if i % 2 else -.5), "baseline_net_bps": 1.0}
+            for i in range(150)
+        ],
+        "holdout_bootstrap": {"block_length": 5, "bootstrap_samples": 1200},
+        "holdout_preregistered_before_opening": True,
+        "temporal_evidence_manifest": {
+            "snapshot_time": "2026-12-19T10:00:00Z",
+            "records": [{"evidence_id": "bars-1", "source_id": "market-feed-v1",
+                         "observed_at": "2026-12-19T09:59:00Z"}],
+        },
+        "metrics": {"net_expectancy_bps": 4.0, "profit_factor": 1.2,
+                    "win_rate": .58, "coverage": .4, "drawdown": .1},
+    }
+    result = InventionEvaluator().evaluate(inv, supplied)
+    assert result.status == InventionStatus.REJECTED
+    assert "OOS_SAMPLE_SIZE_DOES_NOT_MATCH_PAIRED_OUTCOMES" in result.reason_codes
