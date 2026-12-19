@@ -56,6 +56,16 @@ def tool(**overrides):
         "sessions": list(values["sessions"]),
         "event_states": list(values["event_states"]), "regimes": list(values["regimes"]),
         "evidence_bundle_id": values["evidence_bundle_id"], "result": "PASS",
+        "approval_artifact_id": values["approval_artifact_id"],
+        "evaluator_id": values["approval_evaluator_id"],
+        "approved_at": values["approved_at"],
+        "minimum_oos_samples": values["minimum_oos_samples"],
+        "invention_id": "fixture-invention",
+        "preregistration_id": "fixture-preregistration",
+        "baseline_id": "fixture-baseline",
+        "reviewer_id": "fixture-reviewer",
+        "implementation_artifact_id": "fixture-implementation",
+        "implementation_sha256": "b" * 64,
     }
     values["approval_artifact"] = artifact
     if "approval_artifact_sha256" not in overrides:
