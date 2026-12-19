@@ -29,12 +29,12 @@ def run_persisted_invention_cycle(
         for need in cycle["needs"]
     ]
     invention_objects = _inventions_from_cycle(cycle)
-    cycle_persisted = registry.register_cycle(cycle)
     invention_persistence = [
         {"invention_id": invention.invention_id,
          "persisted": registry.register_invention(invention)}
         for invention in invention_objects
     ]
+    cycle_persisted = registry.register_cycle(cycle)
 
     evaluator = InventionEvaluator()
     evaluation_persistence: list[dict[str, Any]] = []
